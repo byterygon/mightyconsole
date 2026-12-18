@@ -94,9 +94,8 @@ link instead.
 - 4 px grid, token roles only (`inset-*`, `stack-*`, `inline-*`, `gap-*`). The page gutter is
   `inset-lg`.
 - **Reading content has a maximum width:** settings, forms, detail pages and empty states stop at
-  1000 px, one size token (added in TSK-302; until it exists, keep a screen's current width rather
-  than write a raw value). Wider windows get space on the
-  right, not wider rows. Tables, logs, editors, maps and diagrams use the full width.
+  1000 px: the `size.reading` token, `max-w-reading` in Tailwind, which `ReadingFrame` sets. Wider
+  windows get space on the right, not wider rows. Tables, logs, editors, maps and diagrams use the full width.
 - Controls on the right of a card align to the card's right edge. Do not size them to their content
   one by one: one card group uses one control width (`w-field` or `w-panel-xs`).
 
@@ -387,10 +386,12 @@ none of them meets is an Open question (§8), not a one-off component. Names are
 | `FileInput` | A file from the person's machine | Says the accepted types and size limit |
 | `Field`, `Form` | Every labelled control | Error under the field, one line. §4.2 for when to check |
 | `InfoHint` | Help a frequent screen needs once | At most three sentences. Never repeats the label |
+| `FirstUseHint` | Pointing once at a new or changed behaviour | At most 5 lines, an optional title, one dismiss button. Never for marketing. Once closed it never shows again (per browser, by its id). One at a time |
 | `Tooltip` | The name and shortcut of an icon or a truncated value | Never the only place of needed information |
 | `Popover` | A small editor or detail that stays open while used | Closes on Escape and outside click |
 | `HoverCard` | A preview of what a link points to | Never the only way to the content |
 | `DropdownMenu` | Actions of one thing (the ⋯ menu) | Destructive item last, between separators |
+| `MenuLink` | A few rare, related actions in a tight place ("Import or export ▾" beside a list's count) | Link text names what the actions are about. Never the only way to a frequent action |
 | `ContextMenu` | The same actions on right click | Never the only way to an action |
 | `CommandPalette` | Every action by name | Each command shows its shortcut |
 | `Menubar`, `NavigationMenu` | App-level menus and site navigation | Not inside a tab's content |
@@ -414,6 +415,10 @@ none of them meets is an Open question (§8), not a one-off component. Names are
 | `Resizable` | Panes the person sizes | A minimum size per pane. The size is remembered |
 | `ScrollArea` | A region that scrolls on its own | Only the region scrolls, never the page behind it |
 | `Card` | One subject on a page (settings, summary) | Never a card inside a card |
+| `SettingsCard` | One setting applied at once on a settings page (§4.1) | Icon, name, at most one caption line, the control on the right; no other button. A disabled setting says why (`disabledReason`) |
+| `SettingsGroup` | The settings cards of one subject | A small header above cards that almost touch. Never inside a card |
+| `SettingsExpander` | A setting whose control does not fit on the right: a list, several fields | The header shows the current value. Open, the fields sit inside the card, under the name. Opens by itself when it holds a non-default value |
+| `ReadingFrame` | The frame of a settings page, a form page, a detail page or an empty state | Stops at `max-w-reading` (§2.4); its blocks `gap-stack-xl` apart. Never around tables, logs, editors, maps or diagrams |
 | `Accordion`, `Collapsible` | Sections a person opens when needed | Opens by itself when it holds a non-default value (§4.2) |
 | `Separator` | Between groups | Not between every item |
 | `Table` | Many things of one kind | §4.3 |
@@ -433,10 +438,6 @@ none of them meets is an Open question (§8), not a one-off component. Names are
 | `Chart` | Values over time or across categories | Chart colours only (§2.1). Axis labels and units |
 | `Avatar` | A person | With their name beside it |
 | `Icon` | Meaning at a glance | From `@/lib/icons`. One per row or card |
-
-**Missing items** (to build in TSK-302): a first-use hint (points once at a new or changed
-behaviour, at most 5 lines, never for marketing, never shown again after it is closed) and a menu
-link (a link that opens a menu of secondary actions in a tight place).
 
 ## 5. Words
 
@@ -518,6 +519,8 @@ Mockups (`docs/mockups`) drift from builds when they are drawn with ideal conten
 3. **The build PR shows pairs.** For each screen a mockup drew: the mockup frame and the built
    screen at the same size and in the same preset (the default), side by side, for the Typical,
    Empty and Long names frames at least. A difference is either fixed or listed in the PR with its reason.
+   A mockup approved before TSK-301 keeps its `tokens.snapshot.css` (`docs/mockups/README.md`), so
+   its frame in the pair shows that snapshot's look, not the current default.
 4. **Review on the default preset, light and dark, at 1280 × 720 and 1920 × 1080.**
 
 ## 8. When these rules do not fit
