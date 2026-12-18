@@ -83,7 +83,7 @@ describe("Settings → Network", () => {
     expect((byRole("button", /Test/) as HTMLButtonElement).disabled).toBe(true);
     await click(byRole("button", "Read and confirm…"));
     await waitFor(() => byText("nc host-c.internal 22") !== null, "the command, filled in");
-    await click(byRole("button", "Confirm"));
+    await click(byRole("button", "Confirm command"));
     await waitFor(() => sent("lines.confirm") !== undefined, "the confirmation");
     expect(sent("lines.confirm")).toEqual({ thing: { kind: "sshHost", id: "C" }, etag: "7" });
   });

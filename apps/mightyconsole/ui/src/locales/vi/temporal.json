@@ -362,7 +362,7 @@
     "address": "Địa chỉ",
     "addressHint": "Temporal Cloud: namespace-của-bạn.a1b2c.tmprl.cloud:7233.",
     "afterSave": "Địa chỉ endpoint hiện sau khi lưu hồ sơ.",
-    "anonymous": "Cho phép người gọi không có token",
+    "anonymous": "Chấp nhận người gọi không có token",
     "anonymousHint": "Chỉ cho Temporal không có xác thực. Khi đó ai truy cập được máy chủ này đều đọc được payload.",
     "apiKey": "API key",
     "apiKeyHint": "Cho Temporal Cloud. Một bearer token, chỉ gửi qua TLS.",

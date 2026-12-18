@@ -371,7 +371,7 @@
     "address": "Address",
     "addressHint": "Temporal Cloud: your-namespace.a1b2c.tmprl.cloud:7233.",
     "afterSave": "The endpoint's address shows once the profile is saved.",
-    "anonymous": "Allow callers without a token",
+    "anonymous": "Accept callers without a token",
     "anonymousHint": "Only for a Temporal without authentication. Anyone who reaches this server can then read the payloads.",
     "apiKey": "API key",
     "apiKeyHint": "For Temporal Cloud. A bearer token, sent over TLS only.",

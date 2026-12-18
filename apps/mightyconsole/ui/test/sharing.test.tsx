@@ -146,6 +146,6 @@ describe("the pane", () => {
 
   test("the empty state no longer says the browser keeps profiles", async () => {
     list([]);
-    expect(byText(/Connections are kept on the server/)).not.toBeNull();
+    expect(byText(/Kept on the server/)).not.toBeNull();
   });
 });

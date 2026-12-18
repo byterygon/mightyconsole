@@ -23,7 +23,7 @@
     "description": "Kept on the account, for every browser",
     "label": "Language",
     "notSaved": "The language was not saved to your account",
-    "notSavedDescription": "It applies in this browser; other browsers keep the one they had.",
+    "notSavedDescription": "It applies in this browser. Other browsers keep the one they had.",
     "system": "Same as the browser ({{language}})"
   },
   "live": {
@@ -38,7 +38,7 @@
   },
   "map": {
     "name": "The network map",
-    "unsaved": "A Reached from on the network map has changes that are not saved. Leaving drops them."
+    "unsaved": "A Reached from on the network map has unsaved changes. Leaving loses them."
   },
   "moreSections": "More sections",
   "profiles": {

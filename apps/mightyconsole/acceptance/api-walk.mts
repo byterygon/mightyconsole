@@ -305,7 +305,7 @@ async function main(server: string, evidence: string): Promise<number> {
     const bob = await browser("bob");
     await signIn(bob, "bob", inApp);
     const carol = await browser("carol");
-    await signIn(carol, "carol", `document.body.innerText.includes("you have no role here yet")`);
+    await signIn(carol, "carol", `document.body.innerText.includes("no role here yet")`);
     const alice = await browser("alice");
     await signIn(alice, "alice", inApp);
 
@@ -314,7 +314,7 @@ async function main(server: string, evidence: string): Promise<number> {
     must(await until(alice, dialog("admin-users"), 20_000), "Users and roles opens");
     await run(alice, press(shown("Workspaces")));
     must(await until(alice, dialog("admin-workspaces"), 10_000), "the Workspaces tab");
-    await tap(alice, button(dialog("admin-workspaces"), "New workspace"));
+    await tap(alice, button(dialog("admin-workspaces"), "New workspace…"));
     must(await until(alice, dialog("workspace-dialog"), 10_000), "New workspace opens");
     await run(alice, `__mc.type(${field("Name", dialog("workspace-dialog"))}, ${JSON.stringify(WORKSPACE)})`);
     await pick(alice, `${dialog("workspace-dialog")}.querySelector('[data-slot="multi-select-input"]')`, "Alice", "Alice Admin", "Workspace admins");
@@ -379,13 +379,13 @@ async function main(server: string, evidence: string): Promise<number> {
     await settings(alice, id);
     await tab(alice, "Access");
     const who = `${dialog("assignment-dialog")}.querySelector('input[aria-label="Who"]')`;
-    await tap(alice, button(dialog("workspace-settings"), "Add assignment"));
+    await tap(alice, button(dialog("workspace-settings"), "Add assignment…"));
     must(await until(alice, dialog("assignment-dialog"), 10_000), "Add assignment opens");
     await pick(alice, who, "Bob", "Bob Viewer", "Who");
     await choose(alice, dialog("assignment-dialog"), "Role", "viewer");
     await tap(alice, button(dialog("assignment-dialog"), "Add assignment"));
     must(await until(alice, `!${dialog("assignment-dialog")}`, 10_000), "Bob is viewer on the whole workspace");
-    await tap(alice, button(dialog("workspace-settings"), "Add assignment"));
+    await tap(alice, button(dialog("workspace-settings"), "Add assignment…"));
     must(await until(alice, dialog("assignment-dialog"), 10_000), "Add assignment opens again");
     await pick(alice, who, "Carol", "Carol Nogroup", "Who");
     await choose(alice, dialog("assignment-dialog"), "Role", "operator");

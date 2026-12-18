@@ -12,10 +12,10 @@
     "followNewRecords": "Theo dõi record mới",
     "latestN": "n",
     "notConnected": "chưa kết nối",
-    "pushOnly": "Chỉ push (như core NATS)",
+    "pushOnly": "Chỉ push, như core NATS",
     "start": {
       "earliest": "Sớm nhất",
-      "latest": "Mới nhất (chỉ record mới)",
+      "latest": "Mới nhất, chỉ record mới",
       "latestN": "n record mới nhất mỗi partition"
     },
     "startAt": "Bắt đầu từ"
@@ -28,7 +28,7 @@
   "profile": {
     "greeting": "Lời chào",
     "greetingHint": "Để trống thì máy chủ dùng \"hello from\" và tên hồ sơ.",
-    "notText": "Phải là văn bản.",
+    "notText": "Cần là văn bản.",
     "token": "Token",
     "tokenHint": "Máy chủ từ chối token \"wrong\", như một hệ thống thật từ chối thông tin xác thực.",
     "tokenNoun": "token",
@@ -50,6 +50,6 @@
     "waiting": "Đang chờ tick đầu tiên…"
   },
   "tool": {
-    "description": "Công cụ mẫu: chỉ nói chuyện với máy chủ, để cho thấy mọi công cụ hoạt động thế nào."
+    "description": "Công cụ mẫu chỉ nói chuyện với máy chủ, để cho thấy mọi công cụ hoạt động thế nào."
   }
 }

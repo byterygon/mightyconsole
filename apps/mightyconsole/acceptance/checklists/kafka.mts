@@ -16,7 +16,7 @@ type Step = Parameters<Parameters<typeof browser>[1]>[0];
 async function labTree({ until, run, shot }: Pick<Step, "until" | "run" | "shot">): Promise<void> {
   await until(`__mc.button("Kafka")`, "the tool rail");
   await run(`__mc.click(__mc.button("Kafka"))`);
-  await until(`__mc.has("No Kafka connections yet") || __mc.item("lab")`, "the Kafka connection list");
+  await until(`__mc.has("No Kafka connections added") || __mc.item("lab")`, "the Kafka connection list");
   if (!(await run<boolean>(`Boolean(__mc.item("lab"))`))) {
     await run(`__mc.click(${visible("Add connection")})`);
     await until(`__mc.field("Name") && __mc.has("Bootstrap servers")`, "the profile sheet");

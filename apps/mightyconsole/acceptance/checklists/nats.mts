@@ -18,7 +18,7 @@ const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
 async function labTree({ until, run, shot }: Pick<BrowserContext, "until" | "run" | "shot">): Promise<void> {
   await until(`__mc.button("NATS")`, "the tool list");
   await run(`__mc.click(__mc.button("NATS"))`);
-  await until(`__mc.has("No NATS connections yet") || __mc.item("lab")`, "the NATS connection list");
+  await until(`__mc.has("No NATS connections added") || __mc.item("lab")`, "the NATS connection list");
   if (!(await run<boolean>(`Boolean(__mc.item("lab"))`))) {
     await run(`__mc.click(__mc.button("Add connection"))`);
     await until(`__mc.field("Name")`, "the profile sheet");
@@ -922,7 +922,7 @@ export default {
             await until(`document.documentElement.lang === "vi"`, "the page in Vietnamese");
             await until(`__mc.button("NATS")`, "the tool list");
             await run(`__mc.click(__mc.button("NATS"))`);
-            await until(`__mc.has("Chưa có kết nối NATS nào") || __mc.item("lab")`, "the connection list in Vietnamese");
+            await until(`__mc.has("Chưa thêm kết nối NATS nào") || __mc.item("lab")`, "the connection list in Vietnamese");
             if (!(await run<boolean>(`Boolean(__mc.item("lab"))`))) {
               await run(`__mc.click(__mc.button("Thêm kết nối"))`);
               await until(`__mc.field("Name")`, "the profile sheet");

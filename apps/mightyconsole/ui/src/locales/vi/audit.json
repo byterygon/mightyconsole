@@ -1,5 +1,5 @@
 {
-  "capped": "Dừng ở {{limit, number}}: thu hẹp bộ lọc để lấy phần còn lại.",
+  "capped": "Dừng ở {{limit, number}}. Thu hẹp bộ lọc để lấy phần còn lại.",
   "chain": "Chuỗi băm",
   "checked": "Kiểm tra lúc {{time}}.",
   "clear": "Xoá bộ lọc",
@@ -26,7 +26,7 @@
   "entryName": "Mục {{seq}}, {{action}}",
   "export": "Xuất",
   "exported_other": "Đã xuất {{count, number}} mục",
-  "exportFailed": "Xuất không thành công",
+  "exportFailed": "Không xuất được",
   "exportLabel": "Xuất danh sách đang xem ra CSV",
   "fact": {
     "approval": "Phê duyệt",
@@ -42,11 +42,11 @@
   "files_other": "{{count, number}} tệp",
   "hint": "Mục nhật ký chỉ giữ mã băm, không bao giờ giữ giá trị.",
   "hintLabel": "Về nhật ký kiểm toán",
-  "lead": "Ai đã làm gì, mới nhất trước; việc đọc nhật ký này cũng được ghi lại.",
+  "lead": "Ai đã làm gì, mới nhất trước. Việc đọc nhật ký này cũng được ghi lại.",
   "loading": "Đang tải nhật ký",
   "loadMore": "Tải thêm",
   "noMatch": "Không có mục nào khớp.",
-  "noMatchFiltered": "Không có mục nào khớp: hãy nới bộ lọc.",
+  "noMatchFiltered": "Không có mục nào khớp. Hãy nới bộ lọc.",
   "outcome": {
     "allowed": "Được phép",
     "any": "Kết quả: bất kỳ",
@@ -80,10 +80,10 @@
     "write": "Ghi"
   },
   "sensitive": "Lượt đọc nhạy cảm",
-  "sensitiveKept": "Lượt đọc nhạy cảm: nhật ký lưu lại",
+  "sensitiveKept": "Lượt đọc nhạy cảm, được lưu trong nhật ký",
   "sensitiveOnly": "Chỉ lượt đọc nhạy cảm",
   "shown_other": "Hiện {{count, number}} mục",
-  "shownEnd_other": "Hiện {{count, number}} mục: đã tới mục cũ nhất",
+  "shownEnd_other": "Hiện {{count, number}} mục · không còn mục cũ hơn",
   "shownMore_other": "Hiện {{count, number}} mục, còn nữa bên dưới",
   "since": "từ {{date}}",
   "size": "{{used}} trên {{max}}",
@@ -97,7 +97,7 @@
     "filter": "Công cụ",
     "is": "Công cụ: {{tool}}"
   },
-  "unfinished_other": "{{count, number}} lời gọi đã bắt đầu mà không bao giờ kết thúc (máy chủ dừng, hoặc mất một lần ghi).",
+  "unfinished_other": "{{count, number}} lời gọi đã bắt đầu mà không kết thúc, do máy chủ dừng hoặc mất một lần ghi.",
   "verdict": {
     "broken": "Chuỗi băm đứt ở bản ghi {{seq}}",
     "brokenDetail": "{{kind}} trong {{file}}, dòng {{line}}: {{message}}",
@@ -105,7 +105,7 @@
       "absent": "Chưa có điểm kiểm nào được ghi.",
       "intact": "Điểm kiểm khớp.",
       "none": "Máy chủ này không giữ khoá điểm kiểm.",
-      "notChecked": "Điểm kiểm chưa được kiểm tra: khoá của nó chưa được nạp."
+      "notChecked": "Điểm kiểm chưa được kiểm tra vì khoá chưa được nạp."
     },
     "counts": "{{records}} trong {{files}}",
     "detail": "{{counts}}. {{checkpoint}}",

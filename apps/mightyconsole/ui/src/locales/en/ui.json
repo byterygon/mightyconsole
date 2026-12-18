@@ -75,7 +75,7 @@
     "copied_other": "Copied {{count, number}} cells",
     "copiedWithHeaders_one": "Copied {{count, number}} cell with headers",
     "copiedWithHeaders_other": "Copied {{count, number}} cells with headers",
-    "copyFailed": "Could not copy to the clipboard",
+    "copyFailed": "Unable to copy to the clipboard",
     "failed_one": "The result stopped with an error after {{count, number}} row",
     "failed_other": "The result stopped with an error after {{count, number}} rows",
     "loaded_one": "{{count, number}} row loaded",

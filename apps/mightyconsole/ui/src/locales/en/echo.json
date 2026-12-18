@@ -12,10 +12,10 @@
     "followNewRecords": "Follow new records",
     "latestN": "n",
     "notConnected": "not connected",
-    "pushOnly": "Push-only (as core NATS)",
+    "pushOnly": "Push-only, as core NATS",
     "start": {
       "earliest": "Earliest",
-      "latest": "Latest (new only)",
+      "latest": "Latest, new only",
       "latestN": "Latest n per partition"
     },
     "startAt": "Start at"
@@ -28,7 +28,7 @@
   "profile": {
     "greeting": "Greeting",
     "greetingHint": "Empty means \"hello from\" and the profile's name.",
-    "notText": "Must be text.",
+    "notText": "Should be text.",
     "token": "Token",
     "tokenHint": "The server refuses the token \"wrong\", as a real system rejects credentials.",
     "tokenNoun": "token",
@@ -50,6 +50,6 @@
     "waiting": "Waiting for the first tick…"
   },
   "tool": {
-    "description": "The sample tool: it talks to nothing but the server, to show how every tool works."
+    "description": "A sample tool that talks only to the server, to show how every tool works."
   }
 }

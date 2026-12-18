@@ -288,7 +288,7 @@ describe("the destroy dialog of the mockup", () => {
     await waitFor(() => byRole("textbox", "Confirmation") !== null, "the dialog");
     await type(byRole("textbox", "Confirmation") as HTMLInputElement, "ORDERS");
     await click(byRole("button", "Delete stream"));
-    await waitFor(() => byText(/expired after 2 minutes/) !== null, "the expiry");
+    await waitFor(() => byText(/lasts 2 minutes/) !== null, "the expiry");
     expect(byRole("alert", "")).not.toBeNull();
     await click(byRole("button", "Ask again"));
     await waitFor(() => (byRole("textbox", "Confirmation") as HTMLInputElement | null)?.value === "ORDERS", "the kept text");
@@ -303,7 +303,7 @@ describe("the destroy dialog of the mockup", () => {
     const gate = new ConfirmationGate();
     render(<ConfirmationHost gate={gate} client={client} />);
     void gate.ask("apr_1");
-    await waitFor(() => byText(/expired after 2 minutes/) !== null, "the expiry");
+    await waitFor(() => byText(/lasts 2 minutes/) !== null, "the expiry");
     expect((byRole("textbox", "Confirmation") as HTMLInputElement).disabled).toBe(true);
     expect(byRole("button", "Ask again")).not.toBeNull();
   });
@@ -316,7 +316,7 @@ describe("the destroy dialog of the mockup", () => {
     await waitFor(() => byRole("textbox", "Confirmation") !== null, "the dialog");
     await type(byRole("textbox", "Confirmation") as HTMLInputElement, "ORDERS");
     await click(byRole("button", "Delete stream"));
-    await waitFor(() => byText(/Confirmations are paused for a minute/) !== null, "the pause");
+    await waitFor(() => byText(/confirmations pause for a minute/) !== null, "the pause");
   });
 
   test("when the server asks for a fresh sign-in the dialog offers it instead of the name field", async () => {
@@ -325,7 +325,7 @@ describe("the destroy dialog of the mockup", () => {
     const gate = new ConfirmationGate();
     render(<ConfirmationHost gate={gate} client={client} onSignInAgain={() => void (went += 1)} />);
     void gate.ask("apr_1");
-    await waitFor(() => byText(/Confirm it's you/) !== null, "the reauth dialog");
+    await waitFor(() => byText(/Confirm it is you/) !== null, "the reauth dialog");
     expect(byRole("textbox", "Confirmation")).toBeNull();
     await click(byRole("button", "Sign in again"));
     expect(went).toBe(1);

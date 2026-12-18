@@ -176,7 +176,7 @@ describe("Users", () => {
   test("a new account answers with a setup link to hand over", async () => {
     const fake = createFakeServices();
     await open(fake);
-    await click(byRole("button", "New account"));
+    await click(byRole("button", "New account…"));
     await waitFor(() => document.querySelector('[data-testid="new-account"]') !== null, "the dialog");
     const input = document.querySelector<HTMLInputElement>('[data-testid="new-account"] input')!;
     await typeText(input, "minh.le");
@@ -276,7 +276,7 @@ describe("Groups", () => {
     expect(pay.textContent).toContain("payments: viewer on the whole workspace");
     const del = byRole("button", "Delete payments-dev") as HTMLButtonElement;
     expect(del.disabled).toBe(true);
-    expect(del.title).toBe("Named by an assignment in payments: remove it first.");
+    expect(del.title).toBe("Named by an assignment in payments. Remove it first.");
     expect((byRole("button", "Delete release") as HTMLButtonElement).disabled).toBe(false);
     const oncall = row("data-group", "idp:platform-oncall")!;
     expect(oncall.textContent).toContain("1 at sign-in");
@@ -284,14 +284,14 @@ describe("Groups", () => {
     expect(byRole("button", "Delete platform-oncall")).toBeNull();
     const admins = row("data-group", "idp:platform-admins")!;
     expect(admins.querySelector("[data-pinned]")?.textContent).toContain("admin");
-    expect(document.querySelector('[data-testid="admin-groups"]')?.textContent).toContain("Set in the configuration: changes only there.");
+    expect(document.querySelector('[data-testid="admin-groups"]')?.textContent).toContain("Set in the configuration and changed only there.");
     expect(await axeViolations()).toEqual([]);
   });
 
   test("a new local group with a description and members", async () => {
     const fake = createFakeServices();
     await openTab(fake, "Groups", '[data-group="local:release"]');
-    await click(byRole("button", "New group"));
+    await click(byRole("button", "New group…"));
     await waitFor(() => inDialog("group-dialog") !== null, "the dialog");
     const dialog = inDialog("group-dialog")!;
     const [name, description] = [...dialog.querySelectorAll<HTMLInputElement>('input[data-slot="input"]')];
@@ -402,7 +402,7 @@ describe("Workspaces", () => {
   test("a new workspace takes a name, a description and its first admins", async () => {
     const fake = createFakeServices();
     await openTab(fake, "Workspaces", '[data-workspace="ws_lab"]');
-    await click(byRole("button", "New workspace"));
+    await click(byRole("button", "New workspace…"));
     await waitFor(() => inDialog("workspace-dialog") !== null, "the dialog");
     const dialog = inDialog("workspace-dialog")!;
     const [name, description] = [...dialog.querySelectorAll<HTMLInputElement>('input[data-slot="input"]')];
@@ -458,7 +458,7 @@ describe("Workspaces", () => {
     await open(fake);
     await click(tab("Không gian làm việc"));
     await waitFor(() => document.querySelector('[data-workspace="ws_lab"]') !== null, "the list");
-    expect(byRole("button", "Không gian làm việc mới")).not.toBeNull();
+    expect(byRole("button", "Không gian làm việc mới…")).not.toBeNull();
     expect(row("data-workspace", "ws_pay")!.textContent).toContain("2 kết nối · 1 máy SSH · 1 route");
   });
 });
@@ -512,7 +512,7 @@ describe("A person's groups and workspaces", () => {
   test("a new account can join local groups", async () => {
     const fake = createFakeServices();
     await open(fake);
-    await click(byRole("button", "New account"));
+    await click(byRole("button", "New account…"));
     await waitFor(() => inDialog("new-account") !== null, "the dialog");
     const dialog = inDialog("new-account")!;
     await typeText(dialog.querySelector<HTMLInputElement>("input")!, "minh.le");

@@ -344,7 +344,7 @@ async fn serve(
         return fail(
             401,
             "send the caller's Temporal token in Authorization; this profile does not serve callers \
-             without one (Allow callers without a token)",
+             without one (Accept callers without a token)",
         );
     }
     if let Err(e) = authorize(client, codec, namespace, authorization).await {

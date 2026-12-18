@@ -183,7 +183,7 @@ describe("the app's components", () => {
     expect(alerts.map((a) => a.querySelector('[lang="en"]')?.textContent ?? null)).toEqual(["dial tcp: refused", "the session ended", "x", null]);
     expect(alerts[0]!.textContent).toContain("Không kết nối được");
     expect(alerts[1]!.textContent).toContain("Chưa đăng nhập");
-    expect(alerts[2]!.textContent).toContain("Đã xảy ra lỗi");
+    expect(alerts[2]!.textContent).toContain("Lỗi không xác định");
     // A local error is already in the UI's language: it stays the headline.
     expect(alerts[3]!.textContent).toContain("Hãy kết nối hồ sơ trước.");
   });

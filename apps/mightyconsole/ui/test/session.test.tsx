@@ -225,7 +225,7 @@ describe("before a session ends", () => {
     await mount(fake);
     const bar = document.querySelector('[data-testid="expiry-bar"]')!;
     expect(bar.getAttribute("role")).toBe("alert");
-    expect(bar.textContent).toMatch(/You'll be signed out at \d\d:\d\d \(in 4 minutes\)/);
+    expect(bar.textContent).toMatch(/You will be signed out at \d\d:\d\d \(in 4 minutes\)/);
     expect(byRole("button", "Sign in again")).toBeNull();
     const before = calls(fake, "app.me").length;
     fake.server.me = { ...fake.server.me, idleExpiresMs: Date.now() + 60 * 60_000 };
@@ -278,7 +278,7 @@ describe("a session that ends while the app is open", () => {
     expect(dialog.getAttribute("role")).toBe("alertdialog");
     expect(dialog.textContent).toContain("Your session was ended on the server");
     expect(dialog.textContent).toContain("administrator ended it");
-    expect(dialog.textContent).toContain("stay on this page as they are");
+    expect(dialog.textContent).toContain("drafts and unsent text stay");
     // The same input, in the same page, with its text.
     expect(document.body.contains(field)).toBe(true);
     expect(field.value).toBe("orders-draft");
@@ -295,7 +295,7 @@ describe("a session that ends while the app is open", () => {
     await act(async () => fake.endSession());
     await waitFor(() => dialogWith("Your session ended") !== null, "the session dialog");
     expect(dialogWith("Your session ended")!.getAttribute("data-session-dialog")).toBe("idle");
-    expect(dialogWith("Your session ended")!.textContent).toContain("nothing happened here for a while");
+    expect(dialogWith("Your session ended")!.textContent).toContain("after a while without activity");
   });
 
   test("Sign in again opens the tab; when it is done the page takes the new token and goes on", async () => {

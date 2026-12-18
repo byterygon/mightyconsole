@@ -75,7 +75,7 @@ export default {
           // The navigation opens on its first tool (TSK-91); the foundation's checks use Echo.
           await until(`__mc.button("Echo")`, "the tool navigation");
           await run(`__mc.click(__mc.button("Echo"))`);
-          await until(`__mc.has("No Echo connections yet") || __mc.item("acceptance")`, "the connection list");
+          await until(`__mc.has("No Echo connections added") || __mc.item("acceptance")`, "the connection list");
           await until(`__mc.has(${JSON.stringify(origin)})`, "app.info in the status bar");
           await shot("empty shell, light");
           if (!(await run<boolean>(`Boolean(__mc.item("acceptance"))`))) {
@@ -136,7 +136,7 @@ export default {
             await until(`document.documentElement.lang === "vi"`, "the page in Vietnamese");
             await until(`__mc.button("Echo")`, "the tool navigation");
             await run(`__mc.click(__mc.button("Echo"))`);
-            await until(`__mc.has("Chưa có kết nối Echo nào") || __mc.item("acceptance")`, "the connection list in Vietnamese");
+            await until(`__mc.has("Chưa thêm kết nối Echo nào") || __mc.item("acceptance")`, "the connection list in Vietnamese");
             await shot("shell, vi");
             if (!(await run<boolean>(`Boolean(__mc.item("acceptance"))`))) {
               await run(`__mc.click(__mc.button("Thêm kết nối"))`);
@@ -193,7 +193,7 @@ export default {
           await page.navigate(`${origin}/`);
           await until(`__mc.button("Echo")`, "the tool navigation");
           await run(`__mc.click(__mc.button("Echo"))`);
-          await until(`__mc.has("No Echo connections yet") || __mc.item("acceptance")`, "the connection list");
+          await until(`__mc.has("No Echo connections added") || __mc.item("acceptance")`, "the connection list");
           if (!(await run<boolean>(`Boolean(__mc.item("acceptance"))`))) {
             await run(`__mc.click(__mc.button("Add connection"))`);
             await until(`__mc.field("Name")`, "the profile sheet");
@@ -277,7 +277,7 @@ export default {
           await page.navigate(`${origin}/`);
           await until(`__mc.button("Echo")`, "the tool navigation");
           await run(`__mc.click(__mc.button("Echo"))`);
-          await until(`__mc.has("No Echo connections yet") || __mc.item("acceptance")`, "the connection list");
+          await until(`__mc.has("No Echo connections added") || __mc.item("acceptance")`, "the connection list");
           if (!(await run<boolean>(`Boolean(__mc.item("acceptance"))`))) {
             await run(`__mc.click(__mc.button("Add connection"))`);
             await until(`__mc.field("Name")`, "the profile sheet");
@@ -337,7 +337,7 @@ export default {
           await page.navigate(`${origin}/`);
           await until(`__mc.button("Echo")`, "the tool navigation");
           await run(`__mc.click(__mc.button("Echo"))`);
-          await until(`__mc.has("No Echo connections yet") || __mc.item("acceptance")`, "the connection list");
+          await until(`__mc.has("No Echo connections added") || __mc.item("acceptance")`, "the connection list");
           if (!(await run<boolean>(`Boolean(__mc.item("acceptance"))`))) {
             await run(`__mc.click(__mc.button("Add connection"))`);
             await until(`__mc.field("Name")`, "the profile sheet");

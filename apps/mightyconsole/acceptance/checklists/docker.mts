@@ -21,7 +21,7 @@ async function labTree({ lab, until, run, shot }: Pick<BrowserContext, "lab" | "
   if (!docker) throw new Error("the lab's docker credentials are missing (run `lab up docker`)");
   await until(`__mc.button("Docker")`, "the tool rail");
   await run(`__mc.click(__mc.button("Docker"))`);
-  await until(`__mc.has("No Docker connections yet") || __mc.item("lab")`, "the Docker connection list");
+  await until(`__mc.has("No Docker connections added") || __mc.item("lab")`, "the Docker connection list");
   if (!(await run<boolean>(`Boolean(__mc.item("lab"))`))) {
     // Since TSK-213 the sheet has no SSH transport of its own (an SSH host is a node of the tree):
     // the lab's Engine over plain TCP from this server, the warning accepted.

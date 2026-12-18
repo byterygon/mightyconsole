@@ -115,9 +115,9 @@ describe("the page, with the IdP only", () => {
   });
 
   it.each([
-    ["unreachable", "can't reach Acme SSO", "Try again"],
-    ["denied", "Acme SSO didn't sign you in", "Try again"],
-    ["invalid", "couldn't be checked", "Start again"],
+    ["unreachable", "Unable to reach Acme SSO", "Try again"],
+    ["denied", "Acme SSO did not sign you in", "Try again"],
+    ["invalid", "Unable to check the sign-in", "Start again"],
     ["disabled", "account is turned off", null],
     ["expired", "took too long", "Start again"],
     ["busy", "Too many people", "Try again"],
@@ -184,7 +184,7 @@ describe("the page, with built-in accounts", () => {
     await type(input("username"), "alice");
     await type(input("password"), "not it at all");
     await submit();
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe("Wrong user name or password.");
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("Incorrect user name or password.");
     await type(input("password"), "correct horse battery");
     await submit();
     expect(document.querySelector("h1")?.textContent).toBe("Two-step sign-in");

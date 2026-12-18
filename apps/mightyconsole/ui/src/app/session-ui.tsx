@@ -134,7 +134,7 @@ export interface ExpiryBarProps {
   onLater(): void;
 }
 
-/** "You'll be signed out at 10:47": the warning of §3.2.4, announced once, focus not moved. */
+/** "You will be signed out at 10:47": the warning of §3.2.4, announced once, focus not moved. */
 export function ExpiryBar({ expiry, onStay, onSignInAgain, onLater }: ExpiryBarProps) {
   const { t } = useTranslation("shell");
   const idle = expiry.kind === "idle";

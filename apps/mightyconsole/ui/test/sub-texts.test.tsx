@@ -28,7 +28,6 @@ const LIMITS = { FieldDescription: 64, DialogDescription: 80, SheetDescription: 
  * Take an entry out when its screen's text is shortened; add none.
  */
 const KNOWN_LONG = [
-  "app/network/ReachedFrom.tsx 76",
   "tools/k8s/actions.tsx 139",
   "tools/nats/monitor/DeadLetters.tsx 111",
   "tools/nats/monitor/DeadLetters.tsx 91",
