@@ -520,7 +520,7 @@ export default {
           // Other workflow tabs stay mounted (hidden), so every query takes the element on screen.
           const shown = (selector: string) => `[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.offsetParent !== null)`;
           const panel = shown("[data-slot=timeline-aside]");
-          await until(`${panel} && __mc.has("Click a bar, a diamond or a pin")`, "the Timeline with its empty pane");
+          await until(`${panel} && __mc.has("Click a bar, diamond or pin")`, "the Timeline with its empty pane");
           await run(`__mc.click(${shown("[data-slot=timeline-item][data-shape=hatched]")})`);
           await until(`${panel}.textContent.includes("Retrying") && ${panel}.textContent.includes("Events") && ${panel}.textContent.includes("the payment provider is down")`, "the retrying activity's details, failure and events");
           // Within the workflow's tab (its outermost tab panel): the title bar's command search box keeps its Ctrl+K, as search fields do.

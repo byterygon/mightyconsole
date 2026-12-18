@@ -206,7 +206,7 @@ describe("Workflow tab (spec §9.3)", () => {
     await waitFor(() => container.querySelector('[data-slot="timeline-item"]') !== null, "the timeline");
     const aside = () => container.querySelector<HTMLElement>('[data-slot="timeline-aside"]')!;
     // Nothing selected: the pane beside the chart says how to pick an item.
-    expect(aside().textContent).toContain("Click a bar, a diamond or a pin");
+    expect(aside().textContent).toContain("Click a bar, diamond or pin");
     const mark = (label: string) => Array.from(container.querySelectorAll<HTMLElement>('[data-slot="timeline-item"]')).find((i) => i.getAttribute("aria-label")?.startsWith(label))!;
     await click(mark("charge, running"));
     await waitFor(() => aside().textContent?.includes("charge · activity 3") === true, "the activity's details");
@@ -549,8 +549,8 @@ describe("Workflow tab: long histories (TSK-109, DOC-21 §9.6.1)", () => {
       await waitFor(() => tabButton("History") !== null, "the tabs");
       await click(tabButton("History"));
       await click(byRole("button", "Download the history"));
-      await waitFor(() => byRole("menuitem", "Download as stored (for replay)") !== null, "the menu");
-      await click(byRole("menuitem", "Download as stored (for replay)"));
+      await waitFor(() => byRole("menuitem", "Download as stored, for replay") !== null, "the menu");
+      await click(byRole("menuitem", "Download as stored, for replay"));
       await waitFor(() => created.mock.calls.length === 1, "the file saved");
       expect(downloadHistory.mock.calls[0]![0]).toMatchObject({ connId: "conn-1", workflowId: "fulfilment-long-running", runId: "0190aaaa-bbbb-cccc-dddd-000000000001", form: "stored" });
       expect(await created.mock.calls[0]![0].text()).toBe('{"events":[]}\n');
@@ -570,7 +570,7 @@ describe("Workflow tab: long histories (TSK-109, DOC-21 §9.6.1)", () => {
     await act(async () => {
       goTo.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
-    await waitFor(() => container.textContent?.includes("Too big to send with the rest: 1.91 MiB of JSON") === true, "the note");
+    await waitFor(() => container.textContent?.includes("1.91 MiB of JSON, too big to send with the rest") === true, "the note");
     expect(container.textContent).toContain('{"failure":{"message":"mmmm');
   });
 });

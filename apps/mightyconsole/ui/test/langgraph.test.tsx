@@ -812,7 +812,7 @@ describe("assistant additions (TSK-96)", () => {
     await click(buttonNamed("Unified"));
     expect($("[aria-label='Version diff']")).not.toBeNull();
     await click(rows[2]?.querySelector("button"));
-    expect(document.body.textContent).toContain("The first version: nothing before it to compare.");
+    expect(document.body.textContent).toContain("The first version, with nothing before it to compare.");
     expect(buttonNamed(/Make v\d current/)?.disabled).toBe(true);
   });
 

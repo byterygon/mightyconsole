@@ -124,7 +124,7 @@ describe("sub-texts stay short", () => {
 
   test("a named message is measured in English, and not what the hint holds", () => {
     const file = 'const { t } = useTranslation("temporal");';
-    expect(messagePieces("{t(($) => $.schedule.idHelp)}", file)).toEqual(["Unique in the namespace; cannot change later."]);
+    expect(messagePieces("{t(($) => $.schedule.idHelp)}", file)).toEqual(["Unique in the namespace. Cannot change later."]);
     expect(messagePieces('<InfoHint label="x">{t(($) => $.schedule.idHelp)}</InfoHint>', file)).toEqual([]);
   });
 

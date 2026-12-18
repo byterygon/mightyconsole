@@ -76,7 +76,7 @@
     "unnamed": "Chưa chỉ định activity."
   },
   "args": {
-    "help": "Mảng cho mỗi phần tử một tham số. JSON khác là một tham số.",
+    "help": "Mảng cho mỗi phần tử một tham số. JSON khác là một.",
     "label": "Tham số",
     "notJson": "JSON không hợp lệ."
   },
@@ -778,7 +778,7 @@
     "continuedFrom": "tiếp nối từ",
     "direct": "1 workflow cha · {{children}}",
     "directOnly": "Chỉ trực tiếp",
-    "directReason": "Chỉ trực tiếp. Máy chủ không liệt kê được cả cây: {{reason}}.",
+    "directReason": "Chỉ trực tiếp. Máy chủ không liệt kê được cả cây ({{reason}}).",
     "duration": "Thời lượng",
     "event": "event {{id}}",
     "failure": "Lỗi",
