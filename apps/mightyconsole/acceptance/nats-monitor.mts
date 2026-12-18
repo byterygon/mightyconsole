@@ -726,7 +726,7 @@ export const monitorItems: Item[] = [
         await openDeadLetters(ctx, "PAYMENTS", "charger");
         await until(`__mc.has("no longer in the stream") && ${button("2")}`, "the removed message", 20_000);
         await run(`__mc.click(${button("2")})`);
-        await until(`__mc.has("This message is no longer in the stream")`, "it can only be dismissed");
+        await until(`__mc.has("No longer in the stream. It can only be dismissed.")`, "the dismiss-only hint");
         await shot("a message no longer in the stream");
         await page.navigate("about:blank");
       }),
