@@ -2084,6 +2084,81 @@ export function FileInputRealistic() {
 }
 ```
 
+### FirstUseHint
+
+[first-use-hint.json](first-use-hint.json): A one-time popover with an arrow that points at a new or changed behaviour; once closed it never shows again in this browser.
+
+Usage: Use FirstUseHint to point once at something that is new or works differently (docs/design/guidelines.md §4.12): "Reset moved here". At most 5 lines, an optional title, one dismiss button; never for marketing, never for help a screen needs every time (use InfoHint). Pass a stable id per hint and a ref to the target as anchor; render it only while the target is on screen. Show at most one at a time. Closing it in any way (the button, Escape, a press outside) dismisses it for good: the id is kept in localStorage (byterygon.first-use-hint.<id>), or in memory for the page where storage is refused.
+
+- Wraps: @base-ui/react/popover
+- Props: id (string); anchor (RefObject<Element | null>); title (ReactNode); children (ReactNode); side ("top" | "right" | "bottom" | "left" | "inline-start" | "inline-end", default "bottom"); align ("start" | "center" | "end", default "start"); dismissLabel (string); onDismiss (() => void); className (string)
+- States: entering (data-starting-style), leaving (data-ending-style)
+- Tokens: color.bg.disabled, color.bg.layer-alt, color.bg.overlay, color.border.disabled, color.border.strong, color.border.subtle, color.fg.default, color.fg.disabled, color.fg.muted, color.interactive.active, color.interactive.hover, color.ring, color.ring-inner, elevation.flyout.shadow, font.sans, motion.duration.fast, motion.duration.faster, motion.duration.normal, motion.easing.accelerate-mid, motion.easing.decelerate-mid, motion.easing.easy-ease, radius.lg, radius.md, ring.inner-width, ring.width, size.control.sm, size.icon.md, size.panel.sm, space.inline.sm, space.inline.xs, space.inset.md, space.inset.sm, space.inset.xs, space.stack.sm, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, z.popover
+- Accessibility: The hint is a non-modal role="dialog" named by its title, or by its body when it has none, and described by its body. It does not take focus when it appears and never opens from focus or hover on its target, so it does not interrupt typing or a screen reader's reading. Escape closes it wherever focus is; a press outside closes it too. Either counts as dismissing it. The arrow is decorative; motion is the flyout's fade and short slide, which stops under prefers-reduced-motion.
+
+Examples (FirstUseHintMinimal, FirstUseHintRealistic):
+
+```tsx
+import { useRef } from "react";
+import { Button } from "@/components/ui/button";
+import { FirstUseHint } from "@/components/ui/first-use-hint";
+
+/** The smallest useful FirstUseHint: one sentence pointing at a button. */
+export function FirstUseHintMinimal() {
+  const target = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="flex min-h-panel-xs items-start">
+      <Button ref={target} appearance="secondary">
+        Reset consumer…
+      </Button>
+      <FirstUseHint id="example.minimal.reset-moved" anchor={target}>
+        Reset moved here from the consumer's menu.
+      </FirstUseHint>
+    </div>
+  );
+}
+
+/** A changed behaviour with a title, then the stress content. */
+export function FirstUseHintRealistic() {
+  const refresh = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="flex min-h-panel-md flex-col items-start gap-stack-xl">
+      <Button ref={refresh} appearance="secondary">
+        Refresh
+      </Button>
+      <FirstUseHint id="example.realistic.auto-refresh" anchor={refresh} title="Refresh now runs every 10 s">
+        Lists refresh by themselves while this tab is open. Choose another interval, or Off, in the button's menu.
+      </FirstUseHint>
+      <FirstUseHintStress />
+    </div>
+  );
+}
+
+/** Stress content (guidelines §6): Vietnamese, an 80-character word with no spaces, a body longer than 5 lines (cut). */
+export function FirstUseHintStress() {
+  const vi = useRef<HTMLButtonElement>(null);
+  const long = useRef<HTMLButtonElement>(null);
+  return (
+    <div className="flex flex-wrap items-start gap-inline-xl">
+      <Button ref={vi} appearance="secondary">
+        Đặt lại…
+      </Button>
+      <FirstUseHint id="example.stress.vi" anchor={vi} title="Đặt lại đã chuyển sang đây" side="top">
+        Đặt lại vị trí của bộ tiêu thụ giờ nằm cạnh tên của nó, không còn trong trình đơn.
+      </FirstUseHint>
+      <Button ref={long} appearance="secondary">
+        Connect
+      </Button>
+      <FirstUseHint id="example.stress.long" anchor={long} side="right">
+        <span className="wrap-break-word">orders-eu-west-1-production-replica-reader-pool-primary-connection-string-value</span> now connects through the route of its connection. The route is
+        chosen once, when the connection is added, and every later connection to the same server uses it. Change it in the connection's settings, under Network, where
+        the routes of every connection are listed with the hosts they reach.
+      </FirstUseHint>
+    </div>
+  );
+}
+```
+
 ### Form
 
 [form.json](form.json): A <form> laid out as a column of Fields and submitted through TanStack Form: no native validation, handleSubmit on submit, focus on the first invalid field.
@@ -3039,6 +3114,73 @@ export function LogViewerRealistic() {
 }
 ```
 
+### MenuLink
+
+[menu-link.json](menu-link.json): A link-styled button that opens a menu of secondary actions in a tight place.
+
+Usage: Use MenuLink for a few rare, related actions where a button would be too loud: "Import or export" beside a list's count, "More" in a card's footer (docs/design/guidelines.md §4.12). Its children are DropdownMenu items. For the actions of one thing use DropdownMenu behind an IconButton (the ⋯ menu); for a main action with a rare second one use SplitButton; to go somewhere use a plain link.
+
+- Wraps: no Base UI part
+- Props: label (ReactNode); children (ReactNode); side ("top" | "right" | "bottom" | "left" | "inline-start" | "inline-end", default "bottom"); align ("start" | "center" | "end", default "start"); open (boolean); defaultOpen (boolean, default false); onOpenChange ((open: boolean, details) => void); disabled (boolean, default false); className (string); ref (Ref<HTMLButtonElement>)
+- States: open (data-popup-open), hover (hover), focus-visible (focus-visible), disabled (data-disabled)
+- Tokens: color.bg.overlay, color.border.subtle, color.fg.default, color.fg.disabled, color.fg.link, color.ring, color.ring-inner, elevation.flyout.shadow, font.sans, motion.duration.fast, motion.duration.normal, motion.easing.accelerate-mid, motion.easing.decelerate-mid, radius.lg, radius.sm, ring.inner-width, ring.width, size.icon.sm, size.panel.xs, space.inline.sm, space.inline.xs, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, z.popover
+- Accessibility: The link is a <button> with aria-haspopup="menu" and aria-expanded, so it is announced as a menu button, not a link that navigates. Enter, Space or ArrowDown open the menu on its first item; arrow keys move, Enter chooses, Escape or a press outside closes it and focus returns to the link (DropdownMenu, the ARIA menu pattern). The chevron is decorative (aria-hidden); the open state is announced through aria-expanded. Focus shows the double ring: ring.width in color.ring around ring.inner-width in color.ring-inner.
+
+Examples (MenuLinkMinimal, MenuLinkRealistic):
+
+```tsx
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
+import { MenuLink } from "@/components/ui/menu-link";
+
+/** The smallest useful MenuLink: a link that opens two actions. */
+export function MenuLinkMinimal() {
+  return (
+    <MenuLink label="Import or export">
+      <DropdownMenuItem>Import profiles…</DropdownMenuItem>
+      <DropdownMenuItem>Export profiles…</DropdownMenuItem>
+    </MenuLink>
+  );
+}
+
+/** Under a list of connections, beside the count: the rare actions behind a link, then the stress content. */
+export function MenuLinkRealistic() {
+  return (
+    <div className="flex w-full max-w-reading flex-col gap-stack-lg">
+      <div className="flex items-center justify-between gap-inline-md text-body-1 text-fg-muted">
+        <span>12 connections</span>
+        <MenuLink label="Import or export" align="end">
+          <DropdownMenuItem>Import profiles…</DropdownMenuItem>
+          <DropdownMenuItem>Export profiles…</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem>Copy as JSON</DropdownMenuItem>
+        </MenuLink>
+      </div>
+      <MenuLinkStress />
+    </div>
+  );
+}
+
+/** Stress content (guidelines §6): an 80-character label with no spaces in a narrow place, Vietnamese, disabled. */
+export function MenuLinkStress() {
+  return (
+    <div className="flex flex-col items-start gap-stack-sm">
+      <div className="flex w-panel-xs min-w-0">
+        <MenuLink label="orders-eu-west-1-production-replica-reader-pool-primary-connection-actions-menu">
+          <DropdownMenuItem>Open</DropdownMenuItem>
+        </MenuLink>
+      </div>
+      <MenuLink label="Nhập hoặc xuất hồ sơ kết nối">
+        <DropdownMenuItem>Nhập hồ sơ…</DropdownMenuItem>
+        <DropdownMenuItem>Xuất hồ sơ…</DropdownMenuItem>
+      </MenuLink>
+      <MenuLink label="Import or export" disabled>
+        <DropdownMenuItem>Import profiles…</DropdownMenuItem>
+      </MenuLink>
+    </div>
+  );
+}
+```
+
 ### Menubar
 
 [menubar.json](menubar.json): A row of menus, as at the top of a desktop window, on Base UI's Menubar: titles that open DropdownMenu-style menus (shortcuts, danger, checkbox and radio items, groups, separators, submenus), moving between menus with the arrow keys or the pointer once one is open.
@@ -3818,6 +3960,72 @@ export function RadioGroupRealistic() {
 }
 ```
 
+### ReadingFrame
+
+[reading-frame.json](reading-frame.json): A column for reading content that stops at the reading width (size.reading, 1000 px) and spaces its blocks apart.
+
+Usage: Use ReadingFrame around the content of a settings page, a form page, a detail page or an empty state (docs/design/guidelines.md §2.4): it is as wide as the page up to 1000 px, and a wider window leaves space on the right. Its children (a title, SettingsGroups, sections) are space.stack.xl apart. Tables, logs, editors, maps and diagrams take the full width: do not put them in it. The page's own gutter (space.inset.lg) stays the page's.
+
+- Wraps: @base-ui/react/use-render
+- Props: children (ReactNode); render (ReactElement | ((props, state) => ReactElement)); className (string); ref (Ref<HTMLDivElement>)
+- States: 
+- Tokens: size.reading, space.stack.xl
+- Accessibility: A plain container with no role; render a <main> or a <section> through render when the page needs a landmark. Capping the line length at 1000 px keeps labels and their controls close enough to read as one row on wide windows.
+
+Examples (ReadingFrameMinimal, ReadingFrameRealistic):
+
+```tsx
+import { EmptyState, EmptyStateDescription, EmptyStateTitle } from "@/components/ui/empty-state";
+import { ReadingFrame } from "@/components/ui/reading-frame";
+import { SettingsCard } from "@/components/ui/settings-card";
+import { SettingsGroup } from "@/components/ui/settings-group";
+import { Switch } from "@/components/ui/switch";
+import { ArrowClockwise, Globe, Server } from "@/lib/icons";
+
+/** The smallest useful ReadingFrame: a paragraph that stops at the reading width. */
+export function ReadingFrameMinimal() {
+  return (
+    <ReadingFrame>
+      <p className="text-body-1 text-fg">Profiles shared with the workspace are kept on the server.</p>
+    </ReadingFrame>
+  );
+}
+
+/** A settings section: its title and two groups, then the stress content. */
+export function ReadingFrameRealistic() {
+  return (
+    <div className="flex flex-col gap-stack-xl">
+      <ReadingFrame>
+        <h1 className="text-title-3 text-fg">Network</h1>
+        <SettingsGroup label="Connections">
+          <SettingsCard icon={Server} label="Keep connections open" control={<Switch defaultChecked />} />
+          <SettingsCard icon={Globe} label="Use the system proxy" control={<Switch />} />
+        </SettingsGroup>
+        <SettingsGroup label="Updates">
+          <SettingsCard icon={ArrowClockwise} label="Check for updates" control={<Switch defaultChecked />} />
+        </SettingsGroup>
+      </ReadingFrame>
+      <ReadingFrameStress />
+    </div>
+  );
+}
+
+/** Stress content (guidelines §6): empty, an 80-character value with no spaces, Vietnamese. */
+export function ReadingFrameStress() {
+  return (
+    <ReadingFrame>
+      <EmptyState>
+        <EmptyStateTitle>No NATS connections added</EmptyStateTitle>
+      </EmptyState>
+      <p className="text-body-1 text-fg wrap-break-word">orders-eu-west-1-production-replica-reader-pool-primary-connection-string-value-long</p>
+      <SettingsGroup label="Kết nối">
+        <SettingsCard label="Giữ kết nối mở khi chuyển sang thẻ khác" description="Áp dụng cho mọi kết nối mới" control={<Switch />} />
+      </SettingsGroup>
+    </ReadingFrame>
+  );
+}
+```
+
 ### RelativeTime
 
 [relative-time.json](relative-time.json): A time relative to now ("in 14 min", "2 s ago") in a <time datetime>, kept current, with the absolute time in a Tooltip and as hidden text.
@@ -4191,6 +4399,232 @@ export function SeparatorRealistic() {
       <Separator variant="muted" />
       <p className="text-caption text-fg-muted">Strong, between panes</p>
       <Separator variant="strong" />
+    </div>
+  );
+}
+```
+
+### SettingsCard
+
+[settings-card.json](settings-card.json): One setting on a settings page: an icon, the name, at most one caption line and the control at the card's end.
+
+Usage: Use SettingsCard for a choice applied at once on a settings page (docs/design/guidelines.md §4.1): one card per setting, holding no button other than its control. Stack cards in a SettingsGroup; a setting whose control does not fit on the right (a list, several fields) is a SettingsExpander. Give one group's controls one width (w-field or w-panel-xs). A disabled setting says why in disabledReason and disables its control too. For a form with Save, use Field in a Sheet instead.
+
+- Wraps: @base-ui/react/use-render
+- Props: label (ReactNode); description (ReactNode); icon (IconDefinition); control (ReactNode); disabled (boolean, default false); disabledReason (ReactNode); render (ReactElement | ((props, state) => ReactElement)); className (string); ref (Ref<HTMLDivElement>)
+- States: disabled (in-data-disabled)
+- Tokens: color.bg.layer, color.border.subtle, color.fg.default, color.fg.disabled, color.fg.muted, font.sans, radius.md, size.control.md, space.inline.md, space.inset.md, space.inset.sm, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, text.caption-1.leading, text.caption-1.size, text.caption-1.tracking, text.caption-1.weight
+- Accessibility: The card is a plain container; the control inside is the only thing reached by Tab, and it keeps its own keyboard behaviour. The control is named by the card's name (aria-labelledby) and described by its caption line or disabled reason (aria-describedby), so a screen reader hears the setting with the control. The icon is decorative (aria-hidden). A disabled setting keeps its reason in text at color.fg.muted, readable at 4.5:1; only the name takes the disabled colour.
+
+Examples (SettingsCardMinimal, SettingsCardRealistic):
+
+```tsx
+import { SettingsCard } from "@/components/ui/settings-card";
+import { Select, SelectItem } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { ArrowClockwise, Globe, LockClosed, Server } from "@/lib/icons";
+
+/** The smallest useful SettingsCard: a name and a switch. */
+export function SettingsCardMinimal() {
+  return <SettingsCard label="Open links in a new tab" control={<Switch defaultChecked />} />;
+}
+
+const languages = [
+  { value: "en", label: "English" },
+  { value: "vi", label: "Tiếng Việt" },
+];
+
+/** Cards of a settings page as they stack in a group, then the stress cases of the guidelines (§6). */
+export function SettingsCardRealistic() {
+  return (
+    <div className="flex w-full max-w-reading flex-col gap-stack-xl">
+      <div className="flex flex-col gap-stack-xs">
+        <SettingsCard
+          icon={Globe}
+          label="Language"
+          control={
+            <Select aria-label="Language" items={languages} defaultValue="en" className="w-panel-xs">
+              {languages.map((language) => (
+                <SelectItem key={language.value} value={language.value}>
+                  {language.label}
+                </SelectItem>
+              ))}
+            </Select>
+          }
+        />
+        <SettingsCard icon={ArrowClockwise} label="Check for updates" description="Once a day, from the update server of this installation" control={<Switch defaultChecked />} />
+        <SettingsCard icon={Server} label="Keep connections open" control={<Switch />} />
+      </div>
+      <SettingsCardStress />
+    </div>
+  );
+}
+
+/** Stress content (guidelines §6): an 80-character name with no spaces, Vietnamese, a disabled setting with its reason, no caption and no control. */
+export function SettingsCardStress() {
+  return (
+    <div className="flex flex-col gap-stack-xs">
+      <SettingsCard icon={Server} label="orders-eu-west-1-production-replica-reader-pool-primary-connection-limit-override" description="orders-eu-west-1-production-replica-reader-pool-primary-connection-limit-override-value" control={<Switch />} />
+      <SettingsCard icon={Globe} label="Mở liên kết trong thẻ mới thay vì thay thế trang hiện tại" description="Áp dụng cho mọi liên kết trong bảng điều khiển" control={<Switch defaultChecked />} />
+      <SettingsCard icon={LockClosed} label="Sign in with a single sign-on provider" disabled description="Uses the provider set for this workspace" disabledReason="Managed by your administrator" control={<Switch disabled defaultChecked />} />
+      <SettingsCard label="Workspace" description="Personal" />
+    </div>
+  );
+}
+```
+
+### SettingsExpander
+
+[settings-expander.json](settings-expander.json): A settings card whose header shows the name and the current value and opens to the setting's fields inside the card.
+
+Usage: Use SettingsExpander for a setting whose control does not fit on the right of a SettingsCard: a list, a text area, several fields (docs/design/guidelines.md §4.1). The header shows the current value ("3 hosts", "None"); open, the fields sit inside the card, indented under the name. Start it open (defaultOpen) when it holds a non-default value. Put it in a SettingsGroup with the cards. For a thing with its own facts and actions, open a detail page or a sheet instead; for optional detail outside a settings page, use Collapsible.
+
+- Wraps: @base-ui/react/collapsible
+- Props: label (ReactNode); description (ReactNode); value (ReactNode); icon (IconDefinition); open (boolean); defaultOpen (boolean, default false); onOpenChange ((open: boolean, details) => void); disabled (boolean, default false); disabledReason (ReactNode); children (ReactNode); className (string); ref (Ref<HTMLDivElement>)
+- States: open (data-panel-open), hover (hover), focus-visible (focus-visible), disabled (data-disabled), entering (data-starting-style), leaving (data-ending-style)
+- Tokens: color.bg.layer, color.border.subtle, color.fg.default, color.fg.disabled, color.fg.muted, color.interactive.hover, color.ring, color.ring-inner, font.sans, motion.duration.normal, motion.easing.decelerate-mid, motion.easing.easy-ease, radius.md, ring.inner-width, ring.width, size.control.md, size.icon.md, space.inline.md, space.inset.md, space.inset.sm, space.stack.md, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, text.caption-1.leading, text.caption-1.size, text.caption-1.tracking, text.caption-1.weight
+- Accessibility: The header is a <button> with aria-expanded and aria-controls naming the panel, as Collapsible; Enter and Space open and close it. Its name is the setting's name, caption and value. Open, the fields are a role="group" named by the setting, so a screen reader hears which setting a field belongs to. The panel is removed from the DOM while closed, so its fields are not reached by Tab. The icon, the indent and the chevron are aria-hidden; only opacity changes while opening, and the chevron's turn stops under prefers-reduced-motion.
+
+Examples (SettingsExpanderMinimal, SettingsExpanderRealistic):
+
+```tsx
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { SettingsExpander } from "@/components/ui/settings-expander";
+import { Textarea } from "@/components/ui/textarea";
+import { Globe, LockClosed, Server } from "@/lib/icons";
+
+/** The smallest useful SettingsExpander: a name, its value, and one field inside. */
+export function SettingsExpanderMinimal() {
+  return (
+    <SettingsExpander label="Proxy" value="None">
+      <Field>
+        <FieldLabel>Proxy URL</FieldLabel>
+        <Input placeholder="None" />
+      </Field>
+    </SettingsExpander>
+  );
+}
+
+/** A proxy setting open on its fields, beside a closed one, then the stress content. */
+export function SettingsExpanderRealistic() {
+  return (
+    <div className="flex w-full max-w-reading flex-col gap-stack-xl">
+      <div className="flex flex-col gap-stack-xs">
+        <SettingsExpander icon={Globe} label="Proxy" description="For connections that leave this network" value="proxy.internal:3128" defaultOpen>
+          <Field>
+            <FieldLabel>Proxy URL</FieldLabel>
+            <Input defaultValue="http://proxy.internal:3128" className="w-panel-sm" />
+          </Field>
+          <Field>
+            <FieldLabel>Hosts reached directly</FieldLabel>
+            <Textarea rows={3} defaultValue={"localhost\n*.internal"} />
+            <FieldDescription>One per line</FieldDescription>
+          </Field>
+        </SettingsExpander>
+        <SettingsExpander icon={Server} label="Trusted hosts" value="3 hosts">
+          <Field>
+            <FieldLabel>Hosts</FieldLabel>
+            <Textarea rows={3} defaultValue={"db-1.internal\ndb-2.internal\nnats.internal"} />
+          </Field>
+        </SettingsExpander>
+      </div>
+      <SettingsExpanderStress />
+    </div>
+  );
+}
+
+/** Stress content (guidelines §6): nothing set, an 80-character value with no spaces, Vietnamese, a disabled setting with its reason. */
+export function SettingsExpanderStress() {
+  return (
+    <div className="flex flex-col gap-stack-xs">
+      <SettingsExpander icon={Server} label="Trusted hosts" value="None">
+        <Field>
+          <FieldLabel>Hosts</FieldLabel>
+          <Textarea rows={3} />
+        </Field>
+      </SettingsExpander>
+      <SettingsExpander icon={Globe} label="orders-eu-west-1-production-replica-reader-pool-primary-connection-proxy-setting" value="orders-eu-west-1-production-replica-reader-pool-primary-connection-proxy-host-name">
+        <Field>
+          <FieldLabel>Proxy URL</FieldLabel>
+          <Input defaultValue="orders-eu-west-1-production-replica-reader-pool-primary-connection-proxy-host-name" />
+        </Field>
+      </SettingsExpander>
+      <SettingsExpander icon={Globe} label="Máy chủ trung gian cho các kết nối ra ngoài" value="Không có">
+        <Field>
+          <FieldLabel>Địa chỉ máy chủ trung gian</FieldLabel>
+          <Input />
+        </Field>
+      </SettingsExpander>
+      <SettingsExpander icon={LockClosed} label="Certificate authorities" description="Used to check every TLS connection" value="2 certificates" disabled disabledReason="Managed by your administrator">
+        <Field>
+          <FieldLabel>Certificates</FieldLabel>
+          <Textarea rows={3} />
+        </Field>
+      </SettingsExpander>
+    </div>
+  );
+}
+```
+
+### SettingsGroup
+
+[settings-group.json](settings-group.json): A small header in text.body-1-strong above settings cards that almost touch.
+
+Usage: Use SettingsGroup to stack the SettingsCards and SettingsExpanders of one subject on a settings page (docs/design/guidelines.md §2.2, §4.1). The cards almost touch (space.stack.xs); groups are spaced apart by space.stack.xl, which a ReadingFrame gives its children. Never put a group inside a card. For unrelated content, use separate Cards instead.
+
+- Wraps: @base-ui/react/use-render
+- Props: label (ReactNode); children (ReactNode); render (ReactElement | ((props, state) => ReactElement)); className (string); ref (Ref<HTMLElement>)
+- States: 
+- Tokens: font.sans, space.stack.sm, space.stack.xs
+- Accessibility: The group is a <section> named by its header (aria-labelledby), so it is a region a screen reader can list and jump to. The header is an <h2>; render another heading level through a parent's structure when the page needs it. Nothing in the group itself takes focus; Tab moves through the controls of its cards.
+
+Examples (SettingsGroupMinimal, SettingsGroupRealistic):
+
+```tsx
+import { SettingsCard } from "@/components/ui/settings-card";
+import { SettingsGroup } from "@/components/ui/settings-group";
+import { Switch } from "@/components/ui/switch";
+import { ArrowClockwise, Globe, LockClosed, Server } from "@/lib/icons";
+
+/** The smallest useful SettingsGroup: a header over two cards. */
+export function SettingsGroupMinimal() {
+  return (
+    <SettingsGroup label="Updates">
+      <SettingsCard label="Check for updates" control={<Switch defaultChecked />} />
+      <SettingsCard label="Include pre-releases" control={<Switch />} />
+    </SettingsGroup>
+  );
+}
+
+/** Two groups of a settings page, spaced apart as a ReadingFrame spaces them, then the stress content. */
+export function SettingsGroupRealistic() {
+  return (
+    <div className="flex w-full max-w-reading flex-col gap-stack-xl">
+      <SettingsGroup label="Network">
+        <SettingsCard icon={Server} label="Keep connections open" control={<Switch defaultChecked />} />
+        <SettingsCard icon={Globe} label="Use the system proxy" description="Applies to every new connection" control={<Switch />} />
+      </SettingsGroup>
+      <SettingsGroup label="Updates">
+        <SettingsCard icon={ArrowClockwise} label="Check for updates" control={<Switch defaultChecked />} />
+      </SettingsGroup>
+      <SettingsGroupStress />
+    </div>
+  );
+}
+
+/** Stress content (guidelines §6): a group with no cards, an 80-character header with no spaces, Vietnamese, a disabled setting with its reason. */
+export function SettingsGroupStress() {
+  return (
+    <div className="flex flex-col gap-stack-xl">
+      <SettingsGroup label="Extensions" />
+      <SettingsGroup label="orders-eu-west-1-production-replica-reader-pool-primary-connection-settings-group">
+        <SettingsCard label="Keep connections open" control={<Switch />} />
+      </SettingsGroup>
+      <SettingsGroup label="Bảo mật và đăng nhập">
+        <SettingsCard icon={LockClosed} label="Đăng nhập một lần" disabled disabledReason="Do quản trị viên quản lý" control={<Switch disabled />} />
+        <SettingsCard icon={Globe} label="Ghi nhớ thiết bị này trong 30 ngày" control={<Switch defaultChecked />} />
+      </SettingsGroup>
     </div>
   );
 }

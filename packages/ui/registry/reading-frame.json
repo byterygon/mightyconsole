@@ -1,0 +1,81 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "reading-frame",
+  "type": "registry:ui",
+  "title": "ReadingFrame",
+  "description": "A column for reading content that stops at the reading width (size.reading, 1000 px) and spaces its blocks apart.",
+  "dependencies": [
+    "@base-ui/react"
+  ],
+  "registryDependencies": [
+    "@byterygon/cn"
+  ],
+  "files": [
+    {
+      "path": "ui/reading-frame.tsx",
+      "type": "registry:ui",
+      "content": "import { useRender } from \"@base-ui/react/use-render\";\nimport { cn } from \"@/lib/cn\";\n\n// The frame of reading content (docs/design/guidelines.md §2.4): settings, forms, detail pages and\n// empty states stop at size.reading (1000 px, max-w-reading). A wider window leaves the space on the\n// right, so the frame starts at the page's start edge and is never centred. Its children are blocks\n// spaced by space.stack.xl, the space between settings groups. Tables, logs, editors, maps and\n// diagrams use the full width: do not put them in a ReadingFrame. On Base UI's useRender.\n\n/** Classes per variant prop. The manifest's `variants` lists the same keys; a test compares them. */\nexport const readingFrameVariants = {} as const;\n\nconst base = \"flex w-full max-w-reading min-w-0 flex-col gap-stack-xl\";\n\nexport interface ReadingFrameProps extends Omit<useRender.ComponentProps<\"div\">, \"className\"> {\n  /** Extra classes, merged after the component's own so they win. */\n  className?: string;\n}\n\n/** A column that stops at the reading width. `render` swaps the element (a `<main>`, a `<form>`), the ref reaches it. */\nexport function ReadingFrame({ className, render, ...props }: ReadingFrameProps) {\n  return useRender({ defaultTagName: \"div\", render, props: { \"data-slot\": \"reading-frame\", ...props, className: cn(base, className) } });\n}\n"
+    }
+  ],
+  "meta": {
+    "manifest": {
+      "schemaVersion": 1,
+      "name": "reading-frame",
+      "title": "ReadingFrame",
+      "description": "A column for reading content that stops at the reading width (size.reading, 1000 px) and spaces its blocks apart.",
+      "usage": "Use ReadingFrame around the content of a settings page, a form page, a detail page or an empty state (docs/design/guidelines.md §2.4): it is as wide as the page up to 1000 px, and a wider window leaves space on the right. Its children (a title, SettingsGroups, sections) are space.stack.xl apart. Tables, logs, editors, maps and diagrams take the full width: do not put them in it. The page's own gutter (space.inset.lg) stays the page's.",
+      "status": "experimental",
+      "base": "@base-ui/react/use-render",
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "props": [
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "description": "The blocks of the page: a title, groups, sections."
+        },
+        {
+          "name": "render",
+          "type": "ReactElement | ((props, state) => ReactElement)",
+          "description": "Base UI render prop: render a <main>, a <form> or a <section> with the frame's props."
+        },
+        {
+          "name": "className",
+          "type": "string",
+          "description": "Extra classes, merged after the component's own."
+        },
+        {
+          "name": "ref",
+          "type": "Ref<HTMLDivElement>",
+          "description": "Reaches the rendered element."
+        }
+      ],
+      "variants": {},
+      "slots": [
+        {
+          "name": "root",
+          "element": "div",
+          "description": "The frame; data-slot=\"reading-frame\"."
+        }
+      ],
+      "states": [],
+      "tokens": [
+        "size.reading",
+        "space.stack.xl"
+      ],
+      "examples": {
+        "minimal": "ReadingFrameMinimal",
+        "realistic": "ReadingFrameRealistic"
+      },
+      "accessibility": [
+        "A plain container with no role; render a <main> or a <section> through render when the page needs a landmark.",
+        "Capping the line length at 1000 px keeps labels and their controls close enough to read as one row on wide windows."
+      ]
+    },
+    "example": "import { EmptyState, EmptyStateDescription, EmptyStateTitle } from \"@/components/empty-state/empty-state\";\nimport { ReadingFrame } from \"@/components/reading-frame/reading-frame\";\nimport { SettingsCard } from \"@/components/settings-card/settings-card\";\nimport { SettingsGroup } from \"@/components/settings-group/settings-group\";\nimport { Switch } from \"@/components/switch/switch\";\nimport { ArrowClockwise, Globe, Server } from \"@/lib/icons\";\n\n/** The smallest useful ReadingFrame: a paragraph that stops at the reading width. */\nexport function ReadingFrameMinimal() {\n  return (\n    <ReadingFrame>\n      <p className=\"text-body-1 text-fg\">Profiles shared with the workspace are kept on the server.</p>\n    </ReadingFrame>\n  );\n}\n\n/** A settings section: its title and two groups, then the stress content. */\nexport function ReadingFrameRealistic() {\n  return (\n    <div className=\"flex flex-col gap-stack-xl\">\n      <ReadingFrame>\n        <h1 className=\"text-title-3 text-fg\">Network</h1>\n        <SettingsGroup label=\"Connections\">\n          <SettingsCard icon={Server} label=\"Keep connections open\" control={<Switch defaultChecked />} />\n          <SettingsCard icon={Globe} label=\"Use the system proxy\" control={<Switch />} />\n        </SettingsGroup>\n        <SettingsGroup label=\"Updates\">\n          <SettingsCard icon={ArrowClockwise} label=\"Check for updates\" control={<Switch defaultChecked />} />\n        </SettingsGroup>\n      </ReadingFrame>\n      <ReadingFrameStress />\n    </div>\n  );\n}\n\n/** Stress content (guidelines §6): empty, an 80-character value with no spaces, Vietnamese. */\nexport function ReadingFrameStress() {\n  return (\n    <ReadingFrame>\n      <EmptyState>\n        <EmptyStateTitle>No NATS connections added</EmptyStateTitle>\n      </EmptyState>\n      <p className=\"text-body-1 text-fg wrap-break-word\">orders-eu-west-1-production-replica-reader-pool-primary-connection-string-value-long</p>\n      <SettingsGroup label=\"Kết nối\">\n        <SettingsCard label=\"Giữ kết nối mở khi chuyển sang thẻ khác\" description=\"Áp dụng cho mọi kết nối mới\" control={<Switch />} />\n      </SettingsGroup>\n    </ReadingFrame>\n  );\n}\n",
+    "dependencyVersions": {
+      "@base-ui/react": "1.9.0"
+    }
+  }
+}

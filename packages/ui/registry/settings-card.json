@@ -1,0 +1,153 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "settings-card",
+  "type": "registry:ui",
+  "title": "SettingsCard",
+  "description": "One setting on a settings page: an icon, the name, at most one caption line and the control at the card's end.",
+  "dependencies": [
+    "@base-ui/react"
+  ],
+  "registryDependencies": [
+    "@byterygon/cn",
+    "@byterygon/icon",
+    "@byterygon/icons"
+  ],
+  "files": [
+    {
+      "path": "ui/settings-card.tsx",
+      "type": "registry:ui",
+      "content": "import { useRender } from \"@base-ui/react/use-render\";\nimport { cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from \"react\";\nimport { Icon } from \"@/components/ui/icon\";\nimport { cn } from \"@/lib/cn\";\nimport type { IconDefinition } from \"@/lib/icons\";\n\n// One setting on a settings page (docs/design/guidelines.md §4.1): an icon on the left in\n// color.fg.muted, the name, at most one caption line, and the control at the card's end. The icon,\n// the name's first line and the control share one row of size.control.md, so a name that wraps\n// grows the card downwards while the control stays level with its first line. On Base UI's useRender\n// (no Base UI part exists). SettingsGroup stacks cards; SettingsExpander is the card that opens.\n\n/** Classes per variant prop. The manifest's `variants` lists the same keys; a test compares them. */\nexport const settingsCardVariants = {} as const;\n\n/** The classes SettingsCard shares with SettingsExpander. */\nexport const settingsCardClasses = {\n  surface: \"flex min-w-0 flex-col rounded-md border border-border-subtle bg-layer font-sans text-body-1 text-fg\",\n  row: \"flex min-w-0 items-start gap-inline-md px-inset-md py-inset-sm\",\n  icon: \"flex h-control-md shrink-0 items-center text-fg-muted\",\n  text: \"flex min-h-control-md min-w-0 flex-1 flex-col justify-center\",\n  name: \"text-body-1 wrap-break-word in-data-disabled:text-fg-disabled\",\n  caption: \"text-caption-1 text-fg-muted wrap-break-word\",\n  control: \"ms-auto flex min-h-control-md shrink-0 items-center\",\n} as const;\n\nexport interface SettingsCardProps extends Omit<useRender.ComponentProps<\"div\">, \"className\" | \"children\"> {\n  /** The setting's name, in text.body-1. A long one wraps; the control stays on its first line. */\n  label: ReactNode;\n  /** One short line under the name, only when the name is not enough. */\n  description?: ReactNode | undefined;\n  /** A 20 px icon on the left, in color.fg.muted. */\n  icon?: IconDefinition | undefined;\n  /**\n   * The control at the end: a Switch, a Select, a NumberInput. It is named by the card: unless it\n   * has its own, it gets `aria-labelledby` (the name) and `aria-describedby` (the caption line).\n   */\n  control?: ReactNode | undefined;\n  /** The setting cannot be changed: the name dims and the caption line says why. Disable the control too. */\n  disabled?: boolean | undefined;\n  /** Why it is disabled (\"Managed by your administrator\"); it replaces the description while disabled. */\n  disabledReason?: ReactNode | undefined;\n  /** Extra classes, merged after the component's own so they win. */\n  className?: string | undefined;\n}\n\n/** Gives the control the card's name and caption, unless it brings its own. */\nexport function nameControl(control: ReactNode, labelId: string, descriptionId: string | undefined): ReactNode {\n  if (!isValidElement<Record<string, unknown>>(control)) return control;\n  const props = control.props;\n  return cloneElement(control as ReactElement<Record<string, unknown>>, {\n    \"aria-labelledby\": props[\"aria-labelledby\"] ?? (props[\"aria-label\"] === undefined ? labelId : undefined),\n    \"aria-describedby\": props[\"aria-describedby\"] ?? descriptionId,\n  });\n}\n\n/** One setting: icon, name, caption and control. `render` swaps the element, the ref reaches it. */\nexport function SettingsCard({ label, description, icon, control, disabled = false, disabledReason, className, render, ...props }: SettingsCardProps) {\n  const id = useId();\n  const caption = disabled && disabledReason !== undefined ? disabledReason : description;\n  const captionId = caption === undefined || caption === null ? undefined : `${id}-caption`;\n  return useRender({\n    defaultTagName: \"div\",\n    render,\n    props: {\n      \"data-slot\": \"settings-card\",\n      \"data-disabled\": disabled ? \"\" : undefined,\n      ...props,\n      className: cn(settingsCardClasses.surface, className),\n      children: (\n        <div className={settingsCardClasses.row}>\n          {icon ? (\n            <span className={settingsCardClasses.icon}>\n              <Icon icon={icon} size=\"lg\" />\n            </span>\n          ) : null}\n          <div className={settingsCardClasses.text}>\n            <span id={`${id}-label`} data-slot=\"settings-card-label\" className={settingsCardClasses.name}>\n              {label}\n            </span>\n            {captionId ? (\n              <span id={captionId} data-slot=\"settings-card-description\" className={settingsCardClasses.caption}>\n                {caption}\n              </span>\n            ) : null}\n          </div>\n          {control === undefined ? null : (\n            <div data-slot=\"settings-card-control\" className={settingsCardClasses.control}>\n              {nameControl(control, `${id}-label`, captionId)}\n            </div>\n          )}\n        </div>\n      ),\n    },\n  });\n}\n"
+    }
+  ],
+  "meta": {
+    "manifest": {
+      "schemaVersion": 1,
+      "name": "settings-card",
+      "title": "SettingsCard",
+      "description": "One setting on a settings page: an icon, the name, at most one caption line and the control at the card's end.",
+      "usage": "Use SettingsCard for a choice applied at once on a settings page (docs/design/guidelines.md §4.1): one card per setting, holding no button other than its control. Stack cards in a SettingsGroup; a setting whose control does not fit on the right (a list, several fields) is a SettingsExpander. Give one group's controls one width (w-field or w-panel-xs). A disabled setting says why in disabledReason and disables its control too. For a form with Save, use Field in a Sheet instead.",
+      "status": "experimental",
+      "base": "@base-ui/react/use-render",
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "props": [
+        {
+          "name": "label",
+          "type": "ReactNode",
+          "description": "The setting's name, in text.body-1. A long one wraps; the control stays level with its first line."
+        },
+        {
+          "name": "description",
+          "type": "ReactNode",
+          "description": "One short caption line under the name, in text.caption-1 and color.fg.muted, only when the name is not enough."
+        },
+        {
+          "name": "icon",
+          "type": "IconDefinition",
+          "description": "A 20 px icon from @/lib/icons on the left, in color.fg.muted."
+        },
+        {
+          "name": "control",
+          "type": "ReactNode",
+          "description": "The control at the card's end (Switch, Select, NumberInput). Unless it has its own aria-label or aria-labelledby, it gets aria-labelledby (the name) and aria-describedby (the caption). A Select names its trigger with its own aria-label."
+        },
+        {
+          "name": "disabled",
+          "type": "boolean",
+          "default": false,
+          "description": "The setting cannot be changed: the name dims (data-disabled). Disable the control too."
+        },
+        {
+          "name": "disabledReason",
+          "type": "ReactNode",
+          "description": "Why it is disabled (\"Managed by your administrator\"); shown in the caption line in place of the description while disabled."
+        },
+        {
+          "name": "render",
+          "type": "ReactElement | ((props, state) => ReactElement)",
+          "description": "Base UI render prop: render another element (a <section>) with the card's props."
+        },
+        {
+          "name": "className",
+          "type": "string",
+          "description": "Extra classes on the root, merged after the component's own."
+        },
+        {
+          "name": "ref",
+          "type": "Ref<HTMLDivElement>",
+          "description": "Reaches the root element."
+        }
+      ],
+      "variants": {},
+      "slots": [
+        {
+          "name": "root",
+          "element": "div",
+          "description": "The card; data-slot=\"settings-card\", data-disabled when disabled."
+        },
+        {
+          "name": "label",
+          "element": "span",
+          "description": "The name; data-slot=\"settings-card-label\"."
+        },
+        {
+          "name": "description",
+          "element": "span",
+          "description": "The caption line (or the disabled reason); data-slot=\"settings-card-description\"."
+        },
+        {
+          "name": "control",
+          "element": "div",
+          "description": "Holds the control at the card's end; data-slot=\"settings-card-control\"."
+        }
+      ],
+      "states": [
+        {
+          "name": "disabled",
+          "variant": "in-data-disabled",
+          "props": {
+            "disabled": true,
+            "disabledReason": "Managed by your administrator"
+          },
+          "description": "The name in color.fg.disabled; the caption line says why."
+        }
+      ],
+      "tokens": [
+        "color.bg.layer",
+        "color.border.subtle",
+        "color.fg.default",
+        "color.fg.disabled",
+        "color.fg.muted",
+        "font.sans",
+        "radius.md",
+        "size.control.md",
+        "space.inline.md",
+        "space.inset.md",
+        "space.inset.sm",
+        "text.body-1.leading",
+        "text.body-1.size",
+        "text.body-1.tracking",
+        "text.body-1.weight",
+        "text.caption-1.leading",
+        "text.caption-1.size",
+        "text.caption-1.tracking",
+        "text.caption-1.weight"
+      ],
+      "examples": {
+        "minimal": "SettingsCardMinimal",
+        "realistic": "SettingsCardRealistic"
+      },
+      "accessibility": [
+        "The card is a plain container; the control inside is the only thing reached by Tab, and it keeps its own keyboard behaviour.",
+        "The control is named by the card's name (aria-labelledby) and described by its caption line or disabled reason (aria-describedby), so a screen reader hears the setting with the control.",
+        "The icon is decorative (aria-hidden).",
+        "A disabled setting keeps its reason in text at color.fg.muted, readable at 4.5:1; only the name takes the disabled colour."
+      ]
+    },
+    "example": "import { SettingsCard } from \"@/components/settings-card/settings-card\";\nimport { Select, SelectItem } from \"@/components/select/select\";\nimport { Switch } from \"@/components/switch/switch\";\nimport { ArrowClockwise, Globe, LockClosed, Server } from \"@/lib/icons\";\n\n/** The smallest useful SettingsCard: a name and a switch. */\nexport function SettingsCardMinimal() {\n  return <SettingsCard label=\"Open links in a new tab\" control={<Switch defaultChecked />} />;\n}\n\nconst languages = [\n  { value: \"en\", label: \"English\" },\n  { value: \"vi\", label: \"Tiếng Việt\" },\n];\n\n/** Cards of a settings page as they stack in a group, then the stress cases of the guidelines (§6). */\nexport function SettingsCardRealistic() {\n  return (\n    <div className=\"flex w-full max-w-reading flex-col gap-stack-xl\">\n      <div className=\"flex flex-col gap-stack-xs\">\n        <SettingsCard\n          icon={Globe}\n          label=\"Language\"\n          control={\n            <Select aria-label=\"Language\" items={languages} defaultValue=\"en\" className=\"w-panel-xs\">\n              {languages.map((language) => (\n                <SelectItem key={language.value} value={language.value}>\n                  {language.label}\n                </SelectItem>\n              ))}\n            </Select>\n          }\n        />\n        <SettingsCard icon={ArrowClockwise} label=\"Check for updates\" description=\"Once a day, from the update server of this installation\" control={<Switch defaultChecked />} />\n        <SettingsCard icon={Server} label=\"Keep connections open\" control={<Switch />} />\n      </div>\n      <SettingsCardStress />\n    </div>\n  );\n}\n\n/** Stress content (guidelines §6): an 80-character name with no spaces, Vietnamese, a disabled setting with its reason, no caption and no control. */\nexport function SettingsCardStress() {\n  return (\n    <div className=\"flex flex-col gap-stack-xs\">\n      <SettingsCard icon={Server} label=\"orders-eu-west-1-production-replica-reader-pool-primary-connection-limit-override\" description=\"orders-eu-west-1-production-replica-reader-pool-primary-connection-limit-override-value\" control={<Switch />} />\n      <SettingsCard icon={Globe} label=\"Mở liên kết trong thẻ mới thay vì thay thế trang hiện tại\" description=\"Áp dụng cho mọi liên kết trong bảng điều khiển\" control={<Switch defaultChecked />} />\n      <SettingsCard icon={LockClosed} label=\"Sign in with a single sign-on provider\" disabled description=\"Uses the provider set for this workspace\" disabledReason=\"Managed by your administrator\" control={<Switch disabled defaultChecked />} />\n      <SettingsCard label=\"Workspace\" description=\"Personal\" />\n    </div>\n  );\n}\n",
+    "dependencyVersions": {
+      "@base-ui/react": "1.9.0"
+    }
+  }
+}

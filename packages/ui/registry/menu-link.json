@@ -1,0 +1,177 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "menu-link",
+  "type": "registry:ui",
+  "title": "MenuLink",
+  "description": "A link-styled button that opens a menu of secondary actions in a tight place.",
+  "dependencies": [
+    "@base-ui/react"
+  ],
+  "registryDependencies": [
+    "@byterygon/cn",
+    "@byterygon/control",
+    "@byterygon/dropdown-menu",
+    "@byterygon/icon",
+    "@byterygon/icons"
+  ],
+  "files": [
+    {
+      "path": "ui/menu-link.tsx",
+      "type": "registry:ui",
+      "content": "import type { ReactNode, Ref } from \"react\";\nimport { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, type DropdownMenuProps } from \"@/components/ui/dropdown-menu\";\nimport { Icon } from \"@/components/ui/icon\";\nimport { cn } from \"@/lib/cn\";\nimport { focusRing } from \"@/lib/control\";\nimport { ChevronDown } from \"@/lib/icons\";\n\n// A link that opens a menu of secondary actions in a tight place (docs/design/guidelines.md §4.12):\n// \"Import or export ▾\" under a list, \"More\" in a card's footer. It looks like a link (color.fg.link,\n// underlined on hover) but is a button that opens a DropdownMenu, so it carries aria-haspopup and\n// aria-expanded and the menu's keyboard (Enter, Space or ArrowDown open it, Escape closes it and\n// focus returns). The menu's items are DropdownMenu's own parts.\n\n/** Classes per variant prop. The manifest's `variants` lists the same keys; a test compares them. */\nexport const menuLinkVariants = {} as const;\n\nconst classes = {\n  trigger: [\n    \"inline-flex max-w-full min-w-0 cursor-default items-center gap-inline-xs rounded-sm font-sans text-body-1 text-fg-link underline-offset-4\",\n    \"hover:underline data-popup-open:underline\",\n    focusRing,\n    \"data-disabled:cursor-not-allowed data-disabled:text-fg-disabled data-disabled:no-underline\",\n  ],\n  label: \"min-w-0 truncate\",\n  chevron: \"flex shrink-0\",\n} as const;\n\nexport interface MenuLinkProps extends Omit<DropdownMenuProps, \"children\"> {\n  /** The link's text: what the actions are about (\"Import or export\", \"More actions\"). */\n  label: ReactNode;\n  /** The menu's items: DropdownMenuItem, DropdownMenuSeparator, DropdownMenuGroup. */\n  children?: ReactNode | undefined;\n  /** The side of the link the menu opens on. */\n  side?: \"top\" | \"right\" | \"bottom\" | \"left\" | \"inline-start\" | \"inline-end\" | undefined;\n  /** How the menu lines up with the link. */\n  align?: \"start\" | \"center\" | \"end\" | undefined;\n  /** Extra classes for the link, merged after the component's own so they win. */\n  className?: string | undefined;\n  /** Reaches the link's <button>. */\n  ref?: Ref<HTMLButtonElement> | undefined;\n}\n\n/** A link-styled button that opens a DropdownMenu of secondary actions. */\nexport function MenuLink({ label, children, side = \"bottom\", align = \"start\", className, ref, ...props }: MenuLinkProps) {\n  return (\n    <DropdownMenu {...props}>\n      <DropdownMenuTrigger ref={ref ?? null} data-slot=\"menu-link\" disabled={props.disabled} className={cn(classes.trigger, className)}>\n        <span className={classes.label}>{label}</span>\n        <span className={classes.chevron}>\n          <Icon icon={ChevronDown} size=\"sm\" />\n        </span>\n      </DropdownMenuTrigger>\n      <DropdownMenuContent side={side} align={align}>\n        {children}\n      </DropdownMenuContent>\n    </DropdownMenu>\n  );\n}\n"
+    }
+  ],
+  "meta": {
+    "manifest": {
+      "schemaVersion": 1,
+      "name": "menu-link",
+      "title": "MenuLink",
+      "description": "A link-styled button that opens a menu of secondary actions in a tight place.",
+      "usage": "Use MenuLink for a few rare, related actions where a button would be too loud: \"Import or export\" beside a list's count, \"More\" in a card's footer (docs/design/guidelines.md §4.12). Its children are DropdownMenu items. For the actions of one thing use DropdownMenu behind an IconButton (the ⋯ menu); for a main action with a rare second one use SplitButton; to go somewhere use a plain link.",
+      "status": "experimental",
+      "base": null,
+      "dependencies": [
+        "@base-ui/react"
+      ],
+      "props": [
+        {
+          "name": "label",
+          "type": "ReactNode",
+          "description": "The link's text: what the actions are about. A long one truncates."
+        },
+        {
+          "name": "children",
+          "type": "ReactNode",
+          "description": "The menu's items: DropdownMenuItem, DropdownMenuSeparator, DropdownMenuGroup."
+        },
+        {
+          "name": "side",
+          "type": "\"top\" | \"right\" | \"bottom\" | \"left\" | \"inline-start\" | \"inline-end\"",
+          "default": "bottom",
+          "description": "The side of the link the menu opens on."
+        },
+        {
+          "name": "align",
+          "type": "\"start\" | \"center\" | \"end\"",
+          "default": "start",
+          "description": "How the menu lines up with the link."
+        },
+        {
+          "name": "open",
+          "type": "boolean",
+          "description": "Open state (controlled)."
+        },
+        {
+          "name": "defaultOpen",
+          "type": "boolean",
+          "default": false,
+          "description": "Initial open state (uncontrolled)."
+        },
+        {
+          "name": "onOpenChange",
+          "type": "(open: boolean, details) => void",
+          "description": "Called when the menu opens or closes."
+        },
+        {
+          "name": "disabled",
+          "type": "boolean",
+          "default": false,
+          "description": "The link does not open, in color.fg.disabled."
+        },
+        {
+          "name": "className",
+          "type": "string",
+          "description": "Extra classes on the link, merged after the component's own."
+        },
+        {
+          "name": "ref",
+          "type": "Ref<HTMLButtonElement>",
+          "description": "Reaches the link's <button>."
+        }
+      ],
+      "variants": {},
+      "slots": [
+        {
+          "name": "trigger",
+          "element": "button",
+          "description": "The link; data-slot=\"menu-link\", aria-haspopup=\"menu\", aria-expanded, data-popup-open while open."
+        },
+        {
+          "name": "menu",
+          "element": "div",
+          "description": "DropdownMenu's popup (role=\"menu\"); data-slot=\"dropdown-menu-content\"."
+        }
+      ],
+      "states": [
+        {
+          "name": "open",
+          "variant": "data-popup-open",
+          "props": {
+            "defaultOpen": true
+          },
+          "description": "The menu is open: the link stays underlined."
+        },
+        {
+          "name": "hover",
+          "variant": "hover",
+          "description": "Pointer over the link: underlined."
+        },
+        {
+          "name": "focus-visible",
+          "variant": "focus-visible",
+          "description": "Keyboard focus: Fluent's double ring (focusRing)."
+        },
+        {
+          "name": "disabled",
+          "variant": "data-disabled",
+          "props": {
+            "disabled": true
+          },
+          "description": "Does not open; color.fg.disabled, no underline."
+        }
+      ],
+      "tokens": [
+        "color.bg.overlay",
+        "color.border.subtle",
+        "color.fg.default",
+        "color.fg.disabled",
+        "color.fg.link",
+        "color.ring",
+        "color.ring-inner",
+        "elevation.flyout.shadow",
+        "font.sans",
+        "motion.duration.fast",
+        "motion.duration.normal",
+        "motion.easing.accelerate-mid",
+        "motion.easing.decelerate-mid",
+        "radius.lg",
+        "radius.sm",
+        "ring.inner-width",
+        "ring.width",
+        "size.icon.sm",
+        "size.panel.xs",
+        "space.inline.sm",
+        "space.inline.xs",
+        "text.body-1.leading",
+        "text.body-1.size",
+        "text.body-1.tracking",
+        "text.body-1.weight",
+        "z.popover"
+      ],
+      "examples": {
+        "minimal": "MenuLinkMinimal",
+        "realistic": "MenuLinkRealistic"
+      },
+      "accessibility": [
+        "The link is a <button> with aria-haspopup=\"menu\" and aria-expanded, so it is announced as a menu button, not a link that navigates.",
+        "Enter, Space or ArrowDown open the menu on its first item; arrow keys move, Enter chooses, Escape or a press outside closes it and focus returns to the link (DropdownMenu, the ARIA menu pattern).",
+        "The chevron is decorative (aria-hidden); the open state is announced through aria-expanded.",
+        "Focus shows the double ring: ring.width in color.ring around ring.inner-width in color.ring-inner."
+      ]
+    },
+    "example": "import { DropdownMenuItem, DropdownMenuSeparator } from \"@/components/dropdown-menu/dropdown-menu\";\nimport { MenuLink } from \"@/components/menu-link/menu-link\";\n\n/** The smallest useful MenuLink: a link that opens two actions. */\nexport function MenuLinkMinimal() {\n  return (\n    <MenuLink label=\"Import or export\">\n      <DropdownMenuItem>Import profiles…</DropdownMenuItem>\n      <DropdownMenuItem>Export profiles…</DropdownMenuItem>\n    </MenuLink>\n  );\n}\n\n/** Under a list of connections, beside the count: the rare actions behind a link, then the stress content. */\nexport function MenuLinkRealistic() {\n  return (\n    <div className=\"flex w-full max-w-reading flex-col gap-stack-lg\">\n      <div className=\"flex items-center justify-between gap-inline-md text-body-1 text-fg-muted\">\n        <span>12 connections</span>\n        <MenuLink label=\"Import or export\" align=\"end\">\n          <DropdownMenuItem>Import profiles…</DropdownMenuItem>\n          <DropdownMenuItem>Export profiles…</DropdownMenuItem>\n          <DropdownMenuSeparator />\n          <DropdownMenuItem>Copy as JSON</DropdownMenuItem>\n        </MenuLink>\n      </div>\n      <MenuLinkStress />\n    </div>\n  );\n}\n\n/** Stress content (guidelines §6): an 80-character label with no spaces in a narrow place, Vietnamese, disabled. */\nexport function MenuLinkStress() {\n  return (\n    <div className=\"flex flex-col items-start gap-stack-sm\">\n      <div className=\"flex w-panel-xs min-w-0\">\n        <MenuLink label=\"orders-eu-west-1-production-replica-reader-pool-primary-connection-actions-menu\">\n          <DropdownMenuItem>Open</DropdownMenuItem>\n        </MenuLink>\n      </div>\n      <MenuLink label=\"Nhập hoặc xuất hồ sơ kết nối\">\n        <DropdownMenuItem>Nhập hồ sơ…</DropdownMenuItem>\n        <DropdownMenuItem>Xuất hồ sơ…</DropdownMenuItem>\n      </MenuLink>\n      <MenuLink label=\"Import or export\" disabled>\n        <DropdownMenuItem>Import profiles…</DropdownMenuItem>\n      </MenuLink>\n    </div>\n  );\n}\n",
+    "dependencyVersions": {
+      "@base-ui/react": "1.9.0"
+    }
+  }
+}

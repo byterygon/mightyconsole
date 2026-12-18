@@ -28,20 +28,20 @@ export interface SettingsCardProps extends Omit<useRender.ComponentProps<"div">,
   /** The setting's name, in text.body-1. A long one wraps; the control stays on its first line. */
   label: ReactNode;
   /** One short line under the name, only when the name is not enough. */
-  description?: ReactNode;
+  description?: ReactNode | undefined;
   /** A 20 px icon on the left, in color.fg.muted. */
-  icon?: IconDefinition;
+  icon?: IconDefinition | undefined;
   /**
    * The control at the end: a Switch, a Select, a NumberInput. It is named by the card: unless it
    * has its own, it gets `aria-labelledby` (the name) and `aria-describedby` (the caption line).
    */
-  control?: ReactNode;
+  control?: ReactNode | undefined;
   /** The setting cannot be changed: the name dims and the caption line says why. Disable the control too. */
-  disabled?: boolean;
+  disabled?: boolean | undefined;
   /** Why it is disabled ("Managed by your administrator"); it replaces the description while disabled. */
-  disabledReason?: ReactNode;
+  disabledReason?: ReactNode | undefined;
   /** Extra classes, merged after the component's own so they win. */
-  className?: string;
+  className?: string | undefined;
 }
 
 /** Gives the control the card's name and caption, unless it brings its own. */

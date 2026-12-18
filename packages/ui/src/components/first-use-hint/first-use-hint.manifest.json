@@ -1,0 +1,158 @@
+{
+  "$schema": "../../../component.manifest.schema.json",
+  "schemaVersion": 1,
+  "name": "first-use-hint",
+  "title": "FirstUseHint",
+  "description": "A one-time popover with an arrow that points at a new or changed behaviour; once closed it never shows again in this browser.",
+  "usage": "Use FirstUseHint to point once at something that is new or works differently (docs/design/guidelines.md §4.12): \"Reset moved here\". At most 5 lines, an optional title, one dismiss button; never for marketing, never for help a screen needs every time (use InfoHint). Pass a stable id per hint and a ref to the target as anchor; render it only while the target is on screen. Show at most one at a time. Closing it in any way (the button, Escape, a press outside) dismisses it for good: the id is kept in localStorage (byterygon.first-use-hint.<id>), or in memory for the page where storage is refused.",
+  "status": "experimental",
+  "base": "@base-ui/react/popover",
+  "dependencies": [
+    "@base-ui/react"
+  ],
+  "props": [
+    {
+      "name": "id",
+      "type": "string",
+      "description": "A stable id for this hint; once closed, a hint with this id never shows again in this browser."
+    },
+    {
+      "name": "anchor",
+      "type": "RefObject<Element | null>",
+      "description": "The element the hint points at. The hint never opens from it (no focus, hover or press opens it): it shows when it renders."
+    },
+    {
+      "name": "title",
+      "type": "ReactNode",
+      "description": "An optional short title, in text.body-1-strong; without one the body names the popup."
+    },
+    {
+      "name": "children",
+      "type": "ReactNode",
+      "description": "What is new or changed, at most 5 lines (cut with an ellipsis beyond)."
+    },
+    {
+      "name": "side",
+      "type": "\"top\" | \"right\" | \"bottom\" | \"left\" | \"inline-start\" | \"inline-end\"",
+      "default": "bottom",
+      "description": "The side of the target the hint opens on; it flips when there is no room."
+    },
+    {
+      "name": "align",
+      "type": "\"start\" | \"center\" | \"end\"",
+      "default": "start",
+      "description": "How the hint lines up with the target along that side."
+    },
+    {
+      "name": "dismissLabel",
+      "type": "string",
+      "description": "The dismiss button's text; UiStrings' dismiss (\"Dismiss\") when left out."
+    },
+    {
+      "name": "onDismiss",
+      "type": "() => void",
+      "description": "Called once when the hint is closed and remembered."
+    },
+    {
+      "name": "className",
+      "type": "string",
+      "description": "Extra classes for the popup, merged after the component's own."
+    }
+  ],
+  "variants": {},
+  "slots": [
+    {
+      "name": "positioner",
+      "element": "div",
+      "description": "Base UI's positioner at z.popover with the target's theme; data-slot=\"first-use-hint-positioner\"."
+    },
+    {
+      "name": "popup",
+      "element": "div",
+      "description": "The hint (role=\"dialog\", not modal); data-slot=\"first-use-hint\", data-side."
+    },
+    {
+      "name": "arrow",
+      "element": "div",
+      "description": "The arrow towards the target, half outside the popup; data-slot=\"first-use-hint-arrow\", data-side."
+    },
+    {
+      "name": "title",
+      "element": "h2",
+      "description": "The optional title; data-slot=\"first-use-hint-title\"."
+    },
+    {
+      "name": "body",
+      "element": "p",
+      "description": "The text, at most 5 lines; data-slot=\"first-use-hint-body\"."
+    },
+    {
+      "name": "dismiss",
+      "element": "button",
+      "description": "The one dismiss button, a small secondary Button; data-slot=\"first-use-hint-dismiss\"."
+    }
+  ],
+  "states": [
+    {
+      "name": "entering",
+      "variant": "data-starting-style",
+      "description": "Fades in and slides by space.inline.sm from the target's side (flyoutMotion)."
+    },
+    {
+      "name": "leaving",
+      "variant": "data-ending-style",
+      "description": "Fades out."
+    }
+  ],
+  "tokens": [
+    "color.bg.disabled",
+    "color.bg.layer-alt",
+    "color.bg.overlay",
+    "color.border.disabled",
+    "color.border.strong",
+    "color.border.subtle",
+    "color.fg.default",
+    "color.fg.disabled",
+    "color.fg.muted",
+    "color.interactive.active",
+    "color.interactive.hover",
+    "color.ring",
+    "color.ring-inner",
+    "elevation.flyout.shadow",
+    "font.sans",
+    "motion.duration.fast",
+    "motion.duration.faster",
+    "motion.duration.normal",
+    "motion.easing.accelerate-mid",
+    "motion.easing.decelerate-mid",
+    "motion.easing.easy-ease",
+    "radius.lg",
+    "radius.md",
+    "ring.inner-width",
+    "ring.width",
+    "size.control.sm",
+    "size.icon.md",
+    "size.panel.sm",
+    "space.inline.sm",
+    "space.inline.xs",
+    "space.inset.md",
+    "space.inset.sm",
+    "space.inset.xs",
+    "space.stack.sm",
+    "text.body-1.leading",
+    "text.body-1.size",
+    "text.body-1.tracking",
+    "text.body-1.weight",
+    "z.popover"
+  ],
+  "examples": {
+    "minimal": "FirstUseHintMinimal",
+    "realistic": "FirstUseHintRealistic"
+  },
+  "accessibility": [
+    "The hint is a non-modal role=\"dialog\" named by its title, or by its body when it has none, and described by its body.",
+    "It does not take focus when it appears and never opens from focus or hover on its target, so it does not interrupt typing or a screen reader's reading.",
+    "Escape closes it wherever focus is; a press outside closes it too. Either counts as dismissing it.",
+    "The arrow is decorative; motion is the flyout's fade and short slide, which stops under prefers-reduced-motion."
+  ]
+}

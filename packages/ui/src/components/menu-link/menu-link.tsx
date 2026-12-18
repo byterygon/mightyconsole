@@ -29,22 +29,22 @@ export interface MenuLinkProps extends Omit<DropdownMenuProps, "children"> {
   /** The link's text: what the actions are about ("Import or export", "More actions"). */
   label: ReactNode;
   /** The menu's items: DropdownMenuItem, DropdownMenuSeparator, DropdownMenuGroup. */
-  children?: ReactNode;
+  children?: ReactNode | undefined;
   /** The side of the link the menu opens on. */
-  side?: "top" | "right" | "bottom" | "left" | "inline-start" | "inline-end";
+  side?: "top" | "right" | "bottom" | "left" | "inline-start" | "inline-end" | undefined;
   /** How the menu lines up with the link. */
-  align?: "start" | "center" | "end";
+  align?: "start" | "center" | "end" | undefined;
   /** Extra classes for the link, merged after the component's own so they win. */
-  className?: string;
+  className?: string | undefined;
   /** Reaches the link's <button>. */
-  ref?: Ref<HTMLButtonElement>;
+  ref?: Ref<HTMLButtonElement> | undefined;
 }
 
 /** A link-styled button that opens a DropdownMenu of secondary actions. */
 export function MenuLink({ label, children, side = "bottom", align = "start", className, ref, ...props }: MenuLinkProps) {
   return (
     <DropdownMenu {...props}>
-      <DropdownMenuTrigger ref={ref} data-slot="menu-link" disabled={props.disabled} className={cn(classes.trigger, className)}>
+      <DropdownMenuTrigger ref={ref ?? null} data-slot="menu-link" disabled={props.disabled} className={cn(classes.trigger, className)}>
         <span className={classes.label}>{label}</span>
         <span className={classes.chevron}>
           <Icon icon={ChevronDown} size="sm" />

@@ -18,11 +18,11 @@ const classes = {
 
 export interface SettingsGroupProps extends Omit<useRender.ComponentProps<"section">, "className"> {
   /** The group's header ("Network", "Appearance"), in text.body-1-strong. It names the section. */
-  label?: ReactNode;
+  label?: ReactNode | undefined;
   /** The cards: SettingsCard and SettingsExpander. */
-  children?: ReactNode;
+  children?: ReactNode | undefined;
   /** Extra classes, merged after the component's own so they win. */
-  className?: string;
+  className?: string | undefined;
 }
 
 /** A header over cards that almost touch. `render` swaps the `<section>`, the ref reaches it. */
