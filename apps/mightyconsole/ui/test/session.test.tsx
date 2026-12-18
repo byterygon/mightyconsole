@@ -278,7 +278,7 @@ describe("a session that ends while the app is open", () => {
     expect(dialog.getAttribute("role")).toBe("alertdialog");
     expect(dialog.textContent).toContain("Your session was ended on the server");
     expect(dialog.textContent).toContain("administrator ended it");
-    expect(dialog.textContent).toContain("stays as it is");
+    expect(dialog.textContent).toContain("drafts and unsent text stay");
     // The same input, in the same page, with its text.
     expect(document.body.contains(field)).toBe(true);
     expect(field.value).toBe("orders-draft");

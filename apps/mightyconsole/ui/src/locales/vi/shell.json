@@ -324,7 +324,7 @@
     "ended": {
       "absolute": "Phiên của bạn đã hết thời gian cho phép",
       "absoluteDetail": "Mỗi phiên kéo dài tối đa một số giờ nhất định sau khi đăng nhập, kể cả khi đang dùng.",
-      "detail": "Mọi thứ trên trang này vẫn giữ nguyên. Đăng nhập lại để tiếp tục.",
+      "detail": "Tab, bản nháp và văn bản chưa gửi vẫn giữ nguyên. Đăng nhập lại để tiếp tục.",
       "goOn": "{{text}} Hãy đăng nhập lại để tiếp tục với quyền bạn đang có.",
       "idle": "Đã đăng xuất sau một lúc không có hoạt động",
       "idleDetail": "Một phiên kết thúc sau thời gian chờ mà máy chủ đặt.",

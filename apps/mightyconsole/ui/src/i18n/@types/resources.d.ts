@@ -6520,7 +6520,7 @@ export default interface Resources {
       "ended": {
         "absolute": "Your session reached its time limit",
         "absoluteDetail": "A session lasts at most a set number of hours after sign-in, even while in use.",
-        "detail": "Everything on this page stays as it is. Sign in again to go on.",
+        "detail": "Your tabs, drafts and unsent text stay. Sign in again to go on.",
         "goOn": "{{text}} Sign in again to go on with the access you have now.",
         "idle": "Signed out after a while without activity",
         "idleDetail": "A session ends after the idle limit the server sets.",
