@@ -318,7 +318,7 @@ async function main(server: string, evidence: string): Promise<number> {
       await run<boolean>(carol, `Boolean(document.querySelector('[data-pane="tab"] [data-testid="access-page"][data-perm="nats.read"]')) && !__mc.has("Add a connection to NATS") && ${addButtons}.length > 0 && ${addButtons}.every((b) => b.dataset.denied === "nats.read")`),
       "the locked tool's workspace shows why it is locked, and Add connection is off with the reason",
     );
-    check(!(await run<boolean>(carol, `__mc.has("Could not read the profiles")`)), "Carol's shell reads the profiles: no Could not read the profiles toast");
+    check(!(await run<boolean>(carol, `__mc.has("Unable to read the profiles")`)), "Carol's shell reads the profiles: no Unable to read the profiles toast");
     await shot(carol, "carol-locked-tool");
 
     // --- 3. A shared profile with a secret ---------------------------------------------------
@@ -434,7 +434,7 @@ async function main(server: string, evidence: string): Promise<number> {
     await shot(carol, "carol-cannot-create");
     must(await connect(carol, SHARED), `Carol (${ROLE}) connects with the shared ${SHARED}`);
     // The pane listed it, so the profiles were read: no toast says otherwise.
-    check(!(await run<boolean>(carol, `__mc.has("Could not read the profiles")`)), "Carol's Temporal pane read the profiles with no Could not read the profiles toast");
+    check(!(await run<boolean>(carol, `__mc.has("Unable to read the profiles")`)), "Carol's Temporal pane read the profiles with no Unable to read the profiles toast");
     must(await workflow(carol, SHARED, "fulfilment-long-running"), "Carol opens the running workflow through it");
     await shot(carol, "carol-shared-profile");
 
@@ -446,7 +446,7 @@ async function main(server: string, evidence: string): Promise<number> {
     await run(alice, `[...document.querySelectorAll("[data-person]")].find((b) => b.textContent.includes("Carol")).click()`);
     must(await until(alice, `[...document.querySelectorAll("button")].some((b) => (b.getAttribute("aria-label") || "").startsWith("Remove ${ROLE_ID} on"))`, 10_000), "Carol's role can be taken away");
     await run(alice, `[...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || "").startsWith("Remove ${ROLE_ID} on")).click()`);
-    check(await until(alice, `__mc.has("Role taken away; their sessions ended")`, 10_000), "taking the role away says her sessions ended");
+    check(await until(alice, `__mc.has("Role taken away and their sessions ended")`, 10_000), "taking the role away says her sessions ended");
     check(await ended(carol), "Carol's page shows Your session ended");
     check(await run<boolean>(carol, `document.querySelector('[aria-label="Title area"]') !== null`), "Carol's shell stays under the dialog");
     await shot(carol, "carol-session-ended");

@@ -11,27 +11,27 @@
     "disabled": "Tài khoản này đã bị tắt.",
     "expired": "Đăng nhập mất quá lâu. Hãy đăng nhập lại.",
     "forbidden": "Trang đã cũ. Hãy tải lại rồi thử lại.",
-    "invalid": "Sai tên người dùng hoặc mật khẩu.",
+    "invalid": "Sai tên đăng nhập hoặc mật khẩu.",
     "invalidDisplayName": "Tên hiển thị dài 1 đến 128 ký tự.",
     "invalidLink": "Đường dẫn này đã được dùng hoặc đã hết hạn. Hãy xin quản trị viên một đường dẫn mới.",
-    "invalidUsername": "Tên người dùng dài 3 đến 64 ký tự: a-z, 0-9, dấu chấm, gạch dưới, gạch ngang.",
-    "refused": "Máy chủ từ chối ({{status}}). Hãy thử lại.",
+    "invalidUsername": "Tên đăng nhập dài 3 đến 64 ký tự: a-z, 0-9, dấu chấm, gạch dưới, gạch ngang.",
+    "refused": "Máy chủ từ chối với mã {{status}}. Hãy thử lại.",
     "signupOff": "Máy chủ này đã tắt đăng ký. Hãy xin quản trị viên một tài khoản.",
     "tooMany": "Thử quá nhiều lần. Hãy thử lại sau.",
-    "usernameTaken": "Tên người dùng này đã có người dùng."
+    "usernameTaken": "Tên đăng nhập này đã có người dùng."
   },
   "failure": {
-    "adminsCanSignIn": "Quản trị viên vẫn đăng nhập được bằng tên người dùng và mật khẩu.",
+    "adminsCanSignIn": "Quản trị viên vẫn đăng nhập được bằng tên đăng nhập và mật khẩu.",
     "busy": {
-      "detail": "Máy chủ đã giữ số phiên tối đa cho phép. Hãy thử lại sau vài phút, hoặc nhờ quản trị viên kết thúc các phiên không dùng.",
+      "detail": "Máy chủ đã đạt giới hạn phiên. Hãy thử lại sau vài phút, hoặc nhờ quản trị viên kết thúc các phiên không dùng.",
       "title": "Quá nhiều người đang đăng nhập"
     },
     "denied": {
-      "detail": "Yêu cầu đăng nhập bị từ chối. Nếu bạn cần quyền truy cập, hãy nhờ quản trị viên danh tính cho phép bạn dùng Mightyconsole trong {{idp}}.",
+      "detail": "Nếu cần quyền truy cập, hãy nhờ quản trị viên danh tính cho phép bạn dùng Mightyconsole trong {{idp}}.",
       "title": "{{idp}} không cho bạn đăng nhập"
     },
     "disabled": {
-      "detail": "Quản trị viên đã tắt tài khoản ở đây; {{idp}} vẫn nhận ra bạn. Hãy hỏi quản trị viên nếu bạn nghĩ đây là nhầm lẫn.",
+      "detail": "Quản trị viên đã tắt tài khoản ở đây, dù {{idp}} vẫn nhận ra bạn. Hãy hỏi quản trị viên nếu đây là nhầm lẫn.",
       "title": "Tài khoản Mightyconsole của bạn đã bị tắt"
     },
     "expired": {
@@ -39,15 +39,15 @@
       "title": "Đăng nhập mất quá lâu"
     },
     "invalid": {
-      "detail": "Hãy bắt đầu lại từ trang này, trong trình duyệt này. Nếu vẫn lỗi, hãy báo quản trị viên thời điểm bên dưới; lý do có trong nhật ký kiểm toán.",
+      "detail": "Hãy bắt đầu lại từ trang này, trong trình duyệt này. Nếu vẫn lỗi, hãy báo quản trị viên thời điểm bên dưới để tìm lý do trong nhật ký kiểm toán.",
       "title": "Không kiểm tra được lần đăng nhập"
     },
     "recorded": "{{time}} · đã ghi vào nhật ký kiểm toán",
     "startAgain": "Bắt đầu lại",
     "tryAgain": "Thử lại",
     "unreachable": {
-      "detail": "Máy chủ không nhận được trả lời từ {{idp}}. Tài khoản của bạn vẫn ổn; máy chủ sẽ tiếp tục thử. Nếu tình trạng kéo dài, hãy nhờ người vận hành Mightyconsole kiểm tra kết nối tới {{idp}}.",
-      "title": "Mightyconsole không liên lạc được với {{idp}}"
+      "detail": "{{idp}} không trả lời. Tài khoản vẫn ổn và máy chủ đang thử lại. Nếu kéo dài, hãy nhờ người vận hành Mightyconsole kiểm tra kết nối tới {{idp}}.",
+      "title": "Không liên lạc được với {{idp}}"
     }
   },
   "field": {
@@ -56,19 +56,19 @@
     "newPassword": "Mật khẩu mới",
     "password": "Mật khẩu",
     "passwordRule": "Ít nhất 12 ký tự.",
-    "username": "Tên người dùng",
+    "username": "Tên đăng nhập",
     "usernameRule": "3 đến 64 ký tự: a-z, 0-9, dấu chấm, gạch dưới, gạch ngang."
   },
   "firstStart": {
-    "detail": "Máy chủ đã tạo một tài khoản quản trị tên <code>{{admin}}</code> và ghi mật khẩu vào tệp <code>{{file}}</code> trong thư mục dữ liệu (lúc khởi động nó in ra đường dẫn, không bao giờ in mật khẩu). Trong container: <code>{{command}}</code>. Bạn chọn mật khẩu của mình ngay sau khi đăng nhập.",
+    "detail": "Máy chủ đã tạo tài khoản quản trị <code>{{admin}}</code> và ghi mật khẩu vào <code>{{file}}</code> trong thư mục dữ liệu. Nhật ký khởi động in ra đường dẫn, không bao giờ in mật khẩu. Trong container: <code>{{command}}</code>. Mật khẩu mới được chọn ngay sau khi đăng nhập.",
     "summary": "Lần đầu dùng máy chủ này?"
   },
   "gate": {
     "codes": {
-      "done": "Tôi đã cất giữ; tiếp tục",
+      "done": "Đã cất mã, tiếp tục",
       "hint": "Mỗi mã cho bạn đăng nhập một lần nếu bạn mất ứng dụng xác thực.",
       "hintLabel": "Về mã khôi phục",
-      "lead": "Chỉ hiện lúc này: hãy chép lại hoặc cất ở nơi an toàn.",
+      "lead": "Chỉ hiện lúc này. Hãy chép lại hoặc cất ở nơi an toàn.",
       "list": "Mã khôi phục",
       "title": "Giữ các mã khôi phục này"
     },
@@ -82,7 +82,7 @@
       "idp": "Nhóm IdP",
       "local": "Nhóm cục bộ",
       "signOut": "Đăng xuất",
-      "title": "Bạn đã đăng nhập, nhưng chưa có vai trò nào ở đây"
+      "title": "Đã đăng nhập, nhưng chưa có vai trò nào ở đây"
     },
     "password": {
       "again": "Nhập lại mật khẩu mới",
@@ -90,15 +90,15 @@
       "differ": "Hai mật khẩu mới không giống nhau.",
       "hint": "Các phiên khác của tài khoản này sẽ kết thúc khi bạn đổi mật khẩu.",
       "hintLabel": "Về việc đổi mật khẩu",
-      "lead": "Mật khẩu này do người khác đặt cho bạn: hãy chọn mật khẩu của riêng bạn để tiếp tục.",
-      "rule": "Ít nhất 12 ký tự; không phải tên người dùng hay một mật khẩu phổ biến.",
+      "lead": "Mật khẩu này do người khác đặt. Hãy chọn mật khẩu riêng để tiếp tục.",
+      "rule": "Ít nhất 12 ký tự, không phải tên đăng nhập hay mật khẩu phổ biến.",
       "submit": "Đổi mật khẩu",
       "title": "Chọn mật khẩu mới"
     },
     "totp": {
       "code": "Mã từ ứng dụng",
       "confirm": "Xác nhận mã",
-      "hint": "Máy chủ này yêu cầu mã từ ứng dụng xác thực mỗi lần đăng nhập. Thay vì quét hình, bạn có thể nhập đường dẫn vào ứng dụng.",
+      "hint": "Máy chủ này yêu cầu mã từ ứng dụng xác thực mỗi lần đăng nhập. Có thể nhập đường dẫn vào ứng dụng thay cho hình.",
       "hintLabel": "Về bước thứ hai",
       "lead": "Quét hình bằng một ứng dụng xác thực, rồi nhập mã của nó.",
       "qr": "Mã QR để quét bằng ứng dụng xác thực",
@@ -109,7 +109,7 @@
   },
   "idp": {
     "continue": "Tiếp tục với {{idp}}",
-    "lead": "Bạn đăng nhập bằng tài khoản ở <strong>{{idp}}</strong>, rồi quay lại đây."
+    "lead": "Đăng nhập tại <strong>{{idp}}</strong>, rồi quay lại đây."
   },
   "lead": {
     "code": "Tài khoản này yêu cầu thêm một bước. Mỗi mã khôi phục chỉ dùng được một lần.",
@@ -122,7 +122,7 @@
   "or": "hoặc",
   "password": {
     "common": "Mật khẩu này thuộc nhóm phổ biến nhất. Hãy chọn mật khẩu khác.",
-    "containsUsername": "Mật khẩu không được chứa tên người dùng.",
+    "containsUsername": "Mật khẩu không được chứa tên đăng nhập.",
     "tooLong": "Mật khẩu dài tối đa 256 ký tự.",
     "tooShort": "Mật khẩu cần ít nhất 12 ký tự.",
     "weak": "Hãy chọn mật khẩu mạnh hơn."
@@ -134,7 +134,7 @@
   },
   "signedIn": {
     "close": "Đóng tab này",
-    "detail": "Hãy quay lại tab Mightyconsole bạn vừa mở: nó tiếp tục với các tab và bản nháp như cũ. Bạn có thể đóng tab này.",
+    "detail": "Hãy quay lại tab Mightyconsole vừa mở, các tab và bản nháp vẫn như cũ. Đóng tab này.",
     "title": "Bạn đã đăng nhập"
   },
   "title": {

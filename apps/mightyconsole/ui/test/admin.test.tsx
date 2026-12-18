@@ -276,7 +276,7 @@ describe("Groups", () => {
     expect(pay.textContent).toContain("payments: viewer on the whole workspace");
     const del = byRole("button", "Delete payments-dev") as HTMLButtonElement;
     expect(del.disabled).toBe(true);
-    expect(del.title).toBe("Named by an assignment in payments: remove it first.");
+    expect(del.title).toBe("Named by an assignment in payments. Remove it first.");
     expect((byRole("button", "Delete release") as HTMLButtonElement).disabled).toBe(false);
     const oncall = row("data-group", "idp:platform-oncall")!;
     expect(oncall.textContent).toContain("1 at sign-in");
@@ -284,7 +284,7 @@ describe("Groups", () => {
     expect(byRole("button", "Delete platform-oncall")).toBeNull();
     const admins = row("data-group", "idp:platform-admins")!;
     expect(admins.querySelector("[data-pinned]")?.textContent).toContain("admin");
-    expect(document.querySelector('[data-testid="admin-groups"]')?.textContent).toContain("Set in the configuration: changes only there.");
+    expect(document.querySelector('[data-testid="admin-groups"]')?.textContent).toContain("Set in the configuration and changed only there.");
     expect(await axeViolations()).toEqual([]);
   });
 

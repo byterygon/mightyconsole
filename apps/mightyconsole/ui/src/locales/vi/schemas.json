@@ -60,7 +60,7 @@
     "noMappings": "Chưa có mapping: giá trị được tự nhận dạng (JSON, CBOR, MessagePack, văn bản, hex).",
     "noRegistry": "không có registry",
     "noSchemaNeeded": "CBOR, MessagePack và JSON không cần schema: ánh xạ một subject tới codec.",
-    "noSchemas": "Hồ sơ này chưa có schema nào.",
+    "noSchemas": "Chưa thêm schema nào",
     "registry": "Registry…",
     "registryAt": "registry {{host}}",
     "schemas": "Danh sách schema",

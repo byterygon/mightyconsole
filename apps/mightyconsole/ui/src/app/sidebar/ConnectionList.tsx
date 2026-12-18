@@ -499,7 +499,7 @@ export function ConnectionList(props: ConnectionListProps) {
           {ts(($) => $.connections.none, { tool: tool.label })}
         </EmptyStateTitle>
         <EmptyStateDescription className="text-caption-1">
-          {ts(($) => $.connections.kept)} {tool.description}
+          {ts(($) => $.connections.kept)}
         </EmptyStateDescription>
         <EmptyStateActions>
           {/* No key hint drawn by the button (DOC-21 §3.4): the binding is in its tooltip and the palette. */}

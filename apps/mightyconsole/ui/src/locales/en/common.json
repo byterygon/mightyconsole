@@ -22,7 +22,7 @@
   },
   "autoRefresh": {
     "every": "Every {{interval}}",
-    "failed": "Could not update, showing {{time}}",
+    "failed": "Unable to update, showing {{time}}",
     "hint": "Never under 5 s. A hidden tab stops asking.",
     "menu": "Auto refresh",
     "off": "Refresh off",
@@ -33,7 +33,7 @@
     "updated": "Updated {{time}}"
   },
   "crashed": {
-    "advice": "Try again, or reload the page; if it comes back, report this message.",
+    "advice": "Try again or reload the page. If it comes back, report this message.",
     "title": "{{what}} stopped with an error"
   },
   "disconnected": {

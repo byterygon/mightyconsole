@@ -11,11 +11,11 @@
     "disabled": "This account is disabled.",
     "expired": "The sign-in took too long. Sign in again.",
     "forbidden": "The page is out of date. Reload it and try again.",
-    "invalid": "Wrong user name or password.",
+    "invalid": "Incorrect user name or password.",
     "invalidDisplayName": "A display name is 1 to 128 characters.",
     "invalidLink": "This link was used already or has expired. Ask an administrator for a new one.",
     "invalidUsername": "A user name is 3 to 64 characters: a-z, 0-9, dot, underscore, dash.",
-    "refused": "The server refused ({{status}}). Try again.",
+    "refused": "The server refused with {{status}}. Try again.",
     "signupOff": "Sign-up is turned off on this server. Ask an administrator for an account.",
     "tooMany": "Too many attempts. Try again later.",
     "usernameTaken": "This user name is taken."
@@ -23,15 +23,15 @@
   "failure": {
     "adminsCanSignIn": "Administrators can still sign in with a user name and password.",
     "busy": {
-      "detail": "The server holds as many sessions as it allows. Try again in a few minutes, or ask an administrator to end idle sessions.",
+      "detail": "The server is at its session limit. Try again in a few minutes, or ask an administrator to end idle sessions.",
       "title": "Too many people are signed in"
     },
     "denied": {
-      "detail": "It refused the sign-in. If you should have access, ask your identity administrator to let you use Mightyconsole in {{idp}}.",
-      "title": "{{idp}} didn't sign you in"
+      "detail": "If you should have access, ask your identity administrator to allow Mightyconsole for you in {{idp}}.",
+      "title": "{{idp}} did not sign you in"
     },
     "disabled": {
-      "detail": "An administrator turned it off here; {{idp}} still knows you. Ask an administrator if you think this is a mistake.",
+      "detail": "An administrator turned it off here, though {{idp}} still knows you. Ask an administrator if this is a mistake.",
       "title": "Your Mightyconsole account is turned off"
     },
     "expired": {
@@ -39,15 +39,15 @@
       "title": "The sign-in took too long"
     },
     "invalid": {
-      "detail": "Start again from this page, in this browser. If it fails again, tell an administrator the time below; the reason is in the audit log.",
-      "title": "The sign-in couldn't be checked"
+      "detail": "Start again from this page, in this browser. If it fails again, give an administrator the time below to find the reason in the audit log.",
+      "title": "Unable to check the sign-in"
     },
     "recorded": "{{time}} · recorded in the audit log",
     "startAgain": "Start again",
     "tryAgain": "Try again",
     "unreachable": {
-      "detail": "The server got no answer from {{idp}}. Your account is fine; the server keeps trying. If this goes on, ask whoever runs Mightyconsole to check its connection to {{idp}}.",
-      "title": "Mightyconsole can't reach {{idp}}"
+      "detail": "{{idp}} did not answer. The account is fine and the server keeps trying. If this goes on, ask whoever runs Mightyconsole to check its connection to {{idp}}.",
+      "title": "Unable to reach {{idp}}"
     }
   },
   "field": {
@@ -60,15 +60,15 @@
     "usernameRule": "3 to 64 characters: a-z, 0-9, dot, underscore, dash."
   },
   "firstStart": {
-    "detail": "The server made an administrator account named <code>{{admin}}</code> and wrote its password to the file <code>{{file}}</code> in its data directory (it printed the path when it started, never the password). In the container: <code>{{command}}</code>. You choose your own password right after signing in.",
+    "detail": "The server made the administrator <code>{{admin}}</code> and wrote its password to <code>{{file}}</code> in its data directory. Its start-up log shows the path, never the password. In the container: <code>{{command}}</code>. A new password is chosen right after signing in.",
     "summary": "First time on this server?"
   },
   "gate": {
     "codes": {
-      "done": "I have kept them; continue",
+      "done": "Codes saved, continue",
       "hint": "Each code signs you in once if you lose the authenticator app.",
       "hintLabel": "About recovery codes",
-      "lead": "Shown only now: write them down or store them somewhere safe.",
+      "lead": "Shown only now. Write them down or store them somewhere safe.",
       "list": "Recovery codes",
       "title": "Keep these recovery codes"
     },
@@ -82,7 +82,7 @@
       "idp": "IdP group",
       "local": "Local group",
       "signOut": "Sign out",
-      "title": "You're signed in, but you have no role here yet"
+      "title": "Signed in, but no role here yet"
     },
     "password": {
       "again": "New password again",
@@ -90,15 +90,15 @@
       "differ": "The two new passwords differ.",
       "hint": "The other sessions of this account end when you change it.",
       "hintLabel": "About changing the password",
-      "lead": "This password was set for you: choose your own to go on.",
-      "rule": "At least 12 characters; not your user name or a common one.",
+      "lead": "This password was set for you. Choose your own to go on.",
+      "rule": "At least 12 characters, not the user name or a common password.",
       "submit": "Change password",
       "title": "Choose a new password"
     },
     "totp": {
       "code": "Code from the app",
       "confirm": "Confirm the code",
-      "hint": "This server asks for a code from an authenticator app at every sign-in. Instead of scanning, you can enter the link in the app.",
+      "hint": "This server asks for a code from an authenticator app at every sign-in. The link works in the app instead of the image.",
       "hintLabel": "About the second step",
       "lead": "Scan the image in an authenticator app, then type its code.",
       "qr": "QR code to scan with an authenticator app",
@@ -109,7 +109,7 @@
   },
   "idp": {
     "continue": "Continue with {{idp}}",
-    "lead": "You sign in with your account at <strong>{{idp}}</strong>, then come back here."
+    "lead": "Sign in at <strong>{{idp}}</strong>, then come back here."
   },
   "lead": {
     "code": "This account asks for a second step. Each recovery code works once.",
@@ -134,7 +134,7 @@
   },
   "signedIn": {
     "close": "Close this tab",
-    "detail": "Go back to the Mightyconsole tab you came from: it goes on with your tabs and drafts as they were. You can close this one.",
+    "detail": "Go back to the Mightyconsole tab you came from, with its tabs and drafts as they were. Close this one.",
     "title": "You are signed in"
   },
   "title": {

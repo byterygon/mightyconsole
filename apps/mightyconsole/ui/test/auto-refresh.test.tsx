@@ -100,11 +100,11 @@ describe("useAutoRefresh", () => {
     expect(byText(/^Updated /)).not.toBeNull();
     await vi.advanceTimersByTimeAsync(5_100);
     await settle();
-    expect(byText(/^Could not update, showing /)).not.toBeNull();
+    expect(byText(/^Unable to update, showing /)).not.toBeNull();
     fail = false;
     await vi.advanceTimersByTimeAsync(5_100);
     await settle();
-    expect(byText(/^Could not update/)).toBeNull();
+    expect(byText(/^Unable to update/)).toBeNull();
   });
 });
 
@@ -146,7 +146,7 @@ describe("Workflows auto refresh", () => {
     await settle();
     expect(byText("order-2")).not.toBeNull();
     expect(byText("Page 2")).not.toBeNull();
-    expect(byText(/^Could not update, showing /)).not.toBeNull();
+    expect(byText(/^Unable to update, showing /)).not.toBeNull();
     // The error panel of a failed manual load is not shown for a background failure.
     expect(byRole("alert")).toBeNull();
   });

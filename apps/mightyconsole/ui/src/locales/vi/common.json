@@ -33,7 +33,7 @@
     "updated": "Cập nhật lúc {{time}}"
   },
   "crashed": {
-    "advice": "Thử lại hoặc tải lại trang; nếu vẫn lỗi, hãy báo lại thông báo này.",
+    "advice": "Thử lại hoặc tải lại trang. Nếu vẫn lỗi, hãy báo lại thông báo này.",
     "title": "{{what}} đã dừng vì lỗi"
   },
   "disconnected": {

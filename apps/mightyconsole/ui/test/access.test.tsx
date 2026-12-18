@@ -134,8 +134,8 @@ describe("the words of a refusal", () => {
     expect(headline(r)).toBe("Deleting a stream needs nats.destroy on nats-prod");
     expect(becauseText(r)).toBe("Your roles there, member and operator, do not include nats.destroy.");
     expect(grantersText(null)).toBe("An administrator can grant it.");
-    expect(grantersText(["Uy Son", "Minh Le"])).toBe("Who can grant it: Uy Son and Minh Le (administrators).");
-    expect(grantersText(["A", "B", "C", "D", "E"])).toBe("Who can grant it: A, B and C and 2 more (administrators).");
+    expect(grantersText(["Uy Son", "Minh Le"])).toBe("Administrators who can grant it: Uy Son and Minh Le.");
+    expect(grantersText(["A", "B", "C", "D", "E"])).toBe("Administrators who can grant it: A, B and C and 2 more.");
   });
 
   test("a permission held elsewhere says where it is not, and one nothing covers says that", () => {
@@ -267,7 +267,7 @@ describe("a control the roles do not cover", () => {
     expect(document.querySelectorAll("[role=button]").length).toBe(0);
     button.focus();
     expect(document.activeElement).toBe(button);
-    await waitFor(() => byText(/Who can grant it: Uy Son and Minh Le/) !== null, "the tooltip on focus");
+    await waitFor(() => byText(/who can grant it: Uy Son and Minh Le/) !== null, "the tooltip on focus");
     await key("Enter", {}, button);
     await waitFor(() => byText("Refused: Deleting a stream needs nats.destroy on nats-prod") !== null, "the toast");
     expect(clicked).toEqual([]);
@@ -346,7 +346,7 @@ describe("the shell for a person with narrow roles", () => {
     await waitFor(() => document.querySelector('[data-testid="access-page"]') !== null, "the access page");
     const page = document.querySelector('[data-testid="access-page"]')!;
     expect(page.textContent).toContain("docker.read");
-    expect(page.querySelector("h2")?.textContent).toBe("You can't use Docker");
+    expect(page.querySelector("h2")?.textContent).toBe("No access to Docker");
     // The workspace shows why (TSK-172), not "Add a connection to Docker" and its button; the
     // sidebar's Add connection stays, off, with the reason.
     expect(page.closest('[data-pane="tab"]')).not.toBeNull();
@@ -388,7 +388,7 @@ describe("the shell for a person with narrow roles", () => {
     const add = sidebar.querySelector<HTMLButtonElement>('button[aria-label="Add connection"]')!;
     expect(document.getElementById(add.getAttribute("aria-describedby") ?? "")?.textContent).toContain("Adding a connection needs profiles.personal");
     // Nothing invites them to add one: the workspace names no Add, and its key list leaves the binding out.
-    expect(workspace.textContent).toContain("No Echo connections yet");
+    expect(workspace.textContent).toContain("No Echo connections added");
     expect(workspace.textContent).not.toContain("Add a connection to Echo");
     expect([...workspace.querySelectorAll("dd")].map((d) => d.textContent)).not.toContain("Add connection");
     expect(await axeViolations()).toEqual([]);
@@ -445,7 +445,7 @@ describe("the shell for a person with narrow roles", () => {
     if (document.querySelector('[data-testid="access-page"]') === null) await click(byRole("button", "Connect"));
     await waitFor(() => document.querySelector('[data-testid="access-page"]') !== null, "the access page of the tab");
     const page = document.querySelector('[data-testid="access-page"]')!;
-    expect(page.textContent).toContain("You don't have access to Echo on lab");
+    expect(page.textContent).toContain("No access to Echo on lab");
     expect(page.textContent).toContain("echo.read");
     expect(page.textContent).toContain("recorded in the audit log as refused");
     expect(page.getAttribute("data-perm")).toBe("echo.read");

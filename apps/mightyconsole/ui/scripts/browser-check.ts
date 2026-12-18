@@ -255,7 +255,7 @@ async function main(): Promise<number> {
     // The navigation opens on its first tool (TSK-91); this check uses Echo.
     await until(page, `__mc.button("Echo")`, "the tool navigation");
     await run(page, `__mc.click(__mc.button("Echo"))`);
-    await until(page, `__mc.has("No Echo connections yet")`, "the empty connection list");
+    await until(page, `__mc.has("No Echo connections added")`, "the empty connection list");
     await until(page, `__mc.has(${JSON.stringify(origin)})`, "app.info over /rpc/ws (the status bar shows the origin)");
     console.log(`browser-check: interactive after ${Date.now() - started} ms`);
     check(await page.evaluate<boolean>(`Boolean(document.querySelector('meta[name="mightyconsole-csrf"]')?.content)`), "the page has no CSRF meta");
@@ -407,7 +407,7 @@ async function main(): Promise<number> {
     const crumbs = `[...${row}.querySelectorAll("[data-slot=breadcrumb-item]")].map((el) => el.textContent.trim()).join(" / ")`;
     const rowButton = (label: string) => `[...${row}.querySelectorAll("button, a[data-place]")].find((b) => b.textContent.trim() === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)})`;
     const menuItem = (label: string) => `[...document.querySelectorAll("[role=menuitem]")].find((el) => el.textContent.trim() === ${JSON.stringify(label)})`;
-    await pressUntil(page, visible("button", "Temporal"), `__mc.has("No Temporal connections yet")`, "the Temporal connection list");
+    await pressUntil(page, visible("button", "Temporal"), `__mc.has("No Temporal connections added")`, "the Temporal connection list");
     await run(page, `__mc.click(__mc.button("Add connection"))`);
     await until(page, `__mc.field("Name")`, "the Temporal profile sheet");
     await run(page, `__mc.type(__mc.field("Name"), "lab")`);
@@ -486,7 +486,7 @@ async function main(): Promise<number> {
       ["NATS", "edge", "Servers", "nats://127.0.0.1:9"],
       ["LangGraph", "agents", "URL", "http://127.0.0.1:9"],
     ] as const) {
-      await pressUntil(page, visible("button", tool), `__mc.has("No ${tool} connections yet")`, `the ${tool} connection list`);
+      await pressUntil(page, visible("button", tool), `__mc.has("No ${tool} connections added")`, `the ${tool} connection list`);
       await run(page, `__mc.click(__mc.button("Add connection"))`);
       await until(page, `__mc.field("Name")`, `the ${tool} profile sheet`);
       await run(page, `__mc.type(__mc.field("Name"), ${JSON.stringify(name)})`);

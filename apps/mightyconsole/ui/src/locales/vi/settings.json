@@ -23,7 +23,7 @@
     "description": "Lưu theo tài khoản, cho mọi trình duyệt",
     "label": "Ngôn ngữ",
     "notSaved": "Chưa lưu được ngôn ngữ vào tài khoản",
-    "notSavedDescription": "Ngôn ngữ vẫn áp dụng trong trình duyệt này; các trình duyệt khác giữ ngôn ngữ cũ.",
+    "notSavedDescription": "Ngôn ngữ vẫn áp dụng trong trình duyệt này. Các trình duyệt khác giữ ngôn ngữ cũ.",
     "system": "Theo trình duyệt ({{language}})"
   },
   "live": {
@@ -38,7 +38,7 @@
   },
   "map": {
     "name": "Bản đồ mạng",
-    "unsaved": "Một Truy cập từ trên bản đồ mạng có thay đổi chưa lưu. Rời đi sẽ bỏ thay đổi."
+    "unsaved": "Một Truy cập từ trên bản đồ mạng có thay đổi chưa lưu. Rời đi sẽ mất chúng."
   },
   "moreSections": "Thêm mục",
   "profiles": {

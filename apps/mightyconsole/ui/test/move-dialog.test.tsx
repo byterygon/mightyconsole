@@ -84,7 +84,7 @@ describe("the choice", () => {
     expect([...plan.shared]).toEqual([]);
     expect(plan.names).toEqual({ a: "nats-prod", c: "build-host" });
     await waitFor(() => document.querySelector('[data-testid="move-done"]') !== null, "the result");
-    expect(document.querySelector('[data-testid="move-done"]')?.textContent).toContain("2 profiles moved; 1 left in this browser");
+    expect(document.querySelector('[data-testid="move-done"]')?.textContent).toContain("2 profiles moved, 1 left in this browser");
   });
 
   test("with nothing chosen there is nothing to move", async () => {
@@ -117,7 +117,7 @@ describe("names", () => {
     const onMove = vi.fn(async (_p: MovePlan, _r: MoveRun) => done(["a", "b", "c"]));
     render(<Host onMove={onMove} existing={[{ tool: "nats", name: "nats-prod" }]} />);
     await skipBackup();
-    expect(document.querySelector('[data-testid="rename-note"]')?.textContent).toContain("The server already has a profile called nats-prod, so yours moves as nats-prod-mine");
+    expect(document.querySelector('[data-testid="rename-note"]')?.textContent).toContain("The server already has nats-prod, so this one moves as nats-prod-mine");
     const input = document.querySelector<HTMLInputElement>('input[aria-label="Name of nats-prod on the server"]')!;
     expect(input.value).toBe("nats-prod-mine");
     await typeText(input, "nats-prod-old");

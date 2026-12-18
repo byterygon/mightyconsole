@@ -312,13 +312,13 @@ export const DEFAULT_UI_STRINGS: UiStrings = {
   copyHex: "Copy hex",
   copyText: "Copy text",
 
-  jsonInvalid: "Not valid JSON:",
+  jsonInvalid: "Incorrect JSON:",
   jsonCopiedFormatted: "Copied the value, formatted",
   jsonCopiedMinified: "Copied the value, minified",
   jsonCopiedValue: "Copied the value",
   jsonCopiedPath: "Copied the path",
   jsonCopiedKey: "Copied the key",
-  jsonExpandCapped: (shown, total) => `Opened ${shown} of ${total} rows; the rest stay collapsed.`,
+  jsonExpandCapped: (shown, total) => `Opened ${shown} of ${total} rows. The rest stay collapsed.`,
   toolsFor: (label) => `${label} tools`,
   copyTheValue: "Copy the value",
   copyFormatted: "Copy formatted",
@@ -350,7 +350,7 @@ export const DEFAULT_UI_STRINGS: UiStrings = {
 
   keyNeeded: "A key is needed",
   duplicateKey: "Duplicate key",
-  badBase64: "Not valid base64",
+  badBase64: "Incorrect base64",
   key: "Key",
   value: "Value",
   add: "Add",
@@ -394,7 +394,7 @@ export const DEFAULT_UI_STRINGS: UiStrings = {
 
   terminal: "Terminal",
   terminalLoading: "Loading the terminal…",
-  terminalFailed: (reason) => `The terminal could not load: ${reason}`,
+  terminalFailed: (reason) => `Unable to load the terminal: ${reason}`,
 
   wholeRange: "Whole range",
   selectedItem: "Selected item",

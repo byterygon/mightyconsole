@@ -36,7 +36,7 @@ const press = (selector: string) =>
 async function labTree({ until, run, shot }: Pick<BrowserContext, "until" | "run" | "shot">): Promise<void> {
   await until(`__mc.button("LangGraph")`, "the tool rail");
   await run(`__mc.click(__mc.button("LangGraph"))`);
-  await until(`__mc.has("No LangGraph connections yet") || __mc.item("lab")`, "the LangGraph connection list");
+  await until(`__mc.has("No LangGraph connections added") || __mc.item("lab")`, "the LangGraph connection list");
   if (!(await run<boolean>(`Boolean(__mc.item("lab"))`))) {
     await run(`__mc.click(__mc.button("Add connection"))`);
     await until(`__mc.field("Name")`, "the profile sheet");

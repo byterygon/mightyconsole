@@ -255,6 +255,7 @@ export default defineConfig({
       "network:proxy.host",
       "network:proxy.fallbackName",
       "network:hop.title",
+      "network:field.envSecret",
       "sshHosts:editor.host",
       "sshHosts:editor.passphrase",
       "sshHosts:editor.fallbackName",

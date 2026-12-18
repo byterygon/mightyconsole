@@ -452,7 +452,7 @@ describe("moving SSH hosts (TSK-198)", () => {
     expect(byRole("button", "Move bastion-prod…")).toBeNull();
     await click(byRole("button", "Move lab-jump…"));
     await waitFor(() => document.querySelector('[data-testid="move-nowhere"]') !== null, "nowhere while in use");
-    expect(byText("In use: it stays where it is")).not.toBeNull();
+    expect(byText("In use, so it stays where it is")).not.toBeNull();
     expect(byText(/lab-docker/)).not.toBeNull();
     cleanup();
     render(wrap(<HostsSection client={client} />));

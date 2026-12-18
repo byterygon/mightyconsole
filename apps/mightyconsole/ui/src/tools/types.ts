@@ -279,7 +279,7 @@ export interface ToolModule {
   readonly category?: ToolCategory;
   /** Position in the navigation, lower first; tools without one follow in registry order. */
   readonly order?: number;
-  /** "No Kafka connections yet" uses the label; this line explains the tool. */
+  /** One line on what the tool is. The "No Kafka connections added" empty state does not show it (guidelines §4.10). */
   readonly description: string;
   readonly profile: ProfileSchema;
   readonly ConnectionForm: ComponentType<ConnectionFormProps>;

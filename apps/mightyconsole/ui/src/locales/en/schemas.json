@@ -62,7 +62,7 @@
     "noMappings": "No mappings: values are detected (JSON, CBOR, MessagePack, text, hex).",
     "noRegistry": "no registry",
     "noSchemaNeeded": "CBOR, MessagePack and JSON need no schema: map a subject to the codec.",
-    "noSchemas": "No schemas in this profile yet.",
+    "noSchemas": "No schemas added",
     "registry": "Registry…",
     "registryAt": "registry {{host}}",
     "schemas": "Schemas",

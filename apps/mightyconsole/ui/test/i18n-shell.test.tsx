@@ -83,7 +83,7 @@ describe("the sign-in page", () => {
     expect(document.documentElement.lang).toBe("vi");
     expect(container.querySelector("h1")?.textContent).toBe("Đăng nhập");
     // A failed IdP sign-in, worded at render.
-    expect(container.querySelector("[data-login-error]")?.textContent).toContain("Mightyconsole không liên lạc được với Keycloak");
+    expect(container.querySelector("[data-login-error]")?.textContent).toContain("Không liên lạc được với Keycloak");
     expect(await axeViolations(container)).toEqual([]);
 
     const menu = container.querySelector<HTMLElement>('[role="combobox"]')!;
@@ -92,7 +92,7 @@ describe("the sign-in page", () => {
     await waitFor(() => document.querySelector('[role="option"][lang="en"]') !== null, "the languages");
     await click(document.querySelector('[role="option"][lang="en"]'));
     await waitFor(() => container.querySelector("h1")?.textContent === "Sign in", "the page in English");
-    expect(container.querySelector("[data-login-error]")?.textContent).toContain("Mightyconsole can't reach Keycloak");
+    expect(container.querySelector("[data-login-error]")?.textContent).toContain("Unable to reach Keycloak");
     expect(document.documentElement.lang).toBe("en");
     expect(stored()).toBe("en");
     // The menu never wrote to an account: there is none before sign-in.
@@ -134,7 +134,7 @@ describe("the account gate", () => {
     expect(enrol.container.querySelector("h1")?.textContent).toBe("Thiết lập đăng nhập hai bước");
     enrol.unmount();
     const none = render(<Gate api={api} me={{ ...me(), roles: [], permissions: [] }} done={() => {}} signOut={() => {}} />);
-    expect(none.container.querySelector("h1")?.textContent).toBe("Bạn đã đăng nhập, nhưng chưa có vai trò nào ở đây");
+    expect(none.container.querySelector("h1")?.textContent).toBe("Đã đăng nhập, nhưng chưa có vai trò nào ở đây");
     expect(await axeViolations(none.container)).toEqual([]);
   });
 });

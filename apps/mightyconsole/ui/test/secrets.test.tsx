@@ -127,7 +127,7 @@ describe("the control", () => {
     await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Remove" && !b.hasAttribute("aria-label")) ?? null);
     await waitFor(() => control().dataset["state"] === "removed", "the removal");
     expect(control().textContent).toContain("Removed when you save");
-    expect(control().textContent).toContain("it was set by you on 12 Nov, 14:02");
+    expect(control().textContent).toContain("set by you on 12 Nov, 14:02");
     await click(byRole("button", "Keep it"));
     expect(control().dataset["state"]).toBe("set");
   });
@@ -150,7 +150,7 @@ describe("the control", () => {
 
   test("a secret lost to a changed target says to enter it again", async () => {
     render(<Harness stored={[]} lost={["password"]} />);
-    expect(control().textContent).toContain("the target changed, enter it again");
+    expect(control().textContent).toContain("Enter it again");
   });
 
   test("a multi-line secret is a text area", async () => {

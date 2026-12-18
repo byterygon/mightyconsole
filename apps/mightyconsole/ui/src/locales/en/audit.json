@@ -1,5 +1,5 @@
 {
-  "capped": "Stopped at {{limit, number}}: narrow the filters for the rest.",
+  "capped": "Stopped at {{limit, number}}. Narrow the filters for the rest.",
   "chain": "Chain",
   "checked": "Checked {{time}}.",
   "clear": "Clear filters",
@@ -27,7 +27,7 @@
   "export": "Export",
   "exported_one": "Exported {{count, number}} entry",
   "exported_other": "Exported {{count, number}} entries",
-  "exportFailed": "Export failed",
+  "exportFailed": "Unable to export",
   "exportLabel": "Export this view as CSV",
   "fact": {
     "approval": "Approval",
@@ -44,11 +44,11 @@
   "files_other": "{{count, number}} files",
   "hint": "Entries hold digests, never the values.",
   "hintLabel": "About the audit log",
-  "lead": "Who did what, newest first; reading this log is recorded too.",
+  "lead": "Who did what, newest first. Reading this log is recorded too.",
   "loading": "Loading the log",
   "loadMore": "Load more",
   "noMatch": "No entry matches.",
-  "noMatchFiltered": "No entry matches: try wider filters.",
+  "noMatchFiltered": "No entry matches. Try wider filters.",
   "outcome": {
     "allowed": "Allowed",
     "any": "Outcome: any",
@@ -83,17 +83,17 @@
     "write": "Write"
   },
   "sensitive": "Sensitive read",
-  "sensitiveKept": "A sensitive read: the log keeps it",
+  "sensitiveKept": "A sensitive read, kept in the log",
   "sensitiveOnly": "Sensitive reads only",
   "shown_one": "{{count, number}} entry shown",
   "shown_other": "{{count, number}} entries shown",
-  "shownEnd_one": "{{count, number}} entry shown: the oldest is reached",
-  "shownEnd_other": "{{count, number}} entries shown: the oldest is reached",
+  "shownEnd_one": "{{count, number}} entry shown, oldest reached",
+  "shownEnd_other": "{{count, number}} entries shown, oldest reached",
   "shownMore_one": "{{count, number}} entry shown, more below",
   "shownMore_other": "{{count, number}} entries shown, more below",
   "since": "since {{date}}",
   "size": "{{used}} of {{max}}",
-  "statusFailed": "The log's status could not be read.",
+  "statusFailed": "Unable to read the log's status.",
   "statusReading": "Reading the log's status…",
   "table": "Audit entries",
   "title": "Audit log",
@@ -103,8 +103,8 @@
     "filter": "Tool",
     "is": "Tool: {{tool}}"
   },
-  "unfinished_one": "{{count, number}} call started and never finished (the server stopped, or a write was lost).",
-  "unfinished_other": "{{count, number}} calls started and never finished (the server stopped, or a write was lost).",
+  "unfinished_one": "{{count, number}} call started and never finished, because the server stopped or a write was lost.",
+  "unfinished_other": "{{count, number}} calls started and never finished, because the server stopped or a write was lost.",
   "verdict": {
     "broken": "The chain breaks at record {{seq}}",
     "brokenDetail": "{{kind}} in {{file}}, line {{line}}: {{message}}",
@@ -112,7 +112,7 @@
       "absent": "No checkpoint has been written yet.",
       "intact": "The checkpoint matches.",
       "none": "This server keeps no checkpoint key.",
-      "notChecked": "The checkpoint was not checked: its key is not loaded."
+      "notChecked": "The checkpoint was not checked because its key is not loaded."
     },
     "counts": "{{records}} in {{files}}",
     "detail": "{{counts}}. {{checkpoint}}",

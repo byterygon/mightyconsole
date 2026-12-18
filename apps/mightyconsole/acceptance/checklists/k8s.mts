@@ -78,7 +78,7 @@ const dialogButton = (label: string, prefix = false) =>
 async function labTree({ page, until, run, shot }: Pick<BrowserContext, "page" | "until" | "run" | "shot">): Promise<void> {
   await until(`__mc.button("Kubernetes")`, "the tool rail");
   await run(`__mc.click(__mc.button("Kubernetes"))`);
-  await until(`__mc.has("No Kubernetes connections yet") || __mc.item("lab")`, "the Kubernetes connection list");
+  await until(`__mc.has("No Kubernetes connections added") || __mc.item("lab")`, "the Kubernetes connection list");
   if (!(await run<boolean>(`Boolean(__mc.item("lab"))`))) {
     await run(`__mc.click(${visible("Add connection")})`);
     await until(`__mc.field("Name") && document.querySelector('[role=dialog] input[type="file"]')`, "the profile sheet with Upload file…");

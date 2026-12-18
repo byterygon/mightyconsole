@@ -236,7 +236,7 @@ describe("Streams (spec §6.5 nats.js.streams.list, create)", () => {
     fail = true;
     await vi.advanceTimersByTimeAsync(5_100);
     expect(byRole("button", "ORDERS")).not.toBeNull();
-    await waitFor(() => byText(/^Could not update, showing /) !== null, "the failure note");
+    await waitFor(() => byText(/^Unable to update, showing /) !== null, "the failure note");
     expect(byRole("alert")).toBeNull();
     vi.useRealTimers();
     localStorage.clear();
