@@ -249,7 +249,7 @@ async function main(server: string, evidence: string): Promise<number> {
     const bob = await browser("bob");
     await signIn(bob, "bob", `document.querySelector('[data-testid="account-button"]') !== null`);
     const carol = await browser("carol");
-    await signIn(carol, "carol", `document.body.innerText.includes("you have no role here yet")`);
+    await signIn(carol, "carol", `document.body.innerText.includes("no role here yet")`);
     check(await run<boolean>(carol, `__mc.has("Nothing here gives you a Mightyconsole role") && Boolean(__mc.button("Check again"))`), "Carol (no group) sees the no-role page with Check again");
     await shot(carol, "carol-no-role");
     const alice = await browser("alice");

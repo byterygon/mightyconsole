@@ -261,7 +261,7 @@ async function main(server: string, evidence: string): Promise<number> {
     const bob = await browser("bob");
     await signIn(bob, "bob", inApp);
     const carol = await browser("carol");
-    await signIn(carol, "carol", `document.body.innerText.includes("you have no role here yet")`);
+    await signIn(carol, "carol", `document.body.innerText.includes("no role here yet")`);
     const dan = await browser("dan");
     await signIn(dan, "dan", inApp);
     const alice = await browser("alice");
