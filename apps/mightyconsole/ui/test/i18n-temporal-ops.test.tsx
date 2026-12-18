@@ -191,7 +191,7 @@ const OPS_DATA: string[] = [
   // Units, dates of the pseudo-language and examples in empty fields.
   "ms", "s", "m", "h", "d", "B", "KiB", "MiB", "Nov", "Dec", "UTC", "GMT", "T09", "Z",
   // The examples in empty fields, a run id and a build id cut short, and the relative times Intl writes.
-  "AND", "ActivityType", "ExecutionStatus", "Failed", "WorkflowType", "StartTime", "Order", "NotFound", "ValidationError", "approver", "nightly-report", "orders", "run-1", "a1f768", "abcdef", "wk", "ago",
+  "AND", "ActivityType", "ExecutionStatus", "Failed", "WorkflowType", "StartTime", "Order", "NotFound", "ValidationError", "approver", "nightly-report", "orders", "run-1", "a1f768", "abcdef", "wk", "ago", "last", "mo", "yr",
 ];
 
 describe("Temporal operations in Vietnamese", () => {

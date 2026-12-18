@@ -129,7 +129,7 @@ const LANGGRAPH_DATA: string[] = [
   // LangGraph's own words: stream modes, graph ends, a checkpoint's source.
   "values", "updates", "messages", "custom", "debug", "metadata", "start", "start__", "end", "loop",
   // A version's "v", a size's unit, a pseudo (en) date, and the HTTP words in examples.
-  "v", "v1", "v2", "B", "Nov", "ago", "wk", "Authorization", "Bearer", "http",
+  "v", "v1", "v2", "B", "Nov", "ago", "wk", "last", "mo", "yr", "Authorization", "Bearer", "http",
   // The State tab's payload viewer: its jq example, size unit, encoding and the server's value kinds.
   "items", "map", "select", "qty", "length", "MiB", "plain", "array", "x",
 ];
