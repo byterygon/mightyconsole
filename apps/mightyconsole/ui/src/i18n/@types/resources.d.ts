@@ -2885,7 +2885,7 @@ export default interface Resources {
       "bootstrap": "Bootstrap servers",
       "bootstrapHint": "Brokers to ask for the cluster's metadata, as host:port. The client then talks to every broker the cluster advertises.",
       "ca": "CA certificate",
-      "caHint": "PEM. When empty, the system's trusted CAs are used.",
+      "caHint": "Paste PEM. When empty, Mightyconsole trusts the system's CAs.",
       "clientCert": "Client certificate",
       "clientCertHint": "PEM, for mutual TLS. Needs the client key.",
       "clientId": "Client id",
@@ -2905,7 +2905,7 @@ export default interface Resources {
       "sectionTls": "TLS certificates",
       "security": "Security protocol",
       "serverName": "Server name",
-      "serverNameHint": "The name the brokers' certificates carry. When empty, each broker's advertised host.",
+      "serverNameHint": "Checked against the brokers' certificates. When empty, each broker's own host is checked.",
       "serverNamePlaceholder": "Each broker's host",
       "user": "User name"
     },

@@ -49,7 +49,7 @@
     "bootstrap": "Bootstrap server",
     "bootstrapHint": "Các broker dùng để hỏi siêu dữ liệu của cluster, dạng host:port. Sau đó client làm việc với mọi broker mà cluster quảng bá.",
     "ca": "Chứng chỉ CA",
-    "caHint": "PEM. Để trống thì dùng các CA hệ thống tin cậy.",
+    "caHint": "Dán PEM. Để trống thì Mightyconsole tin các CA của hệ thống.",
     "clientCert": "Chứng chỉ client",
     "clientCertHint": "PEM, cho TLS hai chiều. Cần khoá client.",
     "clientId": "Mã client",
@@ -70,7 +70,7 @@
     "sectionTls": "Chứng chỉ TLS",
     "security": "Giao thức bảo mật",
     "serverName": "Tên máy chủ",
-    "serverNameHint": "Tên mà chứng chỉ của các broker mang. Để trống thì dùng host quảng bá của từng broker.",
+    "serverNameHint": "Đối chiếu với chứng chỉ của broker. Để trống thì đối chiếu với host của từng broker.",
     "serverNamePlaceholder": "Host của từng broker",
     "user": "Tên đăng nhập"
   },

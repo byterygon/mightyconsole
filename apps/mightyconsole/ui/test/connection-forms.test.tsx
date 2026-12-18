@@ -7,6 +7,7 @@ import { ProfileSheet } from "@/app/dialogs/ProfileDialogs";
 import { FormSection } from "@/app/form-parts";
 import { Toast } from "@/components/ui/toast";
 import type { ProfileRecord } from "@/profiles/record";
+import { dockerTool } from "@/tools/docker";
 import { kafkaTool } from "@/tools/kafka";
 import { natsTool } from "@/tools/nats";
 import type { ToolModule } from "@/tools/types";
@@ -16,6 +17,8 @@ afterEach(cleanup);
 
 const LONG = "orders-eu-west-1-production-replica-0123456789-abcdefghijklmnopqrstuvwxyz-0123";
 const trigger = (title: string) => [...document.querySelectorAll<HTMLElement>("[data-slot=collapsible-trigger]")].find((b) => b.textContent?.startsWith(title)) ?? null;
+// A closed section keeps its panel mounted but hidden (a stored secret keeps its own field).
+const shown = (el: Element | null) => el !== null && el.closest("[hidden]") === null;
 const expanded = (title: string) => trigger(title)?.getAttribute("aria-expanded");
 const field = (label: string) => {
   const l = [...document.querySelectorAll("label")].find((x) => x.textContent?.trim() === label);
@@ -54,7 +57,7 @@ describe("FormSection", () => {
     await settle(1);
     expect(expanded("Security")).toBe("false");
     expect(trigger("Security")?.textContent).toBe("Security");
-    expect(byRole("textbox", "inside")).toBeNull();
+    expect(shown(byRole("textbox", "inside"))).toBe(false);
   });
 
   test("open on a non-default value, the value in its header; it stays open when the value goes back", async () => {
@@ -81,7 +84,7 @@ describe("the NATS sheet", () => {
     await sheet(natsTool);
     for (const label of ["Name", "Servers"]) expect(field(label), label).not.toBeNull();
     for (const title of ["Security", "JetStream", "Client and timeout", "Reached from", "Label colour"]) expect(expanded(title), title).toBe("false");
-    expect(field("Inbox prefix")).toBeNull();
+    expect(shown(field("Inbox prefix"))).toBe(false);
     expect(document.querySelector("[data-slot=field][data-invalid]")).toBeNull();
     expect(save().disabled).toBe(false);
     expect(await axeViolations()).toEqual([]);
@@ -104,7 +107,7 @@ describe("the NATS sheet", () => {
     await blur(field("Inbox prefix")!);
     expect(document.querySelector("[data-slot=field][data-invalid]")).toBeNull();
     await click(trigger("Client and timeout"));
-    expect(field("Inbox prefix")).toBeNull();
+    expect(shown(field("Inbox prefix"))).toBe(false);
     await click(save());
     expect(expanded("Client and timeout")).toBe("true");
     expect(document.activeElement).toBe(field("Inbox prefix"));
@@ -116,6 +119,21 @@ describe("the NATS sheet", () => {
     expect(trigger("Client and timeout")?.textContent).toBe("Client and timeout · _APP");
     await click(save());
     expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  test("Save opens a section the person closed again, every time", async () => {
+    const onSave = await sheet(natsTool);
+    await typeText(field("Name")!, "orders");
+    await click(trigger("Client and timeout"));
+    await typeText(field("Inbox prefix")!, "a b");
+    await click(save());
+    expect(expanded("Client and timeout")).toBe("true");
+    await click(trigger("Client and timeout"));
+    expect(expanded("Client and timeout")).toBe("false");
+    await click(save());
+    expect(expanded("Client and timeout")).toBe("true");
+    expect(document.activeElement).toBe(field("Inbox prefix"));
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   test("an 80-character name saves; an 80-character connection name opens its section and stays on one line in the header", async () => {
@@ -153,6 +171,36 @@ describe("the NATS sheet", () => {
 });
 
 describe("the Kafka sheet", () => {
+  test("a refused Reached from line blocks Save, and Save opens that section again", async () => {
+    const line = { from: { kind: "proxy" as const, id: "P1" }, method: "connect" as const, args: [], env: [], needsConfirmation: false, etag: "1" };
+    const base: ProfileRecord = { id: "D1", tool: "docker", version: 1, name: "d", createdAt: "", updatedAt: "", fields: { transport: "socket", socketPath: "/var/run/docker.sock" }, secrets: {}, extras: {}, line };
+    const onSave = await sheet(dockerTool, { base, mode: "edit" });
+    expect(expanded("Reached from")).toBe("true");
+    await click(trigger("Reached from"));
+    expect(expanded("Reached from")).toBe("false");
+    await click(save());
+    expect(onSave).not.toHaveBeenCalled();
+    expect(expanded("Reached from")).toBe("true");
+  });
+
+  test("a stored client key stays in its own field while TLS certificates is closed and reopened", async () => {
+    const base: ProfileRecord = { id: "K1", tool: "kafka", version: 1, name: "k", createdAt: "", updatedAt: "", fields: { bootstrapServers: ["b:9092"], security: "SSL" }, secrets: {}, extras: {}, storedSecrets: ["clientKeyPem"] };
+    await sheet(kafkaTool, { base, mode: "edit" });
+    const own = () => document.querySelector('[data-slot=form-section] [data-secret="clientKeyPem"]');
+    const other = () => document.querySelector('[data-secret-other="clientKeyPem"]');
+    const check = (open: boolean) => {
+      expect(own() !== null, "own field").toBe(true);
+      expect(shown(own()), "own field shown").toBe(open);
+      expect(other(), "other stored secrets").toBeNull();
+    };
+    expect(expanded("TLS certificates")).toBe("true"); // a stored key makes it a changed section
+    check(true);
+    await click(trigger("TLS certificates"));
+    check(false);
+    await click(trigger("TLS certificates"));
+    check(true);
+  });
+
   test("bootstrap servers and the security protocol first; TLS certificates only for SSL; the address map counts its mappings", async () => {
     await sheet(kafkaTool);
     expect(field("Bootstrap servers")).not.toBeNull();

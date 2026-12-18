@@ -38,7 +38,7 @@ import { ErrorState } from "@/app/states";
 import { Icon } from "@/components/ui/icon";
 import { PlugConnected } from "@/lib/icons";
 import { HostKeyDialog } from "./HostKeyDialog";
-import { FormSection, HintLabel } from "@/app/form-parts";
+import { FormSection, HintLabel, MarkedContext } from "@/app/form-parts";
 import { InfoHint } from "@/components/ui/info-hint";
 import { useFormat } from "@/i18n/format";
 
@@ -217,13 +217,17 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
     if (marked === 0) return;
     const field = formRef.current?.querySelector("[data-slot=field][data-invalid]");
     // The control, not the info icon beside its label.
-    const first = field?.querySelector<HTMLElement>("[aria-invalid=true]:not([type=hidden])") ?? field?.querySelector<HTMLElement>("input:not([type=hidden]), textarea, [role=combobox], [role=switch], [role=checkbox]");
+    const first = field?.querySelector<HTMLElement>("[aria-invalid=true]:not([type=hidden])") ?? field?.querySelector<HTMLElement>("input:not([type=hidden]), textarea, [role=combobox], [role=switch], [role=checkbox], [role=radio]");
     first?.focus();
   }, [marked]);
 
   const save = async () => {
     const record = build();
-    if (!mark(check(record)) || refused) return;
+    if (!mark(check(record))) return;
+    if (refused) {
+      setMarked((n) => n + 1);
+      return;
+    }
     setSaving(true);
     try {
       await onSave(record, { remove: [...removed], owner, line: draft.line });
@@ -296,6 +300,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
               <Input value={draft.name} onValueChange={(name) => setDraft((d) => ({ ...d, name }))} disabled={readOnly} required />
               {errors["name"] ? <FieldError match>{errors["name"]}</FieldError> : null}
             </Field>
+            <MarkedContext.Provider value={marked}>
             <SecretsProvider value={secretsState}>
             <tool.ConnectionForm
               fields={draft.fields}
@@ -339,6 +344,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
                 </Select>
               </Field>
             </FormSection>
+            </MarkedContext.Provider>
             {lost.size > 0 ? (
               <Alert intent="warning" data-testid="secrets-lost">
                 <AlertTitle>{t(($) => $.profile.lostTitle, { keys: [...lost].join(", ") })}</AlertTitle>

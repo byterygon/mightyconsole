@@ -109,7 +109,7 @@
     "servers": "Máy chủ NATS",
     "serversHint": "nats://host:4222, hoặc tls://host:4222 khi dùng TLS. Cụm thì ghi nhiều dòng.",
     "tlsClientCert": "TLS có chứng chỉ client",
-    "tlsOn": "Bật TLS",
+    "tlsOn": "TLS đang bật",
     "tokenNoun": "token",
     "user": "Người dùng",
     "useTls": "Mã hoá TLS",

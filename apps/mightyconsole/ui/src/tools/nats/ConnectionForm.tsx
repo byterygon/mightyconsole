@@ -105,7 +105,7 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
           {error("tls")}
         </Field>
         {tls.enabled ? (
-          <>
+          <div className="flex flex-col gap-stack-md ps-inline-xl">
             <Field>
               <HintLabel hint={t(($) => $.connection.caHint)}>{t(($) => $.connection.ca)}</HintLabel>
               <Textarea value={tls.caPem ?? ""} onValueChange={(v) => setTls({ caPem: v })} rows={4} spellCheck={false} placeholder={PEM_CERTIFICATE} disabled={disabled} />
@@ -122,7 +122,7 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
               <HintLabel hint={t(($) => $.connection.serverNameHint)}>{t(($) => $.connection.serverName)}</HintLabel>
               <Input value={tls.serverName ?? ""} onValueChange={(v) => setTls({ serverName: v })} placeholder={t(($) => $.connection.serverNamePlaceholder)} disabled={disabled} autoComplete="off" spellCheck={false} />
             </Field>
-          </>
+          </div>
         ) : null}
       </FormSection>
       <FormSection title={t(($) => $.connection.sectionJetStream)} changed={domain !== "" || apiPrefix !== ""} summary={domain || apiPrefix}>
