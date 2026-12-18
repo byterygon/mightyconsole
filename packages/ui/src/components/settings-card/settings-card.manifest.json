@@ -4,7 +4,7 @@
   "name": "settings-card",
   "title": "SettingsCard",
   "description": "One setting on a settings page: an icon, the name, at most one caption line and the control at the card's end.",
-  "usage": "Use SettingsCard for a choice applied at once on a settings page (docs/design/guidelines.md §4.1): one card per setting, holding no button other than its control. Stack cards in a SettingsGroup; a setting whose control does not fit on the right (a list, several fields) is a SettingsExpander. Give one group's controls one width (w-field or w-panel-xs). A disabled setting says why in disabledReason and disables its control too. For a form with Save, use Field in a Sheet instead.",
+  "usage": "Use SettingsCard for a choice applied at once on a settings page (docs/design/guidelines.md §4.1): one card per setting, holding no button other than its control. Stack cards in a SettingsGroup; a setting whose control does not fit on the right (a list, several fields) is a SettingsExpander. Give one group's controls one width (w-field or w-panel-xs). A disabled setting must say why in disabledReason (the types require it); the card disables its control too. For a form with Save, use Field in a Sheet instead.",
   "status": "experimental",
   "base": "@base-ui/react/use-render",
   "dependencies": [
@@ -29,18 +29,18 @@
     {
       "name": "control",
       "type": "ReactNode",
-      "description": "The control at the card's end (Switch, Select, NumberInput). Unless it has its own aria-label or aria-labelledby, it gets aria-labelledby (the name) and aria-describedby (the caption). A Select names its trigger with its own aria-label."
+      "description": "The control at the card's end (Switch, Select, NumberInput). Unless it has its own aria-label or aria-labelledby, it gets aria-labelledby (the name) and aria-describedby (the caption)."
     },
     {
       "name": "disabled",
       "type": "boolean",
       "default": false,
-      "description": "The setting cannot be changed: the name dims (data-disabled). Disable the control too."
+      "description": "The setting cannot be changed: the name dims (data-disabled) and the control it holds is disabled too (unless it sets its own disabled). Requires disabledReason."
     },
     {
       "name": "disabledReason",
       "type": "ReactNode",
-      "description": "Why it is disabled (\"Managed by your administrator\"); shown in the caption line in place of the description while disabled."
+      "description": "Why it is disabled (\"Managed by your administrator\"); shown in the caption line in place of the description while disabled. Required when disabled is true (a type error otherwise)."
     },
     {
       "name": "render",

@@ -55,20 +55,24 @@ export interface SettingsExpanderProps extends Omit<CollapsiblePrimitive.Root.Pr
 }
 
 /** A settings card that opens to the fields of its setting. The ref reaches the card's `<div>`. */
-export function SettingsExpander({ label, description, value, icon, disabled = false, disabledReason, children, className, ...props }: SettingsExpanderProps) {
+export function SettingsExpander({ label, description, value, icon, disabled = false, disabledReason, children, className, onOpenChange, ...props }: SettingsExpanderProps) {
   const id = useId();
   const caption = disabled && disabledReason !== undefined ? disabledReason : description;
   return (
-    <CollapsiblePrimitive.Root data-slot="settings-expander" disabled={disabled} className={cn(settingsCardClasses.surface, className)} {...props}>
-      <CollapsiblePrimitive.Trigger data-slot="settings-expander-trigger" className={cn(classes.trigger)}>
+    // Base UI's Trigger has no focusableWhenDisabled: a disabled expander stays a focusable button
+    // (aria-disabled) so its reason is reachable, and a press is cancelled in onOpenChange instead.
+    <CollapsiblePrimitive.Root data-slot="settings-expander" disabled={disabled} className={cn(settingsCardClasses.surface, className)} {...props} onOpenChange={(open, details) => (disabled ? details.cancel() : onOpenChange?.(open, details))}>
+      <CollapsiblePrimitive.Trigger data-slot="settings-expander-trigger" disabled={false} aria-disabled={disabled || undefined} className={cn(classes.trigger)}>
         {icon ? (
           <span className={settingsCardClasses.icon}>
             <Icon icon={icon} size="lg" />
           </span>
         ) : null}
         <span className={settingsCardClasses.text}>
-          <span id={`${id}-label`} className={settingsCardClasses.name}>
-            {label}
+          <span className={settingsCardClasses.nameRow}>
+            <span id={`${id}-label`} className={settingsCardClasses.name}>
+              {label}
+            </span>
           </span>
           {caption === undefined || caption === null ? null : <span className={settingsCardClasses.caption}>{caption}</span>}
         </span>

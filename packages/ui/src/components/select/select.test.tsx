@@ -40,6 +40,21 @@ const trigger = (container: HTMLElement) => container.querySelector<HTMLButtonEl
 const popup = () => document.body.querySelector<HTMLElement>('[data-slot="select-popup"]');
 
 describe("Select", () => {
+  test("aria-labelledby and aria-describedby reach the trigger", () => {
+    const { container } = render(
+      <>
+        <span id="n">Language</span>
+        <span id="d">Applies at once</span>
+        <Select aria-labelledby="n" aria-describedby="d" items={modes}>
+          {options()}
+        </Select>
+      </>,
+    );
+    const button = trigger(container);
+    expect(button.getAttribute("aria-labelledby")).toBe("n");
+    expect(button.getAttribute("aria-describedby")).toBe("d");
+  });
+
   test("a FieldLabel names the trigger; the placeholder shows while nothing is chosen", async () => {
     const { container } = render(
       <Field invalid>

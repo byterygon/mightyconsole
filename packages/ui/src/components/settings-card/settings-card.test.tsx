@@ -1,7 +1,8 @@
-import { createRef } from "react";
+import { createRef, Fragment } from "react";
 import { afterEach, describe, expect, test } from "vitest";
 import { checkClasses } from "../../../test/conventions.ts";
 import { axeViolations, classesIn, cleanup, render } from "../../../test/render.tsx";
+import { Select, SelectItem } from "../select/select";
 import { Switch } from "../switch/switch";
 import { Globe } from "@/lib/icons";
 import { SettingsCard } from "./settings-card";
@@ -42,12 +43,63 @@ describe("SettingsCard", () => {
     expect(container.querySelector('[data-slot="settings-card-control"]')).toBeNull();
   });
 
-  test("the control sits on the first line's row: the row aligns to the start, a long name wraps", () => {
-    const { container } = render(<SettingsCard label="orders-eu-west-1-production-replica-reader-pool-primary-connection-limit-override" control={<Switch />} />);
-    const control = container.querySelector('[data-slot="settings-card-control"]')!;
+  test("the control stays level with the name's first line: the name's own row is a control tall, the caption sits below", () => {
+    const { container } = render(<SettingsCardStress />);
+    const first = container.querySelector('[data-slot="settings-card"]')!;
+    const control = first.querySelector('[data-slot="settings-card-control"]')!;
+    const label = first.querySelector('[data-slot="settings-card-label"]')!;
+    const nameRow = label.parentElement!;
     expect(control.parentElement!.className).toContain("items-start");
     expect(control.className).toContain("min-h-control-md");
-    expect(container.querySelector('[data-slot="settings-card-label"]')!.className).toContain("wrap-break-word");
+    expect(nameRow.className).toContain("min-h-control-md");
+    expect(nameRow.className).toContain("items-center");
+    expect(label.className).toContain("wrap-break-word");
+    // The caption is a sibling after the name row, so it never shifts the name's row.
+    expect(nameRow.nextElementSibling).toBe(first.querySelector('[data-slot="settings-card-description"]'));
+    expect(nameRow.parentElement!.className).not.toContain("justify-center");
+  });
+
+  test("disabled disables the control it holds; the caller's own disabled wins", () => {
+    const { container } = render(
+      <>
+        <SettingsCard label="A" disabled disabledReason="Managed" control={<Switch />} />
+        <SettingsCard label="B" disabled disabledReason="Managed" control={<Switch disabled={false} />} />
+      </>,
+    );
+    const [a, b] = [...container.querySelectorAll('[role="switch"]')];
+    expect(a!.hasAttribute("data-disabled")).toBe(true);
+    expect(b!.hasAttribute("data-disabled")).toBe(false);
+  });
+
+  test("a Fragment control is left as it is", () => {
+    const { container } = render(
+      <SettingsCard
+        label="Pair"
+        control={
+          <Fragment>
+            <Switch aria-label="One" />
+          </Fragment>
+        }
+      />,
+    );
+    expect(container.querySelector('[role="switch"]')!.hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  test("a Select in a card is named by the card without its own aria-label", () => {
+    const { container } = render(
+      <SettingsCard
+        label="Language"
+        description="Applies at once"
+        control={
+          <Select items={[{ value: "en", label: "English" }]} defaultValue="en">
+            <SelectItem value="en">English</SelectItem>
+          </Select>
+        }
+      />,
+    );
+    const select = container.querySelector('[data-slot="select"]')!;
+    expect(document.getElementById(select.getAttribute("aria-labelledby")!)!.textContent).toBe("Language");
+    expect(document.getElementById(select.getAttribute("aria-describedby")!)!.textContent).toBe("Applies at once");
   });
 
   test("the ref reaches the root; render swaps the element", () => {

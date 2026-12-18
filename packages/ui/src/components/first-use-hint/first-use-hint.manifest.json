@@ -4,7 +4,7 @@
   "name": "first-use-hint",
   "title": "FirstUseHint",
   "description": "A one-time popover with an arrow that points at a new or changed behaviour; once closed it never shows again in this browser.",
-  "usage": "Use FirstUseHint to point once at something that is new or works differently (docs/design/guidelines.md §4.12): \"Reset moved here\". At most 5 lines, an optional title, one dismiss button; never for marketing, never for help a screen needs every time (use InfoHint). Pass a stable id per hint and a ref to the target as anchor; render it only while the target is on screen. Show at most one at a time. Closing it in any way (the button, Escape, a press outside) dismisses it for good: the id is kept in localStorage (byterygon.first-use-hint.<id>), or in memory for the page where storage is refused.",
+  "usage": "Use FirstUseHint to point once at something that is new or works differently (docs/design/guidelines.md §4.12): \"Reset moved here\". At most 5 lines, an optional title, one dismiss button; never for marketing, never for help a screen needs every time (use InfoHint). Pass a stable id per hint and a ref to the target as anchor; render it only while the target is on screen. One hint at a time is the caller's rule: the component does not queue or hide a second one. Closing it in any way (the button, Escape, a press outside) dismisses it for good: the id is kept in localStorage (byterygon.first-use-hint.<id>), or in memory for the page where storage is refused.",
   "status": "experimental",
   "base": "@base-ui/react/popover",
   "dependencies": [
@@ -19,7 +19,7 @@
     {
       "name": "anchor",
       "type": "RefObject<Element | null>",
-      "description": "The element the hint points at. The hint never opens from it (no focus, hover or press opens it): it shows when it renders."
+      "description": "Required: the element the hint points at. The hint never opens from it (no focus, hover or press opens it): it shows when it renders."
     },
     {
       "name": "title",

@@ -73,6 +73,10 @@ export interface SelectProps<Value> extends Omit<SelectPrimitive.Root.Props<Valu
   placeholder?: ReactNode;
   /** Accessible name when there is no FieldLabel; set on the trigger. */
   "aria-label"?: string;
+  /** Id of the element that names the trigger (SettingsCard sets it); set on the trigger. */
+  "aria-labelledby"?: string;
+  /** Id of the element that describes the trigger; set on the trigger. */
+  "aria-describedby"?: string;
   /** The popup's content: SelectItem, SelectGroup, SelectGroupLabel, SelectSeparator. */
   children?: ReactNode;
   /** Extra classes for the trigger, merged after the component's own so they win. */
@@ -86,7 +90,7 @@ export interface SelectProps<Value> extends Omit<SelectPrimitive.Root.Props<Valu
  * objects) so the trigger can show the chosen label before the popup has ever opened. Inside a
  * Field it takes the label, description and validity; the ref reaches the trigger.
  */
-export function Select<Value>({ appearance, size, placeholder, "aria-label": ariaLabel, children, className, ref, onOpenChange, ...props }: SelectProps<Value>) {
+export function Select<Value>({ appearance, size, placeholder, "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy, "aria-describedby": ariaDescribedBy, children, className, ref, onOpenChange, ...props }: SelectProps<Value>) {
   const { ref: anchorRef, anchor, scope, refresh } = useThemeScope<HTMLButtonElement>(ref);
   const look = fieldAppearance(appearance);
   const height = controlSize(size);
@@ -104,6 +108,8 @@ export function Select<Value>({ appearance, size, placeholder, "aria-label": ari
         data-appearance={look}
         data-size={height}
         aria-label={ariaLabel}
+        {...(ariaLabelledBy === undefined ? {} : { "aria-labelledby": ariaLabelledBy })}
+        {...(ariaDescribedBy === undefined ? {} : { "aria-describedby": ariaDescribedBy })}
         className={cn(triggerClasses, selectVariants.appearance[look], selectVariants.size[height], className)}
       >
         <SelectPrimitive.Value data-slot="select-value" placeholder={placeholder} className={cn(valueClasses)} />

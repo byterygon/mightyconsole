@@ -88,6 +88,16 @@
       "description": "Accessible name when there is no FieldLabel."
     },
     {
+      "name": "aria-labelledby",
+      "type": "string",
+      "description": "Id of the element that names the trigger; set on the trigger (SettingsCard passes it)."
+    },
+    {
+      "name": "aria-describedby",
+      "type": "string",
+      "description": "Id of the element that describes the trigger; set on the trigger."
+    },
+    {
       "name": "className",
       "type": "string",
       "description": "Extra classes for the trigger, merged after the component's own."
