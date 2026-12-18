@@ -1,0 +1,56 @@
+{
+  "$schema": "../../../component.manifest.schema.json",
+  "schemaVersion": 1,
+  "name": "reading-frame",
+  "title": "ReadingFrame",
+  "description": "A column for reading content that stops at the reading width (size.reading, 1000 px) and spaces its blocks apart.",
+  "usage": "Use ReadingFrame around the content of a settings page, a form page, a detail page or an empty state (docs/design/guidelines.md §2.4): it is as wide as the page up to 1000 px, and a wider window leaves space on the right. Its children (a title, SettingsGroups, sections) are space.stack.xl apart. Tables, logs, editors, maps and diagrams take the full width: do not put them in it. The page's own gutter (space.inset.lg) stays the page's.",
+  "status": "experimental",
+  "base": "@base-ui/react/use-render",
+  "dependencies": [
+    "@base-ui/react"
+  ],
+  "props": [
+    {
+      "name": "children",
+      "type": "ReactNode",
+      "description": "The blocks of the page: a title, groups, sections."
+    },
+    {
+      "name": "render",
+      "type": "ReactElement | ((props, state) => ReactElement)",
+      "description": "Base UI render prop: render a <main>, a <form> or a <section> with the frame's props."
+    },
+    {
+      "name": "className",
+      "type": "string",
+      "description": "Extra classes, merged after the component's own."
+    },
+    {
+      "name": "ref",
+      "type": "Ref<HTMLDivElement>",
+      "description": "Reaches the rendered element."
+    }
+  ],
+  "variants": {},
+  "slots": [
+    {
+      "name": "root",
+      "element": "div",
+      "description": "The frame; data-slot=\"reading-frame\"."
+    }
+  ],
+  "states": [],
+  "tokens": [
+    "size.reading",
+    "space.stack.xl"
+  ],
+  "examples": {
+    "minimal": "ReadingFrameMinimal",
+    "realistic": "ReadingFrameRealistic"
+  },
+  "accessibility": [
+    "A plain container with no role; render a <main> or a <section> through render when the page needs a landmark.",
+    "Capping the line length at 1000 px keeps labels and their controls close enough to read as one row on wide windows."
+  ]
+}

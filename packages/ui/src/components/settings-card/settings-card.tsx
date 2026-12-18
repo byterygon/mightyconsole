@@ -1,0 +1,96 @@
+import { useRender } from "@base-ui/react/use-render";
+import { cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from "react";
+import { Icon } from "@/components/icon/icon";
+import { cn } from "@/lib/cn";
+import type { IconDefinition } from "@/lib/icons";
+
+// One setting on a settings page (docs/design/guidelines.md §4.1): an icon on the left in
+// color.fg.muted, the name, at most one caption line, and the control at the card's end. The icon,
+// the name's first line and the control share one row of size.control.md, so a name that wraps
+// grows the card downwards while the control stays level with its first line. On Base UI's useRender
+// (no Base UI part exists). SettingsGroup stacks cards; SettingsExpander is the card that opens.
+
+/** Classes per variant prop. The manifest's `variants` lists the same keys; a test compares them. */
+export const settingsCardVariants = {} as const;
+
+/** The classes SettingsCard shares with SettingsExpander. */
+export const settingsCardClasses = {
+  surface: "flex min-w-0 flex-col rounded-md border border-border-subtle bg-layer font-sans text-body-1 text-fg",
+  row: "flex min-w-0 items-start gap-inline-md px-inset-md py-inset-sm",
+  icon: "flex h-control-md shrink-0 items-center text-fg-muted",
+  text: "flex min-h-control-md min-w-0 flex-1 flex-col justify-center",
+  name: "text-body-1 wrap-break-word in-data-disabled:text-fg-disabled",
+  caption: "text-caption-1 text-fg-muted wrap-break-word",
+  control: "ms-auto flex min-h-control-md shrink-0 items-center",
+} as const;
+
+export interface SettingsCardProps extends Omit<useRender.ComponentProps<"div">, "className" | "children"> {
+  /** The setting's name, in text.body-1. A long one wraps; the control stays on its first line. */
+  label: ReactNode;
+  /** One short line under the name, only when the name is not enough. */
+  description?: ReactNode;
+  /** A 20 px icon on the left, in color.fg.muted. */
+  icon?: IconDefinition;
+  /**
+   * The control at the end: a Switch, a Select, a NumberInput. It is named by the card: unless it
+   * has its own, it gets `aria-labelledby` (the name) and `aria-describedby` (the caption line).
+   */
+  control?: ReactNode;
+  /** The setting cannot be changed: the name dims and the caption line says why. Disable the control too. */
+  disabled?: boolean;
+  /** Why it is disabled ("Managed by your administrator"); it replaces the description while disabled. */
+  disabledReason?: ReactNode;
+  /** Extra classes, merged after the component's own so they win. */
+  className?: string;
+}
+
+/** Gives the control the card's name and caption, unless it brings its own. */
+export function nameControl(control: ReactNode, labelId: string, descriptionId: string | undefined): ReactNode {
+  if (!isValidElement<Record<string, unknown>>(control)) return control;
+  const props = control.props;
+  return cloneElement(control as ReactElement<Record<string, unknown>>, {
+    "aria-labelledby": props["aria-labelledby"] ?? (props["aria-label"] === undefined ? labelId : undefined),
+    "aria-describedby": props["aria-describedby"] ?? descriptionId,
+  });
+}
+
+/** One setting: icon, name, caption and control. `render` swaps the element, the ref reaches it. */
+export function SettingsCard({ label, description, icon, control, disabled = false, disabledReason, className, render, ...props }: SettingsCardProps) {
+  const id = useId();
+  const caption = disabled && disabledReason !== undefined ? disabledReason : description;
+  const captionId = caption === undefined || caption === null ? undefined : `${id}-caption`;
+  return useRender({
+    defaultTagName: "div",
+    render,
+    props: {
+      "data-slot": "settings-card",
+      "data-disabled": disabled ? "" : undefined,
+      ...props,
+      className: cn(settingsCardClasses.surface, className),
+      children: (
+        <div className={settingsCardClasses.row}>
+          {icon ? (
+            <span className={settingsCardClasses.icon}>
+              <Icon icon={icon} size="lg" />
+            </span>
+          ) : null}
+          <div className={settingsCardClasses.text}>
+            <span id={`${id}-label`} data-slot="settings-card-label" className={settingsCardClasses.name}>
+              {label}
+            </span>
+            {captionId ? (
+              <span id={captionId} data-slot="settings-card-description" className={settingsCardClasses.caption}>
+                {caption}
+              </span>
+            ) : null}
+          </div>
+          {control === undefined ? null : (
+            <div data-slot="settings-card-control" className={settingsCardClasses.control}>
+              {nameControl(control, `${id}-label`, captionId)}
+            </div>
+          )}
+        </div>
+      ),
+    },
+  });
+}
