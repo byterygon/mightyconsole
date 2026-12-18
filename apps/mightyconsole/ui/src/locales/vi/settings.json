@@ -11,7 +11,7 @@
   "density": {
     "comfortable": "Thoải mái",
     "compact": "Gọn",
-    "description": "Thoải mái là mặc định của Fluent; gọn hiển thị nhiều dòng hơn.",
+    "description": "Gọn hiển thị nhiều dòng hơn.",
     "label": "Mật độ"
   },
   "description": "Thay đổi có hiệu lực ngay và được lưu trong trình duyệt này.",
@@ -62,7 +62,6 @@
   },
   "sections": "Các mục cài đặt",
   "theme": {
-    "description": "Màu sắc của ứng dụng.",
     "label": "Chủ đề",
     "preset": {
       "aurora": "Aurora",

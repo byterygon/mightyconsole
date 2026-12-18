@@ -57,8 +57,8 @@ Pages read on 2026-12-18:
     - A value that is wrong as a whole is checked when the field loses focus or the primary is
       pressed.
     - An empty required field is never checked while typing.
-    - A short form keeps its primary disabled until its required fields are filled. A longer form
-      keeps it enabled and marks every wrong field when it is pressed.
+    - A form's primary stays enabled and marks every wrong field when it is pressed. (JetBrains
+      disables it in short forms; the review of 2026-12-18 chose one rule for every form.)
   - **Tables (§4.3):**
     - Numbers are right-aligned.
     - No vertical lines between cells.
@@ -67,8 +67,10 @@ Pages read on 2026-12-18:
     - Hierarchies go in a tree, and a thing with many settings of its own goes in a master-detail.
   - **Empty states (§4.10):** the form "No … added", one or two actions and a help link. Never
     "Nothing to show".
-  - **Toast, banner or dialog by urgency (§4.9).** Toast limits: about 10 s, at most two actions,
-    and a fix action on errors. Banner limits: two sentences, two short actions, and a Hide action.
+  - **Toast, banner or dialog by urgency (§4.9).** Banner limits: two sentences, two short actions,
+    and a Hide action. Toasts auto-hide after about 10 s. (JetBrains allows two actions and error
+    toasts with a fix; Byterygon keeps toasts to one action and puts errors in place or in a
+    banner.)
   - **Component choice (§4.12):**
     - Radio for 2–4 options, a drop-down list from 5, a combo box only when custom values are
       allowed.
@@ -78,7 +80,8 @@ Pages read on 2026-12-18:
     - Tabs: at most 8, labels of at most 3 words, no generic words.
     - Progress: nothing under 1 s, and time left rounded.
     - Help explains behaviour, not controls.
-    - The Got It tooltip.
+    - The first-use hint (JetBrains calls it a Got It tooltip) and the menu link (their drop-down
+      link).
   - **Words (§5):**
     - Specific verbs on buttons, at most five words.
     - "…" when an action opens more input.

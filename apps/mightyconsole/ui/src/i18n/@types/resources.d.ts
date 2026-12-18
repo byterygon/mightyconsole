@@ -6128,7 +6128,7 @@ export default interface Resources {
     "density": {
       "comfortable": "Comfortable",
       "compact": "Compact",
-      "description": "Comfortable is Fluent's default; compact fits more rows.",
+      "description": "Compact fits more rows.",
       "label": "Density"
     },
     "description": "Changes apply at once and are kept in this browser.",
@@ -6179,7 +6179,6 @@ export default interface Resources {
     },
     "sections": "Settings sections",
     "theme": {
-      "description": "Colours of the app.",
       "label": "Theme",
       "preset": {
         "aurora": "Aurora",

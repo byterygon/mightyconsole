@@ -2,7 +2,7 @@
   "$schema": "../theme.schema.json",
   "schemaVersion": 1,
   "name": "default",
-  "description": "The Byterygon default (TSK-301): a blue close to IntelliJ's #3574F0 (#2b69e4, so white text holds 4.5:1), a pure grey neutral, a flat canvas with no backdrop glows, solid layers, radius 4 and 8, a black and white focus ring.",
+  "description": "The Byterygon default (TSK-301): blue #2b69e4 (white text holds 4.5:1), a pure grey neutral, a flat canvas with no backdrop glows, radius 4 and 8, a black and white focus ring.",
   "seeds": {
     "colors": {
       "neutral": { "hue": 262, "chroma": 0, "tint": 0 },

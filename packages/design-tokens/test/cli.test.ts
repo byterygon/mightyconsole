@@ -213,8 +213,8 @@ test("preset: list, show, create from a preset with --set", async () => {
   assert.equal((await cli("build", "--theme", "forest.theme.json", "--json")).code, EXIT.ok);
   // Without --from a theme is a full copy of the default preset, as the Studio's New theme.
   assert.equal((await cli("preset", "create", "fresh", "--json")).code, EXIT.ok);
-  const { $schema: _schema, ...fluent } = JSON.parse(readFileSync(join(ROOT, "themes", "default.theme.json"), "utf8"));
-  assert.equal(readFileSync(join(scratch, "fresh.theme.json"), "utf8"), stableJson({ ...fluent, name: "fresh", description: "Based on the default preset." }));
+  const { $schema: _schema, ...byterygon } = JSON.parse(readFileSync(join(ROOT, "themes", "default.theme.json"), "utf8"));
+  assert.equal(readFileSync(join(scratch, "fresh.theme.json"), "utf8"), stableJson({ ...byterygon, name: "fresh", description: "Based on the default preset." }));
 
   // Refuses to overwrite, and refuses to write a theme that breaks a rule.
   const again = await cli("preset", "create", "forest", "--json");

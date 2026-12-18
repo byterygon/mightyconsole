@@ -219,15 +219,15 @@ and Duplicate) and `copyName` (`<name>-copy`, `-copy-2`...). It holds no theme d
 presets, read from `themes/` by the CLI and bundled by the Studio.
 
 `default` is labelled Byterygon (TSK-301, 2026-12-18): Uy Son found Aurora tiring over time and the
-glows confusing where they overlap components in dark mode, named Windows 11 Settings as the look to
-match, and asked for a blue near IntelliJ's and for a name that is not a copy of Fluent's. `@byterygon/design-tokens/default/*`, `theme-default` and `by-tokens` without `--theme` give
+glows confusing where they overlap components in dark mode, and asked for a calmer blue and a name of
+its own (sources: `docs/design/sources.md`). `@byterygon/design-tokens/default/*`, `theme-default` and `by-tokens` without `--theme` give
 it. Aurora, the default from TSK-57 to TSK-301, is the `aurora` preset, unchanged. The default before
 TSK-57 is `classic`. DBee's appearance list (`apps/dbee/ui/src/app/presets.ts`) is not updated: DBee
 is paused and merges into Mightyconsole (DOC-33).
 
 | Theme | Label | Look |
 | --- | --- | --- |
-| `default` | Byterygon | the default since TSK-301: a blue close to IntelliJ's `#3574F0`, `#2b69e4` (brand hue 262, chroma 0.1981, light solid 0.555 so white text holds 4.5:1), a pure grey neutral (chroma 0), a flat canvas one step up (`neutral.2`, dark `neutral-dark.3`, with surface, raised and overlay following) and no backdrop glows, solid layers, radius 4 with `radius.lg` 8, a black and white focus ring (`color.ring`), `color.border.focus` and `grid.selection-border` on `color.accent.compound`. DBee takes it through `default` and sets `data-density="compact"` itself |
+| `default` | Byterygon | the default since TSK-301: blue `#2b69e4` (brand hue 262, chroma 0.1981, light solid 0.555 so white text holds 4.5:1), a pure grey neutral (chroma 0), a flat canvas one step up (`neutral.2`, dark `neutral-dark.3`, with surface, raised and overlay following) and no backdrop glows, radius 4 with `radius.lg` 8, a black and white focus ring (`color.ring`), `color.border.focus` and `grid.selection-border` on `color.accent.compound`. DBee takes it through `default` and sets `data-density="compact"` itself |
 | `aurora` | Aurora | the Fluent 2 layered look chosen on 2026-11-16 (TSK-52), the default from TSK-57 to TSK-301, values unchanged: violet brand `#6b4eff` (hue 282.5; light steps 9-11 and dark steps 9-10 overridden to the full chroma 0.2474, so the primary button is `#6b4eff` with white text in both schemes and presses to `color.brand.11` in dark too; the seed chroma 0.165 is what the lighter dark steps can show), cool near-grey neutral (hue 275, chroma 0.012, tint 0.006), backdrop glows `brand.4`/`teal.3` (dark `brand-dark.6`/`teal-dark.6`), `color.neutral-dark.10` lifted by the printed fix so subtle text holds on a field over the brightest glow |
 | `classic` | Classic | the default before TSK-57, values unchanged: cool neutral, blue-teal brand (hue 230), radius 6, light, comfortable, no glows; `font.sans` (Inter first, no Segoe) and `font.mono` (JetBrains Mono first, no Cascadia) as before TSK-57 |
 | `slate` | Slate | near-greyscale, muted slate-blue accent, radius 4 |

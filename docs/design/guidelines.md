@@ -1,7 +1,7 @@
 # Byterygon UI guidelines: which layout for which content
 
-**Draft by Claude for TSK-301, in review (2026-12-18).** Uy Son's own points are marked with their
-name. Everything else is Claude's proposal, listed in §9 so it can be kept or changed one by one.
+**TSK-301, 2026-12-18.** Written by Claude from Uy Son's points; its open calls were decided by a
+review he delegated (§9).
 
 **This file is the rule.** It is Byterygon's own: the patterns, the component table and the words
 are written here in full, and nothing else needs to be read to apply them. Byterygon takes ideas
@@ -60,16 +60,16 @@ Read this file before you design or build a screen, a dialog, a form or a mockup
 
 ### 2.2 Surfaces and depth
 
-Three levels, like Settings: **canvas** (the window), **layer** (panes and cards on it), **controls**.
+Three levels: **canvas** (the window), **layer** (panes and cards on it), **controls**.
 
 - Cards sit on the canvas or on a pane, never inside another card. At most two surfaces are nested
   (pane → card). A third level means the structure is wrong: use a group header or an expander
   instead.
-- Separate with a hairline (`border-subtle`) or with space. Shadows belong to flyouts, menus and
-  dialogs only.
+- Separate with a hairline (`border-subtle`) or with space. Shadows come only from the elevation
+  tokens the items already use (`shadow-layer` on free-standing layers, `shadow-flyout`,
+  `shadow-dialog`); never a shadow of a screen's own.
 - A list of cards is a **group**: the cards almost touch (`gap-stack-xs`), the group has a small
-  header above it, and groups are spaced apart (`gap-stack-xl`). This is what makes Settings read
-  as calm.
+  header above it, and groups are spaced apart (`gap-stack-xl`).
 
 ### 2.3 Type
 
@@ -79,7 +79,7 @@ one exception that adds a fourth.
 | Role | Class | Where |
 | --- | --- | --- |
 | Page title in a tab | `text-subtitle-1` | `PageHeader` (`apps/mightyconsole/ui/src/app/page.tsx`), once per tab, top left |
-| Title of a full page | `text-title-3` | A page with its own navigation, like Settings. Optional breadcrumb in the same line (`Settings › Network`) |
+| Title of a full page | `text-title-3` | A full page: a tab with its own section list (Settings). Optional breadcrumb in the same line (`Settings › Network`) |
 | Dialog and sheet title | `text-subtitle-1` | As the Dialog item sets it |
 | Section or group header | `text-body-1-strong` | Above a group of cards or a form section |
 | Card or field label | `text-body-1` | The name of a setting, a field label |
@@ -94,8 +94,8 @@ link instead.
 - 4 px grid, token roles only (`inset-*`, `stack-*`, `inline-*`, `gap-*`). The page gutter is
   `inset-lg`.
 - **Reading content has a maximum width:** settings, forms, detail pages and empty states stop at
-  about 1000 px. The token for that width comes with the pattern-components task; until it exists,
-  keep a screen's current width rather than write a raw value. Wider windows get space on the
+  1000 px, one size token (added in TSK-302; until it exists, keep a screen's current width rather
+  than write a raw value). Wider windows get space on the
   right, not wider rows. Tables, logs, editors, maps and diagrams use the full width.
 - Controls on the right of a card align to the card's right edge. Do not size them to their content
   one by one: one card group uses one control width (`w-field` or `w-panel-xs`).
@@ -129,9 +129,10 @@ each with its own pattern (a detail page with a table of events is §4.4 plus §
 Decisions that come before the pattern:
 
 - **Page, sheet or dialog?** A place someone comes back to, links to, or works in for a while is a
-  **page** (a tab). Creating or editing one thing and returning is a **sheet** from the right. A
-  question with two or three answers is a **dialog**. Never put a page's content into a dialog
-  because it is "small": Settings is a page, not a dialog.
+  **page** (a tab). A page with its own section list on the left is a **full page** (Settings is
+  one). Creating or editing one thing and returning is a **sheet** from the right. A question with
+  two or three answers is a **dialog**. Never put a page's content into a dialog because it is
+  "small": Settings is a full page, not a dialog.
 - **Table or cards?** Many things of one kind that a person compares → table. Fewer than about 12
   things that are each different (settings, tools, sections) → cards.
 - **Expand in place or open?** A sub-setting of one card expands under it (expander). A thing with
@@ -164,7 +165,7 @@ Group header                                           (text-body-1-strong)
 - Changes apply at once. A settings page has **no Save and no Close button**. When a change needs
   confirmation (it is destructive or restarts something), the control asks with a dialog.
 - Navigation between sections: a list on the left (wide windows) or a breadcrumb back to the
-  section list (narrow), as Settings does. The selected section has the accent bar, not a box.
+  section list (narrow). The selected section has the accent bar, not a box.
 - Stress: long name → wraps to two lines, the control stays on the first line's height; long value
   in a Select → ellipsis inside the control, full value in its tooltip; a disabled setting says why
   in its caption line ("Managed by your administrator").
@@ -208,10 +209,9 @@ Authentication
   - A character that is not allowed, or a number that is too big: at once, while typing.
   - A value that is wrong as a whole (a name that is taken, a bad URL): when the field loses focus,
     or when the primary is pressed. Never while typing.
-  - An empty required field: never while typing or on leaving the field. In a short form (three
-    fields or fewer, no table) the primary stays disabled until they are filled, and focus starts in
-    the first one. In a longer form the primary stays enabled; pressing it marks every wrong field
-    and moves focus to the first.
+  - An empty required field: never while typing or on leaving the field.
+  - The primary is always enabled. Pressing it marks every empty or wrong field and moves focus to
+    the first.
   - Never on open, never in a message box, never a shaking form. The message sits at the field.
 - The sheet title is the action and the kind: "Add NATS connection", "Edit stream ORDERS". No
   subtitle unless there is something the person must know before typing.
@@ -311,7 +311,8 @@ Which one depends on what the person must do:
 
 - A toast comes after an action that worked and whose result is not visible where the person is looking:
   Copied, Saved in the background, Exported. One line, past tense, at most one action (Open,
-  Undo). Never for errors that need action: those go where the action is (the field, the region).
+  Undo), gone after about 10 s. Never for errors that need action: those go where the action is
+  (the field, the region, or a banner).
 
 ### 4.10 States
 
@@ -328,8 +329,8 @@ Every region has these states, designed before the region's normal content:
 
 ### 4.11 Summary cards
 
-- Two to six cards in one row (they wrap on narrow windows), each a label (`caption-1`, muted) and
-  a value (`text-title-3`), optionally a short trend or a status dot. A card that can be opened is a
+- Two to six cards in one row (they wrap on narrow windows), each a label (`text-caption-1`, muted)
+  and a value (`text-subtitle-1`), optionally a short trend or a status dot. A card that can be opened is a
   link to the matching tab. Never a chart in a summary card bigger than a sparkline.
 
 ### 4.12 The component table
@@ -347,7 +348,7 @@ none of them meets is an Open question (§8), not a one-off component. Names are
 | One of 2–4 options | `RadioGroup` | `Select` |
 | One of 2–5 short options in a toolbar or a card | `ToggleGroup` | `RadioGroup` |
 | One of 5 or more | `Select` | `RadioGroup` |
-| One value, or one the person types | `Combobox` | `Select` |
+| A value from a list that also accepts a typed value | `Combobox` | `Select` |
 | Several of a group | `Checkbox` list, or `MultiSelect` past 6 | toggles |
 | A number in a range, set by feel | `Slider` | `NumberInput` |
 | An exact number | `NumberInput` | `Slider` |
@@ -396,7 +397,7 @@ none of them meets is an Open question (§8), not a one-off component. Names are
 | `Dialog` | A short task or question that blocks | §4.8. Header, body and footer set apart |
 | `AlertDialog` | Confirming a destructive action | The button names the action ("Delete stream"). Typed confirmation for destructive calls (DOC-25) |
 | `Sheet` | Create or edit one thing and return | §4.2. `panel-sheet` wide |
-| `Toast` | A result the person may not see otherwise | Auto-hides after about 10 s; one needing a decision stays. At most two actions. A warning or error carries its fix. A repeating notice has "Don't show again" |
+| `Toast` | A result the person may not see otherwise | One line, past tense, at most one action (Open, Undo). Auto-hides after about 10 s. Never an error that needs action (§4.9) |
 | `Alert` | A message that belongs to a place | Inline in the flow, or `layout="banner"` at the top of its region: at most two sentences, at most two actions of two or three words, a Hide action |
 | `EmptyState` | A region with nothing in it | §4.10: "No NATS connections added", one or two actions, a help link |
 | `Skeleton` | Loading, after 300 ms | In the region's own shape. Never over a whole page |
@@ -405,7 +406,7 @@ none of them meets is an Open question (§8), not a one-off component. Names are
 | `Meter` | A measurement against a known limit | The value as text too |
 | `Tabs` | Parts of one thing | At most 8, labels of at most 3 words, never General or Advanced. An unavailable tab stays and says why |
 | `Toolbar` | Actions of a region | Up to five icons without separators; then groups. Rare actions right or in ⋯. Never two stacked |
-| `Breadcrumb` | Where a full page sits | Only on full pages (Settings), not in tabs |
+| `Breadcrumb` | Where a section of a full page sits | Only on a full page (§3) |
 | `Pagination` | Pages of a long list | The range ("1–50 of 128") beside it |
 | `Stepper` | A task done in order | Only for three steps or more |
 | `Sidebar` | The app's tool list | Collapses to icons; labels in tooltips |
@@ -433,14 +434,13 @@ none of them meets is an Open question (§8), not a one-off component. Names are
 | `Avatar` | A person | With their name beside it |
 | `Icon` | Meaning at a glance | From `@/lib/icons`. One per row or card |
 
-**Missing items** (to build, see the pattern-components task): a Got It tooltip (points once at a
-new or changed behaviour, at most 5 lines, never for marketing, never shown again after it is
-closed) and a drop-down link (a link that opens a menu of secondary actions in a tight place).
+**Missing items** (to build in TSK-302): a first-use hint (points once at a new or changed
+behaviour, at most 5 lines, never for marketing, never shown again after it is closed) and a menu
+link (a link that opens a menu of secondary actions in a tight place).
 
 ## 5. Words
 
-Short, plain, specific. Write as Settings does: the name says what it is, and anything else must
-earn its place.
+Short, plain, specific. The name says what it is; anything else must earn its place.
 
 **Rules**
 
@@ -516,8 +516,8 @@ Mockups (`docs/mockups`) drift from builds when they are drawn with ideal conten
 2. **A mockup names its pattern** for each region (§3) and uses only the parts of that pattern. A
    new part is a proposal in the mockup's Decisions section.
 3. **The build PR shows pairs.** For each screen a mockup drew: the mockup frame and the built
-   screen at the same size and in the same preset (the default), side by side, for the Typical and
-   Long names frames at least. A difference is either fixed or listed in the PR with its reason.
+   screen at the same size and in the same preset (the default), side by side, for the Typical,
+   Empty and Long names frames at least. A difference is either fixed or listed in the PR with its reason.
 4. **Review on the default preset, light and dark, at 1280 × 720 and 1920 × 1080.**
 
 ## 8. When these rules do not fit
@@ -526,21 +526,23 @@ A screen that needs something these rules do not cover: build the closest patter
 missing in the task's spec as an Open question ("pattern needed for …"), and add the answer here
 once it is decided. Do not invent a one-off layout silently.
 
-## 9. Claude's calls in this draft
+## 9. Decisions
 
-These are proposals, not decisions. Each can be kept, changed or dropped on its own:
+The draft's open calls were decided on 2026-12-18 by an agent review that Uy Son delegated the
+decision to. They are now rules, written into the sections named:
 
-1. Settings becomes a page (a tab), not a dialog, and has no Save or Close button (§4.1).
-2. Reading content (settings, forms, details, empty states) stops at about 1000 px (§2.4).
-3. Form sheets: basics first, the rest in collapsed sections that open by themselves when they
-   hold a non-default value (§4.2).
-4. When fields are checked, and the primary disabled in a short form until its required fields are
-   filled but enabled in a longer one (§4.2).
-5. Data screens stay dense (rows, not cards); at most six
-   columns by default, no wrapped cells (§4.3).
-6. Destructive actions of a detail page live in its ⋯ menu, not as a red header button (§4.4).
+1. Settings is a full page, not a dialog, with no Save or Close button (§3, §4.1).
+2. Reading content stops at 1000 px, one size token (§2.4).
+3. Form sheets: basics first, the rest in collapsed sections that open by themselves when they hold
+   a non-default value (§4.2).
+4. The primary of a form is always enabled; pressing it marks every empty or wrong field (§4.2).
+5. Data screens stay dense: rows, not cards; at most six columns by default; no wrapped cells (§4.3).
+6. Destructive actions of a detail page live in its ⋯ menu (§4.4).
 7. The empty state's primary action appears once on the screen (§4.10).
-8. The words table of §5 ("Do not write") and the stress cases of §6.
-9. A build PR shows mockup and build side by side for the Typical and Long names frames (§7).
+8. The words table of §5 and the stress cases of §6.
+9. A build PR shows mockup and build side by side for the Typical, Empty and Long names frames
+   (§7).
 10. The component table (§4.12), the toast, banner or dialog choice (§4.9), the empty-state form
-    (§4.10), sentence case everywhere, and the words rules 1, 5, 7 and 8.
+    (§4.10), sentence case everywhere, and the words rules.
+
+A later change to any of these is a change to this file, in a PR that says why.

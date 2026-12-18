@@ -1,4 +1,4 @@
-// Appearance (as DBee, spec §3.6): the eight token presets (Fluent, the default since TSK-301,
+// Appearance (as DBee, spec §3.6): the eight token presets (Byterygon, the default since TSK-301,
 // Aurora and Classic first), the colour scheme (system, light, dark) and the density. The presets' tokens.css files
 // are bundled as text and the chosen one is swapped into a <style> element; the role names are the
 // same in every preset, so the Tailwind theme loaded by index.css applies to all of them. Nothing

@@ -120,7 +120,7 @@ describe("Theme Studio", () => {
     act(() => radius.focus());
     key(radius, "ArrowUp");
     key(radius, "ArrowUp");
-    // The engine default (the default preset's seed, Fluent) is 4 px.
+    // The engine default (the default preset's seed, Byterygon) is 4 px.
     await waitFor(() => expect(styleText()).toContain("--by-radius-md: 6px;"));
     await lastSavedTheme(saved, (state) => expect(state.theme).toEqual({ ...BARE, seeds: { radius: 6 } }));
 
