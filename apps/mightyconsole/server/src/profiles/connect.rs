@@ -945,7 +945,7 @@ impl ProfileService {
         }
     }
 
-    fn resolve_registry(&self, p: &Principal, id: &str) -> Result<Option<Value>, ProfileError> {
+    fn resolve_registry(&self, p: &Principal, id: &str) -> Result<Option<Resolved>, ProfileError> {
         let (profile, access) = self.get(p, id)?;
         if !access.may_use() {
             return Err(ProfileError::Forbidden(
@@ -961,7 +961,14 @@ impl ProfileService {
             secrets: &secrets,
         };
         let registry = registry(&view, profile.tool == "nats");
-        Ok((!registry.is_null()).then_some(registry))
+        if registry.is_null() {
+            return Ok(None);
+        }
+        Ok(Some(Resolved {
+            profile: registry,
+            target: target_of(id),
+            route: self.resolve_path(&profile)?,
+        }))
     }
 }
 
@@ -994,7 +1001,7 @@ impl StoredProfiles for ProfileService {
         })
     }
 
-    fn registry(&self, p: &Principal, profile_id: &str) -> Result<Option<Value>, ToolError> {
+    fn registry(&self, p: &Principal, profile_id: &str) -> Result<Option<Resolved>, ToolError> {
         self.resolve_registry(p, profile_id)
             .map_err(|e| tool_error("messaging", e))
     }
@@ -1086,14 +1093,18 @@ impl StoredProfiles for ProfileService {
         tool: &str,
         draft: TestDraft,
         based_on: Option<&str>,
-    ) -> Result<Value, ToolError> {
+    ) -> Result<Resolved, ToolError> {
         let wire_format = tool == "nats";
-        let (registry, _, _) = self
+        let (profile, target, route) = self
             .resolve_test(p, tool, draft, based_on, |_, view| {
                 Ok(registry(view, wire_format))
             })
             .map_err(|e| tool_error("messaging", e))?;
-        Ok(registry)
+        Ok(Resolved {
+            profile,
+            target,
+            route,
+        })
     }
 }
 

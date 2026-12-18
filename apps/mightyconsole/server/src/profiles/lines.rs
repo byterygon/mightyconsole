@@ -910,7 +910,7 @@ pub(crate) fn own_line_changed(
 /// from the SSH host it logs into over an SSH channel; a Docker unix socket from this server over
 /// TCP (the server's own socket) or from an SSH host over an SSH channel (that host's, DOC-29
 /// "Docker"), never through a proxy or a command; the echo tool only from this server over TCP (or
-/// from nothing), and so a NATS connection with a Schema Registry, whose client follows no path yet.
+/// from nothing).
 pub(crate) fn check_connection_line(
     tool: &str,
     fields: &Value,
@@ -962,19 +962,6 @@ pub(crate) fn check_connection_line(
         return Err(invalid(
             "line.from",
             "this tool cannot follow a path yet: it is reached from this server over TCP",
-        ));
-    }
-    // The registry's client dials from this server: never beside the path without a word.
-    if !direct
-        && tool == "nats"
-        && fields["schemaRegistry"]["url"]
-            .as_str()
-            .is_some_and(|url| !url.trim().is_empty())
-    {
-        return Err(invalid(
-            "line.from",
-            "this connection has a Schema Registry, which does not follow a path yet: take the \
-             registry out, or reach the connection from this server over TCP",
         ));
     }
     Ok(())
@@ -1038,17 +1025,9 @@ mod tests {
                 spec.command = Some("nc {host} {port}".into());
             }
             assert!(check_connection_line("nats", &nats, &line("N", &spec)).is_ok());
-            // Its Schema Registry would be dialled from this server: not beside a path.
+            // Its Schema Registry follows the same path (TSK-298).
             let mut registry = nats.clone();
             registry["schemaRegistry"] = json!({ "url": "http://registry:8081" });
-            match check_connection_line("nats", &registry, &line("N", &spec)) {
-                Err(ProfileError::Invalid { field, message }) => {
-                    assert_eq!(field, "line.from");
-                    assert!(message.contains("Schema Registry"), "{message}");
-                }
-                other => panic!("{other:?}"),
-            }
-            registry["schemaRegistry"] = json!({ "url": " " });
             assert!(check_connection_line("nats", &registry, &line("N", &spec)).is_ok());
             assert!(check_connection_line("echo", &json!({}), &line("E", &spec)).is_err());
         }

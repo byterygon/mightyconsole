@@ -3,6 +3,7 @@
 //! Ambidex.
 
 use std::fmt;
+use std::sync::Arc;
 
 /// What went wrong, in the words of the spec's `ToolError.kind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -59,7 +60,7 @@ pub struct RemoteCode {
 }
 
 /// An error of this crate.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct CodecError {
     pub kind: ErrorKind,
     pub message: String,
@@ -67,9 +68,20 @@ pub struct CodecError {
     pub field: Option<String>,
     pub position: Option<Position>,
     pub remote: Option<RemoteCode>,
+    /// The embedder's own error (its [`crate::registry::Dial`] failed), as [`std::error::Error::source`].
+    /// A thin pointer: the error stays small (clippy's `result_large_err`).
+    pub source: Option<Arc<Box<dyn std::error::Error + Send + Sync>>>,
 }
 
 impl CodecError {
+    /// With the embedder's error as [`std::error::Error::source`].
+    pub fn with_source(self, source: Box<dyn std::error::Error + Send + Sync>) -> Self {
+        Self {
+            source: Some(Arc::new(source)),
+            ..self
+        }
+    }
+
     pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
         Self {
             kind,
@@ -77,6 +89,7 @@ impl CodecError {
             field: None,
             position: None,
             remote: None,
+            source: None,
         }
     }
 
@@ -121,7 +134,11 @@ impl fmt::Display for CodecError {
     }
 }
 
-impl std::error::Error for CodecError {}
+impl std::error::Error for CodecError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.source.as_deref().map(|e| &**e as _)
+    }
+}
 
 pub type Result<T, E = CodecError> = std::result::Result<T, E>;
 

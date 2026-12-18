@@ -125,7 +125,7 @@ impl KafkaApi {
             .connect_profile_via::<ConnectKafkaProfile>(&ctx, TOOL, input.profile_id)
             .await?;
         // Checked before connecting: a registry the profile cannot use fails the connect.
-        let (codecs, schema_issues) = profile::codecs(&profile)?;
+        let (codecs, schema_issues) = profile::codecs(&profile, &via)?;
         let (cluster, metadata) = Cluster::connect(profile::options(&profile, via)?).await?;
         let session = ctx.session().id.clone();
         let handle = self.0.insert_for(&session, TOOL, Arc::new(cluster), target);
@@ -151,7 +151,7 @@ impl KafkaApi {
             .0
             .test_profile_via::<ConnectKafkaProfile>(&ctx, TOOL, input)
             .await?;
-        profile::codecs(&profile)?;
+        profile::codecs(&profile, &via)?;
         let (_, metadata) = Cluster::connect(profile::options(&profile, via)?).await?;
         Ok(KafkaTestOutput {
             cluster_id: admin::cluster_id_of(&metadata),

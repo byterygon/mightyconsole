@@ -21,7 +21,7 @@ use crate::support::*;
 
 /// What the fake server does now.
 #[derive(Clone, PartialEq)]
-enum Mode {
+pub(crate) enum Mode {
     /// Takes every login, and says this error (when not empty) to whoever is connected.
     Up(&'static str),
     /// Drops every connection, old and new. The port stays this test's own.
@@ -30,7 +30,7 @@ enum Mode {
     Refuses,
 }
 
-async fn fake_nats() -> (SocketAddr, watch::Sender<Mode>) {
+pub(crate) async fn fake_nats() -> (SocketAddr, watch::Sender<Mode>) {
     fake_nats_with(None, json!([])).await
 }
 
@@ -153,17 +153,19 @@ fn s(v: &Value) -> String {
 }
 
 /// A path's proxy: names no machine here can resolve, each mapped to a server of this test.
-struct Proxy {
+pub(crate) struct Proxy {
     port: u16,
-    names: Arc<Mutex<HashMap<String, SocketAddr>>>,
+    pub(crate) names: Arc<Mutex<HashMap<String, SocketAddr>>>,
     /// Every address a client asked for.
-    asked: Arc<Mutex<Vec<String>>>,
+    pub(crate) asked: Arc<Mutex<Vec<String>>>,
+    /// The whole heads of those requests.
+    pub(crate) heads: Arc<Mutex<String>>,
     /// `false` cuts every connection that goes through and refuses new ones.
-    up: watch::Sender<bool>,
+    pub(crate) up: watch::Sender<bool>,
 }
 
 impl Proxy {
-    async fn start(names: &[(&str, SocketAddr)]) -> Proxy {
+    pub(crate) async fn start(names: &[(&str, SocketAddr)]) -> Proxy {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let (up, is_up) = watch::channel(true);
         let proxy = Proxy {
@@ -172,16 +174,24 @@ impl Proxy {
                 names.iter().map(|(n, a)| ((*n).to_owned(), *a)).collect(),
             )),
             asked: Arc::default(),
+            heads: Arc::default(),
             up,
         };
-        let (names, asked) = (Arc::clone(&proxy.names), Arc::clone(&proxy.asked));
+        let (names, asked, heads) = (
+            Arc::clone(&proxy.names),
+            Arc::clone(&proxy.asked),
+            Arc::clone(&proxy.heads),
+        );
         tokio::spawn(async move {
             while let Ok((client, _)) = listener.accept().await {
-                let (names, asked, mut up) = (names.clone(), asked.clone(), is_up.clone());
+                let (names, asked, heads) = (names.clone(), asked.clone(), heads.clone());
+                let mut up = is_up.clone();
                 tokio::spawn(async move {
+                    // Biased: a proxy that is down never answers, not even once.
                     tokio::select! {
-                        () = through(client, names, asked) => {}
+                        biased;
                         _ = up.wait_for(|up| !up) => {}
+                        () = through(client, names, asked, heads) => {}
                     }
                 });
             }
@@ -190,11 +200,11 @@ impl Proxy {
     }
 
     /// The Reached from of a connection that goes through it.
-    async fn line(&self, tab: &mut Tab, id: u32) -> Value {
+    pub(crate) async fn line(&self, tab: &mut Tab, id: u32) -> Value {
         tab.call(
             id,
             "proxies.create",
-            json!({ "name": "corp", "owner": { "kind": "personal" },
+            json!({ "name": format!("corp {}", self.port), "owner": { "kind": "personal" },
                     "fields": { "kind": "httpConnect", "host": "127.0.0.1", "port": self.port, "tls": false },
                     "line": { "from": { "kind": "server" }, "method": "tcp" } }),
         )
@@ -208,6 +218,7 @@ async fn through(
     mut client: TcpStream,
     names: Arc<Mutex<HashMap<String, SocketAddr>>>,
     asked: Arc<Mutex<Vec<String>>>,
+    heads: Arc<Mutex<String>>,
 ) {
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
@@ -217,6 +228,7 @@ async fn through(
         }
     }
     let head = String::from_utf8(head).unwrap();
+    heads.lock().unwrap().push_str(&head);
     let target = head.split_whitespace().nth(1).unwrap().to_owned();
     asked.lock().unwrap().push(target.clone());
     let addr = names.lock().unwrap().get(&target).copied();
@@ -230,7 +242,7 @@ async fn through(
 }
 
 /// A CA of the test's own, and what a server shows with a certificate for `names`.
-fn tls_for(names: &[&[&str]]) -> (String, Vec<TlsAcceptor>) {
+pub(crate) fn tls_for(names: &[&[&str]]) -> (String, Vec<TlsAcceptor>) {
     use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
     let ca_key = rcgen::KeyPair::generate().unwrap();
     let mut ca = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
@@ -262,7 +274,7 @@ fn tls_for(names: &[&[&str]]) -> (String, Vec<TlsAcceptor>) {
     (ca_pem, servers)
 }
 
-fn details(err: &ambidex::ErrorPayload) -> Value {
+pub(crate) fn details(err: &ambidex::ErrorPayload) -> Value {
     err.details.clone().unwrap()
 }
 

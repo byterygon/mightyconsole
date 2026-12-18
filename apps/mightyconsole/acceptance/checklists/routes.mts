@@ -4,7 +4,7 @@
 // SSH host, proxy and connection has one line saying where it is reached from. The server's checks:
 // tests/tree.rs (lines, confirmation, secrets, impact check, Docker sockets), tests/tree_migration.rs
 // (what an old store's routes become, and an old file's import), tests/docker.rs,
-// tests/nats.rs and tests/langgraph.rs (the tools through a proxy), the team that shares one SSH host (tests/docker.rs, tests/docker_lab.rs), tests/routes_lab.rs (feature lab-tests) and
+// tests/nats.rs and tests/langgraph.rs (the tools through a proxy), tests/registry_path.rs (the Schema Registry), the team that shares one SSH host (tests/docker.rs, tests/docker_lab.rs), tests/routes_lab.rs (feature lab-tests) and
 // net-route's own lab test. The UI's: test/network.test.tsx and test/connection-tree.test.ts
 // (jsdom); the screens are walked by the `network-map` checklist. Run
 // `pnpm --filter @byterygon/mightyconsole acceptance routes --lab-up --strict`.
@@ -17,7 +17,7 @@ export default {
   task: "TSK-214",
   title: "Connection tree: proxies, SSH hosts and the line into each thing",
   builtWhen: "apps/mightyconsole/server/src/profiles/tree.rs",
-  lab: ["routes", "docker", "temporal", "langgraph"],
+  lab: ["routes", "docker", "temporal", "langgraph", "kafka"],
   items: [
     {
       id: "lines",
@@ -74,6 +74,21 @@ export default {
         cargo("a_path_s_outage_is_told_with_its_hop_and_the_client_comes_back_along_it"),
         lab("nats_with_tls_through_squid_and_dante_checks_the_server_s_own_name"),
         lab("nats_behind_a_jump_host_comes_back_after_its_session_drops"),
+      ],
+    },
+    {
+      id: "registry",
+      text: "(TSK-298, DOC-23 §4.1 and (cx)) The Schema Registry of a NATS or Kafka connection goes along the connection's path for every use (connect, the registry's Test, decoding, producing, the subjects): through HTTP CONNECT, SOCKS5 and an SSH host. TLS checks the registry's own name and CA end to end, its credentials go to it alone, the outbound policy checks its name; a path that fails names the hop and nothing is dialled from this server, though it could reach the address; a draft goes its own way; two connections share no schema.",
+      lab: true,
+      checks: [
+        cargo("a_registry_beside_a_path_is_reached_along_it_for_every_use_and_never_from_here"),
+        cargo("tls_and_credentials_along_a_path_are_the_registry_s_own"),
+        cargo("a_draft_s_registry_goes_the_draft_s_way_without_the_stored_password"),
+        cargo("connections_that_reach_different_registries_at_one_address_share_no_schema"),
+        cargo("every_tool_connects_through_the_outbound_policy", { label: "a registry's name behind a proxy, denied and allowed" }),
+        command("redirects and proxy variables lead nowhere", ["cargo", "test", "-p", "message-codecs", "--locked", "--test", "codecs", "redirects_and_proxy_variables_lead_nowhere"]),
+        lab("a_registry_behind_the_hop_serves_nats_and_kafka_through_squid_dante_and_a_jump_host"),
+        lab("a_registry_this_server_could_reach_is_not_dialled_when_the_path_fails"),
       ],
     },
     {

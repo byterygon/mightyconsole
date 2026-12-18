@@ -37,7 +37,8 @@ Shared by every tool:
 - **Connection profiles on the server**, personal or shared; secrets encrypted with the server's
   key and never shown again once saved.
 - **Audit**: every sign-in, write, destroy and sensitive read in a hash-chained log you can verify.
-- **Routes**: reach a host through an HTTP or SOCKS5 proxy or a chain of SSH jump hosts.
+- **Routes**: reach a host through an HTTP or SOCKS5 proxy or a chain of SSH jump hosts; a
+  Kafka or NATS connection's Schema Registry goes the same way.
 - English and Vietnamese.
 
 **Planned, not in 0.1.0**: a database client (DBee, the database tool in `apps/dbee`, is moving

@@ -49,6 +49,7 @@ mod nats_monitor_lab;
 mod preferences;
 mod profiles;
 mod redaction;
+mod registry_path;
 mod roles;
 mod routes_lab;
 mod secrets;

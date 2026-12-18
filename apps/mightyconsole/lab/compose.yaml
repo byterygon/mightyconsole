@@ -311,6 +311,22 @@ services:
       retries: 30
     profiles: [routes, all]
 
+  # The kafka profile's Schema Registry as only a proxy or a jump host reaches it (TSK-298): over
+  # TLS, for its own name on routes-internal, with nothing published. It answers with that profile up.
+  routes-registry:
+    image: mightyconsole-lab-routes:local
+    build: { context: routes }
+    command: ["registry"]
+    volumes: ["./.generated:/generated:ro"]
+    networks:
+      default: {}
+      routes-internal: { aliases: [registry.routes.internal] }
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8081"]
+      interval: 2s
+      retries: 30
+    profiles: [routes, all]
+
 networks:
   default: {}
   # TSK-115: the targets of the routes profile; no route out, nothing published.

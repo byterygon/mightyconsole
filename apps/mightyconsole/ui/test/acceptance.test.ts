@@ -51,8 +51,8 @@ describe("acceptance checklists", () => {
       // TSK-108 added frame-limit, TSK-96 runs-history-edit and assistant-graph-versions.
       ["langgraph", "TSK-84", 10],
       // DOC-23 section 12 (TSK-117).
-      // TSK-167 added a team sharing one SSH host, TSK-118 nats.
-      ["routes", "TSK-214", 10],
+      // TSK-167 added a team sharing one SSH host, TSK-118 nats, TSK-298 registry.
+      ["routes", "TSK-214", 11],
       // DOC-23 section 10 (TSK-145).
       ["network-map", "TSK-145", 7],
       ["packaging", "TSK-87", 2],

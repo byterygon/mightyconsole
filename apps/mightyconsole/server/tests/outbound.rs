@@ -99,6 +99,36 @@ async fn tests_to(t: &TestServer, host: &str) -> Vec<(String, Value)> {
     out
 }
 
+/// `messaging.registry.test` of a registry at `host` behind a proxy on this machine: the answer,
+/// and whether the proxy was asked for anything (TSK-298, DOC-23 (am), (bq)).
+async fn registry_behind_a_proxy(t: &TestServer, host: &str) -> (Value, bool) {
+    let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let browser = t.browser_as("human:account:reach", &[]).await;
+    let mut tab = t.tab(&browser).await;
+    tab.call(
+        1,
+        "proxies.create",
+        json!({ "name": format!("proxy to {host}"), "owner": { "kind": "personal" },
+                "fields": { "kind": "httpConnect", "host": "127.0.0.1", "port": proxy.local_addr().unwrap().port(), "tls": false },
+                "line": { "from": { "kind": "server" }, "method": "tcp" } }),
+    )
+    .await;
+    let id = tab.result(1).await["id"].clone();
+    tab.call(
+        2,
+        "messaging.registry.test",
+        json!({ "tool": "kafka", "draft": { "name": "r", "secrets": {},
+                "fields": { "schemaRegistry": { "url": format!("http://{host}:8081") } },
+                "line": { "from": { "kind": "proxy", "id": id }, "method": "connect" } } }),
+    )
+    .await;
+    let frame = tab.frame(2).await;
+    let asked = tokio::time::timeout(std::time::Duration::from_millis(50), proxy.accept()).await;
+    tab.disconnect().await;
+    let answer = serde_json::from_slice(&frame.payload).unwrap_or(Value::Null);
+    (answer, asked.is_ok())
+}
+
 #[tokio::test]
 async fn every_tool_connects_through_the_outbound_policy() {
     // By default: the metadata address is refused by every tool, from the policy.
@@ -110,6 +140,16 @@ async fn every_tool_connects_through_the_outbound_policy() {
             "{procedure} reached 169.254.169.254: {answer}"
         );
     }
+    // Nor behind a proxy, which is not even asked.
+    let (answer, asked) = registry_behind_a_proxy(&t, "169.254.169.254").await;
+    assert!(
+        answer["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("cloud metadata")
+            && !asked,
+        "{answer}"
+    );
     t.server.shutdown().await.unwrap();
 
     // Narrowed to 10.0.0.0/8: loopback, reached by default, is refused now.
@@ -128,9 +168,23 @@ async fn every_tool_connects_through_the_outbound_policy() {
 
     // And denied by name.
     let t = start_configured(None, StartOptions::default(), |config| {
-        config.outbound = Policy::new(vec![], vec![Rule::parse("localhost").unwrap()]);
+        let deny = ["localhost", "*.corp.example"].map(|r| Rule::parse(r).unwrap());
+        config.outbound = Policy::new(vec![], deny.to_vec());
     })
     .await;
+    // Behind a path a registry is checked by its name, which this server cannot resolve.
+    let (answer, asked) = registry_behind_a_proxy(&t, "registry.corp.example").await;
+    let details = &answer["details"];
+    assert_eq!(details["kind"], "Forbidden", "{answer}");
+    assert_eq!(details["hop"]["kind"], "target", "{answer}");
+    assert!(
+        answer["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("[outbound] deny")
+            && !asked,
+        "{answer}"
+    );
     for (procedure, answer) in tests_to(&t, "localhost").await {
         let message = answer["message"].as_str().unwrap_or_default();
         assert!(
