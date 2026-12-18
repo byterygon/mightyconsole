@@ -86,7 +86,7 @@
     "defaultContext": "Context mở đầu tiên",
     "execOn": "Exec plugin đang bật",
     "kubeconfig": "Kubeconfig",
-    "kubeconfigHint": "Chứng chỉ và khoá nên nằm ngay trong file (các trường *-data), không phải đường dẫn file. Lưu trên server cùng các secret, không bao giờ gửi lại trình duyệt.",
+    "kubeconfigHint": "Chứng chỉ và khoá phải nằm ngay trong file (các trường *-data), không phải đường dẫn file. Lưu trên server cùng các secret, không bao giờ gửi lại trình duyệt.",
     "kubeconfigNoun": "kubeconfig",
     "makeDefault": "Mở {{name}} đầu tiên",
     "namespaceIs": "namespace {{namespace}}",

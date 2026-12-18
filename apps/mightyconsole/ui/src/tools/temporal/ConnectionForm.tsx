@@ -34,7 +34,8 @@ const digits = (v: string): number | string | undefined => (v.trim() === "" ? un
 export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, disabled, profileId, client, draft }: ConnectionFormProps) {
   const { t } = useTranslation("temporal");
   const pc = payloadCodecOf(fields);
-  const setPc = (patch: Partial<typeof pc>) => onFields({ codec: { ...pc, ...patch } });
+  // Unticked, the box saves no half-typed number: the server reads these as numbers whatever the box says.
+  const setPc = (patch: Partial<typeof pc>) => onFields({ codec: { ...pc, ...patch, ...(patch.enabled === false && typeof pc.timeoutMs === "string" ? { timeoutMs: undefined } : {}) } });
   const [testing, setTesting] = useState(false);
   const [tested, setTested] = useState<TemporalTestCodecOutput | { failed: string } | null>(null);
   const testCodec = async () => {
@@ -53,7 +54,7 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
   const setTls = (patch: Partial<typeof tls>) => onFields({ tls: { ...tls, ...patch } });
   const pageSize = fields["pageSize"];
   const ext = externalStorageOf(fields);
-  const setExt = (patch: Partial<typeof ext>) => onFields({ externalStorage: { ...ext, ...patch } });
+  const setExt = (patch: Partial<typeof ext>) => onFields({ externalStorage: { ...ext, ...patch, ...(patch.enabled === false && typeof ext.thresholdBytes === "string" ? { thresholdBytes: undefined } : {}) } });
   const codec = codecServerOf(fields);
   const setCodec = (patch: Partial<typeof codec>) => onFields({ codecServer: { ...codec, ...patch } });
   const endpoint = profileId ? codecEndpointOf(window.location.origin + readRouterConfig().basePath, profileId) : null;

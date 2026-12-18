@@ -137,7 +137,7 @@ function TcpFields({ fields, secrets, storedSecrets, errors, onFields, onSecrets
         </Field>
         <Field className="w-field" invalid={errors["port"] !== undefined}>
           <FieldLabel>{t(($) => $.form.port)}</FieldLabel>
-          <NumberInput aria-label={t(($) => $.form.port)} value={typeof port === "number" ? port : null} min={1} max={65535} onValueChange={(v) => target({ port: v ?? undefined })} placeholder={String(tls.enabled ? DEFAULT_TLS_PORT : DEFAULT_TCP_PORT)} disabled={disabled} />
+          <NumberInput aria-label={t(($) => $.form.port)} value={typeof port === "number" ? port : null} min={1} onValueChange={(v) => target({ port: v ?? undefined })} placeholder={String(tls.enabled ? DEFAULT_TLS_PORT : DEFAULT_TCP_PORT)} disabled={disabled} />
           {error("port")}
         </Field>
       </div>

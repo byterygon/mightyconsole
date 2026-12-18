@@ -101,8 +101,8 @@ export const profile: ProfileSchema = {
     }
     return errors;
   },
-  // A space never belongs in a URL; the rest of it waits for Save.
-  typing: (fields) => (/\s/.test(text(fields["url"]).trim()) ? { url: i18n.t(($) => $.form.urlInvalid, { ns: "langgraph", url: DEFAULT_URL }) } : {}),
+  // A space never belongs in the scheme or host (one in the path is fine); the rest waits for Save.
+  typing: (fields) => (/^([^/?#]*\/\/)?[^/?#]*\s/.test(text(fields["url"]).trim()) ? { url: i18n.t(($) => $.form.urlInvalid, { ns: "langgraph", url: DEFAULT_URL }) } : {}),
   migrations: {},
 };
 

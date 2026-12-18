@@ -95,7 +95,7 @@
     "defaultContext": "Context to open first",
     "execOn": "Exec plugins on",
     "kubeconfig": "Kubeconfig",
-    "kubeconfigHint": "Certificates and keys should be inline (the *-data fields), not file paths. Kept on the server with the secrets, never sent back to the browser.",
+    "kubeconfigHint": "Certificates and keys must be inline (the *-data fields), not file paths. Kept on the server with the secrets, never sent back to the browser.",
     "kubeconfigNoun": "kubeconfig",
     "makeDefault": "Open {{name}} first",
     "namespaceIs": "namespace {{namespace}}",

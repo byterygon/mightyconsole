@@ -367,6 +367,18 @@ describe("characters and numbers no typing fixes, in each tool", () => {
     expect(byText("A whole number of milliseconds, 100 or more.")).not.toBeNull();
   });
 
+  test("Temporal: a half-typed timeout and size are dropped when their box is unticked, so Save is not blocked", async () => {
+    const onSave = await sheet(temporalTool);
+    await typeText(field("Name")!, "t");
+    await click(trigger("Payload codec"));
+    await click(byRole("checkbox", "Codec server"));
+    await typeText(field("Timeout (ms)")!, "5s");
+    await click(byRole("checkbox", "Codec server"));
+    await click(save());
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(onSave.mock.calls[0]![0].fields)).not.toContain("5s");
+  });
+
   test("Kafka: the request timeout", async () => {
     await sheet(kafkaTool);
     await click(trigger("Client and timeout"));
@@ -376,13 +388,17 @@ describe("characters and numbers no typing fixes, in each tool", () => {
     expect(invalid()).toBeNull();
   });
 
-  // The port is a NumberInput: it takes no letters and clamps to 65535 itself.
-  test("Docker: a host with a scheme", async () => {
+  // The port is a NumberInput: it takes no letters; above 65535 it is marked at once.
+  test("Docker: a host with a scheme, a port over 65535", async () => {
     await sheet(dockerTool);
     await click(byRole("radio", "TCP") ?? byRole("button", "TCP"));
     await typeText(field("Host")!, "tcp://docker");
     expect(byText("A host name or an address, without a scheme or a port.")).not.toBeNull();
     await typeText(field("Host")!, "docker");
+    expect(invalid()).toBeNull();
+    await typeText(field("Port")!, "70000");
+    expect(byText("A port from 1 to 65535.")).not.toBeNull();
+    await typeText(field("Port")!, "2375");
     expect(invalid()).toBeNull();
   });
 
@@ -401,6 +417,8 @@ describe("characters and numbers no typing fixes, in each tool", () => {
     await sheet(langgraphTool);
     await typeText(field("Server URL")!, "http://a b");
     expect(invalid()).not.toBeNull();
+    await typeText(field("Server URL")!, "http://a/b c");
+    expect(invalid()).toBeNull();
     cleanup();
     await sheet(echoTool);
     await typeText(field("Greeting")!, "x".repeat(201));
@@ -419,6 +437,20 @@ describe("stored secrets in API sections", () => {
       await click(trigger(title));
       expect(own(), key).not.toBeNull();
       expect(shown(own())).toBe(false);
+      expect(document.querySelector(`[data-secret-other="${key}"]`)).toBeNull();
+    }
+  });
+
+  test("LangGraph: stored header lines and client key stay in their own fields while their sections close and reopen", async () => {
+    const base = edit("langgraph", { url: "https://lg.example", tls: { enabled: true } }, { storedSecrets: ["headerLines", "clientKeyPem"] });
+    await sheet(langgraphTool, { base, mode: "edit" });
+    for (const [title, key] of [["Extra headers", "headerLines"], ["TLS certificates", "clientKeyPem"]] as const) {
+      const own = () => document.querySelector(`[data-slot=form-section] [data-secret="${key}"]`);
+      expect(own(), key).not.toBeNull();
+      if (expanded(title) === "true") await click(trigger(title));
+      expect(shown(own()), key).toBe(false);
+      await click(trigger(title));
+      expect(shown(own()), key).toBe(true);
       expect(document.querySelector(`[data-secret-other="${key}"]`)).toBeNull();
     }
   });

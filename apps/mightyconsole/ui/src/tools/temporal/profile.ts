@@ -219,8 +219,10 @@ export const profile: ProfileSchema = {
     const errors: FieldErrors = {};
     if (badNumber(fields["pageSize"], 1000)) errors["pageSize"] = i18n.t(($) => $.validate.pageSize, { ns: "temporal" });
     // No maximum: only letters can never make a timeout or a size.
-    if (badNumber(payloadCodecOf(fields).timeoutMs, Number.MAX_SAFE_INTEGER)) errors["codec.timeoutMs"] = i18n.t(($) => $.validate.timeout, { ns: "temporal" });
-    if (badNumber(externalStorageOf(fields).thresholdBytes, Number.MAX_SAFE_INTEGER)) errors["externalStorage.thresholdBytes"] = i18n.t(($) => $.validate.threshold, { ns: "temporal" });
+    const pc = payloadCodecOf(fields);
+    const ext = externalStorageOf(fields);
+    if (pc.enabled && badNumber(pc.timeoutMs, Number.MAX_SAFE_INTEGER)) errors["codec.timeoutMs"] = i18n.t(($) => $.validate.timeout, { ns: "temporal" });
+    if (ext.enabled && badNumber(ext.thresholdBytes, Number.MAX_SAFE_INTEGER)) errors["externalStorage.thresholdBytes"] = i18n.t(($) => $.validate.threshold, { ns: "temporal" });
     return errors;
   },
   migrations: {},

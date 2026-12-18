@@ -13,7 +13,7 @@
 // migration (TSK-214): the server refuses to save or test one, so the form saves it as a socket.
 import type { HostKeyFingerprint } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
-import { type ProfileRecord, hasSecret } from "@/profiles/record";
+import { type ProfileRecord, badNumber, hasSecret } from "@/profiles/record";
 import { addressOf, sshHostById } from "@/profiles/ssh-hosts";
 import type { FieldErrors, ProfileSchema } from "../types";
 
@@ -184,7 +184,10 @@ export const profile: ProfileSchema = {
     }
     return errors;
   },
-  // The port is a NumberInput, which takes no letters and clamps to its maximum itself.
-  typing: (fields): FieldErrors => (transportOf(fields) === "tcp" && /[^A-Za-z0-9.:[\]-]/.test(text(fields["host"]).trim()) ? { host: i18n.t(($) => $.validate.hostInvalid, { ns: "docker" }) } : {}),
+  // The port is a NumberInput, which takes no letters; above 65535 it is marked at once.
+  typing: (fields): FieldErrors => ({
+    ...(transportOf(fields) === "tcp" && /[^A-Za-z0-9.:[\]-]/.test(text(fields["host"]).trim()) ? { host: i18n.t(($) => $.validate.hostInvalid, { ns: "docker" }) } : {}),
+    ...(transportOf(fields) === "tcp" && badNumber(fields["port"], 65535) ? { port: i18n.t(($) => $.validate.port, { ns: "docker" }) } : {}),
+  }),
   migrations: {},
 };
