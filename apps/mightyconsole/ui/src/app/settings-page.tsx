@@ -176,10 +176,11 @@ export function SettingsPage(props: SettingsPageProps) {
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const leave = (go: () => void) => (mapUnsaved ? setLeaving(() => go) : go());
   useLeaveGuard(mapUnsaved);
+  // The tab stays mounted: the stored size is read again when the profiles change.
   useEffect(() => {
     void props.storageUsed().then(setUsed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [props.profileCount]);
   // One control width per group (guidelines §2.4): Appearance's names of themes need the wider one.
   const number = (label: string, value: number, min: number, max: number, step: number, set: (v: number) => void, width = "w-field") => <NumberInput aria-label={label} value={value} min={min} max={max} step={step} onValueChange={(v) => v !== null && set(v)} className={width} />;
   const content = (id: SettingsSection): ReactNode => {
@@ -300,7 +301,7 @@ export function SettingsPage(props: SettingsPageProps) {
   };
   return (
     <Tabs value={section} onValueChange={(v) => leave(() => setSection(v as SettingsSection))} orientation="vertical" className="h-full min-h-0 flex-1 gap-0" data-testid="settings-page">
-      <TabsList aria-label={t(($) => $.sections)} moreLabel={t(($) => $.moreSections)} className="w-field shrink-0 py-inset-lg ps-inset-sm">
+      <TabsList activateOnFocus aria-label={t(($) => $.sections)} moreLabel={t(($) => $.moreSections)} className="w-field shrink-0 py-inset-lg ps-inset-sm">
         {sections.map((id) => (
           <TabsTrigger key={id} value={id}>
             {sectionLabel(t, id)}

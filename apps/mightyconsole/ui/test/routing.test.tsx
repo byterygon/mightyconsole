@@ -497,14 +497,15 @@ describe("the Settings tab (TSK-304)", () => {
     await click(byRole("tab", "Live views"));
     await waitFor(() => heading() === "Live views" && history.location.href === "/settings/live", "Live views");
     expect(history.length).toBe(length);
-    // The section list by keyboard: the arrows move, Enter picks.
+    // The section list by keyboard: the arrows move between the sections and show the one reached.
     const live = byRole("tab", "Live views")!;
     live.focus();
     await key("ArrowDown", {}, live);
     expect(document.activeElement?.textContent).toBe("Profiles");
-    await key("Enter", {}, document.activeElement);
-    await click(document.activeElement as HTMLElement);
     await waitFor(() => heading() === "Profiles" && history.location.href === "/settings/profiles", "Profiles by keyboard");
+    await key("ArrowUp", {}, document.activeElement);
+    expect(document.activeElement?.textContent).toBe("Live views");
+    await waitFor(() => heading() === "Live views" && history.location.href === "/settings/live", "back to Live views by keyboard");
   });
 
   test("a change applies at once; the page has no Save and no Close", async () => {
@@ -518,8 +519,13 @@ describe("the Settings tab (TSK-304)", () => {
     expect(buttons).not.toContain("Close");
     await click(byRole("button", "Compact"));
     await waitFor(() => document.documentElement.dataset["density"] === "compact", "compact at once");
-    // Every caption is one short line (guidelines §5).
-    for (const caption of page.querySelectorAll("[data-slot=settings-card-description]")) expect((caption.textContent ?? "").length, caption.textContent ?? "").toBeLessThanOrEqual(64);
+    // Every caption of every section is one short line (guidelines §5; vi is checked on the catalogue).
+    for (const section of ["Appearance", "Live views", "Profiles", "This browser"]) {
+      await click(byRole("tab", section));
+      await waitFor(() => heading() === section, section);
+      const panel = page.querySelector("[role=tabpanel]:not([hidden])")!;
+      for (const caption of panel.querySelectorAll("[data-slot=settings-card-description]")) expect((caption.textContent ?? "").length, caption.textContent ?? "").toBeLessThanOrEqual(64);
+    }
   });
 
   test("a URL at a section focuses the open Settings tab there", async () => {

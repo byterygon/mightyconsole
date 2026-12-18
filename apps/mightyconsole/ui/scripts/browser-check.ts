@@ -619,15 +619,23 @@ async function main(): Promise<number> {
     // 3e. The network map (DOC-29, TSK-213) against the real server: three proxies, a line dragged
     // from one onto another (and a loop refused with its reason), the same field edited in the panel,
     // and after a reload the server still has the tree and refuses to delete what others hang below.
-    await page.send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 1000, deviceScaleFactor: 1, mobile: false });
+    // 1920 × 1080 (guidelines §7.4): since TSK-304 the map shares the window with the rail and the
+    // section list, and its third column must be in view for the drags.
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false });
     await page.navigate(`${origin}/`);
     const map = `document.querySelector("[data-testid=network-map]")`;
+    const sidebarOpen = `(document.querySelector('[data-pane="sidebar"]')?.getBoundingClientRect().width ?? 0) > 50`;
+    const toggleSidebar = `(document.dispatchEvent(new KeyboardEvent("keydown", { key: "b", code: "KeyB", metaKey: /Mac/.test(navigator.platform), ctrlKey: !/Mac/.test(navigator.platform), bubbles: true })), true)`;
     const openMap = async () => {
       await until(page, `__mc.button("Settings")`, "the Settings button");
       await run(page, `__mc.click(__mc.button("Settings"))`);
       await until(page, `[...document.querySelectorAll("[data-testid=settings-page] [role=tab]")].some((t) => t.textContent.trim() === "Network")`, "Settings → Network");
       await run(page, `__mc.click([...document.querySelectorAll("[data-testid=settings-page] [role=tab]")].find((t) => t.textContent.trim() === "Network"))`);
       await until(page, map, "the network map");
+      // Settings is a tab beside the connection pane since TSK-304 (the dialog had the window): the
+      // map needs that room too, so the pane is closed here (Mod+B) and opened again below.
+      if (await page.evaluate<boolean>(sidebarOpen)) await run(page, toggleSidebar);
+      await until(page, `!(${sidebarOpen})`, "the connection pane closed");
     };
     const node = (name: string) => `[...document.querySelectorAll("[data-node]")].find((n) => n.querySelector("span span")?.textContent === ${JSON.stringify(name)})`;
     const typeIn = (placeholder: string, value: string) => run(page, `__mc.type([...document.querySelectorAll("[role=dialog]")].at(-1).querySelector('input[placeholder="${placeholder}"]'), ${JSON.stringify(value)})`);
@@ -652,6 +660,8 @@ async function main(): Promise<number> {
       await typeIn("proxy.corp", `${name}.lan`);
       await pressIn(`[...document.querySelectorAll("[role=dialog]")].at(-1)`, "Save proxy");
       await until(page, node(name), `${name} on the map`);
+      // On a page (TSK-304) the sheet's backdrop covers the map until it has faded out.
+      await until(page, `!document.querySelector("[data-slot=sheet-backdrop], [data-slot=dialog-backdrop]")`, "the proxy sheet closed");
     }
     await drag("corp-a", "corp-b");
     await until(page, `${mapStatus} === "Saved."`, "a line dragged from corp-a to corp-b");
@@ -691,6 +701,8 @@ async function main(): Promise<number> {
     // Settings is a tab (TSK-304): close it, so the next load restores the Messages tab.
     await run(page, `__mc.click(document.querySelector("[data-slot=tabs-item]:has([aria-selected=true]) [data-slot=tabs-close]"))`);
     await until(page, `!${map}`, "the Settings tab closes");
+    await run(page, toggleSidebar);
+    await until(page, sidebarOpen, "the connection pane open again");
     await page.send("Emulation.clearDeviceMetricsOverride", {});
 
     // 3b. Monaco cold (TSK-93): the restored Messages tab's jq editor, three loads.

@@ -415,6 +415,8 @@ function reduce(state: State, action: Action): State {
       const tabs = [...state.tabs];
       let first: string | null = null;
       for (const raw of action.tabs) {
+        // One Settings tab: a restored set's is dropped when this strip has one.
+        if (raw.kind === SETTINGS_KIND && tabs.some((t) => t.kind === SETTINGS_KIND)) continue;
         // Unpinned: pinned tabs lead the strip, and these come at its end.
         const tab: TabRecord = { ...fillEntries(raw), id: freeId([...tabs, ...state.closedTabs], raw.id), pinned: false };
         tabs.push(tab);
