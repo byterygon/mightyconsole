@@ -174,3 +174,25 @@ describe("the editors' list", () => {
     expect(changes.at(-1)).toEqual({ setup: null });
   });
 });
+
+describe("typing while my values save (TSK-299)", () => {
+  test("what is typed before the answer stays, and the last save holds all of it", async () => {
+    const fake = await open();
+    const api = fake.client.api as { prefs: { set: (i: unknown) => Promise<unknown> } };
+    const set = api.prefs.set;
+    let open_ = (): void => undefined;
+    const shut = new Promise<void>((r) => (open_ = r));
+    api.prefs.set = async (i) => (await shut, set(i));
+    const value = (name: string) => row(name).querySelector("input")!;
+    await type(value("accountId"), "acc_2");
+    await type(value("accountId"), "acc_23");
+    await type(value("tenant"), "mine-tenant-2");
+    expect(value("accountId").value).toBe("acc_23");
+    expect(value("tenant").value).toBe("mine-tenant-2");
+    open_();
+    await settle(10);
+    expect(value("accountId").value).toBe("acc_23");
+    expect(value("tenant").value).toBe("mine-tenant-2");
+    expect(fake.calls["vars"]!.at(-1)).toEqual({ staging: { accountId: "acc_23", tenant: "mine-tenant-2" }, "*": { paymentId: "pay_1" } });
+  });
+});

@@ -3,7 +3,7 @@
 // mine over shared (with Reset to shared), or my secret (write-only). At send the server takes my
 // secret, mine for the environment, mine for every environment, then the shared value. Above it,
 // the set-up list of what each person must set (§3.17.8).
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MightyClient } from "@/app/client";
 import { Button } from "@/components/ui/button";
@@ -40,7 +40,12 @@ export function VariablesPanel({ client, connId, env, profile }: { client: Might
       gone = true;
     };
   }, [client, connId]);
-  const vars = prefs?.variables ?? {};
+  // What I typed and the server has not answered yet: shown, and the base of the next save, which
+  // waits for the one before it, so a key pressed while one saves is neither undone nor overwritten.
+  const [pending, setPending] = useState<Record<string, Record<string, string>> | null>(null);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const last = useRef<object | null>(null);
+  const vars = pending ?? prefs?.variables ?? {};
   const prefix = env ? `environments.${env.id}.variables.` : null;
   const secrets = prefix ? mine.filter((m) => m.field.startsWith(prefix)).map((m) => m.field.slice(prefix.length)) : [];
   const items = setupOf(profile.fields);
@@ -54,7 +59,12 @@ export function VariablesPanel({ client, connId, env, profile }: { client: Might
     return shared ? "shared" : "none";
   };
   const valueOf = (name: string) => vars[env?.id ?? ""]?.[name] ?? vars[ALL]?.[name] ?? env?.variables?.[name] ?? "";
-  const save = (next: Record<string, Record<string, string>>) => void setVariables(client, connId, next).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  const save = (next: Record<string, Record<string, string>>) => {
+    setPending(next);
+    last.current = next;
+    const done = () => void (last.current === next && setPending(null));
+    queue.current = queue.current.then(() => setVariables(client, connId, next)).then(done, (e: unknown) => (done(), setError(e instanceof Error ? e.message : String(e))));
+  };
   /** An edit goes where my value already is (this environment, else every one); a new value of mine is for this environment. */
   const set = (name: string, value: string) => {
     if (!env) return;

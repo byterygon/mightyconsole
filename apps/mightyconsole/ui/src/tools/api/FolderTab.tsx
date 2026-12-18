@@ -63,7 +63,8 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
     try {
       const out = await client.api.requests.save({ connId, request: draft, etag: draft.etag });
       const { findings: _f, basis: _b, createdAt: _c, updatedAt: _u, ...next } = out;
-      setDraft(next);
+      // What was typed while it saved stays, unsaved, on the new etag: the next save does not conflict.
+      setDraft((now) => (now === null || JSON.stringify(now) === JSON.stringify(draft) ? next : { ...now, etag: next.etag }));
       setSaved(next);
       void reloadItems(client, connId);
     } catch (e) {
