@@ -340,6 +340,75 @@ Every region has these states, designed before the region's normal content:
   a value (`text-title-3`), optionally a short trend or a status dot. A card that can be opened is a
   link to the matching tab. Never a chart in a summary card bigger than a sparkline.
 
+### 4.12 Choosing a component
+
+Most of these come from JetBrains' component pages
+(https://plugins.jetbrains.com/docs/intellij/components.html), mapped to the Byterygon UI items.
+
+**A choice of values**
+
+| The choice is… | Use |
+| --- | --- |
+| Yes or no, applied at once | `Switch` (as Windows Settings) |
+| Yes or no inside a form with Save | `Checkbox`. Its label says what it turns on, with no negation and no "Enable" |
+| One of 2–4 options | `RadioGroup`, with a group label. Never split into columns |
+| One of 2–5 options with short labels, in a toolbar or a card | `ToggleGroup` (segmented) |
+| One of 5 or more | `Select`. Its default is the most likely or the safest value, never empty. Over 10 items: the common ones first, then a separator |
+| One value, or one the person types | `Combobox`. With no values yet, it is a plain `Input` |
+| Several of a group | `Checkbox` list or `MultiSelect` |
+
+Items in a list are sentence case and do not repeat a word: the label "Sort by" with "Name" and
+"Size", not items "Sort by name" and "Sort by size".
+
+**Fields**
+
+- A placeholder only says what is optional, a default, or a search's scope. It is never an example
+  and never a label.
+- An action on the field's value goes inside the field (`InputGroup`): browse, pick, reveal,
+  generate. Never a Copy, Paste or Help button in a field.
+- `Textarea`: at least 3 lines high, at most about 80 characters wide. It does not grow while
+  typing; it scrolls.
+- `SearchInput`: no label (the magnifier is the label), the scope as placeholder ("Search
+  streams"), a clear button once there is text, Ctrl/Cmd+F to focus it. A tree or a list also
+  finds by typing (the `Tree` item does).
+
+**Actions**
+
+- A link goes somewhere; a button does something. A link is the shortest useful phrase, never "click
+  here" or "Learn more".
+- `SplitButton` only when there are more than two related actions in little space, or when the
+  second action is rare and dangerous. Its menu never repeats the main action. A dangerous item sits
+  between separators.
+- `Toolbar`: up to five icons without separators; more are grouped by separators. Rare actions go
+  right or under the overflow (⋯). Never two toolbars stacked. A filter in a toolbar is an
+  unlabelled single choice.
+- `Tabs`: at most 8 visible, labels of at most 3 words, never General or Advanced. A tab whose
+  content is not available stays, and says why inside.
+- A group header is for more than three controls, in at most four words. A rarely used group may
+  start closed.
+
+**Help**
+
+- Explain behaviour, formats, limits and the system's own terms. Never explain a control or a
+  common action. If every field needs help, the labels are wrong.
+- A rarely changed setting: one line under the control (§5 rule 2). A frequently used screen: an
+  `InfoHint` (or a tooltip on an icon without a label).
+- A Got It tooltip (to build, see the pattern-components task) points once at a new or changed
+  behaviour: at most 5 lines, never for marketing, never shown again after it is closed.
+
+**Feedback**
+
+- `Toast`: a result auto-hides after about 10 s. One that needs a decision stays until answered.
+  At most two actions. A warning or error toast carries the action that fixes it, or says how. An
+  information toast that can repeat has "Don't show again".
+- Banner (`Alert layout="banner"`): at the top of the region it is about. It has information,
+  warning or error, at most two sentences, at most two actions of two or three words, and a Hide
+  action.
+- Progress: nothing for work under 1 second. A `Spinner` in place for local work (a field, a list,
+  a refresh). A `Progress` bar for long or background work, with its name above ("Exporting…") and
+  one line of detail below, and time left rounded ("About 10 minutes left"). Cancel when stopping
+  is safe; Stop when it does not undo what was done.
+
 ## 5. Words
 
 Short, plain, specific. Write as Settings does: the name says what it is, and anything else must
@@ -445,5 +514,5 @@ These are proposals, not decisions. Each can be kept, changed or dropped on its 
 8. The words table of §5 ("Do not write") and the stress cases of §6.
 9. A build PR shows mockup and build side by side for the Typical and Long names frames (§7).
 10. From JetBrains' guidelines, taken as they are: tables (§4.3), toast, banner or dialog (§4.9),
-    empty states (§4.10) and the words rules 1, 5, 7 and 8. Not taken: title case (Byterygon keeps
+    empty states (§4.10), choosing a component (§4.12) and the words rules 1, 5, 7 and 8. Not taken: title case (Byterygon keeps
     sentence case) and truncation without an ellipsis.
