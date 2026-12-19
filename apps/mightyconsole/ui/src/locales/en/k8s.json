@@ -11,7 +11,7 @@
     "deleteTitle": "Delete {{what}} on {{context}}?",
     "deleteWhat": "Deleting an object",
     "dependents": "Dependents",
-    "dependentsLine": "Background: deleted after. Foreground: first. Orphan: kept.",
+    "dependentsLine": "Background: after the object. Foreground: before. Orphan: kept.",
     "foreground": "Foreground",
     "inNamespace": "in {{namespace}}:",
     "objects_one": "{{count}} {{kind}}",

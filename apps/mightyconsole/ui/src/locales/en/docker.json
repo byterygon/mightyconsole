@@ -721,7 +721,7 @@
     "stopped": "Stopped {{what}}"
   },
   "tool": {
-    "description": "Containers and images on a Docker host",
+    "description": "Containers, images, volumes and networks on a Docker host",
     "unencrypted": "Unencrypted",
     "unencryptedHint": "Docker over TCP without TLS. Anyone on the network who reaches the port is root on that host."
   },

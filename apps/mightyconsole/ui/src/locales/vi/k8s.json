@@ -10,7 +10,7 @@
     "deleteTitle": "Xoá {{what}} trên {{context}}?",
     "deleteWhat": "Xoá một đối tượng",
     "dependents": "Đối tượng phụ thuộc",
-    "dependentsLine": "Background: xoá sau. Foreground: xoá trước. Orphan: giữ lại.",
+    "dependentsLine": "Background: xoá sau đối tượng. Foreground: xoá trước. Orphan: giữ lại.",
     "foreground": "Foreground",
     "inNamespace": "trong {{namespace}}:",
     "objects_other": "{{count}} {{kind}}",

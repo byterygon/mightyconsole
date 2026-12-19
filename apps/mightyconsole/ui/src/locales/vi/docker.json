@@ -680,7 +680,7 @@
     "stopped": "Đã dừng {{what}}"
   },
   "tool": {
-    "description": "Container và image trên một host Docker",
+    "description": "Container, image, volume và network trên một host Docker",
     "unencrypted": "Không mã hoá",
     "unencryptedHint": "Docker qua TCP không có TLS. Ai trên mạng tới được cổng này đều là root trên host đó."
   },

@@ -2302,7 +2302,7 @@ export default interface Resources {
       "stopped": "Stopped {{what}}"
     },
     "tool": {
-      "description": "Containers and images on a Docker host",
+      "description": "Containers, images, volumes and networks on a Docker host",
       "unencrypted": "Unencrypted",
       "unencryptedHint": "Docker over TCP without TLS. Anyone on the network who reaches the port is root on that host."
     },
@@ -2489,7 +2489,7 @@ export default interface Resources {
       "deletedSome": "Deleted {{count}}, {{failed}} refused" | "Deleted {{count}}, {{failed}} refused",
       "deletes": "What is deleted",
       "dependents": "Dependents",
-      "dependentsLine": "Background: deleted after. Foreground: first. Orphan: kept.",
+      "dependentsLine": "Background: after the object. Foreground: before. Orphan: kept.",
       "foreground": "Foreground",
       "inNamespace": "in {{namespace}}:",
       "objects": "{{count}} {{kind}}" | "{{count}} {{kind}} objects",
