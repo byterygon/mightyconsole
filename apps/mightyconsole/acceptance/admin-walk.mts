@@ -27,13 +27,13 @@
 //  7. A profile kept in Alice's browser (IndexedDB, seeded here and never read back) moves to the
 //     server with its secret, and connects from there.
 //  8. Backups (TSK-294): Back up now writes the file the tab names, 0600, with its size and time;
-//     with the folder made read-only the next one fails, said in place, and the last one stays.
+//     with a file where the folder was, the next one fails, said in place, and the last one stays.
 //
 // No step reads a secret back: the walk types the lab's codec header into the field and seeds it
 // into IndexedDB, and checks that no page shows it. The backup file of step 7 holds it in plain
 // text: the walk checks the file exists and deletes it unread.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -576,18 +576,19 @@ async function main(server: string, evidence: string): Promise<number> {
     check(written.length === 1 && (statSync(join(backups, written[0]!)).mode & 0o777) === 0o600, "the backup file is 0600");
     check(/\d (B|KiB|MiB)/.test(lastText) && /ago|now/.test(lastText), `its size and when (${lastText.replace(/\s+/g, " ")})`);
     await shot(alice, "backup-made");
-    // A failure as a full disk gives one: the folder refuses the write (root would not be refused).
-    if (process.getuid?.() === 0) console.log("skip the failed backup: the walk runs as root");
-    else {
-      chmodSync(backups, 0o500);
-      try {
-        await run(alice, `${shown("Back up now")}.click()`);
-        check(await until(alice, `${text(dialog("admin-backups"))}.includes("Permission denied")`, 30_000), "a failed backup is shown with the system's reason");
-        check((await run<string>(alice, text(dialog("backups-last")))).includes(written[0] ?? "?"), "the last backup stays the one before the failure");
-        await shot(alice, "backup-failed");
-      } finally {
-        chmodSync(backups, 0o700);
-      }
+    // A failure as a full disk gives one: a plain file where the folder was refuses the write,
+    // whatever user the walk runs as. The folder comes back afterwards.
+    renameSync(backups, `${backups}.keep`);
+    writeFileSync(backups, "");
+    try {
+      await run(alice, `${shown("Back up now")}.click()`);
+      const failed = `${dialog("admin-backups")}.querySelector('[data-slot="alert"][data-intent="danger"]')`;
+      check(await until(alice, failed, 30_000), `a failed backup is shown as a failure (${(await run<string>(alice, text(failed))).replace(/\s+/g, " ")})`);
+      check((await run<string>(alice, text(dialog("backups-last")))).includes(written[0] ?? "?"), "the last backup stays the one before the failure");
+      await shot(alice, "backup-failed");
+    } finally {
+      rmSync(backups, { force: true });
+      renameSync(`${backups}.keep`, backups);
     }
   } catch (error) {
     const message = String((error as Error).message);
