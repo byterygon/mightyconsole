@@ -155,8 +155,10 @@ function useRouteSync(options: {
   missingProfile: (tool: ToolModule, name: string, place: Omit<TabPlace, "title"> | null) => void;
   /** Set when the router's blocker held a browser move: its notification is not a move. */
   heldPop: { current: boolean };
+  /** Runs a move of the tab after "Discard changes?" when it holds changes; `keep` runs when the person keeps them. */
+  guard: (tabId: string, run: () => void, keep: () => void) => void;
 }): { pushNext: (tabId: string) => void; personMoved: () => void } {
-  const { router, config, tools, state, stateRef, dispatch, missingProfile, heldPop } = options;
+  const { router, config, tools, state, stateRef, dispatch, missingProfile, heldPop, guard } = options;
   const history: RouterHistory = router.history;
   const ready = state.profiles !== null;
   const arrived = useRef(false);
@@ -195,7 +197,11 @@ function useRouteSync(options: {
     if (target.type === "start") return;
     if (target.type === "settings") {
       const view = (SETTINGS_SECTIONS as readonly string[]).includes(target.view ?? "") ? target.view : undefined;
-      return dispatch({ type: "settingsTab", title: i18n.t(($) => $.title, { ns: "settings" }), ...(view ? { view } : {}) });
+      const show = () => dispatch({ type: "settingsTab", title: i18n.t(($) => $.title, { ns: "settings" }), ...(view ? { view } : {}) });
+      // Another section while the network map has unsaved changes asks first (TSK-308); Keep puts the URL back.
+      const settings = s.tabs.find(isSettingsTab);
+      if (settings && view && settings.params["view"] !== view) return guard(settings.id, show, () => write(entryOf(stateRef.current, stateRef.current.activeTab), false));
+      return show();
     }
     const tool = toolById(tools, target.tool)!;
     dispatch({ type: "layout", layout: { tool: tool.id } });
@@ -682,6 +688,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     stateRef,
     dispatch,
     heldPop,
+    guard: (tabId, run, keep) => guarded(tabId, run, keep),
     missingProfile: (t, name, place) => {
       const kind = place ? t.tabKinds[place.kind] : undefined;
       const href = place ? placeHref(t, { name }, place) : `/${t.id}/${segment(name)}`;
@@ -850,10 +857,10 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     return set;
   };
   const isHolding = (tabId: string) => (holds.current.get(tabId)?.size ?? 0) > 0;
-  const [leaving, setLeaving] = useState<{ tabId: string; run: () => void } | null>(null);
-  /** Runs a move of the tab, after "Discard changes?" when a sheet in it has changes. */
-  const guarded = (tabId: string, run: () => void) => {
-    if (isGuarded(tabId) || isHolding(tabId)) setLeaving({ tabId, run });
+  const [leaving, setLeaving] = useState<{ tabId: string; run: () => void; keep?: () => void } | null>(null);
+  /** Runs a move of the tab, after "Discard changes?" when a sheet in it has changes; `keep` runs when they are kept. */
+  const guarded = (tabId: string, run: () => void, keep?: () => void) => {
+    if (isGuarded(tabId) || isHolding(tabId)) setLeaving({ tabId, run, ...(keep ? { keep } : {}) });
     else run();
   };
   const blocker = useBlocker({
@@ -866,6 +873,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       heldPop.current = true;
       blocker.reset();
     }
+    leaving?.keep?.();
     setLeaving(null);
   };
   const discardChanges = () => {
@@ -1248,7 +1256,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         break;
       case "settings":
         dispatch({ type: "settingsTab", title: ts(($) => $.title, { ns: "settings" }) });
-        requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=settings-page] [role=tab][aria-selected=true]")?.focus());
+        requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=settings-page] [role=tab][aria-selected=true], [data-testid=settings-page] [role=tabpanel]:not([hidden]) h1")?.focus());
         break;
       case "shortcuts":
         dispatch({ type: "dialog", dialog: { kind: "shortcuts" } });
@@ -1865,6 +1873,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                             <LeaveGuardContext value={guardFor(t.id)}>
                               <SettingsPage
                                 tab={t}
+                                active={t.id === state.activeTab}
                                 navigate={(place, options) => navigateTab(t.id, place, options)}
                                 settings={state.settings}
                                 onChange={(settings) => dispatch({ type: "settings", settings })}

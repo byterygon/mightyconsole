@@ -3,10 +3,12 @@
 // bar; the section is the tab's `view` (`/settings/<section>`). Each setting is a SettingsCard in a
 // SettingsGroup and applies at once: no Save, no Close. The network map (DOC-23 §10, TSK-165) takes
 // the full width; the other sections stop at the reading width. "Forget everything in this browser"
-// deletes the IndexedDB database after the person types FORGET.
-import { type ReactNode, useEffect, useState } from "react";
+// deletes the IndexedDB database after the person types FORGET. Narrow (the page itself, not the
+// window, under NARROW_REM: §4.1, TSK-308) the list folds away: the list alone, or a section under
+// the breadcrumb "Settings › <Section>" whose "Settings" goes back to the list.
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
@@ -31,6 +33,7 @@ import type { TabProps } from "@/tools/types";
 import { DiscardChangesDialog } from "./dialogs/ProfileDialogs";
 import type { Settings } from "./store";
 import { useTabView } from "./tab-view";
+import { cn } from "@/lib/cn";
 import { useTranslation } from "react-i18next";
 import { chooseLanguage } from "@/i18n/account";
 import { useFormat } from "@/i18n/format";
@@ -45,6 +48,8 @@ export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export interface SettingsPageProps {
   /** The Settings tab: its `params.view` is the section shown. */
   tab: TabProps["tab"];
+  /** Whether the tab is the one shown: the stored size is read again when it is (default: yes). */
+  active?: boolean;
   /** Moves the tab to another section (a replace: the URL follows, no step in its history). */
   navigate?: TabProps["navigate"] | undefined;
   settings: Settings;
@@ -95,6 +100,9 @@ function presetLabel(t: TFunction<"settings">, preset: Preset): string {
   }
 }
 
+/** The one control width of the Appearance group (guidelines §2.4): its Selects, toggle groups and number. */
+const APPEARANCE_WIDTH = "w-panel-xs";
+
 /** A setting row of a dialog (the workspace's settings); the Settings page uses SettingsCard. */
 export function SettingRow({ icon, label, description, children }: { icon: IconDefinition; label: string; description?: ReactNode; children: ReactNode }) {
   return (
@@ -133,7 +141,7 @@ function LanguageRow({ client, onNotSaved }: { client: MightyClient | undefined;
       label={t(($) => $.language.label)}
       description={t(($) => $.language.description)}
       control={
-        <Select<LanguagePreference> aria-label={t(($) => $.language.label)} items={items} value={choice} onValueChange={(v) => v && void change(v)} className="w-panel-xs">
+        <Select<LanguagePreference> aria-label={t(($) => $.language.label)} items={items} value={choice} onValueChange={(v) => v && void change(v)} className={APPEARANCE_WIDTH}>
           {items.map((item) => (
             <SelectItem key={item.value} value={item.value} {...(item.value === "system" ? {} : { lang: item.value })}>
               {item.label}
@@ -161,6 +169,23 @@ function sectionLabel(t: TFunction<"settings">, section: SettingsSection): strin
   }
 }
 
+/** The page is narrow under this width (rem, the page's own width, not the window's): at 1280 × 720 with the connection pane open the page is about 48 rem and the map needs all of it. */
+export const NARROW_REM = 56;
+
+/** Whether the element is narrower than NARROW_REM. A width of 0 is a hidden tab: it keeps what it showed. */
+function useNarrow(): [(element: HTMLDivElement | null) => void, boolean] {
+  const [narrow, setNarrow] = useState(false);
+  const ref = useCallback((element: HTMLDivElement | null) => {
+    if (!element || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth > 0) setNarrow(element.clientWidth < NARROW_REM * Number.parseFloat(getComputedStyle(document.documentElement).fontSize || "16"));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, narrow];
+}
+
 export function SettingsPage(props: SettingsPageProps) {
   const { settings, onChange } = props;
   const { t } = useTranslation("settings");
@@ -176,12 +201,43 @@ export function SettingsPage(props: SettingsPageProps) {
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const leave = (go: () => void) => (mapUnsaved ? setLeaving(() => go) : go());
   useLeaveGuard(mapUnsaved);
-  // The tab stays mounted: the stored size is read again when the profiles change.
+  // The tab stays mounted: the stored size is read again when the profiles change and whenever the tab is shown.
+  const shown = props.active ?? true;
   useEffect(() => {
-    void props.storageUsed().then(setUsed);
+    if (shown) void props.storageUsed().then(setUsed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.profileCount]);
-  // One control width per group (guidelines §2.4): Appearance's names of themes need the wider one.
+  }, [props.profileCount, shown]);
+  // Narrow: the list alone, or one section with the breadcrumb back (TSK-308).
+  const [measure, narrow] = useNarrow();
+  const root = useRef<HTMLDivElement | null>(null);
+  const [listOpen, setListOpen] = useState(false);
+  const showList = narrow && listOpen;
+  const focusNext = useRef<"heading" | "item" | null>(null);
+  useEffect(() => {
+    const what = focusNext.current;
+    focusNext.current = null;
+    if (what) root.current?.querySelector<HTMLElement>(what === "heading" ? "[role=tabpanel]:not([hidden]) h1" : "[role=tab][aria-selected=true]")?.focus();
+  }, [showList]);
+  // A section shown by the URL (or picked) leaves the list.
+  useEffect(() => setListOpen(false), [section]);
+  const rootRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      root.current = element;
+      return measure(element);
+    },
+    [measure],
+  );
+  /** The list's item on narrow: opens the section (the same one included, which is no change for the tabs). */
+  const open = (id: SettingsSection) => {
+    focusNext.current = "heading";
+    if (id === section) setListOpen(false);
+    else leave(() => setSection(id));
+  };
+  const back = () => {
+    focusNext.current = "item";
+    setListOpen(true);
+  };
+  // One control width per group (guidelines §2.4): Appearance's names of themes need w-panel-xs for all of its controls; the others use w-field.
   const number = (label: string, value: number, min: number, max: number, step: number, set: (v: number) => void, width = "w-field") => <NumberInput aria-label={label} value={value} min={min} max={max} step={step} onValueChange={(v) => v !== null && set(v)} className={width} />;
   const content = (id: SettingsSection): ReactNode => {
     switch (id) {
@@ -193,7 +249,7 @@ export function SettingsPage(props: SettingsPageProps) {
               icon={Star}
               label={t(($) => $.theme.label)}
               control={
-                <Select aria-label={t(($) => $.theme.label)} items={PRESETS.map((p) => ({ value: p, label: presetLabel(t, p) }))} value={settings.preset} onValueChange={(v) => onChange({ preset: v as Preset })} className="w-panel-xs">
+                <Select aria-label={t(($) => $.theme.label)} items={PRESETS.map((p) => ({ value: p, label: presetLabel(t, p) }))} value={settings.preset} onValueChange={(v) => onChange({ preset: v as Preset })} className={APPEARANCE_WIDTH}>
                   {PRESETS.map((p) => (
                     <SelectItem key={p} value={p}>
                       {presetLabel(t, p)}
@@ -206,7 +262,7 @@ export function SettingsPage(props: SettingsPageProps) {
               icon={Window}
               label={t(($) => $.scheme.label)}
               control={
-                <ToggleGroup aria-label={t(($) => $.scheme.label)} value={[settings.colorScheme]} onValueChange={(v) => v[0] && onChange({ colorScheme: v[0] as Settings["colorScheme"] })}>
+                <ToggleGroup aria-label={t(($) => $.scheme.label)} className={cn(APPEARANCE_WIDTH, "*:flex-1")} value={[settings.colorScheme]} onValueChange={(v) => v[0] && onChange({ colorScheme: v[0] as Settings["colorScheme"] })}>
                   <ToggleGroupItem value="system">{t(($) => $.scheme.system)}</ToggleGroupItem>
                   <ToggleGroupItem value="light">{t(($) => $.scheme.light)}</ToggleGroupItem>
                   <ToggleGroupItem value="dark">{t(($) => $.scheme.dark)}</ToggleGroupItem>
@@ -218,13 +274,13 @@ export function SettingsPage(props: SettingsPageProps) {
               label={t(($) => $.density.label)}
               description={t(($) => $.density.description)}
               control={
-                <ToggleGroup aria-label={t(($) => $.density.label)} value={[settings.density]} onValueChange={(v) => v[0] && onChange({ density: v[0] as Settings["density"] })}>
+                <ToggleGroup aria-label={t(($) => $.density.label)} className={cn(APPEARANCE_WIDTH, "*:flex-1")} value={[settings.density]} onValueChange={(v) => v[0] && onChange({ density: v[0] as Settings["density"] })}>
                   <ToggleGroupItem value="comfortable">{t(($) => $.density.comfortable)}</ToggleGroupItem>
                   <ToggleGroupItem value="compact">{t(($) => $.density.compact)}</ToggleGroupItem>
                 </ToggleGroup>
               }
             />
-            <SettingsCard icon={TextT} label={t(($) => $.editorFontSize)} control={number(t(($) => $.editorFontSize), settings.editorFontSize, 9, 32, 1, (v) => onChange({ editorFontSize: v }), "w-panel-xs")} />
+            <SettingsCard icon={TextT} label={t(($) => $.editorFontSize)} control={number(t(($) => $.editorFontSize), settings.editorFontSize, 9, 32, 1, (v) => onChange({ editorFontSize: v }), APPEARANCE_WIDTH)} />
           </SettingsGroup>
         );
       case "live":
@@ -299,23 +355,33 @@ export function SettingsPage(props: SettingsPageProps) {
         );
     }
   };
-  return (
-    <Tabs value={section} onValueChange={(v) => leave(() => setSection(v as SettingsSection))} orientation="vertical" className="h-full min-h-0 flex-1 gap-0" data-testid="settings-page">
-      <TabsList activateOnFocus aria-label={t(($) => $.sections)} moreLabel={t(($) => $.moreSections)} className="w-field shrink-0 py-inset-lg ps-inset-sm">
-        {sections.map((id) => (
-          <TabsTrigger key={id} value={id}>
-            {sectionLabel(t, id)}
-          </TabsTrigger>
-        ))}
-      </TabsList>
+  const list = (
+    <TabsList activateOnFocus={!narrow} aria-label={t(($) => $.sections)} moreLabel={t(($) => $.moreSections)} className={narrow ? "w-panel-xs max-w-full border-e-0" : "w-field shrink-0 py-inset-lg ps-inset-sm"}>
       {sections.map((id) => (
-        <TabsContent key={id} value={id} data-testid={`settings-${id}`} className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-xl overflow-auto p-inset-lg">
+        <TabsTrigger key={id} value={id} {...(narrow ? { onClick: () => id === section && open(id) } : {})}>
+          {sectionLabel(t, id)}
+        </TabsTrigger>
+      ))}
+    </TabsList>
+  );
+  return (
+    <Tabs ref={rootRef} value={section} onValueChange={(v) => (narrow ? open(v as SettingsSection) : leave(() => setSection(v as SettingsSection)))} orientation="vertical" className="h-full min-h-0 flex-1 gap-0" data-testid="settings-page">
+      {!narrow ? (
+        list
+      ) : showList ? (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-xl overflow-auto p-inset-lg">
+          <h1 className="m-0 text-title-3">{t(($) => $.title)}</h1>
+          {list}
+        </div>
+      ) : null}
+      {sections.map((id) => (
+        <TabsContent key={id} value={id} data-testid={`settings-${id}`} aria-label={sectionLabel(t, id)} className={cn("flex min-h-0 min-w-0 flex-1 flex-col gap-stack-xl overflow-auto p-inset-lg", showList && "hidden")}>
           <Breadcrumb>
             <BreadcrumbList className="text-title-3">
-              <BreadcrumbItem>{t(($) => $.title)}</BreadcrumbItem>
+              <BreadcrumbItem>{narrow ? <BreadcrumbLink render={<button type="button" onClick={back} />}>{t(($) => $.title)}</BreadcrumbLink> : t(($) => $.title)}</BreadcrumbItem>
               <BreadcrumbSeparator />
               <BreadcrumbItem>
-                <h1 className="m-0 min-w-0">
+                <h1 tabIndex={-1} className="m-0 min-w-0 outline-none">
                   <BreadcrumbPage className="text-title-3">{sectionLabel(t, id)}</BreadcrumbPage>
                 </h1>
               </BreadcrumbItem>

@@ -23,7 +23,8 @@
 //   - the network map (DOC-29, TSK-213): proxies added in Settings → Network, a line dragged with
 //     the mouse (and the refusal of a loop, with its reason), the same line chosen in Reached from,
 //     after a reload the server still has the lines and refuses to delete what others hang below;
-//     at 1280 × 720 (TSK-165) the panel beside the map and the dialog not scrolling;
+//     at 1280 × 720 (TSK-165) the panel beside the map and the dialog not scrolling, and (TSK-308)
+//     the section list folded away so the map has the page's width;
 //   - Monaco (TSK-93: every query, JSON and jq input) is in chunks of its own that the page loads
 //     on demand, and the report gives their size and the time to the first keystroke in the
 //     Messages tab's jq editor (median of three cold loads), as packages/ui's check does for
@@ -694,6 +695,11 @@ async function main(): Promise<number> {
       "at 1280 × 720 the panel is not beside the map",
     );
     check(await page.evaluate<boolean>(`(() => { const el = document.querySelector("[data-testid=settings-network]"); return el.scrollHeight <= el.clientHeight + 1; })()`), "at 1280 × 720 the Settings page scrolls");
+    // Narrow (TSK-308): the section list folds away and the map has the page's width less its gutters.
+    check(
+      await page.evaluate<boolean>(`(() => { const panel = document.querySelector("[data-testid=settings-network]"); const cs = getComputedStyle(panel); const room = panel.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); return !document.querySelector("[data-testid=settings-page] [role=tablist]") && Math.abs(${map}.getBoundingClientRect().width - room) <= 2; })()`),
+      "at 1280 × 720 the map does not have the page's width, or the section list is still beside it",
+    );
     // At 1024 × 768 the panel was once under the map, out of view (TSK-165): it stays beside it.
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 768, deviceScaleFactor: 1, mobile: false });
     await sleep(600);
