@@ -154,8 +154,90 @@ fn retention_of(entry: &AuditEntry) -> Option<Retention> {
     })
 }
 
+/// The action name of the entry written when the start cut an unfinished last line.
+pub const TORN_TAIL_ACTION: &str = "audit.torn_tail";
+
+/// An unfinished last line (DOC-25 Open question 37): bytes after the last newline of the newest
+/// segment that do not parse as JSON. A record is written with its newline in one write and its
+/// call runs only after the fsync that follows, so such bytes were never acknowledged: a full disk
+/// or a crash stopped the write part way. Bytes that do parse are a complete line and are checked
+/// like every other.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TornTail {
+    pub file: PathBuf,
+    /// Where the unfinished line starts: the file's length once it is cut.
+    pub offset: u64,
+    pub bytes: u64,
+    /// SHA-256 of the cut bytes.
+    pub sha256: Digest,
+    /// The bytes themselves, to put back when the cut cannot be recorded.
+    pub content: Vec<u8>,
+}
+
+/// The most an unfinished last line may hold: a record is far smaller. A longer run of bytes
+/// without a newline is not a write cut short, and the check names it.
+pub const TORN_TAIL_MAX: u64 = 64 * 1024;
+
+/// The unfinished last line of the newest of `files`, if it has one ([`TornTail`]).
+pub fn torn_tail(files: &[PathBuf]) -> Result<Option<TornTail>, CheckError> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let Some(path) = files.last() else {
+        return Ok(None);
+    };
+    let io_err = |error| CheckError::Io {
+        path: path.clone(),
+        error,
+    };
+    let mut file = File::open(path).map_err(io_err)?;
+    let len = file.metadata().map_err(io_err)?.len();
+    // Back from the end, a block at a time, to the last newline.
+    let mut buf = vec![0u8; 64 * 1024];
+    let (mut end, mut offset) = (len, 0);
+    while end > 0 {
+        if len - end > TORN_TAIL_MAX {
+            return Ok(None);
+        }
+        let start = end.saturating_sub(buf.len() as u64);
+        let n = (end - start) as usize;
+        file.seek(SeekFrom::Start(start)).map_err(io_err)?;
+        file.read_exact(&mut buf[..n]).map_err(io_err)?;
+        if let Some(i) = buf[..n].iter().rposition(|&b| b == b'\n') {
+            offset = start + i as u64 + 1;
+            break;
+        }
+        end = start;
+    }
+    if offset == len || len - offset > TORN_TAIL_MAX {
+        return Ok(None);
+    }
+    let mut tail = Vec::new();
+    file.seek(SeekFrom::Start(offset)).map_err(io_err)?;
+    file.read_to_end(&mut tail).map_err(io_err)?;
+    if serde_json::from_slice::<serde_json::Value>(&tail).is_ok() {
+        return Ok(None);
+    }
+    use sha2::Digest as _;
+    Ok(Some(TornTail {
+        file: path.clone(),
+        offset,
+        bytes: tail.len() as u64,
+        sha256: Digest(sha2::Sha256::digest(&tail).into()),
+        content: tail,
+    }))
+}
+
 /// Reads `files` in the order given and verifies the chain across them.
 pub fn check_files(files: &[PathBuf]) -> Result<Checked, CheckError> {
+    check_files_before(files, None)
+}
+
+/// [`check_files`] as if `torn` were already cut: its file is read only up to its offset.
+/// Nothing is changed on disk.
+pub fn check_files_before(
+    files: &[PathBuf],
+    torn: Option<&TornTail>,
+) -> Result<Checked, CheckError> {
+    use std::io::Read as _;
     let broken = |file: &Path, line: usize, seq: Option<u64>, kind, message: String| {
         CheckError::Broken(Box::new(Break {
             file: file.to_path_buf(),
@@ -188,6 +270,10 @@ pub fn check_files(files: &[PathBuf]) -> Result<Checked, CheckError> {
                 error,
             })?
             .len();
+        let limit = torn
+            .filter(|t| t.file == *path)
+            .map_or(u64::MAX, |t| t.offset);
+        let bytes = bytes.min(limit);
         let mut info = SegmentInfo {
             path: path.clone(),
             records: 0,
@@ -198,7 +284,7 @@ pub fn check_files(files: &[PathBuf]) -> Result<Checked, CheckError> {
             last_time_ms: 0,
             bytes,
         };
-        for (i, line) in io::BufReader::new(file).lines().enumerate() {
+        for (i, line) in io::BufReader::new(file.take(limit)).lines().enumerate() {
             let line_no = i + 1;
             let line = line.map_err(|error| CheckError::Io {
                 path: path.clone(),

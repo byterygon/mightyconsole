@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:18452c520f18bee59b0fa4252db54677172dadec515d78fa30703425519a7e68";
+export const SCHEMA_HASH = "sha256:bf8ffe2996ddbcacf2f5b6a31cc779fe313663ee779b999bd75dc285a86c35b1";
 
 // ---- Types
 
@@ -1690,6 +1690,10 @@ export type AuditStatusOutput = { segments: number, bytes: number, maxBytes: num
  * Why the log refuses writes, when it does.
  */
 refusing: string | null, 
+/**
+ * Why the store refuses writes, when it does: after a failed write only a restart helps.
+ */
+storeRefusing: string | null, 
 /**
  * When the checkpoint was written, Unix ms, and the record it names.
  */

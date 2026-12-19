@@ -213,7 +213,18 @@ fn audit_log(config: &ServeConfig, out: &mut Preflight) {
     };
     let dir = audit::audit_dir(data);
     let files = audit_jsonl::segment_files(&dir).unwrap_or_default();
-    match audit_jsonl::check_files(&files) {
+    // An unfinished last line is checked as cut: the start cuts it (DOC-25 OQ 37).
+    let torn = audit_jsonl::torn_tail(&files).ok().flatten();
+    if let Some(t) = &torn {
+        out.report.push(format!(
+            "audit log {}: its last line is unfinished ({} byte(s) never acknowledged): the \
+             start removes it and records {}",
+            t.file.display(),
+            t.bytes,
+            audit_jsonl::TORN_TAIL_ACTION
+        ));
+    }
+    match audit_jsonl::check_files_before(&files, torn.as_ref()) {
         Ok(checked) => out.report.push(format!(
             "audit log {}: {} records in {} segment(s), chain intact; reads: {}{}",
             dir.display(),
@@ -230,6 +241,9 @@ fn audit_log(config: &ServeConfig, out: &mut Preflight) {
             "audit log {}: broken, and --audit-new-chain will move it aside and start a new chain",
             dir.display()
         )),
+        Err(e @ audit_jsonl::CheckError::Broken(_)) => out
+            .problems
+            .push(format!("audit log {e}. {}", audit::NEW_CHAIN_HINT)),
         Err(e) => out.problems.push(format!("audit log {e}")),
     }
 }

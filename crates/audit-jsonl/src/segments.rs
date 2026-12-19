@@ -15,6 +15,12 @@
 //! - **Full.** When the log is still over `max_bytes` and nothing more may be deleted, appends
 //!   fail with "audit log full" (the caller refuses audited calls: no record is dropped to make
 //!   room). A warning goes to the owner's callback at 80 %.
+//! - **A failed write** (a full disk) is cut back from the file and the chain, so the next write
+//!   is tried again once there is space; only when that cut fails too does every later write fail
+//!   until a restart (TSK-291).
+//! - **An unfinished last line** that does not parse ([`crate::check::TornTail`], DOC-25 Open
+//!   question 37) is cut when the log is opened, after the rest checked as intact with it cut,
+//!   checkpoint included; the cut is recorded as `audit.torn_tail`.
 //! - **A broken log** is refused when opened. [`SegmentedSink::open_new_chain`] moves it aside to
 //!   `broken-<utc>/` and starts a new chain whose first entry (`audit.new_chain`) names it.
 //!
@@ -33,8 +39,8 @@ use security_types::{
 
 use crate::AuditLogError;
 use crate::check::{
-    CheckError, NEW_CHAIN_ACTION, RETENTION_ACTION, SegmentInfo, check_checkpoint, check_files,
-    segment_files, segment_name,
+    CheckError, NEW_CHAIN_ACTION, RETENTION_ACTION, SegmentInfo, TORN_TAIL_ACTION,
+    check_checkpoint, check_files, check_files_before, segment_files, segment_name, torn_tail,
 };
 use crate::checkpoint::{self, CheckpointKeys, Verdict};
 
@@ -139,8 +145,10 @@ struct State {
     chain: AuditChain,
     /// Closed segments, oldest first.
     closed: Vec<SegmentInfo>,
-    /// Set by a failed write: every later write fails until the log is repaired and reopened.
+    /// Set when a failed write could not be cut back: every later write fails until a restart.
     failed: Option<String>,
+    /// The last write failed and was cut back (a full disk); cleared by the next that succeeds.
+    last_failure: Option<String>,
     warned: bool,
     full_reported: bool,
     /// When the checkpoint was last written (Unix ms) and the `seq` it names.
@@ -201,6 +209,29 @@ fn open_append(path: &Path) -> io::Result<File> {
     OpenOptions::new().append(true).open(path)
 }
 
+/// One record's line and its fsync.
+fn write_line(file: &mut File, line: &[u8]) -> io::Result<()> {
+    #[cfg(test)]
+    if tests::DISK_FULL.with(|full| full.replace(false)) {
+        file.write_all(&line[..line.len() / 2])?;
+        return Err(io::ErrorKind::StorageFull.into());
+    }
+    file.write_all(line).and_then(|()| file.sync_data())
+}
+
+/// Whether the byte before `len` in `path` is a newline (a file that cannot be read says yes: the
+/// check that read it already failed otherwise).
+fn ends_with_newline(path: &Path, len: u64) -> bool {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let mut last = [0u8];
+    File::open(path)
+        .and_then(|mut f| {
+            f.seek(SeekFrom::Start(len - 1))?;
+            f.read_exact(&mut last)
+        })
+        .map_or(true, |()| last[0] == b'\n')
+}
+
 /// Makes a creation, rename or removal in `dir` durable. Not every platform can open a directory.
 fn sync_dir(dir: &Path) {
     if let Ok(handle) = File::open(dir) {
@@ -215,19 +246,27 @@ impl SegmentedSink {
     pub fn open(dir: &Path, options: SegmentOptions) -> Result<SegmentedSink, AuditLogError> {
         create_dir(dir).map_err(|e| io_err(dir, e))?;
         let files = segment_files(dir).map_err(|e| io_err(dir, e))?;
-        let checked = check_files(&files).map_err(|e| match e {
+        let check_err = |e| match e {
             CheckError::Io { path, error } => AuditLogError::Io { path, error },
             CheckError::Broken(b) => AuditLogError::Broken(b),
-        })?;
+        };
+        // An unfinished last line (DOC-25 OQ 37) is checked as cut, and cut only once the rest
+        // passed: a refused log stays as it was.
+        let torn = torn_tail(&files).map_err(check_err)?;
+        let checked = check_files_before(&files, torn.as_ref()).map_err(check_err)?;
         // The checkpoint, when there are keys: a tail cut before it refuses the log.
         let verdict = if options.checkpoint.is_empty() {
             Verdict::Absent
         } else {
-            check_checkpoint(dir, &files, &checked, &options.checkpoint).map_err(|e| match e {
-                CheckError::Io { path, error } => AuditLogError::Io { path, error },
-                CheckError::Broken(b) => AuditLogError::Broken(b),
-            })?
+            check_checkpoint(dir, &files, &checked, &options.checkpoint).map_err(check_err)?
         };
+        if let Some(t) = &torn {
+            let cut = OpenOptions::new()
+                .write(true)
+                .open(&t.file)
+                .and_then(|f| f.set_len(t.offset).and_then(|()| f.sync_all()));
+            cut.map_err(|e| io_err(&t.file, e))?;
+        }
         if let (Verdict::NotChecked { kek_id }, Some(warn)) = (&verdict, &options.warn) {
             warn(&format!(
                 "the audit checkpoint was made with key {kek_id}, which is not loaded: the end of \
@@ -253,8 +292,15 @@ impl SegmentedSink {
                 (AuditChain::new(), path, vec![info])
             }
         };
-        let active_info = closed.pop().expect("at least the active segment");
-        let file = open_append(&active_path).map_err(|e| io_err(&active_path, e))?;
+        let mut active_info = closed.pop().expect("at least the active segment");
+        let mut file = open_append(&active_path).map_err(|e| io_err(&active_path, e))?;
+        // A complete last record without its newline: the next record starts on a line of its own.
+        if active_info.bytes > 0 && !ends_with_newline(&active_path, active_info.bytes) {
+            file.write_all(b"\n")
+                .and_then(|()| file.sync_data())
+                .map_err(|e| io_err(&active_path, e))?;
+            active_info.bytes += 1;
+        }
         let day = if active_info.records > 0 {
             active_info.first_time_ms / DAY_MS
         } else {
@@ -269,6 +315,7 @@ impl SegmentedSink {
             chain,
             closed,
             failed: None,
+            last_failure: None,
             warned: false,
             full_reported: false,
             checkpoint_ms: 0,
@@ -277,7 +324,7 @@ impl SegmentedSink {
                 _ => None,
             },
         };
-        Ok(SegmentedSink {
+        let sink = SegmentedSink {
             inner: Arc::new(Inner {
                 dir: dir.to_path_buf(),
                 policy: options.policy,
@@ -287,7 +334,45 @@ impl SegmentedSink {
                 checkpoint: Mutex::new(options.checkpoint),
                 state: Mutex::new(state),
             }),
-        })
+        };
+        if let Some(t) = torn {
+            let segment = t
+                .file
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let message = format!(
+                "the last line of the audit log ({segment}) was unfinished: {} byte(s) that were \
+                 never acknowledged were removed, recorded as {TORN_TAIL_ACTION}",
+                t.bytes
+            );
+            let entry = system_entry(
+                &sink.inner.tenant,
+                TORN_TAIL_ACTION,
+                sink.inner.clock.now_unix_ms(),
+                vec![
+                    ("segment", segment),
+                    ("offset", t.offset.to_string()),
+                    ("bytes", t.bytes.to_string()),
+                    ("sha256", t.sha256.to_string()),
+                ],
+            );
+            if let Err(e) = sink.append_blocking(entry) {
+                // Not recorded, not cut: the bytes go back, so the next start finds the same log.
+                let mut state = lock(&sink.inner.state);
+                let _ = state
+                    .active
+                    .file
+                    .write_all(&t.content)
+                    .and_then(|()| state.active.file.sync_data());
+                return Err(AuditLogError::Io {
+                    path: dir.to_path_buf(),
+                    error: io::Error::other(e.0),
+                });
+            }
+            sink.warn(&message);
+        }
+        Ok(sink)
     }
 
     /// Moves the log in `dir` aside to `broken-<utc>/` (whatever its state) and starts a new
@@ -372,11 +457,34 @@ impl SegmentedSink {
             max_bytes: self.inner.policy.max_bytes,
             oldest_time_ms: oldest,
             records,
-            refusing: state.failed.clone().or_else(|| {
-                state
-                    .full_reported
-                    .then(|| "the audit log is full".to_owned())
-            }),
+            refusing: state
+                .failed
+                .clone()
+                .or_else(|| state.last_failure.clone())
+                .or_else(|| {
+                    state
+                        .full_reported
+                        .then(|| "the audit log is full".to_owned())
+                }),
+        }
+    }
+
+    /// After a write that failed and was cut back (a full disk), with no call coming in to try
+    /// again: writes and syncs a file the size of the room kept for a record beside the log (never
+    /// in it), removes it, and clears the refusal when that worked.
+    pub fn probe_space(&self) {
+        let mut state = lock(&self.inner.state);
+        if state.failed.is_some() || state.last_failure.is_none() {
+            return;
+        }
+        let path = self.inner.dir.join(".space-probe");
+        let written = File::create(&path).and_then(|mut f| {
+            f.write_all(&[0u8; MARGIN as usize])
+                .and_then(|()| f.sync_data())
+        });
+        let _ = fs::remove_file(&path);
+        if written.is_ok() {
+            state.last_failure = None;
         }
     }
 
@@ -603,23 +711,41 @@ impl SegmentedSink {
         Ok(())
     }
 
-    /// Writes the record, fsyncs, updates the active segment. A failure ends all later writes.
+    /// Writes the record, fsyncs, updates the active segment. A failed write is cut back from the
+    /// file and the chain (a full disk: the next write is tried again); when even that fails,
+    /// every later write fails until a restart.
     fn write_record(&self, state: &mut State, entry: AuditEntry) -> Result<(), AuditError> {
         let timestamp = entry.timestamp_unix_ms;
+        let before = state.chain.clone();
         let record = state.chain.append(entry);
-        let mut line = serde_json::to_vec(&record)
-            .map_err(|_| AuditError("record did not serialize".into()))?;
+        let mut line = match serde_json::to_vec(&record) {
+            Ok(line) => line,
+            Err(_) => {
+                state.chain = before;
+                return Err(AuditError("record did not serialize".into()));
+            }
+        };
         line.push(b'\n');
-        let written = state
-            .active
-            .file
-            .write_all(&line)
-            .and_then(|()| state.active.file.sync_data());
-        if let Err(e) = written {
+        if let Err(e) = write_line(&mut state.active.file, &line) {
+            state.chain = before;
             let reason = format!("write failed: {}", e.kind());
-            state.failed = Some(reason.clone());
+            let file = &state.active.file;
+            if let Err(cut) = file
+                .set_len(state.active.info.bytes)
+                .and_then(|()| file.sync_data())
+            {
+                let reason = format!(
+                    "{reason}, and the partly written record could not be removed ({}): restart \
+                     the server",
+                    cut.kind()
+                );
+                state.failed = Some(reason.clone());
+                return Err(AuditError(reason));
+            }
+            state.last_failure = Some(reason.clone());
             return Err(AuditError(reason));
         }
+        state.last_failure = None;
         let info = &mut state.active.info;
         if info.records == 0 {
             info.first_seq = Some(record.seq);
@@ -639,7 +765,7 @@ impl SegmentedSink {
     fn rotate(&self, state: &mut State) -> Result<(), AuditError> {
         let path = self.inner.dir.join(segment_name(state.chain.next_seq()));
         let fail = |state: &mut State, what: &str, e: io::Error| {
-            let reason = format!("{what}: {}", e.kind());
+            let reason = format!("{what}: {}: restart the server", e.kind());
             state.failed = Some(reason.clone());
             AuditError(reason)
         };
@@ -649,7 +775,16 @@ impl SegmentedSink {
         self.write_checkpoint(state);
         let file = match create_segment(&path) {
             Ok(file) => file,
-            Err(e) => return Err(fail(state, "starting a segment failed", e)),
+            // Nothing was written (a full disk): the next write tries again. An empty file left
+            // behind would stop that retry, so it goes.
+            Err(e) => {
+                if fs::metadata(&path).is_ok_and(|m| m.len() == 0) {
+                    let _ = fs::remove_file(&path);
+                }
+                let reason = format!("starting a segment failed: {}", e.kind());
+                state.last_failure = Some(reason.clone());
+                return Err(AuditError(reason));
+            }
         };
         sync_dir(&self.inner.dir);
         let closed = std::mem::replace(
@@ -851,4 +986,100 @@ pub fn utc_stamp(unix_ms: u64) -> String {
         rem % 3600 / 60,
         rem % 60
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    thread_local! {
+        /// The next write stops half way with "no space left" (TSK-291).
+        pub(super) static DISK_FULL: Cell<bool> = const { Cell::new(false) };
+    }
+
+    fn entry(n: u64) -> AuditEntry {
+        system_entry(&TenantId::new("t"), "test", n, vec![])
+    }
+
+    struct Fixed;
+
+    impl Clock for Fixed {
+        fn now_unix_ms(&self) -> u64 {
+            0
+        }
+
+        fn sleep_until(&self, _deadline_unix_ms: u64) -> BoxFuture<'_, ()> {
+            Box::pin(std::future::ready(()))
+        }
+    }
+
+    /// DOC-25 OQ 37 (f): a write that a full disk stopped part way is refused and cut back, the
+    /// log says why, and once there is space the next write works without a restart.
+    #[test]
+    fn a_write_stopped_by_a_full_disk_is_cut_back_and_the_next_one_works() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = SegmentOptions {
+            policy: SegmentPolicy::default(),
+            tenant: TenantId::new("t"),
+            clock: Arc::new(Fixed),
+            warn: None,
+            checkpoint: Default::default(),
+        };
+        let sink = SegmentedSink::open(dir.path(), options.clone()).unwrap();
+        sink.append_blocking(entry(0)).unwrap();
+        let path = segment_files(dir.path()).unwrap().pop().unwrap();
+        let len = fs::metadata(&path).unwrap().len();
+
+        DISK_FULL.with(|full| full.set(true));
+        let err = sink.append_blocking(entry(1)).unwrap_err();
+        assert!(err.0.contains("write failed"), "{}", err.0);
+        assert_eq!(
+            fs::metadata(&path).unwrap().len(),
+            len,
+            "the half line is gone"
+        );
+        assert_eq!(sink.status().refusing.as_deref(), Some(err.0.as_str()));
+        assert_eq!(sink.len(), 1, "the chain is back at its last record");
+
+        // With no call coming in, a probe beside the log clears it once there is space.
+        sink.probe_space();
+        assert_eq!(sink.status().refusing, None);
+        assert_eq!(segment_files(dir.path()).unwrap(), vec![path.clone()]);
+        assert!(!dir.path().join(".space-probe").exists());
+
+        sink.append_blocking(entry(2)).unwrap();
+        let checked = check_files(&segment_files(dir.path()).unwrap()).unwrap();
+        assert_eq!(checked.records, 2);
+        drop(sink);
+        SegmentedSink::open(dir.path(), options).unwrap();
+    }
+
+    /// DOC-25 OQ 37 (b): a cut that cannot be recorded (the disk is still full) is undone, so the
+    /// next start finds the same unfinished line and records it then.
+    #[test]
+    fn an_unfinished_line_whose_cut_cannot_be_recorded_is_put_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let options = SegmentOptions {
+            policy: SegmentPolicy::default(),
+            tenant: TenantId::new("t"),
+            clock: Arc::new(Fixed),
+            warn: None,
+            checkpoint: Default::default(),
+        };
+        let sink = SegmentedSink::open(dir.path(), options.clone()).unwrap();
+        sink.append_blocking(entry(0)).unwrap();
+        drop(sink);
+        let path = segment_files(dir.path()).unwrap().pop().unwrap();
+        let mut torn = fs::read(&path).unwrap();
+        torn.extend_from_slice(b"{\"seq\":1,");
+        fs::write(&path, &torn).unwrap();
+
+        DISK_FULL.with(|full| full.set(true));
+        assert!(SegmentedSink::open(dir.path(), options.clone()).is_err());
+        assert_eq!(fs::read(&path).unwrap(), torn);
+
+        let sink = SegmentedSink::open(dir.path(), options).unwrap();
+        assert_eq!(sink.len(), 2, "the record and the cut");
+    }
 }

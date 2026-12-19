@@ -284,8 +284,27 @@ fn audit_verify(target: &AuditTarget) -> ExitCode {
         eprintln!("mightyconsole-server: audit verify: no audit-<n>.jsonl files to check");
         return ExitCode::from(2);
     }
-    match audit_jsonl::check_files(&files) {
+    // An unfinished last line was never acknowledged: reported, and the next start cuts it
+    // (DOC-25 Open question 37).
+    let torn = match audit_jsonl::torn_tail(&files) {
+        Ok(torn) => torn,
+        Err(e) => {
+            eprintln!("mightyconsole-server: audit verify: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    match audit_jsonl::check_files_before(&files, torn.as_ref()) {
         Ok(checked) => {
+            if let Some(t) = &torn {
+                println!(
+                    "{}: the last line is unfinished ({} byte(s) from byte {}, never \
+                     acknowledged): the next start removes it and records {}",
+                    t.file.display(),
+                    t.bytes,
+                    t.offset,
+                    audit_jsonl::TORN_TAIL_ACTION
+                );
+            }
             println!(
                 "audit log intact: {} records in {} file(s){}{}",
                 checked.records,

@@ -89,6 +89,7 @@
   "size": "{{used}} trên {{max}}",
   "statusFailed": "Không đọc được trạng thái nhật ký.",
   "statusReading": "Đang đọc trạng thái nhật ký…",
+  "storeRefusing": "Máy chủ từ chối ghi",
   "table": "Các mục nhật ký",
   "title": "Nhật ký kiểm toán",
   "took": "mất {{duration}}",

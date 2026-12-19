@@ -59,6 +59,11 @@ impl LineWriter for Stderr {
     }
 }
 
+/// What a start refused for a broken log adds (DOC-25 §3.6.2 point 6, Open question 37 (i)).
+pub const NEW_CHAIN_HINT: &str = "To start anyway, give --audit-new-chain. It moves the whole \
+     log to audit/broken-<utc>/ and starts an empty one. The server no longer checks the old \
+     records, and nothing shows what broke them until someone runs audit verify on that folder.";
+
 /// The audit directory under the data directory (DOC-25 §3.6.3).
 pub const AUDIT_DIR: &str = "audit";
 

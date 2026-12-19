@@ -21,7 +21,7 @@ pub mod segments;
 
 pub use check::{
     Break, BreakKind, CheckError, Checked, NEW_CHAIN_ACTION, RETENTION_ACTION, SegmentInfo,
-    check_files, segment_files,
+    TORN_TAIL_ACTION, TornTail, check_files, check_files_before, segment_files, torn_tail,
 };
 pub use segments::{
     BackupSet, SegmentOptions, SegmentPolicy, SegmentStatus, SegmentedSink, VerifyOutcome,
