@@ -271,7 +271,7 @@
     "unchanged": "Giá trị không đổi ở bước này."
   },
   "json": {
-    "invalid": "JSON không hợp lệ: {{message}}",
+    "invalid": "JSON không đúng: {{message}}",
     "line": "dòng {{line}}: {{problem}}",
     "many_other": "{{count}} lỗi:",
     "manyWith_other": "{{count}} lỗi theo {{schema}}:",

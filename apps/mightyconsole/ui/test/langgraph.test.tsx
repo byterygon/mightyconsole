@@ -430,7 +430,7 @@ describe("JsonField (TSK-94)", () => {
     const editor = monacoFake.editors.at(-1)!;
     expect(editor.options).toMatchObject({ lineNumbersMinChars: 2, folding: false });
     await act(async () => monacoFake.report([{ startLineNumber: 1, startColumn: 1, message: "Expected a JSON object.", severity: 8, owner: "json" }]));
-    expect(document.body.textContent).toContain("Not valid JSON");
+    expect(document.body.textContent).toContain("Incorrect JSON");
     expect(document.querySelector("[data-schema-problems]")).toBeNull();
     cleanup();
     monacoFake.reset();
