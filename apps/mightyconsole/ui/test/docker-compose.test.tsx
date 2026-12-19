@@ -81,7 +81,7 @@ describe("Compose Down", () => {
     expect(await axeViolations(container)).toEqual([]);
 
     await click(byRole("button", "Forget"));
-    await waitFor(() => byText("No container of shop on build-host: the project is down or gone.") !== null, "forgotten");
+    await waitFor(() => byText("No container of shop on build-host. The project is down or gone.") !== null, "forgotten");
     expect(calls(fake, "docker.compose.forget")).toEqual([{ connId, project: "shop" }]);
   });
 
@@ -212,7 +212,7 @@ describe("Compose Up", () => {
     fake.server.upPush[0]!([{ timeMs: Date.now(), stream: "stderr", text: " Container shop-db-1  Starting" }]);
     await waitFor(() => byText(" Container shop-db-1  Starting") !== null || document.body.textContent!.includes("Container shop-db-1  Starting"), "the line");
     expect(byText("Up running")).not.toBeNull();
-    expect(document.body.textContent).toContain("the tab can close: the command goes on and its end is in the audit log");
+    expect(document.body.textContent).toContain("closing the tab does not stop the command · the audit log records its end");
     await click(byRole("button", "Stop waiting"));
     await waitFor(() => fake.server.upPush.length === 0, "the stream cancelled");
     await waitFor(() => byRole("button", /^Compose/) !== null, "the project again");
@@ -253,7 +253,7 @@ describe("Compose Up", () => {
   });
 
   test.each([
-    { frame: "u-noexec", failed: { check: "exec", refused: true }, row: "may not run commands: the SSH server refused the exec request", why: "Up needs a login that may run commands", after: 2 },
+    { frame: "u-noexec", failed: { check: "exec", refused: true }, row: "may not run commands because the SSH server refused the exec request", why: "Up needs a login that may run commands", after: 2 },
     { frame: "u-nocli", failed: { check: "compose", exitCode: 1, said: "docker: 'compose' is not a docker command" }, row: "docker: 'compose' is not a docker command (exit 1)", why: "Up needs the Compose plugin on the host", after: 1 },
     { frame: "u-nofile", failed: { check: "files", file: "/srv/shop/compose.yaml" }, row: "/srv/shop/compose.yaml is not on build-host", why: "its compose files are not on build-host", after: 0 },
   ] as const)("a check that fails on the host ($frame): its row, why, the later checks not checked, and Up off", async ({ failed, row, why, after }) => {
@@ -285,7 +285,7 @@ describe("Compose Up", () => {
     await waitFor(() => byText("Up failed: exited with code 1") !== null, "the failure");
     expect(document.body.textContent).toContain("Compose's last line: Error response from daemon: pull access denied for postgres");
     expect(document.body.textContent).toContain("Exited with code 1 after 5.2 s");
-    expect(document.body.textContent).toContain("The SSH command ended; nothing is running on the host");
+    expect(document.body.textContent).toContain("The SSH command ended. Nothing is running on the host.");
     await click(byRole("button", "Up again…"));
     await waitFor(() => upDialog() !== null, "the dialog again");
   });
@@ -298,7 +298,7 @@ describe("Compose Up", () => {
     await waitFor(() => byText("shop-web-1") !== null, "the project's containers");
     await click(byRole("button", /^Compose/));
     await waitFor(() => byRole("menuitem", "Up…")?.getAttribute("title")?.includes("reached over TCP") === true, "Up off over TCP");
-    expect(byRole("menuitem", "Up…")!.getAttribute("title")).toBe("Up runs docker compose on the host through an SSH login; build-host is reached over TCP.");
+    expect(byRole("menuitem", "Up…")!.getAttribute("title")).toBe("Up runs docker compose on the host through an SSH login. build-host is reached over TCP.");
     await key("Escape");
     cleanup();
 

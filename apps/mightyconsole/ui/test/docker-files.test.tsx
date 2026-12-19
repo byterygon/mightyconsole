@@ -100,9 +100,9 @@ describe("the Files view", () => {
 
     // A binary file and a large one say why there is no text.
     await click(entry("logo.png")!);
-    await waitFor(() => byText("Not text: download it to open it.") !== null, "binary");
+    await waitFor(() => byText("Not text. Download it to open it.") !== null, "binary");
     await click(entry("huge.log")!);
-    await waitFor(() => byText("Larger than 1 MiB: download it to read it.") !== null, "too large");
+    await waitFor(() => byText("Larger than 1 MiB. Download it to read it.") !== null, "too large");
 
     // The folder as .tar.
     await click(Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.includes("Download folder (.tar)"))!);

@@ -92,7 +92,7 @@ describe("the host's Stats", () => {
     expect(names.indexOf("shop3 containers")).toBeLessThan(names.indexOf("monitoring1 container"));
     expect(names.indexOf("No project1 container")).toBe(names.length - 3);
     expect(rowOf("shop3 containers")!.slice(1, 3)).toEqual(["26.1 %", "437 MiB"]);
-    expect(rowOf("shop-worker-1")![1]).toBe("No sample: the container is restarting");
+    expect(rowOf("shop-worker-1")![1]).toBe("No sample while the container restarts");
     expect(rowOf("shop-api-1")!.slice(1, 3)).toEqual(["24.3 %", "412 MiB"]);
     expect(rowOf("shop-api-1")![3]).toMatch(/^80%/);
     expect(rowOf("shop-web-1")![3]).toBe("no limit");
@@ -153,7 +153,7 @@ describe("the host's Stats", () => {
     fake.server.dockerWatchFail = new RpcError("FailedPrecondition", "the SSH connection to build-host dropped", { details: { kind: "Connect", system: "docker", message: "Connection reset by peer", retryable: true } });
     fake.pushWatch([frame()]);
     await waitFor(() => byText(/Stats stopped: the SSH connection to build-host dropped/) !== null, "the alert");
-    expect(byText(/Trying again in 5 s; the numbers below are from the last sample/)).not.toBeNull();
+    expect(byText(/Trying again in 5 s\. The numbers below are from the last sample/)).not.toBeNull();
     expect(byText(/Last sample at/)).not.toBeNull();
     expect(document.querySelector("table[aria-label=Stats] tbody tr.opacity-55")).not.toBeNull();
     await click(byRole("button", "Retry now"));
@@ -186,7 +186,7 @@ describe("the host's Stats", () => {
         </AccessProvider>
       </Toast>,
     );
-    await waitFor(() => byText("You may not read build-host") !== null, "the refusal");
+    await waitFor(() => byText("No permission to read build-host") !== null, "the refusal");
     expect(calls(fake, "docker.stats.watch")).toHaveLength(0);
   });
 });

@@ -27,9 +27,7 @@ const LIMITS = { FieldDescription: 64, DialogDescription: 80, SheetDescription: 
  * Messages already too long when the guard began to read them (TSK-184): file and measured length.
  * Take an entry out when its screen's text is shortened; add none.
  */
-const KNOWN_LONG = [
-  "tools/k8s/actions.tsx 139",
-];
+const KNOWN_LONG: string[] = [];
 
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
