@@ -31,6 +31,7 @@ pub mod api;
 pub mod api_tool;
 pub mod connect;
 pub mod docker;
+pub mod forget;
 pub mod lines;
 pub mod migrate_tree;
 pub mod routes;
@@ -1102,19 +1103,7 @@ impl ProfileService {
         let ((), before, after) = self.unassigning(id, || {
             self.store
                 .delete_row(table::PROFILES, SecretOwner::profile(id), |write| {
-                    crate::store::workspaces::unassign_connection_in(write, id, now)
-                        .map_err(|e| WriteError::Store(e.0))?;
-                    crate::store::compose::forget_connection_in(write, id)
-                        .map_err(|e| WriteError::Store(e.0))?;
-                    // An API's spec copy and versions go with it (DOC-30 §3.11).
-                    crate::store::api_specs::forget_in(write, id)
-                        .map_err(|e| WriteError::Store(e.0))?;
-                    // And every person's requests and settings for it.
-                    crate::store::api_mine::forget_in(write, id)
-                        .map_err(|e| WriteError::Store(e.0))?;
-                    api_tool::remove_people_in(write, id, |_| true)?;
-                    Self::delete_line_in(write, &tree::Thing::Connection { id: id.to_owned() })?;
-                    Ok(())
+                    connection_gone_in(write, id, now)
                 })?;
             Ok(())
         })?;
@@ -1482,6 +1471,23 @@ impl ProfileService {
         }
         Ok(done)
     }
+}
+
+/// What goes with a connection deleted in `write`, besides its row and its own secrets: its
+/// workspace assignments, its remembered Compose projects, an API's spec copy and versions and
+/// every person's rows and own credentials for it (DOC-30 §3.11), and the line into it.
+pub(crate) fn connection_gone_in(
+    write: &redb::WriteTransaction,
+    id: &str,
+    now: u64,
+) -> Result<(), WriteError> {
+    crate::store::workspaces::unassign_connection_in(write, id, now)
+        .map_err(|e| WriteError::Store(e.0))?;
+    crate::store::compose::forget_connection_in(write, id).map_err(|e| WriteError::Store(e.0))?;
+    crate::store::api_specs::forget_in(write, id).map_err(|e| WriteError::Store(e.0))?;
+    crate::store::api_mine::forget_in(write, id).map_err(|e| WriteError::Store(e.0))?;
+    api_tool::remove_people_in(write, id, |_| true)?;
+    ProfileService::delete_line_in(write, &tree::Thing::Connection { id: id.to_owned() })
 }
 
 /// Whether `access` lets someone see a connection of `tool`: an admin, or an assigned permission

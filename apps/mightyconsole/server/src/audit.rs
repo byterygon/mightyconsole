@@ -429,6 +429,16 @@ pub enum Event {
         backup_seq: String,
         backup_hash: String,
     },
+    /// `auth.account.leftovers` (DOC-25 §3.2.6), by `system:server`: at start, what accounts
+    /// deleted before their delete took it with them still owned alone was removed: how many
+    /// accounts, and their personal profiles, other personal things, secrets and other rows.
+    AccountLeftovers {
+        accounts: usize,
+        profiles: usize,
+        things: usize,
+        secrets: usize,
+        rows: usize,
+    },
     /// `codec.decode` or `codec.encode` (DOC-25 §3.5.1, Open question 9), by `system:codec`: one
     /// request to the codec endpoint. `token` is the first 8 bytes, hex, of the SHA-256 of the
     /// caller's `Authorization` (none without one); `status` is the HTTP status answered.
@@ -530,6 +540,7 @@ impl Event {
             Event::Lockout { .. } => "auth.lockout",
             Event::SecretsRewrap { .. } => "secrets.rewrap",
             Event::ServerRestore { .. } => "server.restore",
+            Event::AccountLeftovers { .. } => "auth.account.leftovers",
             Event::TerminalStart { .. } => "terminal.start",
             Event::HostCommand {
                 phase: CommandPhase::Start,
@@ -685,6 +696,24 @@ impl Event {
                     vec![
                         ("backup_seq", clip(backup_seq)),
                         ("backup_hash", clip(backup_hash)),
+                    ],
+                ),
+                Event::AccountLeftovers {
+                    accounts,
+                    profiles,
+                    things,
+                    secrets,
+                    rows,
+                } => (
+                    vec![system("system:server")],
+                    AuditDecision::Allow,
+                    Outcome::Success,
+                    vec![
+                        ("accounts", accounts.to_string()),
+                        ("profiles", profiles.to_string()),
+                        ("things", things.to_string()),
+                        ("secrets", secrets.to_string()),
+                        ("rows", rows.to_string()),
                     ],
                 ),
                 Event::Codec {
@@ -921,6 +950,16 @@ impl Event {
                 backup_seq,
                 backup_hash,
             } => format!("server.restore from a backup ending at seq {backup_seq} ({backup_hash})"),
+            Event::AccountLeftovers {
+                accounts,
+                profiles,
+                things,
+                secrets,
+                rows,
+            } => format!(
+                "auth.account.leftovers of {accounts} deleted account(s): {profiles} personal \
+                 profile(s), {things} other personal thing(s), {secrets} secret(s), {rows} other row(s)"
+            ),
             Event::Codec {
                 operation,
                 profile,

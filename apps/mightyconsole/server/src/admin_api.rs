@@ -261,6 +261,9 @@ pub struct UserSummary {
     pub last_seen_ms: Option<u64>,
     /// Live sessions.
     pub sessions: u32,
+    /// Their personal profiles: deleting an account deletes them with their secrets (DOC-25
+    /// §3.2.6).
+    pub personal_profiles: u32,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, TS, JsonSchema)]
@@ -692,13 +695,17 @@ impl AdminApi {
     /// Every user (accounts and OIDC users), as summaries under `policy`.
     async fn summaries(&self, m: &Arc<Management>) -> Result<Vec<UserSummary>, ToolError> {
         let store = Arc::clone(&m.store);
-        let (accounts, oidc) = blocking(move || {
+        let (accounts, oidc, personal) = blocking(move || {
             Ok((
                 store.accounts().map_err(|e| store_error(e.0))?,
                 store.oidc_users().map_err(|e| store_error(e.0))?,
+                store
+                    .personal_profile_counts()
+                    .map_err(|e| store_error(e.to_string()))?,
             ))
         })
         .await?;
+        let personal_profiles = |user: &str| personal.get(user).copied().unwrap_or(0);
         let policy = m.policy.current();
         let live = m.sessions.list();
         let sessions = |user: &str| live.iter().filter(|s| s.user == user).count() as u32;
@@ -725,6 +732,7 @@ impl AdminApi {
                 created_ms: Some(a.created_ms),
                 last_seen_ms: a.last_seen_ms,
                 sessions: sessions(&id),
+                personal_profiles: personal_profiles(&id),
                 id,
             });
         }
@@ -748,6 +756,7 @@ impl AdminApi {
                 created_ms: Some(u.first_seen_ms),
                 last_seen_ms: Some(u.last_seen_ms),
                 sessions: sessions(&u.id),
+                personal_profiles: personal_profiles(&u.id),
                 id: u.id,
             });
         }
@@ -1044,9 +1053,11 @@ impl AdminApi {
         Ok(Empty {})
     }
 
-    /// Deletes a built-in account, its assignments and group memberships (an OIDC user is
-    /// disabled instead). The default administrator and the last administrator cannot be
-    /// deleted. Needs the destroy confirmation: the phrase is the user name.
+    /// Deletes a built-in account, its assignments and group memberships, and with the account
+    /// (one transaction) its personal profiles and their secrets and everything else it owned
+    /// alone (DOC-25 §3.2.6, [`crate::profiles::forget`]); an OIDC user is disabled instead. The
+    /// default administrator and the last administrator cannot be deleted. Needs the destroy
+    /// confirmation: the phrase is the user name.
     #[rpc::mutation(perm = "admin.users.write", risk = Risk::Destructive)]
     async fn delete(&self, ctx: Ctx, input: DeleteUserInput) -> ToolResult<Empty> {
         let m = the(&self.0)?;
@@ -1063,36 +1074,47 @@ impl AdminApi {
         let by = ctx.principal().id.clone();
         let id = input.user_id.clone();
         let store_id = id.clone();
-        m.change(
-            &by,
-            |p| {
-                p.direct.remove(&id);
-                p.disabled.remove(&id);
-                for members in p.local_groups.values_mut() {
-                    members.remove(&id);
-                }
-                // Their workspace seats and assignments go with the account.
-                let who = format!("user:{id}");
-                for w in p.workspaces.values_mut() {
-                    w.admins.remove(&id);
-                    w.assignments.retain(|a| a.who != who);
-                }
-            },
-            move |store| {
-                store
-                    .remove_member_everywhere(&store_id, security_types::unix_now_ms())
-                    .map_err(|e| e.0)?;
-                store
-                    .forget_in_workspaces(&store_id, security_types::unix_now_ms())
-                    .map_err(|e| e.0)?;
-                store.set_assignments(&store_id, &[]).map_err(|e| e.0)?;
-                let account = account_of(&store_id).unwrap_or_default();
-                store.delete_account(account).map_err(|e| e.0)
-            },
-        )
-        .await
-        .map_err(change_error)?;
+        let forgotten = m
+            .change(
+                &by,
+                |p| {
+                    p.direct.remove(&id);
+                    p.disabled.remove(&id);
+                    for members in p.local_groups.values_mut() {
+                        members.remove(&id);
+                    }
+                    // Their workspace seats and assignments go with the account.
+                    let who = format!("user:{id}");
+                    for w in p.workspaces.values_mut() {
+                        w.admins.remove(&id);
+                        w.assignments.retain(|a| a.who != who);
+                    }
+                },
+                move |store| {
+                    store
+                        .remove_member_everywhere(&store_id, security_types::unix_now_ms())
+                        .map_err(|e| e.0)?;
+                    store
+                        .forget_in_workspaces(&store_id, security_types::unix_now_ms())
+                        .map_err(|e| e.0)?;
+                    store.set_assignments(&store_id, &[]).map_err(|e| e.0)?;
+                    let account = account_of(&store_id).unwrap_or_default();
+                    store
+                        .delete_account(account, security_types::unix_now_ms())
+                        .map_err(|e| e.0)
+                },
+            )
+            .await
+            .map_err(change_error)?;
         m.sessions.revoke_user(&input.user_id, Some(&by));
+        if let Some(gone) = forgotten {
+            let mut notes = Vec::new();
+            count_note(&mut notes, "profiles", gone.profiles);
+            count_note(&mut notes, "things", gone.things);
+            count_note(&mut notes, "secrets", gone.secrets);
+            count_note(&mut notes, "rows", gone.rows);
+            m.notes.add(&ctx, notes);
+        }
         Ok(Empty {})
     }
 }

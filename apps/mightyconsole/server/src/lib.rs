@@ -744,6 +744,23 @@ impl Server {
             Ok(None) => {}
             Err(e) => return Err(StartError::Store(format!("after a restore: {e}"))),
         }
+        // What accounts deleted by an older server left behind (DOC-25 §3.2.6, TSK-292).
+        let leftovers = store
+            .forget_deleted_accounts(options.clock.now_unix_ms())
+            .map_err(|e| StartError::Store(format!("leftovers of deleted accounts: {}", e.0)))?;
+        if !leftovers.is_empty() {
+            let mut all = profiles::forget::Forgotten::default();
+            for (_, gone) in &leftovers {
+                all.add(gone);
+            }
+            events.record(&Event::AccountLeftovers {
+                accounts: leftovers.len(),
+                profiles: all.profiles,
+                things: all.things,
+                secrets: all.secrets,
+                rows: all.rows,
+            });
+        }
         // The secret store's service: the re-wrap job (resuming a rotation a restart cut short,
         // DOC-25 §3.4.5) and the reload of the keys.
         let secret_service = Arc::new(secrets::service::SecretService::new(

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:26743d591b79f2bb603cdf980f7de32abbd11add64e035663005e8f80409f7e1";
+export const SCHEMA_HASH = "sha256:18452c520f18bee59b0fa4252db54677172dadec515d78fa30703425519a7e68";
 
 // ---- Types
 
@@ -7627,7 +7627,12 @@ defaultAdmin: boolean, createdMs: number | null, lastSeenMs: number | null,
 /**
  * Live sessions.
  */
-sessions: number, };
+sessions: number, 
+/**
+ * Their personal profiles: deleting an account deletes them with their secrets (DOC-25
+ * §3.2.6).
+ */
+personalProfiles: number, };
 
 export type UsersListInput = { 
 /**

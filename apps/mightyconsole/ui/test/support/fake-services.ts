@@ -431,9 +431,9 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
     audit: fakeAudit(),
     admin: {
       users: [
-        { id: "human:account:01ADMIN", kind: "account", username: "uy.son", displayName: "Uy Son", email: "uy.son@corp.example", groups: [], localGroups: [], roles: [{ role: "admin", scope: null, via: "pinned" }], disabled: false, locked: false, totp: false, defaultAdmin: true, createdMs: 1_700_000_000_000, lastSeenMs: Date.now(), sessions: 1 },
-        { id: "human:oidc:bao", kind: "oidc", username: null, displayName: "Bao Tran", email: "bao.tran@corp.example", groups: ["platform-oncall"], localGroups: [], roles: [{ role: "operator", scope: ["profile:PNATS"], via: "group:idp:platform-oncall" }, { role: "operator", scope: ["profile:PBUILD"], via: "direct" }], disabled: false, locked: false, totp: false, defaultAdmin: false, createdMs: 1_700_000_000_000, lastSeenMs: Date.now() - 86_400_000 * 3, sessions: 1 },
-        { id: "human:oidc:lan", kind: "oidc", username: null, displayName: "Lan Pham", email: "lan.pham@corp.example", groups: ["eng"], localGroups: ["payments-dev"], roles: [{ role: "member", scope: null, via: "default" }], disabled: false, locked: false, totp: false, defaultAdmin: false, createdMs: 1_700_000_000_000, lastSeenMs: Date.now() - 3600_000, sessions: 0 },
+        { id: "human:account:01ADMIN", kind: "account", username: "uy.son", displayName: "Uy Son", email: "uy.son@corp.example", groups: [], localGroups: [], roles: [{ role: "admin", scope: null, via: "pinned" }], disabled: false, locked: false, totp: false, defaultAdmin: true, createdMs: 1_700_000_000_000, lastSeenMs: Date.now(), sessions: 1, personalProfiles: 0 },
+        { id: "human:oidc:bao", kind: "oidc", username: null, displayName: "Bao Tran", email: "bao.tran@corp.example", groups: ["platform-oncall"], localGroups: [], roles: [{ role: "operator", scope: ["profile:PNATS"], via: "group:idp:platform-oncall" }, { role: "operator", scope: ["profile:PBUILD"], via: "direct" }], disabled: false, locked: false, totp: false, defaultAdmin: false, createdMs: 1_700_000_000_000, lastSeenMs: Date.now() - 86_400_000 * 3, sessions: 1, personalProfiles: 0 },
+        { id: "human:oidc:lan", kind: "oidc", username: null, displayName: "Lan Pham", email: "lan.pham@corp.example", groups: ["eng"], localGroups: ["payments-dev"], roles: [{ role: "member", scope: null, via: "default" }], disabled: false, locked: false, totp: false, defaultAdmin: false, createdMs: 1_700_000_000_000, lastSeenMs: Date.now() - 3600_000, sessions: 0, personalProfiles: 0 },
       ],
       roles: [
         ...["member", "viewer", "operator", "admin"].map((id) => ({
@@ -944,7 +944,7 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
         create: async (input: api.CreateUserInput) => {
           record("admin.users.create", input);
           const id = `human:account:${input.username}`;
-          server.admin.users.push({ id, kind: "account", username: input.username, displayName: input.displayName ?? input.username, email: null, groups: [], localGroups: [], roles: (input.roles ?? []).map((a) => ({ role: a.role, scope: a.scope ?? null, via: "direct" })), disabled: false, locked: false, totp: false, defaultAdmin: false, createdMs: Date.now(), lastSeenMs: null, sessions: 0 });
+          server.admin.users.push({ id, kind: "account", username: input.username, displayName: input.displayName ?? input.username, email: null, groups: [], localGroups: [], roles: (input.roles ?? []).map((a) => ({ role: a.role, scope: a.scope ?? null, via: "direct" })), disabled: false, locked: false, totp: false, defaultAdmin: false, createdMs: Date.now(), lastSeenMs: null, sessions: 0, personalProfiles: 0 });
           return { userId: id, url: "https://mc.test/auth/setup/new456", expiresMs: Date.now() + 3_600_000 };
         },
         delete: async (input: api.DeleteUserInput) => {

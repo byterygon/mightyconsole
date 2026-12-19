@@ -497,6 +497,13 @@ async fn the_server_rotates_its_log_and_a_new_chain_follows_a_broken_one() {
         detail["moved_to"],
         moved[0].file_name().to_string_lossy().as_ref()
     );
-    assert_eq!(records[1].entry.action.name, "server.start");
+    // The test's account (`human:account:test-<n>`) has no account record, so this start also
+    // removes what it owned (auth.account.leftovers) before server.start.
+    let after: Vec<&str> = records[1..]
+        .iter()
+        .map(|r| r.entry.action.name.as_str())
+        .filter(|name| *name != "auth.account.leftovers")
+        .collect();
+    assert_eq!(after[0], "server.start");
     assert!(audit_jsonl::check_files(&now).is_ok());
 }

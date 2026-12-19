@@ -391,7 +391,17 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
               <AlertDialogTitle>{t(($) => $.users.deleteTitle, { name: user.username ?? nameOf(user) })}</AlertDialogTitle>
               <AlertDialogDescription>{t(($) => $.users.deleteLead)}</AlertDialogDescription>
             </AlertDialogHeader>
-            <AlertDialogBody />
+            <AlertDialogBody>
+              {user.personalProfiles > 0 ? (
+                <>
+                  <p className="text-body-1">{t(($) => $.users.deleteProfiles, { count: user.personalProfiles })}</p>
+                  {/* admin.profiles.transfer has no screen yet (DOC-25 OQ 38). */}
+                  <p className="text-body-1 text-fg-muted">{t(($) => $.users.deleteNoTransfer)}</p>
+                </>
+              ) : (
+                <p className="text-body-1 text-fg-muted">{t(($) => $.users.deleteNoProfiles)}</p>
+              )}
+            </AlertDialogBody>
             <AlertDialogFooter>
               <AlertDialogCancel>{t(($) => $.cancel)}</AlertDialogCancel>
               <AlertDialogAction

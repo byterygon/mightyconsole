@@ -956,8 +956,14 @@ impl Store {
         Ok(out)
     }
 
-    /// Deletes an account and frees its user name; `false` when there was none.
-    pub fn delete_account(&self, id: &str) -> Result<bool, StoreError> {
+    /// Deletes an account and frees its user name, and in the same transaction everything it
+    /// owned alone (its personal profiles and their secrets, DOC-25 §3.2.6; see
+    /// [`crate::profiles::forget`]); `None` when there was no account.
+    pub fn delete_account(
+        &self,
+        id: &str,
+        now: u64,
+    ) -> Result<Option<crate::profiles::forget::Forgotten>, StoreError> {
         let write = self.db.begin_write().map_err(err)?;
         let removed = {
             let mut accounts = write.open_table(ACCOUNTS).map_err(err)?;
@@ -972,20 +978,60 @@ impl Store {
                     .map_err(err)?
                     .remove(account.username.as_str())
                     .map_err(err)?;
-                let (mut secrets, _) =
-                    crate::secrets::table::open_tables(&write).map_err(secret_err)?;
-                crate::secrets::table::remove_in(&mut secrets, &totp_owner(id), TOTP_FIELD)
-                    .map_err(secret_err)?;
+                {
+                    let (mut secrets, _) =
+                        crate::secrets::table::open_tables(&write).map_err(secret_err)?;
+                    crate::secrets::table::remove_in(&mut secrets, &totp_owner(id), TOTP_FIELD)
+                        .map_err(secret_err)?;
+                }
+                let user = ambidex_axum::accounts::principal_id(id);
                 write
                     .open_table(PREFERENCES)
                     .map_err(err)?
-                    .remove(ambidex_axum::accounts::principal_id(id).as_str())
+                    .remove(user.as_str())
                     .map_err(err)?;
+                Some(crate::profiles::forget::forget_person_in(&write, &user, now).map_err(err)?)
+            } else {
+                None
             }
-            removed.is_some()
         };
         write.commit().map_err(err)?;
         Ok(removed)
+    }
+
+    /// Removes, in one transaction, what accounts deleted before their delete took it with them
+    /// (DOC-25 §3.2.6) owned alone; by principal, what went.
+    pub fn forget_deleted_accounts(
+        &self,
+        now: u64,
+    ) -> Result<Vec<(String, crate::profiles::forget::Forgotten)>, StoreError> {
+        let write = self.db.begin_write().map_err(err)?;
+        let mut out = Vec::new();
+        {
+            let gone: Vec<String> = {
+                let accounts = write.open_table(ACCOUNTS).map_err(err)?;
+                let mut gone = Vec::new();
+                for user in crate::profiles::forget::owners_in(&write).map_err(err)? {
+                    let id = ambidex_axum::accounts::account_id_of(&user).unwrap_or_default();
+                    if accounts.get(id).map_err(err)?.is_none() {
+                        gone.push(user);
+                    }
+                }
+                gone
+            };
+            for user in gone {
+                let forgotten =
+                    crate::profiles::forget::forget_person_in(&write, &user, now).map_err(err)?;
+                out.push((user, forgotten));
+            }
+        }
+        if out.is_empty() {
+            // Nothing to remove: the start writes nothing (a full disk must not stop it).
+            write.abort().map_err(err)?;
+        } else {
+            write.commit().map_err(err)?;
+        }
+        Ok(out)
     }
 
     /// Changes an account in one transaction; `change` answers what to return. `None` when the
@@ -1099,6 +1145,26 @@ impl Store {
         let links = read.open_table(SETUP_LINKS).map_err(err)?;
         Ok(links.len().map_err(err)? as usize)
     }
+}
+
+/// Removes the setup links of `account` in `write`; how many.
+pub(crate) fn forget_setup_links_in(
+    write: &redb::WriteTransaction,
+    account: &str,
+) -> Result<usize, StoreError> {
+    let mut links = write.open_table(SETUP_LINKS).map_err(err)?;
+    let mut keys = Vec::new();
+    for entry in links.iter().map_err(err)? {
+        let (key, value) = entry.map_err(err)?;
+        if serde_json::from_slice::<SetupRow>(value.value()).is_ok_and(|row| row.account == account)
+        {
+            keys.push(key.value().to_vec());
+        }
+    }
+    for key in &keys {
+        links.remove(key.as_slice()).map_err(err)?;
+    }
+    Ok(keys.len())
 }
 
 fn copy_table<K, V>(
@@ -1401,6 +1467,146 @@ impl AccountStore for McAccountStore {
 mod tests {
     use super::*;
 
+    /// A row of the profile shape owned by `owner`, for the forget tests.
+    fn owned_row(
+        id: &str,
+        tool: &str,
+        owner: crate::profiles::table::Ownership,
+    ) -> crate::profiles::table::StoredProfile {
+        crate::profiles::table::StoredProfile {
+            id: id.into(),
+            tool: tool.into(),
+            version: 1,
+            name: id.into(),
+            color: None,
+            fields: serde_json::json!({}),
+            extras: serde_json::json!({}),
+            owner,
+            etag: 0,
+            created_at: String::new(),
+            updated_at: String::new(),
+            created_by: String::new(),
+            updated_by: String::new(),
+        }
+    }
+
+    #[test]
+    fn deleting_an_account_and_the_next_start_forget_what_it_owned_alone() {
+        use crate::profiles::table::{Ownership, SSH_HOSTS, put_in, record_import};
+        use crate::secrets::{Owner, OwnerKind, Secret};
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_tests(dir.path());
+        let vault = Arc::clone(store.vault().unwrap());
+        let personal = |user: &str| Ownership::Personal { user: user.into() };
+        let set = |owner: &Owner| {
+            vault
+                .set(&store, owner, "password", &Secret::new("pw"), "x", 1)
+                .unwrap();
+        };
+        store.create_account(&account("01A", "mia")).unwrap();
+        store.create_account(&account("01K", "kim")).unwrap();
+        // Mia, Kim, an account deleted by an older server (01G) and an OIDC user each own a
+        // profile and an SSH host with secrets; the tenant owns a shared profile.
+        let users = [
+            "human:account:01A",
+            "human:account:01K",
+            "human:account:01G",
+            "human:oidc:olga",
+        ];
+        for (i, user) in users.iter().enumerate() {
+            let (p, h) = (format!("p{i}"), format!("h{i}"));
+            store
+                .put_profile(owned_row(&p, "nats", personal(user)), None, |write, _| {
+                    put_in(
+                        write,
+                        SSH_HOSTS,
+                        owned_row(&h, "sshHost", personal(user)),
+                        None,
+                    )?;
+                    record_import(write, user, "browser-1", &p)
+                })
+                .unwrap();
+            set(&Owner::profile(&p));
+            set(&Owner::ssh_host(&h));
+        }
+        store
+            .put_profile(
+                owned_row("shared", "nats", Ownership::Shared),
+                None,
+                |_, _| Ok(()),
+            )
+            .unwrap();
+        set(&Owner::profile("shared"));
+        // Mia's own credentials for the shared API.
+        set(&Owner::new(
+            OwnerKind::ApiPerson,
+            "shared/human:account:01A",
+        ));
+        store.put_setup_link([1; 32], "01A", 99).unwrap();
+        assert_eq!(
+            store
+                .personal_profile_counts()
+                .unwrap()
+                .get("human:account:01A"),
+            Some(&1)
+        );
+
+        let gone = store.delete_account("01A", 1).unwrap().unwrap();
+        assert_eq!((gone.profiles, gone.things, gone.secrets), (1, 1, 3));
+        let owners = |store: &Store| -> Vec<String> {
+            store
+                .secret_entries(None)
+                .unwrap()
+                .into_iter()
+                .filter(|e| e.owner_kind != "account") // Kim's TOTP key
+                .map(|e| e.owner_id)
+                .collect()
+        };
+        let mut left = owners(&store);
+        left.sort();
+        assert_eq!(left, ["h1", "h2", "h3", "p1", "p2", "p3", "shared"]);
+        assert!(store.profile("p0").unwrap().is_none());
+        assert!(store.ssh_host("h0").unwrap().is_none());
+        assert!(
+            store
+                .imported("human:account:01A", "browser-1")
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(store.setup_links().unwrap(), 0);
+        assert_eq!(store.profile("shared").unwrap().unwrap().etag, 1);
+
+        // At the next start the deleted account's leftovers go too, Kim's and the OIDC user's
+        // stay; a second start finds nothing.
+        let swept = store.forget_deleted_accounts(2).unwrap();
+        assert_eq!(swept.len(), 1);
+        assert_eq!(swept[0].0, "human:account:01G");
+        assert_eq!(
+            (swept[0].1.profiles, swept[0].1.things, swept[0].1.secrets),
+            (1, 1, 2)
+        );
+        let mut left = owners(&store);
+        left.sort();
+        assert_eq!(left, ["h1", "h3", "p1", "p3", "shared"]);
+        assert!(
+            store
+                .imported("human:account:01K", "browser-1")
+                .unwrap()
+                .is_some()
+        );
+        // A kept copy that no longer reads does not stop the start.
+        {
+            let write = store.db.begin_write().unwrap();
+            write
+                .open_table(crate::profiles::table::PROFILES_BACKUP)
+                .unwrap()
+                .insert("old", b"{\"owner\":{\"kind\":\"gone\"}}".as_slice())
+                .unwrap();
+            write.commit().unwrap();
+        }
+        assert!(store.forget_deleted_accounts(3).unwrap().is_empty());
+    }
+
     #[test]
     fn a_totp_key_is_a_stored_secret_not_part_of_the_row() {
         let dir = tempfile::tempdir().unwrap();
@@ -1464,7 +1670,7 @@ mod tests {
                 })
             })
             .unwrap();
-        assert!(store.delete_account("01A").unwrap());
+        assert!(store.delete_account("01A", 1).unwrap().is_some());
         assert!(store.secret_entry(&owner, TOTP_FIELD).unwrap().is_none());
         // Without the keys an account with TOTP cannot be read.
         store.create_account(&account("01B", "noor")).unwrap();
@@ -1872,7 +2078,7 @@ mod tests {
         store.create_account(&account("01A", "mia")).unwrap();
         store.set_locale("human:account:01A", Some("vi")).unwrap();
         store.set_locale("human:account:01B", Some("en")).unwrap();
-        assert!(store.delete_account("01A").unwrap());
+        assert!(store.delete_account("01A", 1).unwrap().is_some());
         assert_eq!(store.preferences("human:account:01A").unwrap(), None);
         assert!(store.preferences("human:account:01B").unwrap().is_some());
     }

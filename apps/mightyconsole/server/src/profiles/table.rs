@@ -240,6 +240,28 @@ impl Store {
         Ok((count, bytes))
     }
 
+    /// How many personal profiles each user keeps, by principal id. Reads only each row's owner.
+    pub fn personal_profile_counts(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, u32>, WriteError> {
+        #[derive(Deserialize)]
+        struct Owned {
+            owner: Ownership,
+        }
+        let read = self.db().begin_read().map_err(store_err)?;
+        let table = read.open_table(PROFILES).map_err(store_err)?;
+        let mut out = std::collections::BTreeMap::<String, u32>::new();
+        for row in table.iter().map_err(store_err)? {
+            let (_, value) = row.map_err(store_err)?;
+            let owned: Owned = serde_json::from_slice(value.value())
+                .map_err(|e| store_err(format!("a profile row does not read: {e}")))?;
+            if let Ownership::Personal { user } = owned.owner {
+                *out.entry(user).or_default() += 1;
+            }
+        }
+        Ok(out)
+    }
+
     pub(crate) fn row(&self, def: Table, id: &str) -> Result<Option<StoredProfile>, WriteError> {
         let read = self.db().begin_read().map_err(store_err)?;
         let table = read.open_table(def).map_err(store_err)?;
