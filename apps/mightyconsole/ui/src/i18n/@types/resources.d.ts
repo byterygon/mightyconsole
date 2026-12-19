@@ -1508,8 +1508,8 @@ export default interface Resources {
       "backupLead": "Save a backup of this profile with its secrets first. If the move goes wrong, import it again." | "Save a backup of these {{count}} profiles with their secrets first. If the move goes wrong, import it again.",
       "backupSaved": "{{file}}, with secrets in plain text. Delete it once everything works.",
       "button": "Move {{count}} profile" | "Move {{count}} profiles",
-      "chooseLead": "Each becomes a personal profile.",
-      "chooseLeadShare": "Each becomes a personal profile, unless shared instead.",
+      "chooseLead": "Each becomes your personal profile.",
+      "chooseLeadShare": "Each becomes your personal profile, unless shared instead.",
       "done": "{{count}} profile moved" | "{{count}} profiles moved",
       "doneButton": "Done",
       "doneLeft": "{{count}} profile moved · {{left}} left in this browser" | "{{count}} profiles moved · {{left}} left in this browser",
@@ -6744,7 +6744,7 @@ export default interface Resources {
     },
     "gate": {
       "codes": {
-        "done": "Finish setup",
+        "done": "I saved the codes",
         "hint": "Each code signs you in once if you lose the authenticator app.",
         "hintLabel": "About recovery codes",
         "lead": "Shown only now. Write them down or store them somewhere safe.",

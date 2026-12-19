@@ -470,7 +470,7 @@
     "exportedSecrets": "Tệp chứa secret ở dạng văn bản thường.",
     "imported_other": "Đã nhập {{count, number}} hồ sơ",
     "noStorage": "Hồ sơ không được lưu trong trình duyệt này",
-    "noStorageDetail": "Hồ sơ, tab và cài đặt chỉ còn tới khi đóng trang, nên hãy xuất những gì đã thêm. IndexedDB: {{reason}}",
+    "noStorageDetail": "Hồ sơ, tab và cài đặt chỉ còn tới khi đóng trang, nên xuất những gì đã thêm. IndexedDB: {{reason}}",
     "peopleAffected_one": "{{name}}: đã xoá thông tin xác thực riêng của 1 người",
     "peopleAffected_other": "{{name}}: đã xoá thông tin xác thực riêng của {{count}} người",
     "profilesUnreadable": "Không đọc được hồ sơ",

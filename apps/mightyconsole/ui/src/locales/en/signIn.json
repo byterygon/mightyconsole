@@ -65,7 +65,7 @@
   },
   "gate": {
     "codes": {
-      "done": "Finish setup",
+      "done": "I saved the codes",
       "hint": "Each code signs you in once if you lose the authenticator app.",
       "hintLabel": "About recovery codes",
       "lead": "Shown only now. Write them down or store them somewhere safe.",

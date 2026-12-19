@@ -55,7 +55,7 @@
     "typeLine": "Mặc định là kế thừa. Thứ tự: request → thư mục → API.",
     "usesApi": "Gửi tới {{env}} dùng giá trị của API.",
     "usesMine": "Gửi tới {{env}} dùng giá trị của riêng bạn.",
-    "usesNone": "Gửi tới {{env}} không kèm thông tin xác thực vì chưa giá trị nào được đặt.",
+    "usesNone": "Gửi tới {{env}} không kèm thông tin xác thực vì chưa có giá trị nào được đặt.",
     "writeOnly": "Chỉ ghi. Chỉ bạn đặt, và không ai đọc lại được, kể cả bạn."
   },
   "badge": {
