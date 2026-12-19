@@ -3433,7 +3433,7 @@ export default interface Resources {
       "unchanged": "The values did not change in this step."
     },
     "json": {
-      "invalid": "Not valid JSON: {{message}}",
+      "invalid": "Incorrect JSON: {{message}}",
       "line": "line {{line}}: {{problem}}",
       "many": "{{count}} problem:" | "{{count}} problems:",
       "manyWith": "{{count}} problem with {{schema}}:" | "{{count}} problems with {{schema}}:",
@@ -7005,7 +7005,7 @@ export default interface Resources {
     "args": {
       "help": "An array gives one argument per item. Other JSON is one.",
       "label": "Arguments",
-      "notJson": "Not valid JSON."
+      "notJson": "Incorrect JSON."
     },
     "attribute": {
       "BatcherUser": "Who started the batch operation, on the batcher's own workflows.",

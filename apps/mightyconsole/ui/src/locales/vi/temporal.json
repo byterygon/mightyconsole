@@ -78,7 +78,7 @@
   "args": {
     "help": "Mảng cho mỗi phần tử một tham số. JSON khác là một.",
     "label": "Tham số",
-    "notJson": "JSON không hợp lệ."
+    "notJson": "JSON không đúng."
   },
   "attribute": {
     "BatcherUser": "Người khởi chạy thao tác hàng loạt, trên workflow của batcher.",
