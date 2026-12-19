@@ -1,7 +1,7 @@
 // Publish as sample (DOC-30 §3.6, §3.17.7, OQ 38; mockup sm-publish, e-refused): a copy of my saved
 // request for everyone who sees the API. What goes in and what is left out is said before the
 // button. The secret detector runs on the saved request: a finding is moved to a secret variable or
-// kept on purpose ("This is not a secret", audited) before Publish works.
+// kept on purpose ("Mark as not a secret", audited) before Publish works.
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";

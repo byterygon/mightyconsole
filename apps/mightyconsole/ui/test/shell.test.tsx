@@ -244,7 +244,7 @@ describe("profiles through the shell (spec §4)", () => {
     await click(byRole("button", "Remove the token"));
     await waitFor(() => byText("Remove the token?") !== null, "the confirmation");
     await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Remove" && !b.hasAttribute("aria-label")) ?? null);
-    await waitFor(() => (document.querySelector('[data-secret="token"]')?.textContent ?? "").includes("Removed when you save"), "the removal");
+    await waitFor(() => (document.querySelector('[data-secret="token"]')?.textContent ?? "").includes("Removed on save"), "the removal");
     expect(document.querySelector('[data-secret="token"]')?.getAttribute("data-state")).toBe("removed");
     await click(byRole("button", "Save"));
     await waitFor(() => dialogWith("Edit lab") === null, "the sheet to close");

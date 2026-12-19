@@ -126,7 +126,7 @@ describe("the control", () => {
     expect(document.body.textContent).toContain("Connections stop working until it is set again");
     await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Remove" && !b.hasAttribute("aria-label")) ?? null);
     await waitFor(() => control().dataset["state"] === "removed", "the removal");
-    expect(control().textContent).toContain("Removed when you save");
+    expect(control().textContent).toContain("Removed on save");
     expect(control().textContent).toContain("set by you on 12 Nov, 14:02");
     await click(byRole("button", "Keep it"));
     expect(control().dataset["state"]).toBe("set");

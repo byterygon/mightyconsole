@@ -117,10 +117,10 @@ describe("the Query bar (spec §5.6)", () => {
     await openBar();
     await type(jq(), "range(1e18)");
     await click(byRole("button", "Run"));
-    await waitFor(() => byText(/Showing the first 1 MiB of results/) !== null, "the output note");
+    await waitFor(() => byText(/Showing only the first 1 MiB of results/) !== null, "the output note");
     next = out([1, 2], { stopped: "deadline" });
     await click(byRole("button", "Run"));
-    await waitFor(() => byText(/Stopped at the time limit; it is in Settings/) !== null, "the deadline note");
+    await waitFor(() => byText(/Stopped at the time limit set in Settings/) !== null, "the deadline note");
   });
 
   test("the server's error is shown under the program and marked where it points", async () => {

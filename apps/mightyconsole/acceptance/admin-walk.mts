@@ -374,7 +374,7 @@ async function main(server: string, evidence: string): Promise<number> {
     await run(alice, press(shown("Remove the authorization header")));
     must(await until(alice, `[...document.querySelectorAll("[role=dialog] button, [data-side] button")].some((b) => b.checkVisibility() && b.textContent.trim() === "Remove" && !b.getAttribute("aria-label"))`, 5_000), "Remove asks first");
     await run(alice, `[...document.querySelectorAll("button")].find((b) => b.checkVisibility() && b.textContent.trim() === "Remove" && !b.getAttribute("aria-label")).click()`);
-    check(await until(alice, `document.querySelector('[data-secret="codecAuthorization"]')?.dataset.state === "removed" && __mc.has("Removed when you save")`, 5_000), "the field says the secret goes when the sheet is saved");
+    check(await until(alice, `document.querySelector('[data-secret="codecAuthorization"]')?.dataset.state === "removed" && __mc.has("Removed on save")`, 5_000), "the field says the secret goes when the sheet is saved");
     await shot(alice, "secret-remove");
     await run(alice, `__mc.click(__mc.button("Save"))`);
     await until(alice, `!document.querySelector('[data-secret="codecAuthorization"]')`, 10_000);

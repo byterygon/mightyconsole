@@ -307,7 +307,7 @@
     "addConfig": "Add config",
     "configs": "Configs",
     "configsDescription": "Anything left out takes the broker's default.",
-    "create": "Create topic",
+    "create": "Create",
     "name": "Name",
     "title": "Create topic"
   },

@@ -325,7 +325,7 @@ describe("the destroy dialog of the mockup", () => {
     const gate = new ConfirmationGate();
     render(<ConfirmationHost gate={gate} client={client} onSignInAgain={() => void (went += 1)} />);
     void gate.ask("apr_1");
-    await waitFor(() => byText(/Confirm it is you/) !== null, "the reauth dialog");
+    await waitFor(() => byText(/Confirm identity/) !== null, "the reauth dialog");
     expect(byRole("textbox", "Confirmation")).toBeNull();
     await click(byRole("button", "Sign in again"));
     expect(went).toBe(1);

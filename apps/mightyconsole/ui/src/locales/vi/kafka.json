@@ -305,7 +305,7 @@
     "addConfig": "Thêm cấu hình",
     "configs": "Cấu hình",
     "configsDescription": "Cấu hình không đặt sẽ lấy mặc định của broker.",
-    "create": "Tạo topic",
+    "create": "Tạo",
     "name": "Tên",
     "title": "Tạo topic"
   },

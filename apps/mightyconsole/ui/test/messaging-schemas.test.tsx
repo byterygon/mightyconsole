@@ -419,7 +419,7 @@ describe("a schema registry on a NATS profile (batch 4b)", () => {
     );
     const reg = byRole("dialog", /The schema registry/)!;
     await click(byRole("button", "Remove registry", reg));
-    await waitFor(() => byText(/used by 2 mappings/, reg) !== null, "the refusal");
+    await waitFor(() => byText(/2 mappings use the registry/, reg) !== null, "the refusal");
     expect(registryOf(s.get())).not.toBeNull();
   });
 });

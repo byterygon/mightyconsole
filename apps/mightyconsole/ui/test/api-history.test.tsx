@@ -91,7 +91,7 @@ describe("History", () => {
     await click([...dialog.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Clear") ?? null);
     await settle(8);
     expect(calls).toContainEqual(["delete", { connId: "c1", id: null }]);
-    expect(byText(/Nothing sent yet/)).not.toBeNull();
+    expect(byText(/Nothing sent to this API yet/)).not.toBeNull();
   });
 
   test("response bodies are kept only when I turn it on", async () => {
@@ -106,7 +106,7 @@ describe("History", () => {
   test("Vietnamese", async () => {
     await useLanguage("vi");
     await open();
-    expect(byText("Giữ body của response (7 ngày)")).not.toBeNull();
+    expect(byText("Giữ body của response trong 7 ngày")).not.toBeNull();
   });
 });
 
