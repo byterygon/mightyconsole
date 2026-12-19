@@ -44,13 +44,20 @@ export function BackupsPane({ client }: { client: MightyClient }) {
           {t(($) => $.backups.backUp)}
         </Button>
       </div>
-      {failed ? <Failure error={failed} onRetry={() => void backUp()} /> : null}
+      {/* ErrorState's margin beside a full-width alert would push it past the pane's edge. */}
+      {failed ? (
+        <div className="[&>[data-slot=alert]]:m-0">
+          <Failure error={failed} onRetry={() => void backUp()} />
+        </div>
+      ) : null}
       <section aria-labelledby="backups-last" className="flex flex-col gap-stack-sm">
         <h3 id="backups-last" className="text-body-1-strong">
           {t(($) => $.backups.last)}
         </h3>
         {status.error ? (
-          <Failure error={status.error} onRetry={status.reload} />
+          <div className="[&>[data-slot=alert]]:m-0">
+            <Failure error={status.error} onRetry={status.reload} />
+          </div>
         ) : !status.data ? (
           <LoadingRows label={t(($) => $.backups.last)} />
         ) : last ? (
