@@ -815,7 +815,7 @@
     "title_other": "{{name}}: spec v{{version}} has {{count}} breaking changes"
   },
   "tool": {
-    "description": "Each person's own requests to an API from its Swagger link, sent from the server.",
+    "description": "Each person's own API requests from a Swagger link, sent from the server.",
     "label": "API client"
   },
   "tree": {

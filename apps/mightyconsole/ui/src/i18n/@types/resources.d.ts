@@ -1132,7 +1132,7 @@ export default interface Resources {
       "title": "{{name}}: spec v{{version}} has {{count}} breaking change" | "{{name}}: spec v{{version}} has {{count}} breaking changes"
     },
     "tool": {
-      "description": "Each person's own requests to an API from its Swagger link, sent from the server.",
+      "description": "Each person's own API requests from a Swagger link, sent from the server.",
       "label": "API client"
     },
     "tree": {
@@ -3128,7 +3128,7 @@ export default interface Resources {
       "addConfig": "Add config",
       "configs": "Configs",
       "configsDescription": "Anything left out takes the broker's default.",
-      "create": "Create topic",
+      "create": "Create",
       "name": "Name",
       "title": "Create topic"
     },
