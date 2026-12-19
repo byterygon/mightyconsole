@@ -362,6 +362,19 @@ async fn audit_verify_passes_on_a_log_of_many_segments_and_names_each_kind_of_br
     let by_name: Vec<&std::ffi::OsStr> = files.iter().map(|f| f.as_os_str()).collect();
     assert_eq!(run_verify(&by_name).0, 0);
 
+    // An unfinished last line is reported, not a break (DOC-25 OQ 37).
+    let newest = files.last().unwrap();
+    let whole = std::fs::read_to_string(newest).unwrap();
+    std::fs::write(newest, format!("{whole}{{\"seq\":")).unwrap();
+    let torn = run_verify(&["--data".as_ref(), data.as_os_str()]);
+    assert_eq!(torn.0, 0, "{torn:?}");
+    assert!(
+        torn.1.contains("the last line is unfinished (7 byte(s)"),
+        "{}",
+        torn.1
+    );
+    std::fs::write(newest, &whole).unwrap();
+
     // An edited line: exit 1, naming the file, line and seq.
     let second = &files[1];
     let original = std::fs::read_to_string(second).unwrap();
@@ -466,6 +479,9 @@ async fn the_server_rotates_its_log_and_a_new_chain_follows_a_broken_one() {
     };
     assert!(matches!(err, StartError::Preflight(_)), "{err}");
     assert!(err.to_string().contains("audit log"), "{err}");
+    // The way past is named, with what it costs (DOC-25 OQ 37 (i)).
+    assert!(err.to_string().contains("--audit-new-chain"), "{err}");
+    assert!(err.to_string().contains("no longer checks"), "{err}");
 
     let mut again = config(&dir, None);
     again.audit.new_chain = true;
@@ -506,4 +522,58 @@ async fn the_server_rotates_its_log_and_a_new_chain_follows_a_broken_one() {
         .collect();
     assert_eq!(after[0], "server.start");
     assert!(audit_jsonl::check_files(&now).is_ok());
+}
+
+/// DOC-25 OQ 37: a last line that a full disk or a power cut left unfinished no longer stops the
+/// start. The start cuts it and records the cut, and the log verifies.
+#[tokio::test]
+async fn an_unfinished_last_line_is_cut_at_the_start_and_recorded() {
+    let t = start_durable_configured(StartOptions::default(), |_| {}).await;
+    let dir = t._dir.path().to_path_buf();
+    t.server.shutdown().await.unwrap();
+    let last = audit_jsonl::segment_files(&audit_dir(&dir))
+        .unwrap()
+        .pop()
+        .unwrap();
+    let mut text = std::fs::read_to_string(&last).unwrap();
+    text.push_str("{\"seq\":99,\"prev_hash\":\"00");
+    std::fs::write(&last, &text).unwrap();
+
+    let server = Server::start_with(config(&dir, None), StartOptions::default())
+        .await
+        .expect("starts after cutting the unfinished line");
+    server.shutdown().await.unwrap();
+    let files = audit_jsonl::segment_files(&audit_dir(&dir)).unwrap();
+    assert!(audit_jsonl::check_files(&files).is_ok());
+    let records: Vec<AuditRecord> = files
+        .iter()
+        .flat_map(|f| read_records(f).unwrap())
+        .collect();
+    let cut: Vec<&AuditRecord> = records
+        .iter()
+        .filter(|r| r.entry.action.name == "audit.torn_tail")
+        .collect();
+    assert_eq!(cut.len(), 1);
+    let detail = serde_json::to_value(&cut[0].entry.detail).unwrap();
+    assert_eq!(detail["bytes"], "25");
+}
+
+/// DOC-25 OQ 37 (h): while writes are refused (here a log over its size), `healthz` answers 503
+/// without the reason, and administrators read the reason in `audit.status`.
+#[tokio::test]
+async fn healthz_says_when_writes_are_refused_and_nothing_more() {
+    let t = start_durable_configured(StartOptions::default(), |config| {
+        config.audit.policy.max_bytes = 1;
+    })
+    .await;
+    let mut health = t.http("/healthz", crate::support::HOST, None).await;
+    // The watcher looks every 5 s.
+    for _ in 0..150 {
+        if health.status == 503 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        health = t.http("/healthz", crate::support::HOST, None).await;
+    }
+    assert_eq!((health.status, health.body.trim()), (503, "writes refused"));
 }

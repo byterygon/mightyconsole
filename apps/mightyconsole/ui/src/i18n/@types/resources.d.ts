@@ -1305,6 +1305,7 @@ export default interface Resources {
     "size": "{{used}} of {{max}}",
     "statusFailed": "Unable to read the log's status.",
     "statusReading": "Reading the log's status…",
+    "storeRefusing": "The server refuses writes",
     "table": "Audit entries",
     "title": "Audit log",
     "took": "took {{duration}}",

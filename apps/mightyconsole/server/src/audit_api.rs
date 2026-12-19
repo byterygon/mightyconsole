@@ -35,6 +35,8 @@ pub struct AuditView {
     pub dir: PathBuf,
     pub sink: Arc<SegmentedSink>,
     pub sensitive: SensitiveTable,
+    /// For `audit.status`: whether the store refuses writes (TSK-291).
+    pub store: Option<Arc<crate::store::Store>>,
 }
 
 fn invalid(field: &str, message: impl Into<String>) -> ToolError {
@@ -358,6 +360,8 @@ pub struct AuditStatusOutput {
     pub records: u64,
     /// Why the log refuses writes, when it does.
     pub refusing: Option<String>,
+    /// Why the store refuses writes, when it does: after a failed write only a restart helps.
+    pub store_refusing: Option<String>,
     /// When the checkpoint was written, Unix ms, and the record it names.
     pub checkpoint_ms: Option<u64>,
     pub checkpoint_seq: Option<u64>,
@@ -476,7 +480,8 @@ impl AuditApi {
         })
     }
 
-    /// The log's size, segments, oldest time and the checkpoint's age.
+    /// The log's size, segments, oldest time and the checkpoint's age, and whether the log or the
+    /// store refuses writes.
     #[rpc::query(perm = "audit.read", risk = Risk::Read)]
     async fn status(&self, _ctx: Ctx, _input: crate::core::Empty) -> ToolResult<AuditStatusOutput> {
         let view = Arc::clone(the(&self.0)?);
@@ -490,6 +495,7 @@ impl AuditApi {
                 oldest_time_ms: s.oldest_time_ms,
                 records: s.records,
                 refusing: s.refusing,
+                store_refusing: view.store.as_deref().and_then(crate::health::store_refuses),
                 checkpoint_ms: cp.as_ref().map(|c| c.time),
                 checkpoint_seq: cp.as_ref().map(|c| c.seq),
             }

@@ -53,7 +53,7 @@ describe("the logic", () => {
   });
 
   test("a status line and a short hash", () => {
-    expect(statusText({ segments: 1, bytes: 2048, maxBytes: 1024 * 1024 * 512, oldestTimeMs: null, records: 1, refusing: null, checkpointMs: null, checkpointSeq: null })).toBe("1 record · 1 file · 2.0 KiB of 512.0 MiB");
+    expect(statusText({ segments: 1, bytes: 2048, maxBytes: 1024 * 1024 * 512, oldestTimeMs: null, records: 1, refusing: null, storeRefusing: null, checkpointMs: null, checkpointSeq: null })).toBe("1 record · 1 file · 2.0 KiB of 512.0 MiB");
     expect(shortHash("abcdef0123456789")).toBe("abcdef012345…");
     expect(shortHash("abc")).toBe("abc");
   });
@@ -101,6 +101,14 @@ describe("the list", () => {
     expect(document.querySelector('[data-testid="audit-status"]')?.textContent).toContain("7 records · 2 files · 3.2 MiB of 512.0 MiB");
     expect(log().textContent).toContain("The log refuses writes");
     expect(log().textContent).toContain("the audit disk is full");
+  });
+
+  test("a store that refuses writes after a full disk says so (TSK-291)", async () => {
+    const fake = createFakeServices();
+    fake.server.audit.status = { ...fake.server.audit.status, storeRefusing: "Free space, then restart the server." };
+    await open(fake);
+    expect(log().textContent).toContain("The server refuses writes");
+    expect(log().textContent).toContain("Free space, then restart the server.");
   });
 
   test("an empty answer says so and a failed one can be retried", async () => {

@@ -244,6 +244,12 @@ function AuditLog({ client, save }: { client: MightyClient; save: (name: string,
             <AlertDescription lang="en">{status.data.refusing}</AlertDescription>
           </Alert>
         ) : null}
+        {status.data?.storeRefusing ? (
+          <Alert intent="danger">
+            <AlertTitle>{t(($) => $.storeRefusing)}</AlertTitle>
+            <AlertDescription lang="en">{status.data.storeRefusing}</AlertDescription>
+          </Alert>
+        ) : null}
         {verify.error ? <Failure error={verify.error} /> : null}
         {verdictOf && verify.result ? (
           <Alert intent={verdictOf.tone} data-testid="audit-verdict">

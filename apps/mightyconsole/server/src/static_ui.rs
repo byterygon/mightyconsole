@@ -29,7 +29,8 @@
 //! `<meta name="mightyconsole-auth" content="signed-out">`, the pre-session token of the
 //! built-in accounts in `<meta name="mightyconsole-pre">` (and its `__Host-` cookie), whether
 //! sign-up is open in `<meta name="mightyconsole-signup">`, the IdP's display name in
-//! `<meta name="mightyconsole-idp">` when OIDC is configured, and no session token. `GET <base>/healthz` answers `ok`.
+//! `<meta name="mightyconsole-idp">` when OIDC is configured, and no session token. `GET <base>/healthz` answers `ok`, or 503
+//! `writes refused` while the store or the audit log refuses writes (TSK-291).
 //!
 //! **Headers.** The Content-Security-Policy of spec §2.3 (with `base-uri` and `form-action`
 //! closed as well), `nosniff`, no referrer, HSTS, same-origin opener.
@@ -138,13 +139,21 @@ struct Shared {
     /// `host[:port]` of the public origin.
     origin_host: String,
     csp: HeaderValue,
+    /// Whether writes are refused, for `healthz` (TSK-291).
+    health: Option<Arc<crate::health::Health>>,
 }
 
 /// The HTTP routes next to `/rpc/ws`.
-pub fn routes(ui: Option<UiSource>, sessions: ServerSessions, page: PageConfig) -> Router {
+pub fn routes(
+    ui: Option<UiSource>,
+    sessions: ServerSessions,
+    page: PageConfig,
+    health: Option<Arc<crate::health::Health>>,
+) -> Router {
     let shared = Arc::new(Shared {
         ui,
         sessions,
+        health,
         origin_host: page
             .public_origin
             .strip_prefix("https://")
@@ -225,14 +234,21 @@ async fn serve(
         };
     };
     if path == "/healthz" {
-        return respond(
+        // 503 while the store or the audit log refuses writes, without the reason (DOC-25 OQ 37).
+        let refused = shared.health.as_ref().is_some_and(|h| h.refused());
+        let body: &'static [u8] = if refused { b"writes refused" } else { b"ok" };
+        let mut response = respond(
             &shared,
             &method,
             "text/plain; charset=utf-8",
             "no-store",
-            Bytes::from_static(b"ok"),
+            Bytes::from_static(body),
             None,
         );
+        if refused {
+            *response.status_mut() = StatusCode::SERVICE_UNAVAILABLE;
+        }
+        return response;
     }
     // A path that cannot name a file is the page when it looks like a route (no extension).
     let hash = shared.page.router == RouterMode::Hash;

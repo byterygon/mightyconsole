@@ -36,6 +36,7 @@ pub mod backup;
 pub mod cli;
 pub mod config;
 pub mod core;
+pub mod health;
 pub mod management;
 pub mod preflight;
 pub mod profiles;
@@ -691,7 +692,12 @@ impl Server {
                 })
                 .await
                 .map_err(|e| StartError::Audit(format!("opening the log panicked: {e}")))?
-                .map_err(|e| StartError::Audit(e.to_string()))?;
+                .map_err(|e| {
+                    StartError::Audit(match e {
+                        audit_jsonl::AuditLogError::Io { .. } => e.to_string(),
+                        _ => format!("{e}. {}", audit::NEW_CHAIN_HINT),
+                    })
+                })?;
                 if let Some(moved_to) = moved_to {
                     log.line(&format!(
                         "mightyconsole-server: the audit log was moved to {}/{moved_to} and a new chain started",
@@ -964,6 +970,7 @@ impl Server {
                     dir: sink.dir().to_path_buf(),
                     sink: Arc::clone(sink),
                     sensitive: sensitive.clone(),
+                    store: Some(Arc::clone(&store)),
                 })
             }),
         });
@@ -996,7 +1003,8 @@ impl Server {
         } else {
             axum::Router::new().nest(&config.base_path, tools::temporal::codec::routes())
         };
-        let mut routes = static_ui::routes(ui, sessions.clone(), page)
+        let health = Arc::new(health::Health::new(Arc::clone(&store), durable_log.clone()));
+        let mut routes = static_ui::routes(ui, sessions.clone(), page, Some(Arc::clone(&health)))
             .merge(codec)
             .merge(accounts.routes());
         routes = match &sessions.oidc {
@@ -1065,6 +1073,7 @@ impl Server {
         // Last, once nothing can fail: a task left running by a refused start would hold the
         // store open.
         auth_tasks.push(secret_service.spawn_rewrap());
+        auth_tasks.push(health.watch(Arc::clone(&log)));
         Ok(Server {
             hub,
             sessions,

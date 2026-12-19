@@ -79,7 +79,7 @@ export function fakeAudit(): FakeServer["audit"] {
   return {
     rows,
     records,
-    status: { segments: 2, bytes: 3_400_000, maxBytes: 536_870_912, oldestTimeMs: now - 5 * 86_400_000, records: rows.length, refusing: null, checkpointMs: now - 3600_000, checkpointSeq: 5 },
+    status: { segments: 2, bytes: 3_400_000, maxBytes: 536_870_912, oldestTimeMs: now - 5 * 86_400_000, records: rows.length, refusing: null, storeRefusing: null, checkpointMs: now - 3600_000, checkpointSeq: 5 },
     verify: { ok: true, records: rows.length, segments: 2, headSeq: 7, unfinished: [], checkpoint: "intact", broken: null, checkedMs: now },
     verifyDelay: null,
   };

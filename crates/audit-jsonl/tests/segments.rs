@@ -789,3 +789,126 @@ async fn the_sink_verifies_its_own_log_while_it_is_open_and_names_the_break_in_a
     assert_eq!(broken.kind, BreakKind::Edited);
     assert_eq!(broken.file, *victim);
 }
+
+/// The records of `dir` whose action is `name`.
+fn actions(dir: &Path, name: &str) -> Vec<AuditRecord> {
+    records(dir)
+        .into_iter()
+        .filter(|r| r.entry.action.name == name)
+        .collect()
+}
+
+/// DOC-25 OQ 37: a last line that a full disk or a crash left without its newline, and that does
+/// not parse, was never acknowledged. The start cuts it and records the cut; nothing else changes.
+#[tokio::test]
+async fn an_unfinished_last_line_is_cut_at_the_start_and_the_cut_is_recorded() {
+    let (dir, clock) = log_of(4, SegmentPolicy::default()).await;
+    let path = files(dir.path()).pop().unwrap();
+    let whole = fs::read(&path).unwrap();
+    let half = br#"{"seq":4,"prev_hash":"ab"#;
+    fs::write(&path, [whole.as_slice(), half].concat()).unwrap();
+    // check_files stays strict: restore and other strict callers still refuse it.
+    assert_eq!(broken(dir.path()).kind, BreakKind::Unparsable);
+    let torn = audit_jsonl::torn_tail(&files(dir.path())).unwrap().unwrap();
+    assert_eq!(
+        (torn.offset, torn.bytes),
+        (whole.len() as u64, half.len() as u64)
+    );
+    assert_eq!(
+        audit_jsonl::check_files_before(&files(dir.path()), Some(&torn))
+            .unwrap()
+            .records,
+        4
+    );
+
+    let sink = SegmentedSink::open(dir.path(), options(&clock, SegmentPolicy::default())).unwrap();
+    sink.append(entry(5, T0)).await.unwrap();
+    drop(sink);
+    let checked = check_files(&files(dir.path())).unwrap();
+    assert_eq!(checked.records, 6);
+    let cut = actions(dir.path(), audit_jsonl::TORN_TAIL_ACTION);
+    assert_eq!(cut.len(), 1);
+    let detail = serde_json::to_value(&cut[0].entry.detail).unwrap();
+    assert_eq!(detail["segment"], "audit-000000000001.jsonl");
+    assert_eq!(detail["offset"], whole.len().to_string());
+    assert_eq!(detail["bytes"], half.len().to_string());
+    assert_eq!(detail["sha256"], torn.sha256.to_string());
+
+    // More than a record's worth of bytes without a newline is not a write cut short: refused.
+    let path = files(dir.path()).pop().unwrap();
+    let whole = fs::read(&path).unwrap();
+    let junk = vec![b'x'; audit_jsonl::check::TORN_TAIL_MAX as usize + 1];
+    fs::write(&path, [whole.as_slice(), &junk].concat()).unwrap();
+    assert!(
+        audit_jsonl::torn_tail(&files(dir.path()))
+            .unwrap()
+            .is_none()
+    );
+    assert!(SegmentedSink::open(dir.path(), options(&clock, SegmentPolicy::default())).is_err());
+}
+
+/// DOC-25 OQ 37 (a): only bytes that do not parse are cut. An edited last line still refuses the
+/// start, with or without its newline, and the file is left as it was.
+#[tokio::test]
+async fn an_edited_last_line_still_refuses_the_start_with_or_without_its_newline() {
+    let (dir, clock) = log_of(4, SegmentPolicy::default()).await;
+    let path = files(dir.path()).pop().unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    let edited = text.replace("\"c-3\"", "\"c-x\"");
+    assert_ne!(edited, text);
+    for content in [edited.clone(), edited.trim_end().to_owned()] {
+        fs::write(&path, &content).unwrap();
+        assert!(
+            audit_jsonl::torn_tail(&files(dir.path()))
+                .unwrap()
+                .is_none()
+        );
+        let err = SegmentedSink::open(dir.path(), options(&clock, SegmentPolicy::default()))
+            .err()
+            .unwrap();
+        let audit_jsonl::AuditLogError::Broken(b) = err else {
+            panic!("{err:?}");
+        };
+        assert_eq!(b.kind, BreakKind::Edited);
+        assert_eq!(fs::read_to_string(&path).unwrap(), content);
+    }
+    // A complete, correct last record that only lacks its newline is kept, and the next record
+    // starts on a line of its own.
+    fs::write(&path, text.trim_end()).unwrap();
+    let sink = SegmentedSink::open(dir.path(), options(&clock, SegmentPolicy::default())).unwrap();
+    sink.append(entry(4, T0)).await.unwrap();
+    drop(sink);
+    assert_eq!(check_files(&files(dir.path())).unwrap().records, 5);
+    assert!(actions(dir.path(), audit_jsonl::TORN_TAIL_ACTION).is_empty());
+}
+
+/// DOC-25 OQ 37 (c): the cut log is checked with its checkpoint. A record the checkpoint names
+/// was acknowledged, so making it unparsable refuses the start, and nothing is cut.
+#[tokio::test]
+async fn an_unfinished_line_that_was_acknowledged_refuses_the_start_and_is_not_cut() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = TestClock::at(T0);
+    let sink = SegmentedSink::open(dir.path(), keyed(&clock, "k1", 1)).unwrap();
+    for i in 0..4 {
+        sink.append(entry(i, T0)).await.unwrap();
+    }
+    sink.checkpoint().unwrap();
+    drop(sink);
+    let path = files(dir.path()).pop().unwrap();
+    let text = fs::read_to_string(&path).unwrap();
+    let last = text.trim_end().rsplit('\n').next().unwrap();
+    let cut = format!(
+        "{}{}",
+        &text[..text.len() - last.len() - 1],
+        &last[..last.len() / 2]
+    );
+    fs::write(&path, &cut).unwrap();
+    let err = SegmentedSink::open(dir.path(), keyed(&clock, "k1", 1))
+        .err()
+        .unwrap();
+    let audit_jsonl::AuditLogError::Broken(b) = err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(b.kind, BreakKind::TruncatedTail);
+    assert_eq!(fs::read_to_string(&path).unwrap(), cut);
+}

@@ -6081,6 +6081,13 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "storeRefusing": {
+          "description": "Why the store refuses writes, when it does: after a failed write only a restart helps.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -6090,6 +6097,7 @@
         "oldestTimeMs",
         "records",
         "refusing",
+        "storeRefusing",
         "checkpointMs",
         "checkpointSeq"
       ],
@@ -36120,5 +36128,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:18452c520f18bee59b0fa4252db54677172dadec515d78fa30703425519a7e68"
+  "schema_hash": "sha256:aecbec9d4c4a4e847f2da51b6f67f05521605ad188d39675661fd0a4661e8c69"
 }
