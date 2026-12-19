@@ -111,7 +111,7 @@
         {
           "name": "emptyText",
           "type": "ReactNode",
-          "default": "Nothing to show",
+          "default": "No items",
           "description": "Shown when there are no nodes (or none match the filter)."
         },
         {

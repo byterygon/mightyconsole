@@ -69,7 +69,7 @@ describe("KeyValueEditor", () => {
     const invalid = inputs(container).filter((i) => i.getAttribute("aria-invalid") === "true");
     expect(invalid.map((i) => i.getAttribute("aria-label"))).toEqual(["Key 1", "Key 2", "Value 2"]);
     const described = document.getElementById(invalid[2]!.getAttribute("aria-describedby")!)!;
-    expect(described.textContent).toBe("Not valid base64");
+    expect(described.textContent).toBe("Incorrect base64");
     expect(container.querySelectorAll('[aria-label^="Encoding of"]')).toHaveLength(2);
   });
 

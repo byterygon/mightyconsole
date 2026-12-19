@@ -232,7 +232,7 @@ describe("Tree", () => {
     expect(onSelectedChange).not.toHaveBeenCalled();
     cleanup();
     render(<Tree nodes={[]} aria-label="Empty" />);
-    expect($('[data-slot="tree-empty"]')!.textContent).toBe("Nothing to show");
+    expect($('[data-slot="tree-empty"]')!.textContent).toBe("No items");
   });
 
   test("flattenTree lists only visible rows", () => {

@@ -77,7 +77,7 @@ describe("JsonViewer", () => {
     ok.unmount();
     const bad = render(<JsonViewer text="{oops" />);
     const alert = bad.container.querySelector('[role="alert"]')!;
-    expect(alert.textContent).toContain("Not valid JSON:");
+    expect(alert.textContent).toContain("Incorrect JSON:");
   });
 
   test("long strings are cut in the row and kept whole in its title", () => {
@@ -125,7 +125,7 @@ describe("JsonViewer", () => {
       const { container } = render(<JsonViewer value={big} maxExpandRows={80} />);
       await click(button(container, "Expand all"));
       const notice = container.querySelector('[data-slot="json-viewer-notice"]')!;
-      expect(notice.textContent).toMatch(/^Opened \d+ of 251 rows; the rest stay collapsed\.$/);
+      expect(notice.textContent).toMatch(/^Opened \d+ of 251 rows\. The rest stay collapsed\.$/);
       expect(rows(container).length).toBeLessThanOrEqual(80);
       await click(button(container, "Collapse all"));
       expect(container.querySelector('[data-slot="json-viewer-notice"]')).toBeNull();

@@ -76,7 +76,7 @@
     {
       "name": "emptyLabel",
       "type": "string",
-      "default": "Nothing to show",
+      "default": "No items",
       "description": "Shown when there are no lanes."
     },
     {

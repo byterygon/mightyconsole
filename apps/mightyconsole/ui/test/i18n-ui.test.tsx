@@ -99,7 +99,7 @@ describe("the shared components' words", () => {
     const { container } = render(screen);
     await settle();
     expect(document.documentElement.lang).toBe("vi");
-    expect(container.textContent).toContain("Không có gì để hiển thị");
+    expect(container.textContent).toContain("Không có mục nào");
     expect(container.querySelector('[aria-label="Hiện mật khẩu"]')).not.toBeNull();
     // The filled states really rendered: the log's search, a failed tree row, a timeline item's name.
     expect(container.querySelector('[aria-label="Tìm trong nhật ký"]')).not.toBeNull();
