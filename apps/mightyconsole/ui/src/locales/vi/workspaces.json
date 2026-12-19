@@ -67,7 +67,7 @@
     "line_other": "{{count}} kết nối · dùng được qua các phân quyền trong Quyền truy cập",
     "lineMember_other": "{{count}} kết nối · vai trò của bạn trên từng kết nối",
     "metadata": "Chỉ siêu dữ liệu",
-    "metadataLine": "Bạn thấy chúng kết nối tới đâu. Muốn dùng, hãy tự thêm phân quyền cho mình, việc này được ghi kiểm toán.",
+    "metadataLine": "Thấy được chúng kết nối tới đâu. Muốn dùng, cần tự phân quyền cho mình, việc này được ghi kiểm toán.",
     "move": "Chuyển {{name}}…",
     "name": "Tên",
     "none": "Chưa thêm kết nối nào",
@@ -84,7 +84,7 @@
   "folders": {
     "create": "Tạo",
     "delete": "Xoá thư mục",
-    "deleteLine": "Các kết nối vẫn ở trong mục. Chỉ thanh bên của bạn thay đổi.",
+    "deleteLine": "Các kết nối vẫn ở trong mục. Chỉ thanh bên này thay đổi.",
     "deleteTitle": "Xoá thư mục {{name}}?",
     "dropHere": "Thả để thêm",
     "full": "Tối đa {{max}} thư mục. Hãy xoá bớt một thư mục.",
@@ -144,7 +144,7 @@
     "adminHint": "Thay đổi có hiệu lực từ lệnh gọi kế tiếp. Ai mất quyền truy cập sẽ bị đăng xuất.",
     "member": "Không gian làm việc · bạn dùng các kết nối của nó với vai trò được cấp.",
     "memberHint": "Chỉ quản trị viên của không gian làm việc {{name}} thay đổi được nội dung ở đây.",
-    "tenant": "Không gian làm việc · bạn thấy siêu dữ liệu và quyền truy cập. Quản trị viên của nó lo phần còn lại.",
+    "tenant": "Không gian làm việc · thấy được siêu dữ liệu và quyền truy cập. Quản trị viên của nó lo phần còn lại.",
     "tenantHint": "Quản trị viên tenant đổi tên, xoá, bổ nhiệm quản trị viên không gian làm việc và cấp quyền. Họ chỉ kết nối được sau khi tự cấp quyền cho mình."
   },
   "loading": "Đang tải không gian làm việc",
@@ -174,7 +174,7 @@
     "title": "Chuyển {{name}}",
     "to": "Chuyển sang",
     "toShared": "Mọi người có vai trò bao gồm nó.",
-    "toWorkspace": "Bạn điều hành nó, và các phân quyền của nó quyết định ai dùng."
+    "toWorkspace": "Do quản trị viên không gian làm việc điều hành. Các phân quyền của nó quyết định ai dùng."
   },
   "owner": {
     "about": "Về chủ sở hữu",
@@ -182,8 +182,8 @@
     "column": "Chủ sở hữu",
     "filter": "Chủ sở hữu: {{owner}}",
     "filterLabel": "Lọc theo chủ sở hữu",
-    "hint": "Không gian làm việc hiện ở nơi bạn là quản trị viên. Dùng chung cần profiles.manage. Về sau chỉ chuyển từ cá nhân sang không gian làm việc bạn điều hành, rồi sang Dùng chung, không bao giờ về Cá nhân.",
-    "hostHint": "Ai được dùng một kết nối truy cập từ host này sẽ kết nối bằng thông tin đăng nhập của nó và không bao giờ thấy khoá hay mật khẩu. Nó chỉ phục vụ kết nối của chủ sở hữu. Không gian làm việc hiện ở nơi bạn là quản trị viên, còn Dùng chung cần profiles.manage.",
+    "hint": "Không gian làm việc hiện ở nơi tài khoản là quản trị viên. Dùng chung cần profiles.manage. Về sau chỉ chuyển từ cá nhân sang không gian làm việc như vậy, rồi sang Dùng chung, không bao giờ về Cá nhân.",
+    "hostHint": "Ai được dùng một kết nối truy cập từ host này sẽ kết nối bằng thông tin đăng nhập của nó và không bao giờ thấy khoá hay mật khẩu. Nó chỉ phục vụ kết nối của chủ sở hữu. Không gian làm việc hiện ở nơi tài khoản là quản trị viên, còn Dùng chung cần profiles.manage.",
     "label": "Chủ sở hữu",
     "notFor": "Của {{owner}}: kết nối của {{target}} chỉ dùng được của {{target}}.",
     "personal": "Cá nhân",

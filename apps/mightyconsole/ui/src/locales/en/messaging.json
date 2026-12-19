@@ -14,10 +14,10 @@
     "headerName": "Name",
     "headers": "Headers",
     "hint": {
-      "base64": "Base64; Ctrl+Enter sends.",
-      "hex": "Hex bytes, spaces allowed; Ctrl+Enter sends.",
-      "json": "JSON; Ctrl+Enter sends.",
-      "text": "Text; Ctrl+Enter sends."
+      "base64": "Base64. Ctrl+Enter sends.",
+      "hex": "Hex bytes, spaces allowed. Ctrl+Enter sends.",
+      "json": "JSON. Ctrl+Enter sends.",
+      "text": "Text. Ctrl+Enter sends."
     },
     "insertExample": "Insert example",
     "key": "Key",
@@ -47,7 +47,7 @@
     "version": "Version"
   },
   "detail": {
-    "cannotRefetch": "This system cannot fetch the message again; the first {{size}} bytes are shown.",
+    "cannotRefetch": "This system cannot fetch the message again. Showing the first {{size}} bytes.",
     "cut": "Payload cut",
     "decodeAs": "Decode as…",
     "decodedWith": "Decoded with <mono>{{schema}}</mono>.",
@@ -70,12 +70,12 @@
     },
     "moreTabs": "More tabs",
     "noHeaders": "No headers.",
-    "noSchema": "No schema: decoded as {{codec}}.",
+    "noSchema": "No schema. Decoded as {{codec}}.",
     "notDecoded": "Not decoded as chosen",
     "noValue": "No value.",
     "openInComposer": "Open in Composer",
     "rawValue": "Raw value",
-    "schemaFailed": "Could not load the schema: {{error}}",
+    "schemaFailed": "Unable to load the schema: {{error}}",
     "showSchema": "Show the schema",
     "tab": {
       "headers": "Headers",
@@ -97,24 +97,24 @@
       "others_one": "{{count, number}} other item",
       "others_other": "{{count, number}} other items",
       "summary": "Profile of {{target}}: {{objects}}, {{fields}} · {{ms}} ms on the server",
-      "summaryMore": "Profile of {{target}}: {{objects}}, {{fields}} (and {{more}} more not listed) · {{ms}} ms on the server",
+      "summaryMore": "Profile of {{target}}: {{objects}}, {{fields}} and {{more}} more not listed · {{ms}} ms on the server",
       "summaryOthers": "Profile of {{target}}: {{objects}}, {{others}}, {{fields}} · {{ms}} ms on the server",
-      "summaryOthersMore": "Profile of {{target}}: {{objects}}, {{others}}, {{fields}} (and {{more}} more not listed) · {{ms}} ms on the server",
+      "summaryOthersMore": "Profile of {{target}}: {{objects}}, {{others}}, {{fields}} and {{more}} more not listed · {{ms}} ms on the server",
       "theArray": "the array"
     },
     "profileButton": "Profile",
     "profileTitle": "Each field's types, nulls, distinct values and number ranges",
     "program": "jq program",
     "query": "Query",
-    "queryTitle": "Query the value with jq (on the server)",
+    "queryTitle": "Query the value with jq on the server",
     "recent": "Recent",
     "results": {
-      "deadline_one": "{{count, number}} result · {{bytes}} · {{ms}} ms on the server. Stopped at the time limit; it is in Settings.",
-      "deadline_other": "{{count, number}} results · {{bytes}} · {{ms}} ms on the server. Stopped at the time limit; it is in Settings.",
+      "deadline_one": "{{count, number}} result · {{bytes}} · {{ms}} ms on the server. Stopped at the time limit set in Settings.",
+      "deadline_other": "{{count, number}} results · {{bytes}} · {{ms}} ms on the server. Stopped at the time limit set in Settings.",
       "done_one": "{{count, number}} result · {{bytes}} · {{ms}} ms on the server",
       "done_other": "{{count, number}} results · {{bytes}} · {{ms}} ms on the server",
-      "output_one": "{{count, number}} result · {{bytes}} · {{ms}} ms on the server. Showing the first 1 MiB of results; the rest were left out.",
-      "output_other": "{{count, number}} results · {{bytes}} · {{ms}} ms on the server. Showing the first 1 MiB of results; the rest were left out."
+      "output_one": "{{count, number}} result · {{bytes}} · {{ms}} ms on the server. Showing only the first 1 MiB of results.",
+      "output_other": "{{count, number}} results · {{bytes}} · {{ms}} ms on the server. Showing only the first 1 MiB of results."
     },
     "resultsLabel": "{{label}}: jq results",
     "runTitle": "Run (Enter)",
@@ -145,12 +145,12 @@
       "source": "the topic, stream or bucket",
       "subject": "the subject (NATS)",
       "timestamp": "the timestamp, RFC 3339",
-      "value": "the decoded payload (JSON, or a string)"
+      "value": "the decoded payload, JSON or a string"
     },
     "from": "From",
     "header": "Header",
     "headerPlaceholder": "name or name=value",
-    "jqPlaceholder": "jq, e.g. .value.total > 100",
+    "jqPlaceholder": "jq, such as .value.total > 100",
     "keyContains": "Key contains",
     "label": "Filter",
     "more": "More filters",

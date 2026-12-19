@@ -70,7 +70,7 @@
     "lineMember_one": "{{count}} connection · the role you have on each",
     "lineMember_other": "{{count}} connections · the role you have on each",
     "metadata": "Metadata only",
-    "metadataLine": "You see where they connect. To use one, add an assignment for yourself, which is audited.",
+    "metadataLine": "Where they connect is visible. Using one needs a self-assignment, which is audited.",
     "move": "Move {{name}}…",
     "name": "Name",
     "none": "No connections added",
@@ -88,7 +88,7 @@
   "folders": {
     "create": "Create",
     "delete": "Delete folder",
-    "deleteLine": "Its connections stay in the section. Only your sidebar changes.",
+    "deleteLine": "Its connections stay in the section. Only this sidebar changes.",
     "deleteTitle": "Delete the folder {{name}}?",
     "dropHere": "Drop to add",
     "full": "At most {{max}} folders. Delete one first.",
@@ -148,7 +148,7 @@
     "adminHint": "Changes apply to the next call. Someone who loses access is signed out.",
     "member": "Workspace · you use its connections with the roles given to you.",
     "memberHint": "Only {{name}}'s workspace admins change what is here.",
-    "tenant": "Workspace · you see metadata and the access. Its admins run the rest.",
+    "tenant": "Workspace · metadata and access are visible. Its admins run the rest.",
     "tenantHint": "Tenant administrators rename, delete, appoint workspace admins and give access. They connect only after giving themselves access."
   },
   "loading": "Loading the workspace",
@@ -178,7 +178,7 @@
     "title": "Move {{name}}",
     "to": "Move to",
     "toShared": "Everyone whose role covers it.",
-    "toWorkspace": "You run it, and its assignments decide who uses it."
+    "toWorkspace": "Run by its workspace admins. Its assignments decide who uses it."
   },
   "owner": {
     "about": "About the owner",
@@ -186,8 +186,8 @@
     "column": "Owner",
     "filter": "Owner: {{owner}}",
     "filterLabel": "Owner filter",
-    "hint": "Workspaces appear where you are a workspace admin. Shared needs profiles.manage. Later moves go from personal to a workspace you run, then to Shared, never back to Personal.",
-    "hostHint": "Whoever may use a connection reached from this host connects with its login and never sees its key or password. It serves only its owner's connections. Workspaces appear where you are a workspace admin, and Shared needs profiles.manage.",
+    "hint": "Workspaces appear where the account is a workspace admin. Shared needs profiles.manage. Later moves go from personal to such a workspace, then to Shared, never back to Personal.",
+    "hostHint": "Whoever may use a connection reached from this host connects with its login and never sees its key or password. It serves only its owner's connections. Workspaces appear where the account is a workspace admin, and Shared needs profiles.manage.",
     "label": "Owner",
     "notFor": "{{owner}}'s: a {{target}} connection names only {{target}}'s.",
     "personal": "Personal",

@@ -359,7 +359,7 @@
     "dialogLead": "A container for one team's connections.",
     "edit": "Change {{name}}",
     "empty": "No workspaces added",
-    "hint": "Its workspace admins add connections and give access inside it. You create, rename and delete workspaces and appoint their admins, but see only their connections' metadata.",
+    "hint": "Its workspace admins add connections and give access inside it. A tenant administrator creates, renames and deletes workspaces and appoints their admins, but sees only their connections' metadata.",
     "hintLabel": "About workspaces",
     "holdsNothing": "Nothing yet",
     "lead": "A workspace holds one team's connections.",
