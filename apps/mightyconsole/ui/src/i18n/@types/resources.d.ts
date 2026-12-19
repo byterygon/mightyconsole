@@ -2307,7 +2307,7 @@ export default interface Resources {
       "unencryptedHint": "Docker over TCP without TLS. Anyone on the network who reaches the port is root on that host."
     },
     "validate": {
-      "accept": "Tick that you accept an unencrypted connection, or turn TLS on.",
+      "accept": "Tick the box to accept an unencrypted connection, or turn TLS on.",
       "caPem": "Paste the CA certificate the Engine's certificate is signed by (ca.pem).",
       "clientCert": "Paste the client certificate the Engine accepts (cert.pem).",
       "clientKey": "Paste the client certificate's private key (key.pem).",
