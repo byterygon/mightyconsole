@@ -68,8 +68,17 @@ pub use groups::{GroupError, GroupRecord};
 
 /// The store's file in the data directory.
 pub const STORE_FILE: &str = "store.redb";
-/// The schema this build reads and writes.
-pub const SCHEMA_VERSION: &str = "1";
+/// The store version this build reads and writes; it opens older ones after keeping a copy
+/// (`store-v<old>.redb` beside the store) and refuses newer ones (DOC-25 §3.6.2 point 7).
+///
+/// Raise it, and add the step from the old version in `Store::migrate`, whenever a table or
+/// the shape of a stored record changes, so an older server refuses the store instead of
+/// misreading it (a test checks the tables; nothing checks the shapes). Versions:
+///
+/// - 1: 0.1.0 to 0.1.3 (tables and shapes changed under it, so it says little).
+/// - 2: the tables of [`Store::TABLES`]. Stores of version 1 need no step: the tables are made
+///   on open and the moves at start (TOTP keys, Docker logins, routes) go by what a row holds.
+pub const SCHEMA_VERSION: &str = "2";
 
 const META: TableDefinition<&str, &str> = TableDefinition::new("meta");
 const ACCOUNTS: TableDefinition<&str, &[u8]> = TableDefinition::new("accounts");
@@ -149,10 +158,12 @@ pub struct StoredMappings {
 pub enum OpenError {
     /// Another process has it open (a running server).
     Locked(PathBuf),
-    /// A schema this build does not know (a newer server wrote it).
+    /// A store version this build does not know (a newer server wrote it).
     Schema {
         path: PathBuf,
         found: String,
+        /// The copy an upgrade kept of a store of this build's version, when there is one.
+        copy: Option<PathBuf>,
     },
     Other {
         path: PathBuf,
@@ -168,11 +179,37 @@ impl fmt::Display for OpenError {
                 "store {}: another process has it open (is a server running on this data directory?)",
                 path.display()
             ),
-            OpenError::Schema { path, found } => write!(
-                f,
-                "store {}: schema version {found:?} is not one this server knows ({SCHEMA_VERSION})",
-                path.display()
-            ),
+            OpenError::Schema { path, found, copy } => {
+                if version_number(found).is_none() {
+                    return write!(
+                        f,
+                        "store {}: store version {found:?} is not one this server knows. It \
+                         reads store version {SCHEMA_VERSION} and older.",
+                        path.display()
+                    );
+                }
+                write!(
+                    f,
+                    "store {} is store version {found}, written by a newer release. This server \
+                     reads store version {SCHEMA_VERSION} and older. Start the newer release \
+                     again, or ",
+                    path.display()
+                )?;
+                match copy {
+                    Some(copy) => write!(
+                        f,
+                        "go back to the copy kept at the upgrade: stop the server, put {} in \
+                         place of {STORE_FILE} and start this release. Every change made since \
+                         the upgrade is lost.",
+                        copy.display()
+                    ),
+                    None => write!(
+                        f,
+                        "restore a backup made by this release or an older one into a new data \
+                         directory."
+                    ),
+                }
+            }
             OpenError::Other { path, message } => write!(f, "store {}: {message}", path.display()),
         }
     }
@@ -185,10 +222,97 @@ pub fn store_path(data: &Path) -> PathBuf {
     data.join(STORE_FILE)
 }
 
+/// The copy an upgrade keeps of a store of version `version`, beside it.
+fn copy_path(data: &Path, version: u32) -> PathBuf {
+    data.join(format!("store-v{version}.redb"))
+}
+
+fn version_number(version: &str) -> Option<u32> {
+    version
+        .parse()
+        .ok()
+        .filter(|_| version.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Bytes free for this user on the file system of `dir`.
+fn free_bytes(dir: &Path) -> io::Result<u64> {
+    #[cfg(unix)]
+    {
+        let stat = rustix::fs::statvfs(dir)?;
+        Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
+    }
+    // shortcut: no check before the copy off Unix; a full disk still fails the copy, which
+    // refuses the upgrade. Ask the system (GetDiskFreeSpaceExW) if that is not enough on Windows.
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        Ok(u64::MAX)
+    }
+}
+
+/// Keeps a byte copy of the closed store file of version `from` as `store-v<from>.redb` (mode
+/// 0600, on disk before it returns), then removes the copies of other versions. Refuses, leaving
+/// nothing behind, when the disk has no room for it.
+fn keep_copy(
+    data: &Path,
+    from: u32,
+    free: &dyn Fn(&Path) -> io::Result<u64>,
+) -> Result<PathBuf, String> {
+    let store = store_path(data);
+    let copy = copy_path(data, from);
+    let to = SCHEMA_VERSION;
+    let need = fs::metadata(&store).map_err(|e| e.to_string())?.len();
+    let free = free(data).map_err(|e| format!("unable to read the free space: {e}"))?;
+    let mib = |bytes: u64| bytes as f64 / f64::from(1 << 20);
+    if free < need {
+        return Err(format!(
+            "the upgrade from store version {from} to {to} keeps a copy of the store first, in \
+             {}. The copy needs {:.1} MiB and the disk has {:.1} MiB free. Free some space and \
+             start again. The store was not changed.",
+            copy.display(),
+            mib(need),
+            mib(free)
+        ));
+    }
+    let tmp = data.join(format!("store-v{from}.redb.tmp"));
+    let written = (|| {
+        fs::copy(&store, &tmp)?;
+        restrict(&tmp, true)?;
+        fs::File::open(&tmp)?.sync_all()?;
+        fs::rename(&tmp, &copy)?;
+        #[cfg(unix)]
+        fs::File::open(data)?.sync_all()?;
+        io::Result::Ok(())
+    })();
+    if let Err(e) = written {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!(
+            "the upgrade from store version {from} to {to} keeps a copy of the store first, and \
+             writing {} failed: {e}. The store was not changed.",
+            copy.display()
+        ));
+    }
+    // Only once the new copy is on disk. A copy that cannot be removed stays: it costs only space.
+    for entry in fs::read_dir(data).map_err(|e| e.to_string())?.flatten() {
+        let name = entry.file_name();
+        let older = name
+            .to_str()
+            .and_then(|n| n.strip_prefix("store-v")?.strip_suffix(".redb"))
+            .and_then(version_number)
+            .is_some_and(|v| v != from);
+        if older {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+    Ok(copy)
+}
+
 /// An open `store.redb`.
 pub struct Store {
     db: Database,
     path: PathBuf,
+    /// The copy kept when this open upgraded the store.
+    kept_copy: Option<PathBuf>,
     /// The secret store's keys, once loaded: accounts' TOTP keys are entries of the `secrets`
     /// table (DOC-25 §3.2.6, owner kind `account`).
     vault: std::sync::OnceLock<Arc<crate::secrets::Vault>>,
@@ -356,8 +480,18 @@ struct SetupRow {
 
 impl Store {
     /// Opens (creating it when missing) the store of a data directory. Fails when another
-    /// process has it open, or when its schema is not this build's.
+    /// process has it open, or when a newer release wrote it. A store of an older version is
+    /// copied beside it (`store-v<old>.redb`, replacing the copy of any other version) before
+    /// it is changed, and refused when the disk has no room for the copy.
     pub fn open(data: &Path) -> Result<Store, OpenError> {
+        Store::open_with(data, &free_bytes)
+    }
+
+    /// [`Store::open`] with the free-space check given (tests give a full disk).
+    pub(crate) fn open_with(
+        data: &Path,
+        free: &dyn Fn(&Path) -> io::Result<u64>,
+    ) -> Result<Store, OpenError> {
         let path = store_path(data);
         let other = |message: String| OpenError::Other {
             path: path.clone(),
@@ -365,32 +499,76 @@ impl Store {
         };
         create_private_dir(data).map_err(|e| other(e.to_string()))?;
         let created = !path.exists();
-        let db = redb::Builder::new()
-            .set_cache_size(16 << 20)
-            .create(&path)
-            .map_err(|e| match e {
-                DatabaseError::DatabaseAlreadyOpen => OpenError::Locked(path.clone()),
-                e => other(e.to_string()),
-            })?;
+        let mut store = Store::open_file(&path)?;
         restrict(&path, created).map_err(|e| other(e.to_string()))?;
-        let store = Store {
-            db,
-            path: path.clone(),
-            vault: std::sync::OnceLock::new(),
-        };
+        let current = version_number(SCHEMA_VERSION).expect("SCHEMA_VERSION is a number");
         let found = store.schema().map_err(|e| other(e.0))?;
-        match found.as_deref() {
-            Some(SCHEMA_VERSION) => {}
+        match found.as_deref().map(|f| (f, version_number(f))) {
             None => store.init().map_err(|e| other(e.0))?,
-            Some(found) => {
+            Some((_, Some(n))) if n == current => {}
+            Some((found, Some(n))) if n < current => {
+                // Copied closed, so the copy is the file the older release wrote.
+                drop(store);
+                let copy = keep_copy(data, n, free).map_err(other)?;
+                store = Store::open_file(&path)?;
+                if store.schema().map_err(|e| other(e.0))?.as_deref() != Some(found) {
+                    return Err(other(
+                        "another process changed the store while its copy was made: start again"
+                            .into(),
+                    ));
+                }
+                store.migrate(n).map_err(|e| other(e.0))?;
+                store.kept_copy = Some(copy);
+            }
+            Some((found, _)) => {
+                let copy = copy_path(data, current);
                 return Err(OpenError::Schema {
                     path,
                     found: found.to_owned(),
+                    copy: copy.exists().then_some(copy),
                 });
             }
         }
+        // Also writes this build's version, after the steps of an upgrade.
         store.ensure_tables().map_err(|e| other(e.0))?;
         Ok(store)
+    }
+
+    fn open_file(path: &Path) -> Result<Store, OpenError> {
+        let db = redb::Builder::new()
+            .set_cache_size(16 << 20)
+            .create(path)
+            .map_err(|e| match e {
+                DatabaseError::DatabaseAlreadyOpen => OpenError::Locked(path.to_owned()),
+                e => OpenError::Other {
+                    path: path.to_owned(),
+                    message: e.to_string(),
+                },
+            })?;
+        Ok(Store {
+            db,
+            path: path.to_owned(),
+            kept_copy: None,
+            vault: std::sync::OnceLock::new(),
+        })
+    }
+
+    /// The steps that bring a store of version `from` up to [`SCHEMA_VERSION`], each in order;
+    /// [`Store::ensure_tables`] then makes the new tables and writes the version.
+    fn migrate(&self, from: u32) -> Result<(), StoreError> {
+        for version in from..version_number(SCHEMA_VERSION).unwrap_or(from) {
+            match version {
+                // 1 → 2: nothing to rewrite (see SCHEMA_VERSION).
+                1 => {}
+                _ => return Err(err(format!("no step from store version {version}"))),
+            }
+        }
+        Ok(())
+    }
+
+    /// The copy of the store this open kept before it upgraded the store, if it did.
+    pub fn kept_copy(&self) -> Option<&Path> {
+        self.kept_copy.as_deref()
     }
 
     pub fn path(&self) -> &Path {
@@ -537,10 +715,15 @@ impl Store {
         write.commit().map_err(err)
     }
 
-    /// Makes the tables of roles, groups, preferences and secrets when the store predates them.
+    /// Makes the tables a store of an older version lacks, and writes this build's version.
     fn ensure_tables(&self) -> Result<(), StoreError> {
         let write = self.db.begin_write().map_err(err)?;
         {
+            write
+                .open_table(META)
+                .map_err(err)?
+                .insert("schema", SCHEMA_VERSION)
+                .map_err(err)?;
             write.open_table(USERS).map_err(err)?;
             write.open_table(PREFERENCES).map_err(err)?;
             write.open_table(ROLES).map_err(err)?;
@@ -1923,24 +2106,6 @@ mod tests {
         assert!(parts.local_groups.is_empty());
     }
 
-    #[test]
-    fn an_unknown_schema_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
-        {
-            let store = Store::open_for_tests(dir.path());
-            let write = store.db.begin_write().unwrap();
-            write
-                .open_table(META)
-                .unwrap()
-                .insert("schema", "99")
-                .unwrap();
-            write.commit().unwrap();
-        }
-        let e = Store::open(dir.path()).unwrap_err();
-        assert!(matches!(e, OpenError::Schema { .. }), "{e}");
-        assert!(e.to_string().contains("\"99\""));
-    }
-
     #[tokio::test]
     async fn the_account_store_contract() {
         let dir = tempfile::tempdir().unwrap();
@@ -2081,5 +2246,209 @@ mod tests {
         assert!(store.delete_account("01A", 1).unwrap().is_some());
         assert_eq!(store.preferences("human:account:01A").unwrap(), None);
         assert!(store.preferences("human:account:01B").unwrap().is_some());
+    }
+
+    /// Sets the version of a closed store and removes `drop_tables`, as an older or newer
+    /// release would have left it.
+    fn rewrite_version(data: &Path, version: &str, drop_tables: &[&str]) {
+        let db = redb::Database::create(store_path(data)).unwrap();
+        let write = db.begin_write().unwrap();
+        write
+            .open_table(META)
+            .unwrap()
+            .insert("schema", version)
+            .unwrap();
+        for table in drop_tables {
+            let table: TableDefinition<&str, &[u8]> = TableDefinition::new(table);
+            assert!(write.delete_table(table).unwrap());
+        }
+        write.commit().unwrap();
+    }
+
+    fn version_and_tables(file: &Path) -> (String, Vec<String>) {
+        use redb::TableHandle as _;
+        let db = redb::Database::open(file).unwrap();
+        let read = db.begin_read().unwrap();
+        let version = read
+            .open_table(META)
+            .unwrap()
+            .get("schema")
+            .unwrap()
+            .unwrap()
+            .value()
+            .to_owned();
+        let mut tables: Vec<String> = read
+            .list_tables()
+            .unwrap()
+            .map(|t| t.name().to_owned())
+            .collect();
+        tables.sort();
+        (version, tables)
+    }
+
+    #[test]
+    fn a_store_of_0_1_x_is_copied_then_upgraded() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        let store = Store::open_for_tests(data);
+        store.create_account(&account("01A", "alice")).unwrap();
+        drop(store);
+        rewrite_version(data, "1", &["api_usage", "workspaces"]);
+        let (_, old_tables) = version_and_tables(&store_path(data));
+        // A copy of another version goes once the new one is kept; other files stay.
+        fs::write(data.join("store-v0.redb"), b"older").unwrap();
+        fs::write(data.join("store-vx.redb"), b"not a copy").unwrap();
+
+        let store = Store::open_for_tests(data);
+        let copy = data.join("store-v1.redb");
+        assert_eq!(store.kept_copy(), Some(copy.as_path()));
+        assert!(store.account("01A").unwrap().is_some());
+        drop(store);
+        let (version, tables) = version_and_tables(&store_path(data));
+        assert_eq!(version, SCHEMA_VERSION);
+        assert!(tables.contains(&"api_usage".to_owned()), "{tables:?}");
+        // The copy is the store as 0.1.x left it.
+        assert_eq!(version_and_tables(&copy), ("1".to_owned(), old_tables));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let mode = fs::metadata(&copy).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        assert!(!data.join("store-v0.redb").exists());
+        assert!(data.join("store-vx.redb").exists());
+        assert!(!data.join("store-v1.redb.tmp").exists());
+
+        // The next open has nothing to upgrade and keeps the copy as it is.
+        let store = Store::open_for_tests(data);
+        assert_eq!(store.kept_copy(), None);
+        assert_eq!(version_and_tables(&copy).0, "1");
+    }
+
+    #[test]
+    fn no_room_for_the_copy_refuses_the_upgrade_and_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        drop(Store::open(data).unwrap());
+        rewrite_version(data, "1", &["api_usage"]);
+        let before = version_and_tables(&store_path(data));
+
+        let e = Store::open_with(data, &|_| Ok(1024)).unwrap_err();
+        let message = e.to_string();
+        assert!(matches!(e, OpenError::Other { .. }), "{message}");
+        assert!(
+            message.contains("store version 1 to 2") && message.contains("Free some space"),
+            "{message}"
+        );
+        assert_eq!(version_and_tables(&store_path(data)), before);
+        let left: Vec<_> = fs::read_dir(data)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, [std::ffi::OsString::from(STORE_FILE)]);
+
+        // With room, the same store upgrades.
+        let store = Store::open(data).unwrap();
+        assert!(store.kept_copy().is_some());
+    }
+
+    #[test]
+    fn a_newer_store_is_refused_with_both_versions_and_the_way_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        drop(Store::open(data).unwrap());
+        rewrite_version(data, "3", &["api_usage"]);
+        let before = version_and_tables(&store_path(data));
+
+        let e = Store::open(data).unwrap_err();
+        let message = e.to_string();
+        assert!(
+            matches!(e, OpenError::Schema { copy: None, .. }),
+            "{message}"
+        );
+        assert!(
+            message.contains("is store version 3, written by a newer release")
+                && message.contains("reads store version 2 and older")
+                && message.contains("restore a backup made by this release"),
+            "{message}"
+        );
+        assert_eq!(version_and_tables(&store_path(data)), before);
+
+        // With the copy of an upgrade beside it, the way back is that copy.
+        fs::write(data.join("store-v2.redb"), b"").unwrap();
+        let message = Store::open(data).unwrap_err().to_string();
+        assert!(
+            message.contains("store-v2.redb in place of store.redb")
+                && message.contains("Every change made since the upgrade is lost"),
+            "{message}"
+        );
+
+        rewrite_version(data, "2-beta", &[]);
+        let message = Store::open(data).unwrap_err().to_string();
+        assert!(
+            message.contains("store version \"2-beta\" is not one"),
+            "{message}"
+        );
+        assert_eq!(version_and_tables(&store_path(data)).0, "2-beta");
+    }
+
+    /// The tables of the current store version. When this fails, the store's tables changed:
+    /// an older server would open the store without a word and misread it.
+    #[test]
+    fn a_change_to_the_tables_raises_the_store_version() {
+        const VERSION: &str = "2";
+        const TABLES: [&str; 32] = [
+            "meta",
+            "accounts",
+            "usernames",
+            "setup_links",
+            "users",
+            "roles",
+            "assignments",
+            "group_roles",
+            "groups",
+            "workspaces",
+            "preferences",
+            "secrets",
+            "profiles",
+            "imports",
+            "ssh_hosts",
+            "profiles_backup",
+            "proxies",
+            "links",
+            "routes",
+            "lines",
+            "tree_backup",
+            "compose_projects",
+            "api_specs",
+            "api_spec_versions",
+            "api_drift",
+            "api_opened",
+            "api_requests",
+            "api_prefs",
+            "api_usage",
+            "api_samples",
+            "api_history",
+            "api_history_responses",
+        ];
+        let sorted = |tables: &[&'static str]| {
+            let mut tables = tables.to_vec();
+            tables.sort_unstable();
+            tables
+        };
+        if SCHEMA_VERSION == VERSION {
+            assert_eq!(
+                sorted(&Store::TABLES),
+                sorted(&TABLES),
+                "the store's tables changed but SCHEMA_VERSION did not: raise SCHEMA_VERSION in \
+                 store.rs, add the step from the old version in Store::migrate (nothing to do \
+                 when only new tables are made), and record the new version and its tables here"
+            );
+        } else {
+            panic!(
+                "SCHEMA_VERSION is {SCHEMA_VERSION}: record it and Store::TABLES in this test \
+                 (and check that Store::migrate has the step to it)"
+            );
+        }
     }
 }

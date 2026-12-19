@@ -158,6 +158,14 @@ accept or trust the certificate. To avoid the warning, give your own certificate
   `mightyconsole-server restore --data NEW_DIR [--check-secrets] backup-<utc>.tar` (with
   `--check-secrets`, name the key in `[[secrets.keys]]` first), then provide the key file or the
   passphrase and start the server on `NEW_DIR`. Without them the restored server does not start.
+- **Upgrades, and going back to an older release.** A release that changes how `store.redb` is
+  kept upgrades it at its first start, after it saves a copy of the store as it was beside it, as
+  `store-v<N>.redb` (`N` is the old store version; the copy of an earlier upgrade is removed). It
+  does not start when the disk has no room for the copy, and changes nothing. An older release
+  does not start on an upgraded store: 0.1.3 and older say `schema version "2" is not one this
+  server knows (1)`. To go back, stop the server, put `store-v<N>.redb` in place of `store.redb`
+  and start the older release. **Every change made since the upgrade is lost.** A backup restores
+  only into the release that made it or a newer one.
 - Live connections are held in the server's memory for the browser tab that opened them and are
   released when the tab closes, on Disconnect, or after 10 minutes without use.
 
