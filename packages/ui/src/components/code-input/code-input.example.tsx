@@ -19,7 +19,7 @@ export function CodeInputRealistic() {
   try {
     JSON.parse(settings);
   } catch {
-    settingsError = "Not valid JSON: a value is missing after \"timeout\".";
+    settingsError = "Incorrect JSON: a value is missing after \"timeout\".";
   }
   return (
     <div className="flex w-full flex-col gap-stack-md">

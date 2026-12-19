@@ -121,7 +121,7 @@ describe("CodeInput", () => {
         <FieldLabel>Settings</FieldLabel>
         <CodeInput language="json" required />
         <FieldDescription>JSON object.</FieldDescription>
-        <FieldError match>Not valid JSON.</FieldError>
+        <FieldError match>Incorrect JSON.</FieldError>
       </Field>,
     );
     await act(async () => {});
@@ -130,7 +130,7 @@ describe("CodeInput", () => {
     expect(content.getAttribute("aria-labelledby")).toBe(label.id);
     expect(content.hasAttribute("aria-label")).toBe(false);
     const described = content.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)?.textContent);
-    expect(described).toEqual(expect.arrayContaining(["JSON object.", "Not valid JSON."]));
+    expect(described).toEqual(expect.arrayContaining(["JSON object.", "Incorrect JSON."]));
     expect(content.getAttribute("aria-invalid")).toBe("true");
     expect(content.getAttribute("aria-required")).toBe("true");
     expect(root.hasAttribute("data-invalid")).toBe(true);

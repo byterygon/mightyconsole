@@ -85,7 +85,7 @@
         {
           "name": "invalidText",
           "type": "ReactNode",
-          "default": "\"Not valid JSON:\"",
+          "default": "\"Incorrect JSON:\"",
           "description": "Shown before the parser's message for invalid text."
         },
         {
