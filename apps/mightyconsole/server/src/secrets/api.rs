@@ -66,8 +66,8 @@ pub struct AdminBackupApi(pub Option<Arc<SecretService>>);
 #[rpc::router(namespace = "admin.backup")]
 impl AdminBackupApi {
     /// Writes an online backup to `DATA/backups/backup-<utc>.tar` (0600): a consistent copy of the
-    /// store and the closed audit segments with the checkpoint, never the keys. Move it off the
-    /// machine.
+    /// store, the closed audit segments with the checkpoint, and the passphrase keys' salts and
+    /// check values; never a key file. Move it off the machine.
     #[rpc::mutation(perm = "admin.secrets.manage", risk = Risk::Write)]
     async fn snapshot(&self, _ctx: Ctx, _input: Empty) -> ToolResult<SnapshotOutput> {
         let service = self

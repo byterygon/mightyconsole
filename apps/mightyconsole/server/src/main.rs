@@ -81,6 +81,25 @@ async fn restore(
     check_secrets: bool,
 ) -> ExitCode {
     let data = config.data.clone().expect("parse requires --data");
+    // A backup never holds a key file: without a configured key the check cannot pass, so it is
+    // refused before DIR is filled (a second try would find DIR not empty).
+    if check_secrets {
+        let (_, problems) = mightyconsole_server::secrets::keys::check(None, &config.secrets);
+        if config.secrets.keys.is_empty() || !problems.is_empty() {
+            eprintln!(
+                "mightyconsole-server: restore --check-secrets: {}: provide the keys first \
+                 ({} is left as it was)",
+                if config.secrets.keys.is_empty() {
+                    "no key is configured ([[secrets.keys]]), and a backup never holds a key file"
+                        .to_owned()
+                } else {
+                    problems.join("; ")
+                },
+                data.display()
+            );
+            return ExitCode::FAILURE;
+        }
+    }
     let unpacked = {
         let (archive, data) = (archive.clone(), data.clone());
         tokio::task::spawn_blocking(move || mightyconsole_server::backup::restore(&archive, &data))
@@ -116,13 +135,7 @@ async fn restore(
         .await
         {
             Ok(Some(keyring)) => keyring,
-            Ok(None) => {
-                eprintln!(
-                    "mightyconsole-server: restore --check-secrets: no key is configured \
-                         ([[secrets.keys]]) and DATA/keys holds none: provide the keys first"
-                );
-                return ExitCode::FAILURE;
-            }
+            Ok(None) => unreachable!("a key is configured"),
             Err(e) => {
                 eprintln!("mightyconsole-server: restore --check-secrets: the keys: {e}");
                 return ExitCode::FAILURE;

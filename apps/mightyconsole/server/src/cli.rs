@@ -98,12 +98,15 @@ SECRETS
   `secrets status` (server stopped) counts the stored secrets by key.
 
 BACKUP AND RESTORE
-  Offline: stop the server, copy the data directory without keys/, keep the keys (or the
-  passphrase) apart. Online: admin.backup.snapshot writes DATA/backups/backup-<utc>.tar (the
-  store, the audit log and its checkpoint; never the keys).
+  Offline: stop the server and copy the data directory without the key files
+  (keys/kek-*.key); keep the key file, or the passphrase, apart. The copy keeps keys/<id>.salt
+  and keys/<id>.check: a passphrase opens its key only with them. Online:
+  admin.backup.snapshot writes DATA/backups/backup-<utc>.tar (the store, the audit log and its
+  checkpoint, the passphrase's salt and check; never a key file).
   `restore --data DIR FILE.tar` unpacks a backup into a new (empty) DIR and checks the store
   and the audit chain; --check-secrets also decrypts every stored secret with the configured
-  keys and names the ones that fail. Then provide the keys and start the server on DIR.
+  keys (refused before DIR is filled when no key is configured) and names the ones that fail.
+  Then provide the key file or the passphrase and start the server on DIR.
 
 OUTBOUND
   What a connection profile may make the server reach ([outbound] in the configuration file):
