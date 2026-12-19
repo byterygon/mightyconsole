@@ -26,12 +26,14 @@
 //  6. The Audit log: filtered by who, an entry with its digests, Verify chain, the CSV export.
 //  7. A profile kept in Alice's browser (IndexedDB, seeded here and never read back) moves to the
 //     server with its secret, and connects from there.
+//  8. Backups (TSK-294): Back up now writes the file the tab names, 0600, with its size and time;
+//     with a file where the folder was, the next one fails, said in place, and the last one stays.
 //
 // No step reads a secret back: the walk types the lab's codec header into the field and seeds it
 // into IndexedDB, and checks that no page shows it. The backup file of step 7 holds it in plain
 // text: the walk checks the file exists and deletes it unread.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -554,6 +556,40 @@ async function main(server: string, evidence: string): Promise<number> {
     must(await edit(alice, MOVED), `the sheet of ${MOVED}`);
     check((await codecState(alice)) === "set" && !(await leaks(alice)), "the moved secret shows Set, without its value");
     await shot(alice, "moved-secret-set");
+    await escape(alice);
+    await cdp.sleep(300);
+
+    // --- 8. Backups (TSK-294): Back up now, the file it wrote, and a failure -----------------
+    must(await accountMenu(alice), "Alice's menu for Users and roles");
+    await run(alice, `${shown("Users and roles")}.click()`);
+    must(await until(alice, shown("Backups"), 20_000), "an administrator's Users and roles has a Backups tab");
+    await run(alice, press(shown("Backups")));
+    must(await until(alice, `${text(dialog("admin-backups"))}.includes("No backup in the data directory")`, 10_000), "Backups: no backup yet");
+    check(await run<boolean>(alice, `${text(dialog("backups-key"))}.includes("A backup never holds the key file")`), "Backups says a backup never holds the key file");
+    check(await run<boolean>(alice, `${text(dialog("admin-backups"))}.includes("The server never removes a backup.")`), "Backups says the server never removes a backup");
+    await run(alice, `${shown("Back up now")}.click()`);
+    must(await until(alice, dialog("backups-last"), 30_000), "Back up now shows the last backup");
+    const backups = join(data, "backups");
+    const written = readdirSync(backups).filter((f) => /^backup-.*\.tar$/.test(f));
+    const lastText = await run<string>(alice, text(dialog("backups-last")));
+    check(written.length === 1 && lastText.includes(written[0]!) && lastText.includes("backups/ in the server's data directory"), `the file shown is the one written, and where (${written.join(", ")})`);
+    check(written.length === 1 && (statSync(join(backups, written[0]!)).mode & 0o777) === 0o600, "the backup file is 0600");
+    check(/\d (B|KiB|MiB)/.test(lastText) && /ago|now/.test(lastText), `its size and when (${lastText.replace(/\s+/g, " ")})`);
+    await shot(alice, "backup-made");
+    // A failure as a full disk gives one: a plain file where the folder was refuses the write,
+    // whatever user the walk runs as. The folder comes back afterwards.
+    renameSync(backups, `${backups}.keep`);
+    writeFileSync(backups, "");
+    try {
+      await run(alice, `${shown("Back up now")}.click()`);
+      const failed = `${dialog("admin-backups")}.querySelector('[data-slot="alert"][data-intent="danger"]')`;
+      check(await until(alice, failed, 30_000), `a failed backup is shown as a failure (${(await run<string>(alice, text(failed))).replace(/\s+/g, " ")})`);
+      check((await run<string>(alice, text(dialog("backups-last")))).includes(written[0] ?? "?"), "the last backup stays the one before the failure");
+      await shot(alice, "backup-failed");
+    } finally {
+      rmSync(backups, { force: true });
+      renameSync(`${backups}.keep`, backups);
+    }
   } catch (error) {
     const message = String((error as Error).message);
     if (!message.startsWith("stopped: ")) failures.push(message);

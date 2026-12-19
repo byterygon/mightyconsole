@@ -22,6 +22,19 @@ pub struct SecretsStatusOutput {
     /// Stored secret entries.
     pub entries: u64,
     pub rewrap: RewrapProgress,
+    /// The newest online backup still in `DATA/backups` (DOC-25 §3.4.6), if any.
+    pub last_backup: Option<LastBackup>,
+}
+
+/// An online backup in `DATA/backups`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LastBackup {
+    /// Relative to the data directory (`backups/backup-<utc>.tar`).
+    pub file: String,
+    pub bytes: u64,
+    /// When it was written (the file's modification time).
+    pub taken_ms: u64,
 }
 
 /// `admin.secrets.*`. `None` only in the codegen router.
@@ -29,7 +42,8 @@ pub struct AdminSecretsApi(pub Option<Arc<SecretService>>);
 
 #[rpc::router(namespace = "admin.secrets")]
 impl AdminSecretsApi {
-    /// The keys loaded (id, source, active), the entries under each, the re-wrap job's progress.
+    /// The keys loaded (id, source, active), the entries under each, the re-wrap job's progress,
+    /// and the newest online backup still in `DATA/backups`.
     #[rpc::query(perm = "admin.secrets.manage", risk = Risk::Read)]
     async fn status(&self, _ctx: Ctx, _input: Empty) -> ToolResult<SecretsStatusOutput> {
         let service = self
@@ -37,14 +51,23 @@ impl AdminSecretsApi {
             .clone()
             .ok_or_else(|| ToolError::new(ToolErrorKind::Remote, SYSTEM, "no secret store"))?;
         let rewrap = service.progress();
-        let (keys, entries) = tokio::task::spawn_blocking(move || service.key_status())
-            .await
-            .map_err(|e| ToolError::new(ToolErrorKind::Remote, SYSTEM, e.to_string()))?
-            .map_err(|e| ToolError::new(ToolErrorKind::Remote, SYSTEM, e.to_string()))?;
+        let (keys, entries, last) = tokio::task::spawn_blocking(move || {
+            let (keys, entries) = service.key_status().map_err(|e| e.to_string())?;
+            let last = crate::backup::last(service.data()).map_err(|e| e.0)?;
+            Ok::<_, String>((keys, entries, last))
+        })
+        .await
+        .map_err(|e| ToolError::new(ToolErrorKind::Remote, SYSTEM, e.to_string()))?
+        .map_err(|e| ToolError::new(ToolErrorKind::Remote, SYSTEM, e))?;
         Ok(SecretsStatusOutput {
             keys,
             entries,
             rewrap,
+            last_backup: last.map(|b| LastBackup {
+                file: b.file,
+                bytes: b.bytes,
+                taken_ms: b.modified_ms,
+            }),
         })
     }
 }

@@ -13095,6 +13095,32 @@
       ],
       "type": "object"
     },
+    "LastBackup": {
+      "description": "An online backup in `DATA/backups`.",
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "file": {
+          "description": "Relative to the data directory (`backups/backup-<utc>.tar`).",
+          "type": "string"
+        },
+        "takenMs": {
+          "description": "When it was written (the file's modification time).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "file",
+        "bytes",
+        "takenMs"
+      ],
+      "type": "object"
+    },
     "LastPosition": {
       "description": "Where a stream stopped, per source and partition: the last message read, so a restart\ncontinues at the next one (offset + 1, sequence + 1). Decimal strings keep 64 bits exact.",
       "properties": {
@@ -23782,6 +23808,17 @@
           },
           "type": "array"
         },
+        "lastBackup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LastBackup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The newest online backup still in `DATA/backups` (DOC-25 §3.4.6), if any."
+        },
         "rewrap": {
           "$ref": "#/$defs/RewrapProgress"
         }
@@ -23789,7 +23826,8 @@
       "required": [
         "keys",
         "entries",
-        "rewrap"
+        "rewrap",
+        "lastBackup"
       ],
       "type": "object"
     },
@@ -36128,5 +36166,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:bf8ffe2996ddbcacf2f5b6a31cc779fe313663ee779b999bd75dc285a86c35b1"
+  "schema_hash": "sha256:ae0aa4b6a0c44c9a5b215ff6effafff67c1e14b9febb2dc49610bf44478c1e36"
 }

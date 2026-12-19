@@ -149,12 +149,16 @@ accept or trust the certificate. To avoid the warning, give your own certificate
   secret to it in the background (`mightyconsole-server secrets status` with the server stopped,
   or `admin.secrets.status`, shows the progress). When no secret is left under the old key,
   remove it from the configuration.
-- **Backups.** Offline: stop the server and copy the data directory without the key files
-  `keys/kek-*.key`; keep the key file, or the passphrase, somewhere else. Keep
-  `keys/<id>.salt` and `keys/<id>.check` in the copy: a passphrase opens its key only with them.
-  Online: an administrator's `admin.backup.snapshot` writes `backups/backup-<utc>.tar` in the data
-  directory (the store, the audit log and its checkpoint, a passphrase's salt and check; never a
-  key file); move it off the machine. To restore:
+- **Backups.** Online, while the server runs: an administrator opens **Users and roles →
+  Backups** and presses **Back up now** (the call behind it is `admin.backup.snapshot`, for a
+  script). The server writes `backups/backup-<utc>.tar` (mode 0600) in the data directory, holding
+  the store, the audit log and its checkpoint, and a passphrase's salt and check files; never a
+  key file. The tab shows the newest backup still in `backups/` (its name, size and time), and a
+  failure such as a full disk. The server never removes a backup: move each one off the machine
+  and delete the old ones there. Offline: stop the server and copy the data directory without the
+  key files `keys/kek-*.key`. Keep `keys/<id>.salt` and `keys/<id>.check` in the copy: a
+  passphrase opens its key only with them. Either way, keep the key file, or the passphrase,
+  somewhere else: without it the secrets in a backup cannot be read. To restore:
   `mightyconsole-server restore --data NEW_DIR [--check-secrets] backup-<utc>.tar` (with
   `--check-secrets`, name the key in `[[secrets.keys]]` first), then provide the key file or the
   passphrase and start the server on `NEW_DIR`. Without them the restored server does not start.

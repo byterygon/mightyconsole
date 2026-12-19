@@ -95,7 +95,7 @@ export interface FakeServer {
   /** What `app.me` answers; change it to test roles, limits and who is signed in. */
   me: api.Me;
   /** The people, roles and group mappings `admin.*` answers (TSK-140 batch 3); groups and workspaces (TSK-168). */
-  admin: { users: api.UserSummary[]; roles: api.RoleInfo[]; mappings: api.MappingRow[]; pinned: api.MappingRow[]; etag: number; deleted: string[]; localGroups: api.LocalGroup[]; idpGroups: api.IdpGroup[]; workspaces: api.WorkspaceView[] };
+  admin: { users: api.UserSummary[]; roles: api.RoleInfo[]; mappings: api.MappingRow[]; pinned: api.MappingRow[]; etag: number; deleted: string[]; localGroups: api.LocalGroup[]; idpGroups: api.IdpGroup[]; workspaces: api.WorkspaceView[]; lastBackup: api.LastBackup | null; backupFails: string | null };
   /** The audit log `audit.*` answers (TSK-140 batch 3c): newest first, as the server returns it. */
   audit: { rows: api.AuditRow[]; records: Map<number, api.AuditRecordView>; status: api.AuditStatusOutput; verify: api.AuditVerifyOutput; verifyDelay: Promise<void> | null };
   /** The person's own sessions (`app.sessions.list`). */
@@ -476,6 +476,8 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
         },
         { id: "ws_lab", name: "data-lab", description: null, admins: [], assignments: [], etag: 1, admin: false, createdMs: 1_700_000_000_000, createdBy: "human:account:01ADMIN", updatedMs: 1_700_000_000_000, connections: { profiles: 0, sshHosts: 0, routes: 0 } },
       ],
+      lastBackup: null,
+      backupFails: null,
     },
     me: {
       user: "human:account:01ADMIN",
@@ -1036,6 +1038,20 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
           server.admin.mappings = input.mappings;
           server.admin.etag += 1;
           return { etag: server.admin.etag, mappings: server.admin.mappings, pinned: server.admin.pinned, localGroups: [], idpGroups: [] };
+        },
+      },
+      secrets: {
+        status: async () => {
+          record("admin.secrets.status", {});
+          return { keys: [{ id: "0123456789abcdef", source: "file", active: true, loaded: true, entries: 3 }], entries: 3, rewrap: { running: false, to: null, done: 0, total: 0, error: null }, lastBackup: server.admin.lastBackup };
+        },
+      },
+      backup: {
+        snapshot: async () => {
+          record("admin.backup.snapshot", {});
+          if (server.admin.backupFails) throw new RpcError("Unavailable", server.admin.backupFails, { details: { kind: "Remote", system: "backup", message: server.admin.backupFails, retryable: true } });
+          server.admin.lastBackup = { file: "backups/backup-20261219T101500Z.tar", bytes: 2_516_582, takenMs: Date.now() };
+          return { file: server.admin.lastBackup.file, bytes: server.admin.lastBackup.bytes, auditSeq: 42 };
         },
       },
       workspaces: {

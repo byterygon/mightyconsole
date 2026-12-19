@@ -3,7 +3,8 @@
 // role, ending a session, turning an account off, the roles screen (built-in read-only, a role
 // made here editable, Copy as a new role), the groups (members, mappings pinned read-only and
 // replaced with the etag, access in workspaces, delete with its mappings), the workspaces (TSK-168:
-// create, rename, admins, delete refused while they hold anything) and a person's groups and workspaces.
+// create, rename, admins, delete refused while they hold anything), a person's groups and workspaces,
+// and the Backups tab (TSK-294: Back up now, the last backup, a failure).
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { COLUMNS, badgeRole, columnText, copyId, directOf, fromText, hasNoRole, idFromName, matrixOf, scopeOf, seenText, toggled, validRoleId, whereText, withoutDirect } from "@/app/admin/admin";
 import { AdminDialog } from "@/app/admin/AdminDialog";
@@ -85,10 +86,10 @@ describe("the logic", () => {
 
 type Fake = ReturnType<typeof createFakeServices>;
 
-async function open(fake: Fake) {
+async function open(fake: Fake, backups = false) {
   const view = render(
     <Toast>
-      <AdminDialog open onOpenChange={() => undefined} client={fake.services.client} selfId="human:account:01ADMIN" />
+      <AdminDialog open onOpenChange={() => undefined} client={fake.services.client} selfId="human:account:01ADMIN" backups={backups} />
     </Toast>,
   );
   await waitFor(() => document.querySelector('[data-testid="admin-users"]') !== null && document.querySelectorAll("[data-person]").length > 0, "the people");
@@ -520,5 +521,60 @@ describe("A person's groups and workspaces", () => {
     await click(byRole("button", "Create account", dialog));
     await waitFor(() => calls(fake, "admin.users.create").length === 1, "the create");
     expect(calls(fake, "admin.users.create")[0]!.input).toMatchObject({ username: "minh.le", groups: ["release"] });
+  });
+});
+
+describe("Backups", () => {
+  const backups = () => document.querySelector<HTMLElement>('[data-testid="admin-backups"]')!;
+  async function openBackups(fake: Fake) {
+    await open(fake, true);
+    await click(tab("Backups"));
+    await waitFor(() => document.querySelector('[data-testid="admin-backups"] h3') !== null && !backups().querySelector("[aria-busy]"), "the Backups tab");
+    await settle(2);
+  }
+
+  test("Back up now writes a backup and shows its file, place, size and time; it never holds the key file; axe clean", async () => {
+    const fake = createFakeServices();
+    await openBackups(fake);
+    expect(backups().textContent).toContain("No backup in the data directory");
+    expect(backups().textContent).toContain("store.redb, the audit log, and the salt and check files of a passphrase");
+    expect(backups().textContent).toContain("The server never removes a backup.");
+    expect(byText("A backup never holds the key file")).not.toBeNull();
+    expect(backups().querySelector('[data-testid="backups-key"]')!.textContent).toContain("Keep the key file or the passphrase somewhere else.");
+    await click(byRole("button", "Back up now"));
+    await waitFor(() => document.querySelector('[data-testid="backups-last"]') !== null, "the last backup");
+    expect(calls(fake, "admin.backup.snapshot").length).toBe(1);
+    const last = document.querySelector<HTMLElement>('[data-testid="backups-last"]')!;
+    expect(last.textContent).toContain("backup-20261219T101500Z.tar");
+    expect(last.textContent).toContain("backups/ in the server's data directory");
+    expect(last.textContent).toContain("2.4 MiB");
+    expect(last.querySelector("time")).not.toBeNull();
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  test("a failure (a full disk) is shown as one, and the last backup stays the one before", async () => {
+    const fake = createFakeServices();
+    fake.server.admin.lastBackup = { file: "backups/backup-20261218T090000Z.tar", bytes: 1_048_576, takenMs: Date.now() - 86_400_000 };
+    fake.server.admin.backupFails = "backups/.backup-20261219T101500Z.tar.tmp: No space left on device (os error 28)";
+    await openBackups(fake);
+    await click(byRole("button", "Back up now"));
+    await waitFor(() => backups().querySelector('[data-slot="alert"][data-intent="danger"], [role="alert"]') !== null || backups().textContent!.includes("No space left"), "the failure");
+    expect(backups().textContent).toContain("No space left on device");
+    expect(document.querySelector('[data-testid="backups-last"]')!.textContent).toContain("backup-20261218T090000Z.tar");
+    expect(byRole("button", "Back up now")!.hasAttribute("disabled")).toBe(false);
+  });
+
+  test("without admin.secrets.manage there is no Backups tab", async () => {
+    await open(createFakeServices());
+    expect(tab("Backups")).toBeNull();
+  });
+
+  test("the Backups tab speaks Vietnamese", async () => {
+    await useLanguage("vi");
+    const fake = createFakeServices();
+    await open(fake, true);
+    await click(tab("Sao lưu"));
+    await waitFor(() => byRole("button", "Sao lưu ngay") !== null, "the button");
+    expect(byText("Bản sao lưu không bao giờ chứa tệp khoá")).not.toBeNull();
   });
 });

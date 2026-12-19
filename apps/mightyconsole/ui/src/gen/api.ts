@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:bf8ffe2996ddbcacf2f5b6a31cc779fe313663ee779b999bd75dc285a86c35b1";
+export const SCHEMA_HASH = "sha256:ae0aa4b6a0c44c9a5b215ff6effafff67c1e14b9febb2dc49610bf44478c1e36";
 
 // ---- Types
 
@@ -3707,6 +3707,19 @@ export type LargeArray = { path: string, length: number, bytes: number,
 entryBytes: number, };
 
 /**
+ * An online backup in `DATA/backups`.
+ */
+export type LastBackup = { 
+/**
+ * Relative to the data directory (`backups/backup-<utc>.tar`).
+ */
+file: string, bytes: number, 
+/**
+ * When it was written (the file's modification time).
+ */
+takenMs: number, };
+
+/**
  * Where a stream stopped, per source and partition: the last message read, so a restart
  * continues at the next one (offset + 1, sequence + 1). Decimal strings keep 64 bits exact.
  */
@@ -6863,7 +6876,11 @@ keys: Array<KeyRow>,
 /**
  * Stored secret entries.
  */
-entries: number, rewrap: RewrapProgress, };
+entries: number, rewrap: RewrapProgress, 
+/**
+ * The newest online backup still in `DATA/backups` (DOC-25 §3.4.6), if any.
+ */
+lastBackup: LastBackup | null, };
 
 export type SeenTaskQueue = { name: string, source: TaskQueueSource, 
 /**

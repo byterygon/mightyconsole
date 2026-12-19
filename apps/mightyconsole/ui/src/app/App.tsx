@@ -1361,7 +1361,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     }
     for (const t of tools) connections.push({ id: `add:${t.id}`, label: ts(($) => $.palette.add, { tool: t.label }), disabled: addRefusal !== null, onSelect: () => dispatch({ type: "dialog", dialog: { kind: "profile", tool: t.id } }) });
     if (signedIn) {
-      if (session.me && holdsAnywhere(session.me, "admin.users.read")) app.push({ id: "account:admin", label: ts(($) => $.palette.admin), keywords: ["administration", "people", "roles", "groups"], onSelect: () => setAdminOpen(true) });
+      if (session.me && holdsAnywhere(session.me, "admin.users.read")) app.push({ id: "account:admin", label: ts(($) => $.palette.admin), keywords: ["administration", "people", "roles", "groups", "backup"], onSelect: () => setAdminOpen(true) });
       if (session.me && holdsAnywhere(session.me, "audit.read")) app.push({ id: "account:audit", label: ts(($) => $.palette.audit), keywords: ["audit", "who did what", "history", "security"], onSelect: () => setAuditOpen(true) });
       app.push({ id: "account:sessions", label: ts(($) => $.palette.sessions), keywords: ["account", "sign out"], onSelect: () => setSessionsOpen(true) });
       app.push({ id: "account:signout", label: ts(($) => $.palette.signOut), keywords: ["account", "log out"], onSelect: () => void signOut(routerConfig.basePath) });
@@ -2077,7 +2077,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       })()}
       <AboutDialog open={dialog.kind === "about"} onOpenChange={(open) => !open && closeDialog()} info={state.info} diagnostics={state.diagnostics} />
       <ShortcutsDialog open={dialog.kind === "shortcuts"} onOpenChange={(open) => !open && closeDialog()} />
-      {session.me && holdsAnywhere(session.me, "admin.users.read") ? <AdminDialog open={adminOpen} onOpenChange={setAdminOpen} client={client} selfId={session.me.user} /> : null}
+      {session.me && holdsAnywhere(session.me, "admin.users.read") ? <AdminDialog open={adminOpen} onOpenChange={setAdminOpen} client={client} selfId={session.me.user} backups={holdsAnywhere(session.me, "admin.secrets.manage")} /> : null}
       {session.me && holdsAnywhere(session.me, "audit.read") ? <AuditDialog open={auditOpen} onOpenChange={setAuditOpen} client={client} /> : null}
       {session.me ? <MyAccessDialog open={myAccessOpen} onOpenChange={setMyAccessOpen} me={session.me} /> : null}
       {session.me ? <SessionsDialog open={sessionsOpen} onOpenChange={setSessionsOpen} client={client} currentId={session.me.session} /> : null}

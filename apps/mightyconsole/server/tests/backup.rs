@@ -148,6 +148,7 @@ async fn a_backup_restores_with_its_keys_and_refuses_to_start_without_them() {
     assert_eq!(status["keys"][0]["active"], true, "{status}");
     assert_eq!(status["keys"][0]["entries"], 1, "{status}");
     assert_eq!(status["rewrap"]["running"], false, "{status}");
+    assert_eq!(status["lastBackup"], serde_json::Value::Null, "{status}");
 
     a.call(2, "admin.backup.snapshot", json!({})).await;
     let made = a.result(2).await;
@@ -165,6 +166,15 @@ async fn a_backup_restores_with_its_keys_and_refuses_to_start_without_them() {
     }
     let bytes = std::fs::read(&archive).unwrap();
     assert_eq!(made["bytes"], bytes.len() as u64);
+    // The status names it as the last backup (the Backups tab, TSK-294).
+    a.call(3, "admin.secrets.status", json!({})).await;
+    let status = a.result(3).await;
+    assert_eq!(status["lastBackup"]["file"], file.as_str(), "{status}");
+    assert_eq!(
+        status["lastBackup"]["bytes"],
+        bytes.len() as u64,
+        "{status}"
+    );
     // Never the keys, never a value in clear.
     let key = std::fs::read_dir(data.join("keys"))
         .unwrap()

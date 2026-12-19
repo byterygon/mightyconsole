@@ -1,9 +1,11 @@
 // Users and roles (TSK-135 §5, DOC-25 §3.3, DOC-27 §3.7): the four screens of administration
 // (Users, Roles, Groups, Workspaces) in one large dialog, opened from the account menu and the palette by people who hold `admin.users.read`.
+// Backups (TSK-294) is a fifth tab for those who also hold `admin.secrets.manage`.
 // Everything it shows comes from `admin.*`, and each change goes back through it: the server decides.
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { MightyClient } from "../client";
+import { BackupsPane } from "./BackupsPane";
 import { GroupsPane } from "./GroupsPane";
 import { RolesPane } from "./RolesPane";
 import { UsersPane } from "./UsersPane";
@@ -18,9 +20,11 @@ export interface AdminDialogProps {
   client: MightyClient;
   /** The caller's own user id. */
   selfId: string;
+  /** The caller holds `admin.secrets.manage`: the Backups tab. */
+  backups?: boolean;
 }
 
-export function AdminDialog({ open, onOpenChange, client, selfId }: AdminDialogProps) {
+export function AdminDialog({ open, onOpenChange, client, selfId, backups = false }: AdminDialogProps) {
   const { t } = useTranslation("admin");
   const profiles = useProfileChoices(client);
   return (
@@ -39,6 +43,7 @@ export function AdminDialog({ open, onOpenChange, client, selfId }: AdminDialogP
               <TabsTrigger value="roles">{t(($) => $.tabs.roles)}</TabsTrigger>
               <TabsTrigger value="groups">{t(($) => $.tabs.groups)}</TabsTrigger>
               <TabsTrigger value="workspaces">{t(($) => $.tabs.workspaces)}</TabsTrigger>
+              {backups ? <TabsTrigger value="backups">{t(($) => $.tabs.backups)}</TabsTrigger> : null}
             </TabsList>
             <TabsContent value="users" className="flex min-h-0 flex-1 flex-col">
               <UsersPane client={client} profiles={profiles} selfId={selfId} />
@@ -52,6 +57,11 @@ export function AdminDialog({ open, onOpenChange, client, selfId }: AdminDialogP
             <TabsContent value="workspaces" className="flex min-h-0 flex-1 flex-col">
               <WorkspacesPane client={client} />
             </TabsContent>
+            {backups ? (
+              <TabsContent value="backups" className="flex min-h-0 flex-1 flex-col">
+                <BackupsPane client={client} />
+              </TabsContent>
+            ) : null}
           </Tabs>
         </DialogBody>
       </DialogContent>
