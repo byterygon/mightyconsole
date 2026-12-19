@@ -9,6 +9,24 @@ export default interface Resources {
       "submit": "Add role",
       "title": "Add a role to {{name}}"
     },
+    "backups": {
+      "backUp": "Back up now",
+      "file": "File",
+      "holds": "Holds",
+      "holdsValue": "store.redb, the audit log, and the salt and check files of a passphrase",
+      "keyText": "Keep the key file or the passphrase somewhere else. Without it, the secrets in a backup cannot be read.",
+      "keyTitle": "A backup never holds the key file",
+      "last": "Last backup",
+      "lead": "A copy of the server's data, taken while the server runs.",
+      "none": "No backup in the data directory",
+      "place": "Place",
+      "placeValue": "<code>{{dir}}</code> in the server's data directory",
+      "removal": "Old backups",
+      "removalValue": "The server never removes a backup. Move each one off the machine.",
+      "size": "Size",
+      "taken": "Taken",
+      "what": "What a backup holds"
+    },
     "builtInRole": {
       "admin": {
         "description": "Everything, including users, roles, secrets and the audit log.",
@@ -206,6 +224,7 @@ export default interface Resources {
       "today": "Today {{time}}"
     },
     "tabs": {
+      "backups": "Backups",
       "groups": "Groups",
       "label": "Administration",
       "roles": "Roles",

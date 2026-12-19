@@ -7,6 +7,24 @@
     "submit": "Thêm vai trò",
     "title": "Thêm vai trò cho {{name}}"
   },
+  "backups": {
+    "backUp": "Sao lưu ngay",
+    "file": "Tệp",
+    "holds": "Chứa",
+    "holdsValue": "store.redb, nhật ký kiểm toán, và tệp salt và tệp check của passphrase",
+    "keyText": "Giữ tệp khoá hoặc passphrase ở nơi khác. Thiếu nó thì không đọc được các secret trong bản sao lưu.",
+    "keyTitle": "Bản sao lưu không bao giờ chứa tệp khoá",
+    "last": "Bản sao lưu gần nhất",
+    "lead": "Bản sao dữ liệu của máy chủ, lấy khi máy chủ đang chạy.",
+    "none": "Không có bản sao lưu nào trong thư mục dữ liệu",
+    "place": "Vị trí",
+    "placeValue": "<code>{{dir}}</code> trong thư mục dữ liệu của máy chủ",
+    "removal": "Bản sao lưu cũ",
+    "removalValue": "Máy chủ không bao giờ xoá bản sao lưu. Chuyển từng bản ra khỏi máy.",
+    "size": "Kích thước",
+    "taken": "Lúc lấy",
+    "what": "Bản sao lưu chứa gì"
+  },
   "builtInRole": {
     "admin": {
       "description": "Mọi quyền, gồm người dùng, vai trò, secret và nhật ký kiểm toán.",
@@ -204,6 +222,7 @@
     "today": "Hôm nay {{time}}"
   },
   "tabs": {
+    "backups": "Sao lưu",
     "groups": "Nhóm",
     "label": "Quản trị",
     "roles": "Vai trò",

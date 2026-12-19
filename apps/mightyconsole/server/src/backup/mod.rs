@@ -8,7 +8,8 @@
 //!   `store.redb` (a new file filled from one read transaction), the closed audit segments
 //!   (`audit/audit-<n>.jsonl`; the active one is closed first, so every record is in),
 //!   `audit/checkpoint.json`, and the salts and check values in `keys/`. Never a key file. The
-//!   operator moves it off the machine.
+//!   operator moves it off the machine: the server never removes one. `admin.secrets.status`
+//!   names the newest still there ([`last`]); the UI's Users and roles > Backups shows it.
 //! - `mightyconsole-server restore --data DIR FILE.tar [--check-secrets]` refuses a non-empty
 //!   `DIR`, unpacks only those names, and checks the store (it opens, its schema is known) and
 //!   the audit chain (with its checkpoint when the keys load without a prompt). With
@@ -166,6 +167,47 @@ pub fn snapshot(
         let _ = fs::remove_file(&tmp);
     }
     result
+}
+
+/// The newest online backup still in `DATA/backups` (the operator may have moved older ones away).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastBackup {
+    /// Relative to the data directory: `backups/backup-<utc>.tar`.
+    pub file: String,
+    pub bytes: u64,
+    /// When the file was last written.
+    pub modified_ms: u64,
+}
+
+/// The newest `backups/backup-<utc>.tar` in `data`, if any.
+pub fn last(data: &Path) -> Result<Option<LastBackup>, BackupError> {
+    let dir = data.join(BACKUPS_DIR);
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(fail(&dir, e)),
+    };
+    // The stamp is fixed-width (`utc_stamp`), so the largest name is the newest backup.
+    let newest = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|name| name.starts_with("backup-") && name.ends_with(".tar"))
+        .max();
+    let Some(name) = newest else {
+        return Ok(None);
+    };
+    let path = dir.join(&name);
+    let meta = fs::metadata(&path).map_err(|e| fail(&path, e))?;
+    let modified_ms = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_millis() as u64);
+    Ok(Some(LastBackup {
+        file: format!("{BACKUPS_DIR}/{name}"),
+        bytes: meta.len(),
+        modified_ms,
+    }))
 }
 
 const KEYS_PREFIX: &str = "keys/";
@@ -346,6 +388,25 @@ mod tests {
         let mut known: Vec<String> = Store::TABLES.iter().map(|t| (*t).to_owned()).collect();
         known.sort();
         assert_eq!(tables, known);
+    }
+
+    #[test]
+    fn the_last_backup_is_the_newest_finished_one() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(last(dir.path()).unwrap(), None);
+        let backups = dir.path().join(BACKUPS_DIR);
+        fs::create_dir(&backups).unwrap();
+        assert_eq!(last(dir.path()).unwrap(), None);
+        fs::write(backups.join("backup-20261218T090000Z.tar"), b"old").unwrap();
+        fs::write(backups.join("backup-20261219T101500Z.tar"), b"newest").unwrap();
+        // Unfinished, copied in or renamed: not a backup the server made.
+        fs::write(backups.join(".backup-20261219T120000Z.tar.tmp"), b"x").unwrap();
+        fs::write(backups.join("backup-20261219T120000Z.tar.gz"), b"x").unwrap();
+        fs::write(backups.join("notes.txt"), b"x").unwrap();
+        let found = last(dir.path()).unwrap().unwrap();
+        assert_eq!(found.file, "backups/backup-20261219T101500Z.tar");
+        assert_eq!(found.bytes, 6);
+        assert!(found.modified_ms > 0);
     }
 
     #[test]
