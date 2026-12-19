@@ -65,7 +65,7 @@
   },
   "gate": {
     "codes": {
-      "done": "Tiếp tục vào Mightyconsole",
+      "done": "Hoàn tất thiết lập",
       "hint": "Mỗi mã cho bạn đăng nhập một lần nếu bạn mất ứng dụng xác thực.",
       "hintLabel": "Về mã khôi phục",
       "lead": "Chỉ hiện lúc này. Hãy chép lại hoặc cất ở nơi an toàn.",

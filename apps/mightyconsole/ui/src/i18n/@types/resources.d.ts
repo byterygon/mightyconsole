@@ -6744,7 +6744,7 @@ export default interface Resources {
     },
     "gate": {
       "codes": {
-        "done": "Continue to Mightyconsole",
+        "done": "Finish setup",
         "hint": "Each code signs you in once if you lose the authenticator app.",
         "hintLabel": "About recovery codes",
         "lead": "Shown only now. Write them down or store them somewhere safe.",

@@ -102,7 +102,7 @@ describe("the gate's pages", () => {
     await submit();
     expect(calls).toEqual(["confirm 123456"]);
     expect(document.querySelector("ul")?.textContent).toContain("AAAAA-BBBBB");
-    await click(byRole("button", /Continue to Mightyconsole/));
+    await click(byRole("button", /Finish setup/));
     expect(done).toBe(1);
   });
 
