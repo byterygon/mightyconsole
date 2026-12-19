@@ -356,7 +356,7 @@ export function SettingsPage(props: SettingsPageProps) {
     }
   };
   const list = (
-    <TabsList activateOnFocus={!narrow} aria-label={t(($) => $.sections)} moreLabel={t(($) => $.moreSections)} className={narrow ? "w-panel-xs max-w-full border-e-0" : "w-field shrink-0 py-inset-lg ps-inset-sm"}>
+    <TabsList activateOnFocus={!narrow} aria-label={t(($) => $.sections)} moreLabel={t(($) => $.moreSections)} className={narrow ? "w-panel-xs max-w-full data-[orientation=vertical]:border-e-0" : "w-field shrink-0 py-inset-lg ps-inset-sm"}>
       {sections.map((id) => (
         <TabsTrigger key={id} value={id} {...(narrow ? { onClick: () => id === section && open(id) } : {})}>
           {sectionLabel(t, id)}
