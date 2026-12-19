@@ -549,4 +549,46 @@ describe("the Settings tab (TSK-304)", () => {
     await waitFor(() => heading() === "This browser", "This browser");
     expect(settingsTabs()).toHaveLength(1);
   });
+
+  test("a URL at another section asks first while the network map has unsaved changes (TSK-308)", async () => {
+    const fake = createFakeServices();
+    await fake.storage.putProfile(profile());
+    const login = { host: "h", port: 22, username: "ops", auth: "agent", keepaliveSec: null, hostKey: null } as never;
+    const server = { kind: "server" } as const;
+    const line = (from: unknown) => ({ from, method: "tcp", args: [], env: [], needsConfirmation: false, etag: "1" }) as never;
+    const jump = fake.storeSshHost("jump-b", login);
+    const inner = fake.storeSshHost("host-c", login);
+    fake.server.sshHosts.get(jump)!.view.line = line(server);
+    fake.server.sshHosts.get(inner)!.view.line = line({ kind: "sshHost", id: jump });
+    const { history } = await mount(fake);
+    await openFirstPage();
+    await key(",", { ctrlKey: true }, document.body);
+    await waitFor(() => heading() === "Appearance", "Settings");
+    await click(byRole("tab", "Network"));
+    await waitFor(() => byRole("button", /^host-c/) !== null, "the map");
+    await click(byRole("button", /^host-c/));
+    await click(byRole("combobox", "Reached from"));
+    await waitFor(() => byRole("option", /This server/) !== null, "the options");
+    await click(byRole("option", /This server/));
+    // Another tab in front; a pasted URL at another section reaches the Settings tab behind it.
+    await click(tabNamed("Page 0"));
+    await waitFor(() => history.location.href === "/walk/lab/pages/0/view", "the page's URL");
+    await act(async () => history.push("/settings/live"));
+    await act(async () => history.push("/walk/lab/pages/3/view"));
+    await act(async () => history.back());
+    await waitFor(() => byText("Discard changes?") !== null, "the question");
+    expect(heading()).toBe("Network");
+    // Keep: the section stays and the URL goes back to the tab in front.
+    await click(byRole("button", "Keep editing"));
+    await waitFor(() => history.location.href === "/walk/lab/pages/0/view", "the URL put back");
+    expect(settingsTabs()[0]!.getAttribute("aria-selected")).toBe("false");
+    expect(heading()).toBe("Network");
+    // The same again; Discard shows the section the URL names.
+    await act(async () => history.push("/settings/live"));
+    await act(async () => history.push("/walk/lab/pages/3/view"));
+    await act(async () => history.back());
+    await waitFor(() => byText("Discard changes?") !== null, "the question again");
+    await click(byRole("button", "Discard changes"));
+    await waitFor(() => heading() === "Live views" && settingsTabs()[0]!.getAttribute("aria-selected") === "true", "Live views");
+  });
 });
