@@ -220,6 +220,10 @@ export function SettingsPage(props: SettingsPageProps) {
   }, [showList]);
   // A section shown by the URL (or picked) leaves the list.
   useEffect(() => setListOpen(false), [section]);
+  // Widened: the list is not asked for any more, so narrowing again shows the section, not the list.
+  useEffect(() => {
+    if (!narrow) setListOpen(false);
+  }, [narrow]);
   const rootRef = useCallback(
     (element: HTMLDivElement | null) => {
       root.current = element;
@@ -229,9 +233,15 @@ export function SettingsPage(props: SettingsPageProps) {
   );
   /** The list's item on narrow: opens the section (the same one included, which is no change for the tabs). */
   const open = (id: SettingsSection) => {
-    focusNext.current = "heading";
-    if (id === section) setListOpen(false);
-    else leave(() => setSection(id));
+    // The focus is asked for only once the section opens: Keep in the prompt leaves nothing behind.
+    if (id === section) {
+      focusNext.current = "heading";
+      setListOpen(false);
+    } else
+      leave(() => {
+        focusNext.current = "heading";
+        setSection(id);
+      });
   };
   const back = () => {
     focusNext.current = "item";

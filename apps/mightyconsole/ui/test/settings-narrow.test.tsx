@@ -2,10 +2,23 @@
 // section list folds away; the list alone or one section under "Settings › <Section>", whose
 // "Settings" goes back. The stored size is read again when the tab is shown, and the Appearance
 // group uses one control width (§2.4).
-import { act, type ReactNode, useState } from "react";
+import { act, type ReactNode, useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { NARROW_REM, SettingsPage, type SettingsPageProps } from "@/app/settings-page";
-import { byRole, cleanup, click, render, settle, waitFor } from "./support/render";
+import { byRole, cleanup, click, render, settle, type, useLanguage, waitFor } from "./support/render";
+
+// The network map's own draft is its business (TSK-165): this stand-in has one text field and says
+// it is unsaved while the field holds text, as the map does while a route is edited.
+vi.mock("@/app/network/NetworkSection", () => ({
+  NetworkSection: ({ onUnsavedChange }: { onUnsavedChange?: (unsaved: boolean) => void }) => {
+    const [draft, setDraft] = useState("");
+    useEffect(() => {
+      onUnsavedChange?.(draft !== "");
+      return () => onUnsavedChange?.(false);
+    }, [draft, onUnsavedChange]);
+    return <input aria-label="Draft" value={draft} onChange={(e) => setDraft(e.target.value)} />;
+  },
+}));
 
 afterEach(() => {
   cleanup();
@@ -125,6 +138,60 @@ describe("narrow and wide", () => {
   });
 });
 
+const draftInput = () => document.querySelector<HTMLInputElement>('[data-testid=settings-network] input[aria-label=Draft]');
+const withMap = { client: {} as never };
+
+describe("a map with a draft, narrow (TSK-310)", () => {
+  test("Keep in the prompt leaves no focus request behind: widening does not jump to the heading", async () => {
+    render(page({ ...withMap, tab: tab("network") }));
+    await resize(NARROW);
+    await type(draftInput()!, "via bastion");
+    await click(back());
+    await click(byRole("tab", "Profiles"));
+    await click(byRole("button", "Keep editing"));
+    expect(tablist()).not.toBeNull();
+    await resize(WIDE);
+    await settle();
+    expect(document.activeElement).not.toBe(heading());
+    expect(draftInput()?.value).toBe("via bastion");
+  });
+
+  test("the draft survives the round trip through the list and a resize", async () => {
+    render(page({ ...withMap, tab: tab("network") }));
+    await resize(NARROW);
+    await type(draftInput()!, "via bastion");
+    await click(back());
+    expect(tablist()).not.toBeNull();
+    expect(draftInput()?.value).toBe("via bastion");
+    await click(byRole("tab", "Network"));
+    await waitFor(() => tablist() === null, "the map again");
+    await resize(WIDE);
+    await resize(NARROW);
+    expect(draftInput()?.value).toBe("via bastion");
+  });
+});
+
+describe("the list after widening", () => {
+  test("narrowing again shows the section, not the list asked for before", async () => {
+    render(page());
+    await resize(NARROW);
+    await click(back());
+    expect(tablist()).not.toBeNull();
+    await resize(WIDE);
+    await resize(NARROW);
+    expect(tablist()).toBeNull();
+    expect(heading()?.textContent).toBe("Live views");
+  });
+
+  test("the observer stops when the page goes away", async () => {
+    const { unmount } = render(page());
+    await settle();
+    expect(observers.size).toBeGreaterThan(0);
+    unmount();
+    expect(observers.size).toBe(0);
+  });
+});
+
 describe("the stored size", () => {
   test("is read again whenever the tab is shown, not only when the profiles change", async () => {
     let reads = 0;
@@ -161,5 +228,16 @@ describe("one control width in Appearance (guidelines §2.4)", () => {
       const sized = control.closest<HTMLElement>(".w-panel-xs, .w-field");
       expect(sized?.className, control.outerHTML.slice(0, 80)).toContain("w-panel-xs");
     }
+  });
+});
+
+describe("Appearance in Vietnamese (guidelines §4.12)", () => {
+  test("every item of a toggle group is one or two words, so three of them fit w-panel-xs", async () => {
+    await useLanguage("vi");
+    render(page({ tab: tab("appearance") }));
+    await settle();
+    const items = [...document.querySelectorAll<HTMLElement>("[data-testid=settings-appearance] [role=group][aria-label=\"Chế độ màu\"] button, [data-testid=settings-appearance] [role=group][aria-label=\"Mật độ\"] button")];
+    expect(items.length).toBe(5);
+    for (const item of items) expect(item.textContent!.trim().split(/\s+/).length, item.textContent!).toBeLessThanOrEqual(2);
   });
 });
