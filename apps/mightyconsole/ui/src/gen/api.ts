@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:aecbec9d4c4a4e847f2da51b6f67f05521605ad188d39675661fd0a4661e8c69";
+export const SCHEMA_HASH = "sha256:bf8ffe2996ddbcacf2f5b6a31cc779fe313663ee779b999bd75dc285a86c35b1";
 
 // ---- Types
 
