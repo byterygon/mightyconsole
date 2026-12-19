@@ -223,6 +223,8 @@ describe("volumes and networks", () => {
     await click(byRole("button", "Inspect shop_default"));
     await waitFor(() => byText("docker network inspect shop_default") !== null, "the sheet");
     expect(calls(fake, "docker.networks.inspect")[0]).toMatchObject({ id: "shop_default-id" });
+    // The sheet takes focus a moment after it shows; an Escape before that goes unheard (TSK-309).
+    await waitFor(() => document.querySelector("[role=dialog]")?.contains(document.activeElement) === true, "the focus in the sheet");
     await key("Escape");
     await waitFor(() => byText("docker network inspect shop_default") === null, "the sheet closed");
 
