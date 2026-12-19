@@ -2489,7 +2489,7 @@ export default interface Resources {
       "deletedSome": "Deleted {{count}}, {{failed}} refused" | "Deleted {{count}}, {{failed}} refused",
       "deletes": "What is deleted",
       "dependents": "Dependents",
-      "dependentsLine": "Background: dependents go after. Foreground: first. Orphan: kept.",
+      "dependentsLine": "Background: deleted after. Foreground: first. Orphan: kept.",
       "foreground": "Foreground",
       "inNamespace": "in {{namespace}}:",
       "objects": "{{count}} {{kind}}" | "{{count}} {{kind}} objects",

@@ -120,7 +120,7 @@ describe("the form", () => {
     let fields: Record<string, unknown> = {};
     render(<Harness initial={{ transport: "tcp", host: "10.40.3.8", port: 2375, tls: { enabled: false }, unencrypted: STAMP }} onChange={(f) => (fields = f)} />);
     await settle();
-    expect(byText(/anyone on the network who reaches this port is root on that host/)).not.toBeNull();
+    expect(byText(/Anyone on the network who reaches this port is root on that host/)).not.toBeNull();
     const tick = byRole("checkbox", /I understand, and I accept this for 10\.40\.3\.8/);
     expect(tick?.getAttribute("aria-checked")).toBe("true");
     expect(byText(/Accepted on 2026-11-24/)).not.toBeNull();
@@ -168,7 +168,7 @@ describe("the Host page", () => {
     render(<UnencryptedBanner endpoint="10.40.3.8:2375" acceptedAt="2026-11-24T09:00:00Z" />);
     await settle();
     expect(byText(/This connection is not encrypted/)).not.toBeNull();
-    expect(byText(/You accepted this on 2026-11-24/)).not.toBeNull();
+    expect(byText(/Accepted on 2026-11-24/)).not.toBeNull();
     expect(byRole("button", /Dismiss/)).toBeNull();
     expect(await axeViolations()).toEqual([]);
   });

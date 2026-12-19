@@ -64,15 +64,15 @@ describe("helpers", () => {
     expect(volumeRefusal(backup!)).toBe("In use by nightly-backup");
     expect(volumeRefusal(old!)).toBeNull();
     const networks = fakeNetworks();
-    expect(networkRefusal(networks[0]!)).toBe("Every engine has bridge; Docker cannot remove it");
-    expect(networkRefusal(networks[3]!)).toBe("shop-api-1 is attached and running; stop it first");
+    expect(networkRefusal(networks[0]!)).toBe("Every engine has bridge. Docker cannot remove it.");
+    expect(networkRefusal(networks[3]!)).toBe("shop-api-1 is attached and running. Stop it first.");
     // Stopped containers do not hold a network: Docker removes it, the dialog warns.
     expect(networkRefusal(networks[4]!)).toBeNull();
     const use = (name: string) => ({ name, state: "running" });
     expect(namesText([use("a"), use("b"), use("c")])).toBe("a, b and c");
     expect(namesText([use("a"), use("b"), use("c"), use("d")])).toBe("a, b and 2 more");
     expect(removeOutcome("volume", ["old-cache"], [])).toEqual({ title: "Removed old-cache", type: "success" });
-    expect(removeOutcome("volume", [], [{ name: "x", error: "in use" }])).toEqual({ title: "Could not remove x", description: "in use", type: "warning" });
+    expect(removeOutcome("volume", [], [{ name: "x", error: "in use" }])).toEqual({ title: "Unable to remove x", description: "in use", type: "warning" });
     expect(changesUsers({ kind: "container", action: "destroy", id: "x", attributes: {}, timeMs: 0 })).toBe(true);
     expect(changesUsers({ kind: "container", action: "exec_start: sh", id: "x", attributes: {}, timeMs: 0 })).toBe(false);
   });
@@ -139,7 +139,7 @@ describe("images", () => {
     await waitFor(() => byRole("menuitem", /Remove/)?.getAttribute("aria-disabled") !== "true", "Remove on");
     await click(byRole("menuitem", /Remove/));
     await waitFor(() => byRole("alertdialog") !== null, "the dialog");
-    expect(byText(/Only the tag goes: .* ghcr.io\/acme\/shop-api:latest/)).not.toBeNull();
+    expect(byText(/Only the tag goes\. .* ghcr.io\/acme\/shop-api:latest/)).not.toBeNull();
     await click(byRole("button", "Remove tag"));
     await waitFor(() => notices.length === 1, "the notice");
     expect(notices[0]).toMatchObject({ title: "Removed ghcr.io/acme/shop-api:2.4.1", type: "success" });
@@ -151,7 +151,7 @@ describe("images", () => {
     await waitFor(() => byText(/Stopped containers use it: nightly-backup/) !== null, "the warning");
     await click(byRole("button", "Remove image"));
     await waitFor(() => notices.length === 2, "the refusal");
-    expect(notices[1]).toMatchObject({ title: "Could not remove alpine:3.21", type: "warning" });
+    expect(notices[1]).toMatchObject({ title: "Unable to remove alpine:3.21", type: "warning" });
     await click(byRole("button", "Actions for alpine:3.21"));
     await click(byRole("menuitem", /Remove/));
     await waitFor(() => byRole("alertdialog") !== null, "the dialog again");
@@ -181,7 +181,7 @@ describe("volumes and networks", () => {
     await waitFor(() => rowOf("Volumes", "shop_pgdata") === null, "only unused");
     await click(byRole("button", "Remove old-cache"));
     await waitFor(() => byRole("alertdialog") !== null, "the dialog");
-    expect(byText(/740 MB of data on build-host are deleted/)).not.toBeNull();
+    expect(byText(/740 MB of data on build-host is deleted/)).not.toBeNull();
     const confirm = byRole("button", "Remove volume")!;
     expect(confirm.hasAttribute("disabled") || confirm.getAttribute("aria-disabled") === "true").toBe(true);
     await type(document.querySelector<HTMLInputElement>("[role=alertdialog] input")!, "old-ca");
@@ -214,7 +214,7 @@ describe("volumes and networks", () => {
     const names = Array.from(document.querySelectorAll("table[aria-label='Networks'] tbody tr")).map((r) => r.querySelector(".font-mono")?.textContent);
     expect(names).toEqual(["bridge", "host", "none", "batch", "shop_default"]);
     expect(rowOf("Networks", "shop_default")!.textContent).toContain("172.18.0.0/16 · 172.18.0.1");
-    expect(byRole("button", "Remove bridge: Every engine has bridge; Docker cannot remove it")!.getAttribute("aria-disabled")).toBe("true");
+    expect(byRole("button", "Remove bridge: Every engine has bridge. Docker cannot remove it.")!.getAttribute("aria-disabled")).toBe("true");
     expect(byRole("button", /^Remove shop_default: shop-api-1 is attached/)).not.toBeNull();
     expect(byText(/build-host · 5 networks · 1 unused/)).toBeNull();
     expect(byText(/build-host · 5 networks · 0 unused/)).not.toBeNull();

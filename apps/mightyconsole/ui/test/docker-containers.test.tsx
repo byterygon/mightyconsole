@@ -207,7 +207,7 @@ describe("Containers", () => {
     await click(checkboxOf("Select tty"));
     await click(byRole("button", "Restart"));
     await waitFor(() => notices.length === 2, "the refusal");
-    expect(notices[1]).toMatchObject({ title: "Could not restart tty", description: "cannot start: the image is gone", type: "warning" });
+    expect(notices[1]).toMatchObject({ title: "Unable to restart tty", description: "cannot start: the image is gone", type: "warning" });
     expect(checkboxOf("Select tty")!.getAttribute("aria-checked")).toBe("true");
 
     const lists = calls(fake, "docker.containers.list").length;
@@ -227,7 +227,7 @@ describe("Containers", () => {
     await click(checkboxOf("Select stopped"));
     await click(byRole("button", "Remove…"));
     await waitFor(() => byRole("alertdialog") !== null, "the remove dialog");
-    expect(byText(/named volumes stay/)).not.toBeNull();
+    expect(byText(/Named volumes stay/)).not.toBeNull();
     expect(byText(/none are running/)).not.toBeNull();
     expect(await axeViolations()).toEqual([]);
     await click(byRole("button", "Remove 1 container"));
@@ -363,7 +363,7 @@ describe("stats and the terminal", () => {
     cleanup();
     const stopped = props(fake, connId, { kind: "docker.container", params: { id: "stopped", view: "stats" }, title: "stopped" });
     render(<ContainerTab {...stopped.p} />);
-    await waitFor(() => byText(/Not running: stopped is exited/) !== null, "not running");
+    await waitFor(() => byText(/stopped is exited\. Start it to see its stats/) !== null, "not running");
     expect(calls(fake, "docker.containers.stats")).toHaveLength(1);
   });
 
@@ -404,7 +404,7 @@ describe("stats and the terminal", () => {
     const { fake, connId } = await connected();
     const { p } = props(fake, connId, { kind: "docker.container", params: { id: "stopped", view: "terminal" }, title: "stopped" });
     render(<ContainerTab {...p} />);
-    await waitFor(() => byText(/Not running: start stopped/) !== null, "not running");
+    await waitFor(() => byText(/stopped is not running\. Start it to open a terminal/) !== null, "not running");
     expect(byRole("button", "Terminal")?.hasAttribute("disabled") || byRole("button", "Terminal")?.getAttribute("aria-disabled") === "true").toBe(true);
   });
 });
