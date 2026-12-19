@@ -72,7 +72,7 @@ describe("import", () => {
     expect(calls["postman"]).toEqual([{ connId: "c1", collection: '{"info":{}}', environment: '{"values":[]}', globals: null, into: "staging" }]);
     const result = document.querySelector("[data-testid=import-result]")!;
     expect(result.textContent).toContain("Imported 23 requests");
-    expect(result.textContent).toContain("18 matched an endpoint of the spec; 5 kept as requests not in the spec.");
+    expect(result.textContent).toContain("18 matched an endpoint of the spec, 5 kept as requests not in the spec.");
     expect(result.textContent).toContain("4 scripts, 6 tests, 1 auth helper");
     expect(result.textContent).toContain("headers.2 of Pay moved to a secret variable: {{apiKey}}");
     expect(result.textContent).toContain("cardToken");
@@ -141,7 +141,7 @@ describe("export", () => {
     expect(calls["exported"]).toEqual([{ connId: "c1", format: "postman", samples: false, environment: "staging", kept: null }]);
     expect(document.querySelector("[data-testid=export-findings]")?.textContent).toContain("Pay starts like a known key.");
     expect((button("Export") as HTMLButtonElement).disabled).toBe(true);
-    await click(button("This is not a secret"));
+    await click(button("Mark as not a secret"));
     await click(button("Export"));
     await settle(8);
     expect(calls["exported"]!.at(-1)).toMatchObject({ kept: ["r1:headers.0"] });

@@ -96,7 +96,7 @@ describe("the drift report", () => {
     expect(rows).toHaveLength(3);
     expect(rows[0]).toContain("$.email");
     expect(rows[2]).toContain("status not declared");
-    expect(byText(/Counts only: never a value, never who sent it/)).not.toBeNull();
+    expect(byText(/Counts only, never a value or who sent it/)).not.toBeNull();
     expect(await axeViolations(document.body)).toEqual([]);
   });
 

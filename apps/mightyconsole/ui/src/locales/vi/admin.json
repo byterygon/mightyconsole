@@ -350,7 +350,7 @@
     "dialogLead": "Nơi chứa các kết nối của một nhóm làm việc.",
     "edit": "Đổi {{name}}",
     "empty": "Chưa thêm không gian làm việc nào",
-    "hint": "Quản trị viên của không gian làm việc thêm kết nối và cấp quyền bên trong. Bạn tạo, đổi tên, xoá không gian làm việc và bổ nhiệm quản trị viên, nhưng chỉ thấy siêu dữ liệu của các kết nối.",
+    "hint": "Quản trị viên của không gian làm việc thêm kết nối và cấp quyền bên trong. Quản trị viên tenant tạo, đổi tên, xoá không gian làm việc và bổ nhiệm quản trị viên, nhưng chỉ thấy siêu dữ liệu của các kết nối.",
     "hintLabel": "Về không gian làm việc",
     "holdsNothing": "Chưa có gì",
     "lead": "Không gian làm việc chứa các kết nối của một nhóm làm việc.",

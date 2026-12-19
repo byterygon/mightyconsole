@@ -133,7 +133,7 @@ describe("the form", () => {
     expect(byText(/Tried 2 addresses in 2\.1 s/)).not.toBeNull();
     expect(byText("404")).not.toBeNull();
     expect(byText("HTML, no spec named in the page or its scripts")).not.toBeNull();
-    await click(byRole("button", "Add it without a spec (plain HTTP)"));
+    await click(byRole("button", "Add as plain HTTP"));
     expect(fields["spec"]).toBeNull();
   });
 
@@ -165,7 +165,7 @@ describe("the form", () => {
     const client = { api: { people: async () => Promise.reject(new Error("forbidden")) } };
     render(<Harness initial={{ spec: null, environments: [STAGING] }} client={client} profileId="01API" />);
     await type(byRole("textbox", "Base URL of staging") as HTMLInputElement, "https://other.example/api");
-    await waitFor(() => byText(/a secret is bound to where it is sent/) !== null, "the rule");
+    await waitFor(() => byText(/A secret is bound to where it is sent/) !== null, "the rule");
   });
 });
 
@@ -232,7 +232,7 @@ describe("the API's page", () => {
     await page("c1", client);
     expect(byText("Payments API 2.4.0")).not.toBeNull();
     expect(byTestId("spec-copy")?.textContent).toMatch(/^Spec v7 · /);
-    expect(byText(/Pick the environment your requests go to/)).not.toBeNull();
+    expect(byText(/Pick the environment requests go to/)).not.toBeNull();
     expect(document.querySelector('[role="radio"][aria-checked="true"]')).toBeNull();
     await click(byRole("radio", /staging/));
     await settle();

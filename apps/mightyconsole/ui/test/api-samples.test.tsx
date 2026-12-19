@@ -215,7 +215,7 @@ describe("Publish as sample", () => {
     await settle(8);
     expect(document.querySelector("[data-testid=publish-findings]")?.textContent).toContain("header X-Trace starts like a known key");
     expect((button("Publish") as HTMLButtonElement).disabled).toBe(true);
-    await click(button("This is not a secret"));
+    await click(button("Mark as not a secret"));
     await settle();
     expect((button("Publish") as HTMLButtonElement).disabled).toBe(false);
     await click(button("Publish"));
@@ -267,12 +267,12 @@ describe("a request: Move to a secret variable, and the Share menu", () => {
     expect(document.querySelector("[data-testid=secret-findings]")).toBeNull();
   });
 
-  test("This is not a secret dismisses the warning", async () => {
+  test("Mark as not a secret dismisses the warning", async () => {
     await open([{ place: "headers.0", why: "keyPrefix" }]);
     await type(document.querySelector("input[aria-label='Request name']") as HTMLInputElement, "Card payment 2");
     await click(button("Save"));
     await settle(6);
-    await click(button("This is not a secret"));
+    await click(button("Mark as not a secret"));
     expect(document.querySelector("[data-testid=secret-findings]")).toBeNull();
   });
 

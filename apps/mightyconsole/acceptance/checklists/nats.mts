@@ -774,7 +774,7 @@ export default {
           await labTree({ until, run, shot });
           await until(`__mc.item("Schemas")`, "Schemas in the tree");
           await run(`__mc.dblclick(__mc.item("Schemas"))`);
-          await until(vbutton("Add mapping") + ` && __mc.has("kept in the profile")`, "the Schemas tab");
+          await until(vbutton("Add mapping…") + ` && __mc.has("kept in the profile")`, "the Schemas tab");
           await shot("the Schemas tab");
           // A Protobuf schema from two .proto files, their paths as the imports name them.
           await run(`__mc.click([...document.querySelectorAll("button, a[data-place]")].find((b) => (b.textContent || "").includes("Add schema") && b.getClientRects().length > 0))`);
@@ -801,7 +801,7 @@ export default {
           await run(`__mc.click(${vbutton("Save schema")})`);
           await until(`__mc.has(${JSON.stringify(`Saved schema ${name}`)}) && __mc.has("compiled")`, "the saved schema, compiled");
           // A mapping for orders.proto.>, tested on the last 20 messages before saving.
-          await run(`__mc.click(${vbutton("Add mapping")})`);
+          await run(`__mc.click(${vbutton("Add mapping…")})`);
           await until(vfield("Pattern*"), "the mapping sheet");
           await run(`__mc.type(${vfield("Pattern*")}, "orders.proto.>")`);
           await run(`__mc.click(${dialogSelect("JSON")})`);
@@ -879,7 +879,7 @@ export default {
             await run(`__mc.click(${vbutton("Save registry")})`);
             await until(`__mc.has(${JSON.stringify(`registry ${host}`)})`, "the saved registry");
             // A mapping to the registry's subject: no local Avro schema, so the registry's subjects.
-            await run(`__mc.click(${vbutton("Add mapping")})`);
+            await run(`__mc.click(${vbutton("Add mapping…")})`);
             await until(vfield("Pattern*"), "the mapping sheet");
             await run(`__mc.type(${vfield("Pattern*")}, "orders.avro.>")`);
             await run(`__mc.click(${dialogSelect("JSON")})`);
@@ -892,14 +892,14 @@ export default {
             await until(`__mc.has("lab-orders-value · latest")`, "the mapping with its registry subject");
             await shot("the mappings with a registry subject");
             // The registry cannot go while a mapping uses it; then it can.
-            await run(`__mc.click(${vbutton("Registry…")})`);
+            await run(`__mc.click(${vbutton("Edit registry…")})`);
             await until(vbutton("Remove registry"), "the registry sheet");
             await run(`__mc.click(${vbutton("Remove registry")})`);
-            await until(`__mc.has("The registry is used by a mapping")`, "the refusal");
+            await until(`__mc.has("A mapping uses the registry")`, "the refusal");
             await run(`__mc.click(${vbutton("Cancel")})`);
             await run(`__mc.click(__mc.button("Delete the mapping for orders.avro.>"))`);
             await until(`!__mc.button("Delete the mapping for orders.avro.>")`, "the mapping deleted");
-            await run(`__mc.click(${vbutton("Registry…")})`);
+            await run(`__mc.click(${vbutton("Edit registry…")})`);
             await until(vbutton("Remove registry"), "the registry sheet");
             await run(`__mc.click(${vbutton("Remove registry")})`);
             await until(`__mc.has("Removed the registry") && __mc.has("no registry")`, "the registry removed");

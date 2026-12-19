@@ -225,7 +225,7 @@ describe("before a session ends", () => {
     await mount(fake);
     const bar = document.querySelector('[data-testid="expiry-bar"]')!;
     expect(bar.getAttribute("role")).toBe("alert");
-    expect(bar.textContent).toMatch(/You will be signed out at \d\d:\d\d \(in 4 minutes\)/);
+    expect(bar.textContent).toMatch(/Idle sign-out at \d\d:\d\d \(in 4 minutes\)/);
     expect(byRole("button", "Sign in again")).toBeNull();
     const before = calls(fake, "app.me").length;
     fake.server.me = { ...fake.server.me, idleExpiresMs: Date.now() + 60 * 60_000 };

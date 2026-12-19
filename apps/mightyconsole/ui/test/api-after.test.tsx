@@ -27,7 +27,7 @@ describe("rules after the response", () => {
     ]);
     await settle();
     expect(document.querySelectorAll("[data-rule]")).toHaveLength(2);
-    expect(byText("Inherited: 1 rule from the API.")).not.toBeNull();
+    expect(byText("1 rule inherited from the API.")).not.toBeNull();
     await type(document.querySelector("input[aria-label='Variable name of rule 1']") as HTMLInputElement, "payment");
     expect(seen.at(-1)![0]).toMatchObject({ kind: "setVariable", name: "payment" });
     await click(document.querySelector("[aria-label='Rule 1: keep the variable secret']"));

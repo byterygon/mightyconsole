@@ -28,7 +28,7 @@
   "auth": {
     "creds": "Tệp thông tin đăng nhập (.creds)",
     "none": "Không",
-    "userPassword": "Tên người dùng và mật khẩu"
+    "userPassword": "Tên đăng nhập và mật khẩu"
   },
   "browse": {
     "consumerlessInterest": "Đọc không qua consumer nên không ack gì. Một message rời stream khi mọi consumer ack nó. Theo dõi hỏi lại mỗi nửa giây và có thể bỏ sót message rời đi giữa hai lần hỏi.",

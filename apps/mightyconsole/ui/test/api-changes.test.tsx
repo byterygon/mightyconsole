@@ -180,7 +180,7 @@ describe("the change log", () => {
     expect(byText("Endpoint removed")).not.toBeNull();
     expect(byText("Required header Idempotency-Key added")).not.toBeNull();
     expect(byText("query limit was string, now integer")).not.toBeNull();
-    expect(byText("Moved: was GET /v1/users/{} (same operationId getUser)")).not.toBeNull();
+    expect(byText("Moved from GET /v1/users/{}, same operationId getUser")).not.toBeNull();
     expect(byText("touches 1 of your requests")).not.toBeNull();
     expect(await axeViolations(document.body)).toEqual([]);
   });
@@ -248,7 +248,7 @@ describe("a request after a sync", () => {
   test("a removed param is kept and not sent unless Send anyway is ticked; a new required one says so", async () => {
     const { saved } = await open({});
     const notes = [...document.querySelectorAll("[data-testid=param-mark]")].map((n) => n.textContent);
-    expect(notes).toEqual([expect.stringContaining("New in the spec, required. Nothing is sent until you fill it."), expect.stringContaining("Not in the spec any more.")]);
+    expect(notes).toEqual([expect.stringContaining("New in the spec, required. Nothing is sent until it is filled."), expect.stringContaining("Not in the spec any more.")]);
     await click(document.querySelector("[aria-label='Send dryRun anyway']"));
     await click(button("Save"));
     await settle(6);
@@ -284,14 +284,14 @@ describe("a request after a sync", () => {
   test("a request the spec no longer has: kept, and attached to another endpoint on request", async () => {
     const { attached } = await open({ endpoint: "GET /gone", method: "GET", path: "/gone", params: [], body: null }, {}, fit("notInSpec"));
     expect(document.querySelector("[data-testid=not-in-spec]")?.textContent).toContain("Not in the spec any more");
-    await click(button("Attach to another endpoint"));
+    await click(button("Attach to another endpoint…"));
     await settle();
-    expect(byText("Your values move across by field name.")).not.toBeNull();
+    expect(byText("Values move across by field name.")).not.toBeNull();
     expect(attached).toEqual([]);
   });
 
   test("a moved request says where it was", async () => {
     await open({ endpoint: "GET /v1/users/{}" }, {}, { match: { state: "moved", key: "POST /payments", was: "GET /v1/users/{}" }, marks: [], more: false } as never);
-    expect(document.querySelector("[data-testid=moved-note]")?.textContent).toContain("it was GET /v1/users/{}");
+    expect(document.querySelector("[data-testid=moved-note]")?.textContent).toContain("Was GET /v1/users/{}");
   });
 });

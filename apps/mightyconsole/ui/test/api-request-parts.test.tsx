@@ -174,7 +174,7 @@ describe("an extra scheme's parts", () => {
     await settle(6);
     const source = () => document.querySelector("[data-testid=auth-source]")?.textContent;
     // The API has only the key id: without the secret access key (the main part) nothing is used.
-    expect(source()).toBe("Sending to staging sends no credential: neither you nor the API's editors set one.");
+    expect(source()).toBe("Sending to staging sends no credential because neither value is set.");
     expect([...document.querySelectorAll("[data-field]")].map((e) => e.getAttribute("data-field"))).toEqual([
       "environments.staging.schemes.aws.secretAccessKey",
       "environments.staging.schemes.aws.accessKeyId",

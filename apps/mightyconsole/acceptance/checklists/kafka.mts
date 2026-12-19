@@ -36,7 +36,7 @@ async function addRegistry({ until, run, shot }: Pick<Step, "until" | "run" | "s
   const registryUrl = String((creds?.["schemaRegistry"] as { url?: string } | undefined)?.url ?? "");
   if (registryUrl === "") throw new Error("the lab's credentials name no Schema Registry");
   await run(`__mc.dblclick(__mc.item("Schemas"))`);
-  await until(`${visible("Add registry…")} || ${visible("Registry…")}`, "the Schemas tab", 30_000);
+  await until(`${visible("Add registry…")} || ${visible("Edit registry…")}`, "the Schemas tab", 30_000);
   if (await run<boolean>(`Boolean(${visible("Add registry…")})`)) {
     await run(`__mc.click(${visible("Add registry…")})`);
     const url = `(() => { const l = [...document.querySelectorAll("label")].find((x) => (x.textContent || "").replace(/\\s+/g, " ").trim() === "URL*" && x.getClientRects().length > 0); return l && (l.control || document.getElementById(l.htmlFor)); })()`;
@@ -46,7 +46,7 @@ async function addRegistry({ until, run, shot }: Pick<Step, "until" | "run" | "s
     await until(`__mc.has("Registry answered.")`, "the registry's answer", 30_000);
     await shot("the lab's registry, tested");
     await run(`__mc.click(${visible("Save registry")})`);
-    await until(visible("Registry…"), "the saved registry", 30_000);
+    await until(visible("Edit registry…"), "the saved registry", 30_000);
   }
 }
 

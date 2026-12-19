@@ -14,10 +14,10 @@
     "headerName": "Tên",
     "headers": "Header",
     "hint": {
-      "base64": "Base64; Ctrl+Enter để gửi.",
-      "hex": "Byte dạng hex, có thể có dấu cách; Ctrl+Enter để gửi.",
-      "json": "JSON; Ctrl+Enter để gửi.",
-      "text": "Văn bản; Ctrl+Enter để gửi."
+      "base64": "Base64. Ctrl+Enter để gửi.",
+      "hex": "Byte dạng hex, có thể có dấu cách. Ctrl+Enter để gửi.",
+      "json": "JSON. Ctrl+Enter để gửi.",
+      "text": "Văn bản. Ctrl+Enter để gửi."
     },
     "insertExample": "Chèn ví dụ",
     "key": "Key",
@@ -46,7 +46,7 @@
     "version": "Phiên bản"
   },
   "detail": {
-    "cannotRefetch": "Hệ thống này không lấy lại được message; đang hiện {{size}} byte đầu tiên.",
+    "cannotRefetch": "Hệ thống này không lấy lại được message. Đang hiện {{size}} byte đầu tiên.",
     "cut": "Payload bị cắt",
     "decodeAs": "Giải mã theo…",
     "decodedWith": "Giải mã bằng <mono>{{schema}}</mono>.",
@@ -69,7 +69,7 @@
     },
     "moreTabs": "Thêm tab",
     "noHeaders": "Không có header.",
-    "noSchema": "Không có schema: giải mã bằng {{codec}}.",
+    "noSchema": "Không có schema. Giải mã bằng {{codec}}.",
     "notDecoded": "Không giải mã được theo lựa chọn",
     "noValue": "Không có giá trị.",
     "openInComposer": "Mở trong Trình soạn",
@@ -93,21 +93,21 @@
       "objects_other": "{{count, number}} object",
       "others_other": "{{count, number}} phần tử khác",
       "summary": "Hồ sơ dữ liệu của {{target}}: {{objects}}, {{fields}} · {{ms}} ms trên máy chủ",
-      "summaryMore": "Hồ sơ dữ liệu của {{target}}: {{objects}}, {{fields}} (và {{more}} trường không liệt kê) · {{ms}} ms trên máy chủ",
+      "summaryMore": "Hồ sơ dữ liệu của {{target}}: {{objects}}, {{fields}} và {{more}} trường không liệt kê · {{ms}} ms trên máy chủ",
       "summaryOthers": "Hồ sơ dữ liệu của {{target}}: {{objects}}, {{others}}, {{fields}} · {{ms}} ms trên máy chủ",
-      "summaryOthersMore": "Hồ sơ dữ liệu của {{target}}: {{objects}}, {{others}}, {{fields}} (và {{more}} trường không liệt kê) · {{ms}} ms trên máy chủ",
+      "summaryOthersMore": "Hồ sơ dữ liệu của {{target}}: {{objects}}, {{others}}, {{fields}} và {{more}} trường không liệt kê · {{ms}} ms trên máy chủ",
       "theArray": "mảng"
     },
     "profileButton": "Hồ sơ dữ liệu",
     "profileTitle": "Kiểu, số null, số giá trị khác nhau và khoảng số của từng trường",
     "program": "Chương trình jq",
     "query": "Truy vấn",
-    "queryTitle": "Truy vấn giá trị bằng jq (chạy trên máy chủ)",
+    "queryTitle": "Truy vấn giá trị bằng jq trên máy chủ",
     "recent": "Gần đây",
     "results": {
-      "deadline_other": "{{count, number}} kết quả · {{bytes}} · {{ms}} ms trên máy chủ. Dừng vì hết thời gian cho phép; chỉnh trong Cài đặt.",
+      "deadline_other": "{{count, number}} kết quả · {{bytes}} · {{ms}} ms trên máy chủ. Dừng ở giới hạn thời gian đặt trong Cài đặt.",
       "done_other": "{{count, number}} kết quả · {{bytes}} · {{ms}} ms trên máy chủ",
-      "output_other": "{{count, number}} kết quả · {{bytes}} · {{ms}} ms trên máy chủ. Chỉ hiện 1 MiB kết quả đầu tiên; phần còn lại bị bỏ."
+      "output_other": "{{count, number}} kết quả · {{bytes}} · {{ms}} ms trên máy chủ. Chỉ hiện 1 MiB kết quả đầu tiên."
     },
     "resultsLabel": "{{label}}: kết quả jq",
     "runTitle": "Chạy (Enter)",
@@ -138,12 +138,12 @@
       "source": "topic, stream hoặc bucket",
       "subject": "subject (NATS)",
       "timestamp": "thời điểm, RFC 3339",
-      "value": "payload đã giải mã (JSON, hoặc chuỗi)"
+      "value": "payload đã giải mã, JSON hoặc chuỗi"
     },
     "from": "Từ",
     "header": "Header",
     "headerPlaceholder": "tên hoặc tên=giá trị",
-    "jqPlaceholder": "jq, ví dụ .value.total > 100",
+    "jqPlaceholder": "jq, như .value.total > 100",
     "keyContains": "Key chứa",
     "label": "Bộ lọc",
     "more": "Bộ lọc khác",

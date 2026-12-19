@@ -124,7 +124,7 @@ describe("the body of a request", () => {
     await settle();
     await click(button("Form"));
     await settle();
-    expect(byText("The body is not valid JSON: edit it as text.")).not.toBeNull();
+    expect(byText("The body is not valid JSON. Edit it as text.")).not.toBeNull();
   });
 });
 
@@ -210,7 +210,7 @@ describe("a request's docs and the checks before sending", () => {
     const checks = document.querySelector("[data-testid=checks]")!;
     expect(checks.textContent).toContain("Before sending: 1 problem");
     expect(checks.textContent).toContain("Required and empty: Idempotency-Key.");
-    expect(checks.textContent).toContain("You can still send.");
+    expect(checks.textContent).toContain("Sending still works.");
   });
 
   test("the Docs tab shows the endpoint's description beside the request", async () => {
