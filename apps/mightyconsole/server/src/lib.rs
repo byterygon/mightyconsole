@@ -631,6 +631,14 @@ impl Server {
                 .map_err(|e| StartError::Store(format!("opening the store panicked: {e}")))?
                 .map_err(|e| StartError::Store(e.to_string()))?
         };
+        if let Some(copy) = store.kept_copy() {
+            log.line(&format!(
+                "mightyconsole-server: the store was upgraded to store version {}; the store as \
+                 it was is kept in {}",
+                store::SCHEMA_VERSION,
+                copy.display()
+            ));
+        }
         let store = Arc::new(store);
         // The keys of the secret store (DOC-25 §3.4.4, §3.6.2 point 5): every configured key
         // loads and every entry's key is among them, or the server does not start.
