@@ -229,7 +229,10 @@
     "count_other": "{{count, number}} người",
     "delete": "Xoá tài khoản…",
     "deleteButton": "Xoá tài khoản",
-    "deleteLead": "Xoá tài khoản, các phiên và vai trò của nó. Máy chủ yêu cầu gõ tên để xác nhận.",
+    "deleteLead": "Xoá tài khoản, các phiên và vai trò của nó.",
+    "deleteNoProfiles": "Tài khoản không có kết nối cá nhân nào.",
+    "deleteNoTransfer": "Chưa thể chuyển chúng cho người khác từ đây.",
+    "deleteProfiles_other": "{{count}} kết nối cá nhân của tài khoản và các secret của chúng cũng bị xoá.",
     "deleteTitle": "Xoá {{name}}?",
     "done": {
       "deleted": "Đã xoá tài khoản",

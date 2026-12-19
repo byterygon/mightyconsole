@@ -68,7 +68,7 @@ async function openAdmin(lang: "vi" | "pseudo") {
 
 describe.each(["vi", "pseudo"] as const)("users and roles (%s)", (lang) => {
   test("the people, a person's detail and their dialogs", async () => {
-    await openAdmin(lang);
+    const fake = await openAdmin(lang);
     await check(lang);
     await click(find('[data-person="human:oidc:lan"]'));
     await waitFor(exists('[data-testid="user-workspaces"] [data-user-workspace]'), "the detail");
@@ -100,6 +100,16 @@ describe.each(["vi", "pseudo"] as const)("users and roles (%s)", (lang) => {
     await press(admin((t) => t(($) => $.users.delete)));
     await waitFor(exists('[role="alertdialog"]'), "delete");
     await check(lang);
+    expect(text()).toContain(admin((t) => t(($) => $.users.deleteNoProfiles)));
+    await close();
+
+    // An account that keeps personal connections: the confirmation says how many go with it.
+    fake.server.admin.users.find((u) => u.username === "ci-bot")!.personalProfiles = 2;
+    await press(admin((t) => t(($) => $.users.delete)));
+    await waitFor(exists('[role="alertdialog"]'), "delete with connections");
+    await check(lang);
+    expect(text()).toContain(admin((t) => t(($) => $.users.deleteProfiles, { count: 2 })));
+    expect(text()).toContain(admin((t) => t(($) => $.users.deleteNoTransfer)));
   });
 
   test("a built-in role, a custom role and the role dialogs", async () => {

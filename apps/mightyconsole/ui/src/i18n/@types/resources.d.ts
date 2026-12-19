@@ -231,7 +231,10 @@ export default interface Resources {
       "count": "{{count, number}} person" | "{{count, number}} people",
       "delete": "Delete account…",
       "deleteButton": "Delete account",
-      "deleteLead": "Removes the account, its sessions and its roles. The server asks for the name to confirm.",
+      "deleteLead": "Removes the account, its sessions and its roles.",
+      "deleteNoProfiles": "It keeps no personal connections.",
+      "deleteNoTransfer": "They cannot be given to another person from here.",
+      "deleteProfiles": "Its {{count}} personal connection and its secrets are deleted too." | "Its {{count}} personal connections and their secrets are deleted too.",
       "deleteTitle": "Delete {{name}}?",
       "done": {
         "deleted": "Account deleted",

@@ -4,7 +4,10 @@
 
 use crate::support::*;
 use ambidex::Code;
+use mightyconsole_server::StartOptions;
+use mightyconsole_server::profiles::table::Ownership;
 use serde_json::{Value, json};
+use std::sync::Arc;
 
 /// The default administrator's principal id.
 fn admin_id(t: &TestServer) -> String {
@@ -497,4 +500,198 @@ async fn a_refusal_by_role_and_a_role_change_are_in_the_audit_log() {
         .find(|e| e.action.name == "admin.users.setRoles" && e.outcome == Outcome::Success)
         .expect("the role change");
     assert_eq!(change.risk, security_types::Risk::Write);
+}
+
+/// The detail of the last successful entry of `action`, as (key, value) pairs.
+fn last_detail(log: &security_types::MemoryAuditLog, action: &str) -> Vec<(String, String)> {
+    let entry = log
+        .entries()
+        .into_iter()
+        .rfind(|e| e.action.name == action && e.outcome == security_types::Outcome::Success)
+        .unwrap_or_else(|| panic!("no {action}"));
+    entry
+        .detail
+        .map(|d| {
+            d.iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The ids of every stored secret's owner (`<kind> <id>`).
+fn secret_owners(t: &TestServer) -> Vec<String> {
+    t.server
+        .store()
+        .secret_entries(None)
+        .unwrap()
+        .into_iter()
+        .map(|e| format!("{} {}", e.owner_kind, e.owner_id))
+        .collect()
+}
+
+#[tokio::test]
+async fn deleting_an_account_deletes_its_personal_profiles_and_their_secrets() {
+    let log = Arc::new(security_types::MemoryAuditLog::new());
+    let t = start_with(
+        None,
+        StartOptions {
+            audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
+            ..StartOptions::default()
+        },
+    )
+    .await;
+    let mut a = t.tab(&t.browser_as(&admin_id(&t), &[]).await).await;
+    a.call(
+        1,
+        "admin.users.create",
+        json!({ "username": "dora", "roles": [{ "role": "viewer" }] }),
+    )
+    .await;
+    let dora = a.result(1).await["userId"].as_str().unwrap().to_owned();
+    // A shared profile with its secret, and a shared API.
+    a.call(
+        2,
+        "profiles.create",
+        json!({ "tool": "nats", "name": "team", "owner": { "kind": "shared" }, "fields": {},
+                "secrets": { "password": "shared-pw" } }),
+    )
+    .await;
+    let shared = a.result(2).await["id"].as_str().unwrap().to_owned();
+    a.call(
+        3,
+        "profiles.create",
+        json!({ "tool": "api", "name": "Shop", "owner": { "kind": "shared" }, "fields": {
+            "environments": [{ "id": "prod", "name": "production", "baseUrl": "https://shop.example" }] } }),
+    )
+    .await;
+    let api = a.result(3).await["id"].as_str().unwrap().to_owned();
+    let shared_before = t.server.store().profile(&shared).unwrap().unwrap();
+
+    // Dora keeps a personal profile and an SSH host with secrets, and her own credential for
+    // the shared API.
+    let mut d = t.tab(&t.browser_as(&dora, &[]).await).await;
+    let mine = d
+        .store_profile("nats", "mine", json!({}), json!({ "password": "dora-pw" }))
+        .await;
+    let host = d
+        .store_ssh_host(
+            "box",
+            json!({ "host": "box.lan", "port": 22, "username": "u", "auth": "password" }),
+            json!({ "password": "dora-ssh" }),
+        )
+        .await;
+    d.call(1, "api.connect", json!({ "profileId": api })).await;
+    let conn = d.result(1).await["connId"].clone();
+    d.call(
+        2,
+        "api.mine.secrets.set",
+        json!({ "connId": conn, "field": "environments.prod.variables.token", "value": "dora-tok" }),
+    )
+    .await;
+    d.result(2).await;
+    assert!(secret_owners(&t).iter().any(|o| o.ends_with(&dora)));
+
+    // The confirmation can say how many personal profiles go.
+    a.call(5, "admin.users.get", json!({ "userId": dora }))
+        .await;
+    assert_eq!(a.result(5).await["personalProfiles"], 1);
+    a.confirmed(
+        6,
+        "admin.users.delete",
+        json!({ "userId": dora, "username": "dora" }),
+    )
+    .await;
+    a.result(6).await;
+
+    // Nothing of hers is left: no row, no secret; the shared profile is untouched.
+    let store = t.server.store();
+    assert!(store.profile(&mine).unwrap().is_none());
+    assert!(store.ssh_host(&host).unwrap().is_none());
+    let owned = |user: &str| {
+        store
+            .profiles()
+            .unwrap()
+            .into_iter()
+            .chain(store.ssh_hosts().unwrap())
+            .filter(|p| p.owner == Ownership::Personal { user: user.into() })
+            .count()
+    };
+    assert_eq!(owned(&dora), 0);
+    let owners = secret_owners(&t);
+    assert!(
+        !owners
+            .iter()
+            .any(|o| o.ends_with(&dora) || o.contains(&mine) || o.contains(&host)),
+        "{owners:?}"
+    );
+    assert!(owners.contains(&format!("profile {shared}")), "{owners:?}");
+    assert!(store.preferences(&dora).unwrap().is_none());
+    assert_eq!(store.setup_links().unwrap(), 0, "her setup link went too");
+    // Her rows of the API client on the shared API stay until DOC-30 Open question 88 is
+    // answered: here, when she last opened it.
+    assert!(store.api_opened_since(&api, 0).unwrap().contains(&dora));
+    assert_eq!(store.profile(&shared).unwrap().unwrap(), shared_before);
+    // The audit entry counts what went.
+    completions_written(|| Some(log.entries())).await;
+    let detail = last_detail(&log, "admin.users.delete");
+    for (k, v) in [("profiles", "1"), ("things", "1"), ("secrets", "3")] {
+        assert!(detail.contains(&(k.to_owned(), v.to_owned())), "{detail:?}");
+    }
+
+    // A new account with the same user name sees none of it.
+    a.call(7, "admin.users.create", json!({ "username": "dora" }))
+        .await;
+    let again = a.result(7).await["userId"].as_str().unwrap().to_owned();
+    assert_ne!(again, dora);
+    let mut n = t.tab(&t.browser_as(&again, &[]).await).await;
+    n.call(1, "profiles.list", json!({})).await;
+    assert_eq!(n.result(1).await["profiles"], json!([]));
+    n.call(2, "sshHosts.list", json!({})).await;
+    assert_eq!(n.result(2).await["hosts"], json!([]));
+}
+
+#[tokio::test]
+async fn the_start_removes_what_accounts_deleted_before_left_and_says_so() {
+    // An account deleted by an older server: its principal still owns a profile with a secret.
+    let t = start().await;
+    let gone = "human:account:01OLDDELETEDACCOUNT0000000";
+    let mut g = t.tab(&t.browser_as(gone, &[]).await).await;
+    let left = g
+        .store_profile("nats", "left", json!({}), json!({ "password": "old" }))
+        .await;
+    // An OIDC user's personal profile is not an account's: it stays.
+    let mut o = t.tab(&t.browser_as("human:oidc:olga", &[]).await).await;
+    let kept = o
+        .store_profile("nats", "olga", json!({}), json!({ "password": "o" }))
+        .await;
+    drop((g, o));
+    let dir = t._dir;
+    t.server.shutdown().await.unwrap();
+
+    let log = Arc::new(security_types::MemoryAuditLog::new());
+    let options = StartOptions {
+        jq_worker: Some(env!("CARGO_BIN_EXE_mightyconsole-server").into()),
+        audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
+        ..Default::default()
+    };
+    let server = mightyconsole_server::Server::start_with(config(dir.path(), None), options)
+        .await
+        .expect("starts again");
+    assert!(server.store().profile(&left).unwrap().is_none());
+    assert!(server.store().profile(&kept).unwrap().is_some());
+    let owners: Vec<String> = server
+        .store()
+        .secret_entries(None)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.owner_id)
+        .collect();
+    assert!(!owners.contains(&left), "{owners:?}");
+    assert!(owners.contains(&kept), "{owners:?}");
+    let detail = last_detail(&log, "auth.account.leftovers");
+    for (k, v) in [("accounts", "1"), ("profiles", "1"), ("secrets", "1")] {
+        assert!(detail.contains(&(k.to_owned(), v.to_owned())), "{detail:?}");
+    }
+    server.shutdown().await.unwrap();
 }
