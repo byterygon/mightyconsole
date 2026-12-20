@@ -1423,13 +1423,14 @@ impl ProfileService {
     }
 
     /// `admin.profiles.transfer`: personal profiles change owner; their secrets stay with them.
+    /// The owners they had, in order, for the audit detail.
     pub fn transfer(
         &self,
         ids: &[String],
         to_user: &str,
         by: &str,
         now_ms: u64,
-    ) -> Result<u32, ProfileError> {
+    ) -> Result<Vec<Ownership>, ProfileError> {
         // Only to a person the server knows: a mistyped id would leave the profiles to nobody.
         let known = match ambidex_axum::accounts::account_id_of(to_user) {
             Some(account) => self.store.account(account).map(|a| a.is_some()),
@@ -1442,7 +1443,7 @@ impl ProfileService {
                 format!("no user {to_user:?} (an OIDC user exists once they signed in)"),
             ));
         }
-        let mut done = 0;
+        let mut from = Vec::new();
         for id in ids {
             let current = self.store.profile(id)?.ok_or(ProfileError::NotFound)?;
             // Only personal profiles: a shared or a workspace's one never goes to one person (a
@@ -1453,10 +1454,14 @@ impl ProfileService {
                     format!("{id} is not a personal profile"),
                 ));
             }
-            let mut next = current.clone();
-            next.owner = Ownership::Personal {
+            let to = Ownership::Personal {
                 user: to_user.to_owned(),
             };
+            if current.owner == to {
+                return Err(invalid("toUserId", format!("{id} has this owner already")));
+            }
+            let mut next = current.clone();
+            next.owner = to;
             next.updated_at = now_text(now_ms);
             next.updated_by = by.to_owned();
             let thing = tree::Thing::Connection { id: id.clone() };
@@ -1479,9 +1484,9 @@ impl ProfileService {
                 .release_profile(id, "the profile was given to another user");
             self.changed(&current);
             self.changed(&stored);
-            done += 1;
+            from.push(current.owner);
         }
-        Ok(done)
+        Ok(from)
     }
 }
 

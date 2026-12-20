@@ -398,11 +398,14 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                 onGive={(profileIds, to) =>
                   void (async () => {
                     // The transfer goes one connection at a time: after a failure some may be moved, so the
-                    // dialog closes and the person's count is read again.
+                    // dialog closes and `act` reads the person's count again.
                     const given = await act(t(($) => $.users.failed.give), () => client.admin.profiles.transfer({ profileIds, toUserId: to.id }), t(($) => $.users.done.given, { name: nameOf(to) }));
                     setDialog(null);
-                    if (!given) return users.reload();
+                    if (!given) return;
                     await act(t(($) => $.users.failed.delete), async () => {
+                      // A connection the person added after the list was read is not deleted unseen.
+                      const added = (await client.admin.profiles.personal({ userId: user.id })).profiles.length;
+                      if (added > 0) throw new Error(t(($) => $.users.addedSince, { count: added }));
                       await client.admin.users.delete({ userId: user.id, username: user.username ?? "" });
                       setSelected(null);
                     }, t(($) => $.users.done.deleted));
@@ -562,6 +565,7 @@ function GiveConnections({ client, user, busy, onGive }: { client: MightyClient;
             ))}
           </Select>
         </Field>
+        <p className="text-caption-1 text-fg-muted">{t(($) => $.give.keep)}</p>
       </AlertDialogBody>
       <AlertDialogFooter>
         <AlertDialogCancel>{t(($) => $.cancel)}</AlertDialogCancel>

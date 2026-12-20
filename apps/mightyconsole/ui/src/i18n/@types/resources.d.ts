@@ -61,6 +61,7 @@ export default interface Resources {
     },
     "give": {
       "connections": "Connections given",
+      "keep": "Cancelling the delete confirmation keeps the connections given.",
       "lead": "Their SSH hosts and proxies are still deleted. A connection reached through one needs its new owner to pick a new way.",
       "pick": "Pick an account",
       "submit": "Give and delete account",
@@ -247,6 +248,7 @@ export default interface Resources {
       "addToGroup": "Add to a group",
       "addToGroupLead": "A local group. Its roles and workspace access reach them at the next call.",
       "addToGroupTitle": "Add {{name}} to a group",
+      "addedSince": "{{count}} connection was added after the list was read. The account was not deleted." | "{{count}} connections were added after the list was read. The account was not deleted.",
       "appear": "People appear after their first sign-in.",
       "column": {
         "from": "From",
@@ -276,7 +278,7 @@ export default interface Resources {
         "addRole": "Unable to add the role",
         "create": "Unable to create the account",
         "delete": "Unable to delete the account",
-        "give": "Unable to give the connections",
+        "give": "Unable to give every connection. Some may already be given.",
         "joinGroup": "Unable to add to the group",
         "leaveGroup": "Unable to remove from the group",
         "signOut": "Unable to sign out",

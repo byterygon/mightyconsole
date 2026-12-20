@@ -911,11 +911,27 @@ impl AdminProfilesApi {
         {
             return Err(ToolError::invalid(SYSTEM, "toUserId", "a user's principal id").into());
         }
-        Ok(blocking(move || {
-            s.transfer(&input.profile_ids, &input.to_user_id, &by, now())
-                .map(|transferred| TransferOutput { transferred })
+        let ids = input.profile_ids.clone();
+        let to = Ownership::Personal {
+            user: input.to_user_id.clone(),
+        };
+        let svc = Arc::clone(&s);
+        let from =
+            blocking(move || svc.transfer(&input.profile_ids, &input.to_user_id, &by, now()))
+                .await?;
+        // As a move records its owners (DOC-25 §3.5.1, DOC-27 §3.6), and which profiles went.
+        let mut owners: Vec<String> = from.iter().map(super::owner_label).collect();
+        owners.sort();
+        owners.dedup();
+        let mut notes = vec![(
+            "owner",
+            format!("{} → {}", owners.join(", "), super::owner_label(&to)),
+        )];
+        crate::audit::list_note(&mut notes, "profile", "profile_count", ids);
+        s.notes.add(&ctx, notes);
+        Ok(TransferOutput {
+            transferred: from.len() as u32,
         })
-        .await?)
     }
 }
 

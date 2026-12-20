@@ -59,6 +59,7 @@
   },
   "give": {
     "connections": "Connections given",
+    "keep": "Cancelling the delete confirmation keeps the connections given.",
     "lead": "Their SSH hosts and proxies are still deleted. A connection reached through one needs its new owner to pick a new way.",
     "pick": "Pick an account",
     "submit": "Give and delete account",
@@ -245,6 +246,8 @@
   "typedName": "The server then asks you to type the name to confirm.",
   "users": {
     "account": "Account",
+    "addedSince_one": "{{count}} connection was added after the list was read. The account was not deleted.",
+    "addedSince_other": "{{count}} connections were added after the list was read. The account was not deleted.",
     "addRole": "Add role…",
     "addToGroup": "Add to a group",
     "addToGroupLead": "A local group. Its roles and workspace access reach them at the next call.",
@@ -280,7 +283,7 @@
       "addRole": "Unable to add the role",
       "create": "Unable to create the account",
       "delete": "Unable to delete the account",
-      "give": "Unable to give the connections",
+      "give": "Unable to give every connection. Some may already be given.",
       "joinGroup": "Unable to add to the group",
       "leaveGroup": "Unable to remove from the group",
       "signOut": "Unable to sign out",

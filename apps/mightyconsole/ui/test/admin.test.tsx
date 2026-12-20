@@ -214,6 +214,29 @@ describe("Users", () => {
     expect(fake.server.admin.personal["human:oidc:lan"]!.map((p) => p.id)).toEqual(["P1", "P2"]);
   });
 
+  test("a connection added after the list was read stops the delete, and says so", async () => {
+    const fake = createFakeServices();
+    const dora = { ...fake.server.admin.users[0]!, id: "human:account:01DORA", username: "dora", displayName: "Dora", defaultAdmin: false, roles: [], sessions: 0, personalProfiles: 1 };
+    fake.server.admin.users.push(dora);
+    fake.server.admin.personal[dora.id] = [{ id: "P1", tool: "nats", name: "alpha" }];
+    await open(fake);
+    await click(person(dora.id));
+    await click(byRole("button", "Delete account…"));
+    await waitFor(() => byRole("button", "Give to another account…") !== null, "the question");
+    await click(byRole("button", "Give to another account…"));
+    const step = "Give the connections of dora and delete the account?";
+    await waitFor(() => dialogWith(step)?.querySelector('[data-testid="give-connections"]') != null, "the give step");
+    expect(dialogWith(step)!.textContent).toContain("Cancelling the delete confirmation keeps the connections given.");
+    // Dora adds one while the administrator picks.
+    fake.server.admin.personal[dora.id]!.push({ id: "P9", tool: "kafka", name: "late" });
+    await click(byRole("combobox", "New owner", dialogWith(step)!));
+    await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.startsWith("Lan Pham"))!);
+    await click(byRole("button", "Give and delete account", dialogWith(step)!));
+    await waitFor(() => byText(/1 connection was added after the list was read/) !== null, "the refusal");
+    expect(calls(fake, "admin.profiles.transfer")[0]!.input).toEqual({ profileIds: ["P1"], toUserId: "human:oidc:lan" });
+    expect(calls(fake, "admin.users.delete").length).toBe(0);
+  });
+
   test("a failed give deletes nothing", async () => {
     const fake = createFakeServices();
     const dora = { ...fake.server.admin.users[0]!, id: "human:account:01DORA", username: "dora", displayName: "Dora", defaultAdmin: false, roles: [], sessions: 0, personalProfiles: 1 };
@@ -230,7 +253,7 @@ describe("Users", () => {
     await click(byRole("combobox", "New owner", dialogWith(step)!));
     await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.startsWith("Lan Pham"))!);
     await click(byRole("button", "Give and delete account", dialogWith(step)!));
-    await waitFor(() => byText(/Unable to give the connections/) !== null, "the failure");
+    await waitFor(() => byText(/Unable to give every connection/) !== null, "the failure");
     expect(calls(fake, "admin.users.delete").length).toBe(0);
     expect(dialogWith(step)).toBeNull();
   });

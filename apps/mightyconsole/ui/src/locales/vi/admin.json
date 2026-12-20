@@ -59,6 +59,7 @@
   },
   "give": {
     "connections": "Các kết nối được giao",
+    "keep": "Nếu huỷ bước xác nhận xoá, các kết nối vẫn thuộc chủ sở hữu mới.",
     "lead": "SSH host và proxy của tài khoản vẫn bị xoá. Kết nối đi qua chúng cần chủ sở hữu mới chọn đường khác.",
     "pick": "Chọn một tài khoản",
     "submit": "Giao và xoá tài khoản",
@@ -241,6 +242,7 @@
   "typedName": "Sau đó máy chủ yêu cầu gõ tên để xác nhận.",
   "users": {
     "account": "Tài khoản",
+    "addedSince_other": "{{count}} kết nối được thêm sau khi danh sách được đọc. Tài khoản chưa bị xoá.",
     "addRole": "Thêm vai trò…",
     "addToGroup": "Thêm vào nhóm",
     "addToGroupLead": "Một nhóm cục bộ. Vai trò và quyền trong không gian làm việc của nhóm áp dụng từ lần gọi tiếp theo.",
@@ -274,7 +276,7 @@
       "addRole": "Không thêm được vai trò",
       "create": "Không tạo được tài khoản",
       "delete": "Không xoá được tài khoản",
-      "give": "Không giao được các kết nối",
+      "give": "Không giao được mọi kết nối. Có thể một số đã được giao.",
       "joinGroup": "Không thêm được vào nhóm",
       "leaveGroup": "Không gỡ được khỏi nhóm",
       "signOut": "Không đăng xuất được",

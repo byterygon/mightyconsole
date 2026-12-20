@@ -696,6 +696,44 @@ async fn connections_given_to_another_account_outlive_the_deleted_one() {
     d.call(1, "admin.profiles.personal", json!({ "userId": erin }))
         .await;
     d.error(1, Code::PermissionDenied).await;
+    // Reading users is not enough: both need admin.users.write.
+    a.call(
+        10,
+        "admin.roles.create",
+        json!({ "id": "user-readers", "name": "User readers", "permissions": ["admin.users.read"] }),
+    )
+    .await;
+    a.result(10).await;
+    a.call(
+        11,
+        "admin.users.setRoles",
+        json!({ "userId": erin, "assignments": [{ "role": "user-readers" }] }),
+    )
+    .await;
+    a.result(11).await;
+    let mut r = t.tab(&t.browser_as(&erin, &[]).await).await;
+    r.call(1, "admin.users.get", json!({ "userId": dora }))
+        .await;
+    r.result(1).await;
+    r.call(2, "admin.profiles.personal", json!({ "userId": dora }))
+        .await;
+    r.error(2, Code::PermissionDenied).await;
+    r.call(
+        3,
+        "admin.profiles.transfer",
+        json!({ "profileIds": [mine], "toUserId": erin }),
+    )
+    .await;
+    r.error(3, Code::PermissionDenied).await;
+    drop(r);
+    // Not to the owner it has.
+    a.call(
+        12,
+        "admin.profiles.transfer",
+        json!({ "profileIds": [mine], "toUserId": dora }),
+    )
+    .await;
+    a.error(12, Code::InvalidArgument).await;
     // Never to someone the server does not know.
     a.call(
         4,
@@ -746,7 +784,7 @@ async fn connections_given_to_another_account_outlive_the_deleted_one() {
         detail.contains(&("things".into(), "1".into())),
         "{detail:?}"
     );
-    // The transfer is in the log as the administrator's.
+    // The transfer is in the log as the administrator's, with the owners and the profiles.
     assert!(
         log.entries()
             .iter()
@@ -754,6 +792,14 @@ async fn connections_given_to_another_account_outlive_the_deleted_one() {
                 && e.outcome == security_types::Outcome::Success
                 && e.principal_chain[0].id == admin_id(&t))
     );
+    let detail = last_detail(&log, "admin.profiles.transfer");
+    for (k, v) in [
+        ("owner", format!("personal:{dora} → personal:{erin}")),
+        ("profile", format!("{mine}, {socket}")),
+        ("profile_count", "2".to_owned()),
+    ] {
+        assert!(detail.contains(&(k.to_owned(), v)), "{detail:?}");
+    }
 }
 
 #[tokio::test]

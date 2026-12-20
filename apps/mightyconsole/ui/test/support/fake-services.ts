@@ -960,7 +960,7 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
       profiles: {
         personal: async (input: api.PersonalOfInput) => {
           record("admin.profiles.personal", input);
-          return { profiles: server.admin.personal[input.userId] ?? [] };
+          return { profiles: [...(server.admin.personal[input.userId] ?? [])] };
         },
         transfer: async (input: api.TransferInput) => {
           record("admin.profiles.transfer", input);
