@@ -2,7 +2,8 @@
 // each comes from, the last sign-in and the live sessions; a detail with each assignment and where
 // it applies (take a direct one away, add one), their groups (local ones joined and left here, IdP
 // ones read-only) and what workspaces give them (read-only, DOC-27 §3.7), the sessions (end one),
-// and the account (turn it off, unlock it, a new password link, delete it). Every change goes through `admin.*`; the server
+// and the account (turn it off, unlock it, a new password link, delete it, first giving its personal
+// connections to another account). Every change goes through `admin.*`; the server
 // refuses what it must ("this would remove the last administrator") and the screen says so.
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -65,6 +66,8 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
   const [status, setStatus] = useState<"on" | "off" | "any">("on");
   const [selected, setSelected] = useState<string | null>(null);
   const [dialog, setDialog] = useState<"addRole" | "addGroup" | "create" | "off" | "delete" | null>(null);
+  /** The delete dialog shows its Give step (DOC-25 OQ 38 (a)). */
+  const [giving, setGiving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<unknown>(null);
   const [link, setLink] = useState<SetupLinkOutput | null>(null);
@@ -353,7 +356,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                   </Button>
                 ) : null}
                 {user.kind === "account" && !user.defaultAdmin && user.id !== selfId ? (
-                  <Button size="small" appearance="subtle" disabled={busy} onClick={() => setDialog("delete")}>
+                  <Button size="small" appearance="subtle" disabled={busy} onClick={() => { setGiving(false); setDialog("delete"); }}>
                     <Icon icon={Delete} /> {t(($) => $.users.delete)}
                   </Button>
                 ) : null}
@@ -387,6 +390,30 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
       {user ? (
         <AlertDialog open={dialog === "delete"} onOpenChange={(o) => !o && setDialog(null)}>
           <AlertDialogContent>
+            {giving ? (
+              <GiveConnections
+                client={client}
+                user={user}
+                busy={busy}
+                onGive={(profileIds, to) =>
+                  void (async () => {
+                    // The transfer goes one connection at a time: after a failure some may be moved, so the
+                    // dialog closes and `act` reads the person's count again.
+                    const given = await act(t(($) => $.users.failed.give), () => client.admin.profiles.transfer({ profileIds, toUserId: to.id }), t(($) => $.users.done.given, { name: nameOf(to) }));
+                    setDialog(null);
+                    if (!given) return;
+                    await act(t(($) => $.users.failed.delete), async () => {
+                      // A connection the person added after the list was read is not deleted unseen.
+                      const added = (await client.admin.profiles.personal({ userId: user.id })).profiles.length;
+                      if (added > 0) throw new Error(t(($) => $.users.addedSince, { count: added }));
+                      await client.admin.users.delete({ userId: user.id, username: user.username ?? "" });
+                      setSelected(null);
+                    }, t(($) => $.users.done.deleted));
+                  })()
+                }
+              />
+            ) : (
+            <>
             <AlertDialogHeader>
               <AlertDialogTitle>{t(($) => $.users.deleteTitle, { name: user.username ?? nameOf(user) })}</AlertDialogTitle>
               <AlertDialogDescription>{t(($) => $.users.deleteLead)}</AlertDialogDescription>
@@ -395,8 +422,11 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
               {user.personalProfiles > 0 ? (
                 <>
                   <p className="text-body-1">{t(($) => $.users.deleteProfiles, { count: user.personalProfiles })}</p>
-                  {/* admin.profiles.transfer has no screen yet (DOC-25 OQ 38). */}
-                  <p className="text-body-1 text-fg-muted">{t(($) => $.users.deleteNoTransfer)}</p>
+                  <div>
+                    <Button appearance="secondary" size="small" onClick={() => setGiving(true)}>
+                      {t(($) => $.users.give)}
+                    </Button>
+                  </div>
                 </>
               ) : (
                 <p className="text-body-1 text-fg-muted">{t(($) => $.users.deleteNoProfiles)}</p>
@@ -417,6 +447,8 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                 {t(($) => $.users.deleteButton)}
               </AlertDialogAction>
             </AlertDialogFooter>
+            </>
+            )}
           </AlertDialogContent>
         </AlertDialog>
       ) : null}
@@ -484,6 +516,64 @@ function AssignmentRow({ grant, where, onRemove, busy }: { grant: RoleGrant; whe
         </Button>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The delete dialog's Give step (DOC-25 OQ 38 (a)): the person's personal connections by name, the
+ * account they go to, then the delete. Only connections move: their SSH hosts and proxies go with
+ * the account, and the step says so.
+ */
+function GiveConnections({ client, user, busy, onGive }: { client: MightyClient; user: UserSummary; busy: boolean; onGive(profileIds: string[], to: UserSummary): void }) {
+  const { t } = useTranslation("admin");
+  const owned = useLoad(() => client.admin.profiles.personal({ userId: user.id }), [client, user.id]);
+  // shortcut: the first 500 accounts that are on; a server with more needs a search here.
+  const people = useLoad(() => client.admin.users.list({ disabled: false }), [client]);
+  const others = (people.data?.users ?? []).filter((u) => u.id !== user.id);
+  const [to, setTo] = useState("");
+  const receiver = others.find((u) => u.id === to);
+  const ids = owned.data?.profiles.map((p) => p.id) ?? [];
+  const failed = owned.error ?? people.error;
+  return (
+    <>
+      <AlertDialogHeader>
+        <AlertDialogTitle>{t(($) => $.give.title, { name: user.username ?? nameOf(user) })}</AlertDialogTitle>
+        <AlertDialogDescription>{t(($) => $.give.lead)}</AlertDialogDescription>
+      </AlertDialogHeader>
+      <AlertDialogBody className="flex flex-col gap-stack-lg">
+        {failed ? (
+          <Failure error={failed} onRetry={() => { owned.reload(); people.reload(); }} />
+        ) : owned.loading ? (
+          <Skeleton variant="text" />
+        ) : (
+          <ul aria-label={t(($) => $.give.connections)} data-testid="give-connections" className="flex flex-col gap-stack-xs">
+            {owned.data?.profiles.map((p) => (
+              <li key={p.id} className="flex min-w-0 items-baseline gap-inline-sm">
+                <span className="truncate text-body-1">{p.name}</span>
+                <span className="text-caption-1 text-fg-muted">{p.tool}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Field>
+          <FieldLabel>{t(($) => $.give.to)}</FieldLabel>
+          <Select aria-label={t(($) => $.give.to)} items={Object.fromEntries(others.map((u) => [u.id, nameOf(u)]))} value={to || null} onValueChange={(v) => setTo(v ?? "")} placeholder={t(($) => $.give.pick)}>
+            {others.map((u) => (
+              <SelectItem key={u.id} value={u.id}>
+                {nameOf(u)} <span className="text-caption-1 text-fg-muted">{u.username ?? u.email ?? u.id}</span>
+              </SelectItem>
+            ))}
+          </Select>
+        </Field>
+        <p className="text-caption-1 text-fg-muted">{t(($) => $.give.keep)}</p>
+      </AlertDialogBody>
+      <AlertDialogFooter>
+        <AlertDialogCancel>{t(($) => $.cancel)}</AlertDialogCancel>
+        <Button appearance="danger" disabled={!receiver || ids.length === 0} loading={busy} onClick={() => receiver && onGive(ids, receiver)}>
+          {t(($) => $.give.submit)}
+        </Button>
+      </AlertDialogFooter>
+    </>
   );
 }
 

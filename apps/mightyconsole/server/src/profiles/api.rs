@@ -1,9 +1,9 @@
-//! `profiles.*`, `secrets.*` and `admin.profiles.transfer` (DOC-25 §3.4.7, §3.3.7). Secrets are
-//! write-only: values arrive in `secrets` (create, update, import) and `value` (`secrets.set`),
-//! redacted from the audit digest, and no procedure answers one; a record lists its secrets'
-//! status only. Every procedure carries `profiles.personal` for the router (each built-in role
-//! holds it) and the target of the profile it names; who may see, use and edit which profile is
-//! decided per profile ([`super::ProfileService::access`]). The reads of
+//! `profiles.*`, `secrets.*`, `admin.profiles.transfer` and `admin.profiles.personal` (DOC-25
+//! §3.4.7, §3.3.7). Secrets are write-only: values arrive in `secrets` (create, update, import) and
+//! `value` (`secrets.set`), redacted from the audit digest, and no procedure answers one; a record
+//! lists its secrets' status only. Every procedure carries `profiles.personal` for the router
+//! (each built-in role holds it) and the target of the profile it names; who may see, use and edit
+//! which profile is decided per profile ([`super::ProfileService::access`]). The reads of
 //! [`crate::authz::catalogue::PROFILE_READS`] (`profiles.list` / `get`, `sshHosts.list` / `get`)
 //! also let in a person holding some `<tool>.read` without `profiles.personal` (DOC-25 §3.4.7),
 //! who is answered the shared rows their roles cover and none of their own (`shown`).
@@ -486,6 +486,28 @@ pub struct TransferOutput {
     pub transferred: u32,
 }
 
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PersonalOfInput {
+    /// The owner's principal id.
+    pub user_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonalOfOutput {
+    /// By name; no fields and no secrets.
+    pub profiles: Vec<PersonalProfileName>,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonalProfileName {
+    pub id: String,
+    pub tool: String,
+    pub name: String,
+}
+
 /// What a `secrets.*` call names: a profile, an SSH host or a proxy.
 enum SecretOwnerRef {
     Profile(String),
@@ -849,6 +871,34 @@ pub struct AdminProfilesApi(pub Option<Arc<ProfileService>>);
 
 #[rpc::router(namespace = "admin.profiles")]
 impl AdminProfilesApi {
+    /// A person's personal profiles by name, for the transfer before their account is deleted
+    /// (DOC-25 OQ 38): under the transfer's own permission, names and tools only.
+    #[rpc::query(perm = "admin.users.write", risk = Risk::Read)]
+    async fn personal(&self, _ctx: Ctx, input: PersonalOfInput) -> ToolResult<PersonalOfOutput> {
+        let s = service(&self.0)?;
+        Ok(blocking(move || {
+            let mut profiles: Vec<PersonalProfileName> = s
+                .store
+                .profiles()?
+                .into_iter()
+                .filter(|p| {
+                    p.owner
+                        == Ownership::Personal {
+                            user: input.user_id.clone(),
+                        }
+                })
+                .map(|p| PersonalProfileName {
+                    id: p.id,
+                    tool: p.tool,
+                    name: p.name,
+                })
+                .collect();
+            profiles.sort_by_key(|p| p.name.to_lowercase());
+            Ok(PersonalOfOutput { profiles })
+        })
+        .await?)
+    }
+
     /// Gives personal profiles to another user; their secrets stay with them, so the new owner
     /// connects with them.
     #[rpc::mutation(perm = "admin.users.write", risk = Risk::Write)]
@@ -861,12 +911,56 @@ impl AdminProfilesApi {
         {
             return Err(ToolError::invalid(SYSTEM, "toUserId", "a user's principal id").into());
         }
-        Ok(blocking(move || {
-            s.transfer(&input.profile_ids, &input.to_user_id, &by, now())
-                .map(|transferred| TransferOutput { transferred })
+        let to = Ownership::Personal {
+            user: input.to_user_id.clone(),
+        };
+        let svc = Arc::clone(&s);
+        let (moved, refused) =
+            blocking(move || Ok(svc.transfer(&input.profile_ids, &input.to_user_id, &by, now())))
+                .await?;
+        // As a move records its owners (DOC-25 §3.5.1, DOC-27 §3.6), and which profiles went,
+        // also when a refusal stopped the rest.
+        if !moved.is_empty() {
+            let from: Vec<&Ownership> = moved.iter().map(|(_, owner)| owner).collect();
+            let mut notes = vec![("owner", owner_change(&from, &to))];
+            crate::audit::list_note(
+                &mut notes,
+                "profile",
+                "profile_count",
+                moved.iter().map(|(id, _)| id.clone()),
+            );
+            s.notes.add(&ctx, notes);
+        }
+        if let Some(e) = refused {
+            return Err(tool_error(e).into());
+        }
+        Ok(TransferOutput {
+            transferred: moved.len() as u32,
         })
-        .await?)
     }
+}
+
+/// `<previous owners> → <new owner>` within the audit detail's value limit: the new owner is
+/// always there, and previous owners that no longer fit are left out (their profiles are listed
+/// beside it).
+fn owner_change(from: &[&Ownership], to: &Ownership) -> String {
+    let suffix = format!(" → {}", super::owner_label(to));
+    let room = security_types::AuditDetail::MAX_VALUE_BYTES.saturating_sub(suffix.len());
+    let mut labels: Vec<String> = from.iter().map(|o| super::owner_label(o)).collect();
+    labels.sort();
+    labels.dedup();
+    let mut joined = String::new();
+    for label in labels {
+        let more = if joined.is_empty() { 0 } else { 2 } + label.len();
+        if joined.len() + more > room {
+            break;
+        }
+        if !joined.is_empty() {
+            joined.push_str(", ");
+        }
+        joined.push_str(&label);
+    }
+    joined + &suffix
 }
 
 // ---- SSH hosts (DOC-23 §4.3, §8.1) ------------------------------------------------------------
@@ -1387,5 +1481,35 @@ impl SshHostsApi {
         let host_key = ssh.host_key.clone();
         ssh.close().await;
         Ok(SshHostTestOutput { host_key, ms })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_new_owner_survives_many_or_long_previous_owners() {
+        let personal = |user: String| Ownership::Personal { user };
+        let to = personal(format!("human:oidc:{}", "r".repeat(60)));
+        let receiver = format!(" → personal:human:oidc:{}", "r".repeat(60));
+        // Six accounts of 40-byte principal ids: more than the limit together.
+        let many: Vec<Ownership> = (0..6)
+            .map(|i| personal(format!("human:account:01{i}{}", "X".repeat(23))))
+            .collect();
+        let text = owner_change(&many.iter().collect::<Vec<_>>(), &to);
+        assert!(text.ends_with(&receiver), "{text}");
+        assert!(text.len() <= security_types::AuditDetail::MAX_VALUE_BYTES);
+        assert!(text.starts_with("personal:human:account:010"), "{text}");
+        assert!(!text.contains(", ,") && !text.contains(",  →"), "{text}");
+        // One previous owner longer than the room left: only the receiver.
+        let long = personal(format!("human:oidc:{}", "o".repeat(300)));
+        assert_eq!(owner_change(&[&long], &to), receiver);
+        // The usual case: one owner, as profiles.move writes it.
+        let one = personal("human:account:01A".into());
+        assert_eq!(
+            owner_change(&[&one, &one], &to),
+            format!("personal:human:account:01A{receiver}")
+        );
     }
 }

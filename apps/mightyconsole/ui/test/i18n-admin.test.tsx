@@ -15,7 +15,7 @@ afterEach(cleanup);
 /** Words that are data: people, groups, roles' ids, tools, permissions and the fixtures' values. */
 const FIXTURE = [
   // People, their initials, mail and groups; the new account of the test; a workspace and its text.
-  "Uy", "Son", "Bao", "Tran", "Lan", "Pham", "US", "BT", "LP", "C", "uy.son", "bao.tran", "lan.pham", "corp.example", "ci-bot", "platform-oncall", "platform-admins", "eng", "eng-sre", "payments-dev", "release", "developers.", "Payments", "PNATS", "PBUILD",
+  "Uy", "Son", "Bao", "Tran", "Lan", "Pham", "US", "BT", "LP", "C", "uy.son", "bao.tran", "lan.pham", "corp.example", "ci-bot", "platform-oncall", "platform-admins", "eng", "eng-sre", "payments-dev", "release", "developers.", "Payments", "PNATS", "PBUILD", "alpha", "nats",
   // A custom role as typed, the ids of built-in roles in badges, permissions and tools.
   "Release", "manager", "Ships.", "release-manager", "release-manager-copy", "member", "viewer", "operator", "admin", "tool", "read", "write", "destroy", "exec",
   "NATS", "Docker", "Echo", "Kubernetes", "Kafka", "LangGraph", "Temporal", "API", "api.read", "admin.roles.write", "admin.secrets.manage", "admin.sessions.revoke", "admin.users.read", "admin.users.write", "app.read", "audit.read", "docker.compose.up", "docker.files.read", "k8s.exec", "k8s.read", "k8s.secrets.read", "messaging.read", "profiles.manage", "profiles.personal", "term.write", "workspaces.manage",
@@ -109,7 +109,12 @@ describe.each(["vi", "pseudo"] as const)("users and roles (%s)", (lang) => {
     await waitFor(exists('[role="alertdialog"]'), "delete with connections");
     await check(lang);
     expect(text()).toContain(admin((t) => t(($) => $.users.deleteProfiles, { count: 2 })));
-    expect(text()).toContain(admin((t) => t(($) => $.users.deleteNoTransfer)));
+    // Its Give step.
+    fake.server.admin.personal[fake.server.admin.users.find((u) => u.username === "ci-bot")!.id] = [{ id: "P1", tool: "nats", name: "alpha" }];
+    await press(admin((t) => t(($) => $.users.give)));
+    await waitFor(exists('[data-testid="give-connections"] li'), "the give step");
+    await check(lang);
+    expect(text()).toContain(admin((t) => t(($) => $.give.lead)));
   });
 
   test("a built-in role, a custom role and the role dialogs", async () => {

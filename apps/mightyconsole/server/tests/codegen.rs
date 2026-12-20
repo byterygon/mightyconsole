@@ -107,6 +107,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "admin.profiles.personal",
+            Query,
+            "admin.users.write",
+            Risk::Read,
+            defaults,
+        ),
+        (
             "admin.profiles.transfer",
             Mutation,
             "admin.users.write",
