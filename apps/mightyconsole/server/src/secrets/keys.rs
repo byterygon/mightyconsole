@@ -3,9 +3,9 @@
 //!
 //! - `file` (the default): 32 bytes in base64 (44 characters, then an optional newline), owned
 //!   by the server's user with mode 0400 or 0600, or by root with mode 0440 or 0640 and the
-//!   server's group (a Kubernetes secret with `fsGroup`) (Unix). With no key configured, the server uses the
-//!   key it generated in `DATA/keys/kek-<id>.key`, and generates one when there is none and the
-//!   store holds no secret.
+//!   server's group, as a Kubernetes secret with `fsGroup` is (Unix). With no key configured,
+//!   the server uses the key it generated in `DATA/keys/kek-<id>.key`, and generates one when
+//!   there is none and the store holds no secret.
 //! - `passphrase`: from `passphrase_file`, `$MIGHTYCONSOLE_SECRET_PASSPHRASE`, or a prompt when
 //!   stdin is a terminal; at least 16 characters. KEK = Argon2id (m = 64 MiB, t = 3, p = 1) over a
 //!   16-byte random salt kept in `DATA/keys/<id>.salt`, with a check value in
