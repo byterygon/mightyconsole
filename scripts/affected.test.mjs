@@ -93,7 +93,9 @@ test("a Rust crate affects its dependents only", () => {
   const r = affected(["crates/db-driver-postgres/src/lib.rs"]);
   assert.ok(r.crates.includes("db-driver-postgres"));
   assert.ok(!r.crates.includes("db-driver"), "a dependency is not a dependent");
-  assert.ok(!r.crates.includes("mightyconsole-server"));
+  // TSK-315: the Databases tool runs on it.
+  assert.ok(r.crates.includes("mightyconsole-server"));
+  assert.ok(!r.crates.includes("ambidex"));
   assert.deepEqual(r.packages, []);
   assert.equal(r.args.cargo, r.crates.map((c) => `-p ${c}`).join(" "));
 });
@@ -267,7 +269,9 @@ test("the Mightyconsole lab brings up only the tools whose own files changed", (
   // The shell, the server core, the sample tool, shared packages: every tool.
   for (const file of ["apps/mightyconsole/server/src/lib.rs", "apps/mightyconsole/ui/src/tools/echo/index.tsx", "apps/mightyconsole/lab/compose.yaml", "packages/ui/src/index.ts"]) assert.equal(lab([file]), "all", file);
   assert.equal(lab(["apps/mightyconsole/ui/src/tools/langgraph/thread.tsx", "apps/mightyconsole/server/src/api.rs"]), "all");
-  assert.equal(lab(["crates/db-driver/src/lib.rs"]), "none");
+  // TSK-315: the driver of the Databases tool brings up its lab profile.
+  assert.deepEqual(lab(["crates/db-driver/src/lib.rs"]), ["db"]);
+  assert.deepEqual(lab(["apps/mightyconsole/server/src/tools/db/mod.rs", "apps/mightyconsole/lab/db/seed.sql"]), ["db"]);
   assert.equal(lab(["README.md"]), "none");
   assert.equal(lab([], { event: "schedule" }), "all");
 });

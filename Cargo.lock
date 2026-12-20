@@ -4096,6 +4096,8 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "cookie",
+ "db-driver",
+ "db-driver-postgres",
  "dirs",
  "eventsource-stream",
  "flate2",

@@ -44,7 +44,7 @@ pub const HOOK_ONLY: [&str; 1] = [WORKSPACES_MANAGE];
 /// Every tool, built or planned. Each has `<tool>.read`, `<tool>.write` and `<tool>.destroy`
 /// (the sample tool `echo` and the API client, which has no Destructive procedure (DOC-30
 /// §3.9.3), have no destroy).
-pub const TOOLS: [&str; 8] = [
+pub const TOOLS: [&str; 9] = [
     "nats",
     "kafka",
     "k8s",
@@ -52,6 +52,7 @@ pub const TOOLS: [&str; 8] = [
     "docker",
     "langgraph",
     "api",
+    "db",
     "echo",
 ];
 
@@ -292,11 +293,21 @@ mod tests {
         assert!(
             !operator.contains(COMPOSE_UP) && built_in(ADMIN_ROLE).unwrap().contains(COMPOSE_UP)
         );
+        // Databases (DOC-33): viewer reads, operator writes, admin destroys.
+        let admin = built_in(ADMIN_ROLE).unwrap();
+        assert!(!member.contains("db.read"));
+        assert!(viewer.contains("db.read") && !viewer.contains("db.write"));
+        assert!(operator.contains("db.write") && !operator.contains("db.destroy"));
+        assert!(admin.contains("db.destroy"));
     }
 
     #[test]
     fn target_kinds_and_tools() {
         assert_eq!(target_kind("nats.read"), Some(TargetKind::Profile));
+        for perm in ["db.read", "db.write", "db.destroy"] {
+            assert_eq!(target_kind(perm), Some(TargetKind::Profile), "{perm}");
+            assert!(belongs_to(perm, "db"));
+        }
         assert_eq!(target_kind("k8s.secrets.read"), Some(TargetKind::Profile));
         assert_eq!(target_kind("echo.destroy"), None);
         assert_eq!(target_kind("nats.anything"), None);

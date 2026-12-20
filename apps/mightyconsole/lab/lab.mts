@@ -12,7 +12,7 @@
 //
 // Tools: nats, kafka (with the Schema Registry), k8s, temporal, docker, langgraph, and idp (Dex, the
 // identity provider for sign-in, TSK-136), and routes (squid, Dante and targets on an internal
-// network, for net-route: TSK-115); none means all.
+// network, for net-route: TSK-115), and db (PostgreSQL with PostGIS, DOC-33); none means all.
 // Through pnpm: `pnpm --filter @byterygon/mightyconsole lab up nats`. Needs Docker with compose.
 import { type SpawnSyncOptions, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -21,7 +21,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LAB = dirname(fileURLToPath(import.meta.url));
-export const TOOLS = ["nats", "kafka", "k8s", "temporal", "docker", "langgraph", "idp", "routes"] as const;
+export const TOOLS = ["nats", "kafka", "k8s", "temporal", "docker", "langgraph", "idp", "routes", "db"] as const;
 type Tool = (typeof TOOLS)[number];
 
 const UV = "ghcr.io/astral-sh/uv:0.9-python3.12-bookworm-slim@sha256:e5b65587bce7de595f299855d7385fe7fca39b8a74baa261ba1b7147afa78e58";
@@ -93,6 +93,10 @@ function seedHere(tools: readonly Tool[]): void {
     compose(["exec", "-T", "k3s", "kubectl", "apply", "-f", "/lab-seed/10-lab.yaml"]);
   }
   if (tools.includes("docker")) compose(["exec", "-T", "docker-host", "sh", "/lab/seed.sh"]);
+  if (tools.includes("db")) {
+    const db = (JSON.parse(readFileSync(join(GENERATED, "credentials.json"), "utf8")) as { db: { readOnly: { password: string }; readWrite: { password: string } } }).db;
+    compose(["exec", "-T", "db", "psql", "-U", "postgres", "-d", "lab", "-q", "-v", `ro_pw=${db.readOnly.password}`, "-v", `rw_pw=${db.readWrite.password}`, "-f", "/lab/seed.sql"]);
+  }
   // Temporal: the worker starts its sample workflows itself.
 }
 
@@ -205,6 +209,16 @@ async function check(tools: readonly Tool[]): Promise<number> {
       } catch {
         failures.push(`routes: ${service} does not reach ${target.replace(" ", ":")}`);
       }
+    }
+  }
+  if (tools.includes("db")) {
+    try {
+      await tcpOpen(15432);
+      const sql = "SELECT (SELECT count(*) FROM analytics.events), (SELECT count(*) FROM pg_roles WHERE rolname IN ('lab_ro', 'lab_rw')), (SELECT count(*) FROM pg_extension WHERE extname IN ('postgis', 'pg_stat_statements')), (SELECT count(DISTINCT srid) FROM geometry_columns WHERE f_table_schema = 'geo')";
+      const row = compose(["exec", "-T", "db", "psql", "-U", "postgres", "-d", "lab", "-tAc", sql], { stdio: ["ignore", "pipe", "pipe"] }).trim();
+      if (row !== "1000000|2|2|2") failures.push(`db: the seed is not there (events, logins, extensions, SRIDs: ${row})`);
+    } catch (e) {
+      failures.push(`db: 127.0.0.1:15432: ${(e as Error).message.split("\n")[0]}`);
     }
   }
   if (failures.length > 0) {

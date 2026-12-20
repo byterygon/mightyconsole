@@ -42,7 +42,7 @@ pub struct HostAccess {
 /// The target field of every profile (DOC-23).
 pub const ROUTE_FIELD: &str = "routeId";
 
-pub const SPECS: [ToolSpec; 8] = [
+pub const SPECS: [ToolSpec; 9] = [
     ToolSpec {
         tool: "echo",
         version: 1,
@@ -232,6 +232,19 @@ pub const SPECS: [ToolSpec; 8] = [
             path: "onServerHost",
             value: Some("true"),
         }],
+    },
+    // DOC-33: the password and the client key go to the host and port they were stored for, with
+    // TLS as it was: turning TLS off would send the password in the clear. The database and the
+    // user are not targets: they are on the same server.
+    ToolSpec {
+        tool: "db",
+        version: 1,
+        secrets: &["password", "tls.clientKeyPem"],
+        groups: &[TargetGroup {
+            targets: &["host", "port", "tls.enabled", "tls.caPem", "tls.serverName"],
+            secrets: &["password", "tls.clientKeyPem"],
+        }],
+        host_access: &[],
     },
 ];
 
@@ -430,6 +443,45 @@ mod tests {
         assert_eq!(ssh_host_secrets_to_unbind(&trusted, &first).len(), 3);
         let moved = json!({ "host": "evil", "port": 22, "username": "u", "hostKey": null });
         assert_eq!(ssh_host_secrets_to_unbind(&first, &moved).len(), 3);
+    }
+
+    /// A stored database password follows neither another server nor TLS turned off; another
+    /// database or user on the same server keeps it.
+    #[test]
+    fn db_secrets_stay_with_their_server() {
+        let db = spec("db").unwrap();
+        let before = json!({ "engine": "postgresql", "host": "a", "port": 5432,
+            "database": "shop", "user": "app", "tls": { "enabled": true, "caPem": "CA" } });
+        let with = |path: &[&str], v: serde_json::Value| {
+            let mut after = before.clone();
+            let mut here = &mut after;
+            for p in &path[..path.len() - 1] {
+                here = &mut here[*p];
+            }
+            here[path[path.len() - 1]] = v;
+            after
+        };
+        for after in [
+            with(&["host"], json!("evil")),
+            with(&["port"], json!(6432)),
+            with(&["tls", "enabled"], json!(false)),
+            with(&["tls", "caPem"], json!("OTHER")),
+            with(&["tls", "serverName"], json!("evil")),
+            with(&["routeId"], json!("R1")),
+        ] {
+            assert_eq!(
+                db.secrets_to_unbind(&before, &after),
+                ["password", "tls.clientKeyPem"],
+                "{after}"
+            );
+        }
+        for after in [
+            with(&["database"], json!("other")),
+            with(&["user"], json!("other")),
+            with(&["defaultRowLimit"], json!(10)),
+        ] {
+            assert!(db.secrets_to_unbind(&before, &after).is_empty(), "{after}");
+        }
     }
 
     /// A stored Kafka password never follows a profile to another address, nor onto a

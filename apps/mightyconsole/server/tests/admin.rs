@@ -568,11 +568,16 @@ async fn deleting_an_account_deletes_its_personal_profiles_and_their_secrets() {
     let api = a.result(3).await["id"].as_str().unwrap().to_owned();
     let shared_before = t.server.store().profile(&shared).unwrap().unwrap();
 
-    // Dora keeps a personal profile and an SSH host with secrets, and her own credential for
-    // the shared API.
+    // Dora keeps a personal profile (a database, DOC-33) and an SSH host with secrets, and her
+    // own credential for the shared API.
     let mut d = t.tab(&t.browser_as(&dora, &[]).await).await;
     let mine = d
-        .store_profile("nats", "mine", json!({}), json!({ "password": "dora-pw" }))
+        .store_profile(
+            "db",
+            "mine",
+            json!({ "engine": "postgresql", "host": "db.lan", "database": "shop", "user": "dora" }),
+            json!({ "password": "dora-pw" }),
+        )
         .await;
     let host = d
         .store_ssh_host(

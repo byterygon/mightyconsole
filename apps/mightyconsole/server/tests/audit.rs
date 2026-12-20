@@ -252,6 +252,9 @@ fn the_sensitive_reads_are_the_ones_the_spec_names() {
             "api.test",
             "audit.get",
             "audit.list",
+            // Databases (DOC-33): opening a connection and Test connection.
+            "db.connect",
+            "db.test",
             // It runs commands on the host as the login (DOC-21 Open question 116, TSK-246).
             "docker.compose.upCheck",
             "docker.connect",

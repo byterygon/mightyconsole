@@ -63,6 +63,10 @@ audit-jsonl = { path = "../../../crates/audit-jsonl" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 base64 = { version = "0.22.1", default-features = false, features = ["std"] }
 bytes = "1.12.1"
+# Databases (DOC-33, TSK-315): the db-driver contract and the first-party PostgreSQL driver, which
+# has no socket or TLS of its own: every byte goes through tools/db/broker.rs.
+db-driver = { path = "../../../crates/db-driver" }
+db-driver-postgres = { path = "../../../crates/db-driver-postgres" }
 # The API client's cookie jar (TSK-266): Set-Cookie parsing, already in the lock through tauri.
 cookie = "0.18.2"
 dirs = "7.0.0"

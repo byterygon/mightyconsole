@@ -495,6 +495,30 @@ def ensure_docker_tcp():
     print("generate: added Docker's TCP API (2376 with TLS, 2375 without) and its local socket")
 
 
+def ensure_db():
+    """Databases (DOC-33, TSK-315): the passwords of the PostgreSQL superuser (the image reads it
+    from db/postgres-password) and of the seed's two logins, a read-only one and a read-write one.
+    Added to an existing credentials.json without touching the rest."""
+    path = os.path.join(OUT, "credentials.json")
+    with open(path) as f:
+        credentials = json.load(f)
+    if "db" in credentials and os.path.exists(os.path.join(OUT, "db/postgres-password")):
+        return
+    superuser = secrets.token_urlsafe(18)
+    write("db/postgres-password", superuser + "\n")
+    credentials["db"] = {
+        "address": "127.0.0.1:15432",
+        # The same server as the jump hosts of the routes profile reach it.
+        "internal": "db.routes.internal:5432",
+        "database": "lab",
+        "superuser": {"user": "postgres", "password": superuser},
+        "readOnly": {"user": "lab_ro", "password": secrets.token_urlsafe(18)},
+        "readWrite": {"user": "lab_rw", "password": secrets.token_urlsafe(18)},
+    }
+    write("credentials.json", json.dumps(credentials, indent=2) + "\n")
+    print("generate: added the PostgreSQL logins")
+
+
 def main(argv):
     force = "--force" in argv
     if all(os.path.exists(os.path.join(OUT, f)) for f in REQUIRED) and not force:
@@ -506,6 +530,7 @@ def main(argv):
         ensure_jumps()
         ensure_routes_tls()
         ensure_docker_tcp()
+        ensure_db()
         print("generate: lab/.generated is already there (use --force for new credentials)")
         return 0
     ca_key, ca_cert = ca()
@@ -587,6 +612,7 @@ def main(argv):
     ensure_jumps()
     ensure_routes_tls()
     ensure_docker_tcp()
+    ensure_db()
     print(f"generate: wrote {OUT}")
     return 0
 

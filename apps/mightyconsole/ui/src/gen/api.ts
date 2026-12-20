@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:26be6ee0a8f14eaff0a172c8553c69b7e28bdd383d462c56f1e4de316af296ac";
+export const SCHEMA_HASH = "sha256:2147dc7ae716efc7312caf9d0476c6cc0323ef250e9530b7c77b6b904787a7ab";
 
 // ---- Types
 
@@ -2289,6 +2289,29 @@ export type CreateUserInput = { username: string, displayName?: string | null, r
  * Local groups to add the account to (without `local:`).
  */
 groups?: Array<string> | null, };
+
+export type DbConnIdInput = { connId: string, };
+
+export type DbConnectInput = { 
+/**
+ * The stored profile to connect with: the server opens its secrets; the browser never sends
+ * one.
+ */
+profileId: string, };
+
+export type DbConnectOutput = { connId: string, 
+/**
+ * The caller holds `db.read` but not `db.write` here: every session is read only.
+ */
+readOnly: boolean, 
+/**
+ * TLS is off: the UI marks the connection Unencrypted.
+ */
+unencrypted: boolean, 
+/**
+ * The profile's row limit for a query tab, when it sets one.
+ */
+defaultRowLimit?: number, };
 
 export type DecodeInput = { connId?: string | null, 
 /**
@@ -8217,6 +8240,9 @@ export interface Procedures {
   readonly "audit.list": ProcedureDef<"query", AuditListInput, AuditListOutput, ToolError>;
   readonly "audit.status": ProcedureDef<"query", Empty, AuditStatusOutput, ToolError>;
   readonly "audit.verify": ProcedureDef<"query", Empty, AuditVerifyOutput, ToolError>;
+  readonly "db.connect": ProcedureDef<"mutation", DbConnectInput, DbConnectOutput, ToolError>;
+  readonly "db.disconnect": ProcedureDef<"mutation", DbConnIdInput, Empty, ToolError>;
+  readonly "db.test": ProcedureDef<"mutation", ToolTestInput, Empty, ToolError>;
   readonly "docker.compose.cleanup": ProcedureDef<"mutation", ComposeCleanupInput, ComposeCleanupOutput, ToolError>;
   readonly "docker.compose.cleanupPreview": ProcedureDef<"query", ComposeProjectInput, CleanupPlan, ToolError>;
   readonly "docker.compose.down": ProcedureDef<"mutation", ComposeProjectInput, ComposeDownOutput, ToolError>;
@@ -8657,6 +8683,11 @@ export interface Api {
     readonly list: Procedures["audit.list"];
     readonly status: Procedures["audit.status"];
     readonly verify: Procedures["audit.verify"];
+  };
+  readonly db: {
+    readonly connect: Procedures["db.connect"];
+    readonly disconnect: Procedures["db.disconnect"];
+    readonly test: Procedures["db.test"];
   };
   readonly docker: {
     readonly compose: {
@@ -10056,6 +10087,38 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 300000,
       timeoutMaxMs: 600000,
+    },
+  },
+  db: {
+    connect: {
+      name: "db.connect",
+      kind: "mutation",
+      perm: "db.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    disconnect: {
+      name: "db.disconnect",
+      kind: "mutation",
+      perm: "db.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    test: {
+      name: "db.test",
+      kind: "mutation",
+      perm: "db.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
     },
   },
   docker: {

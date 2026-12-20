@@ -119,6 +119,8 @@ export const LAB_NEUTRAL_FILES = [
 export const LAB_TOOL_EXTRA = [
   { files: ["apps/mightyconsole/lab/docker-host/**"], tool: "docker" },
   { files: ["apps/mightyconsole/lab/schemas/**"], tool: "kafka" },
+  // TSK-315: the database driver the db tool runs against the lab's PostgreSQL.
+  { files: ["crates/db-driver/**", "crates/db-driver-postgres/**"], tool: "db" },
   // TSK-115: the crate whose lab tests run against the routes profile.
   { files: ["crates/net-route/**"], tool: "routes" },
   // TSK-235: run by the checklists those tools switch on (security: sign_in_lab; messaging: the

@@ -98,6 +98,7 @@ pub fn connect_profile(tool: &str, view: &View<'_>) -> Result<Value, ProfileErro
         "langgraph" => Ok(langgraph(view)),
         "k8s" => Ok(k8s(view)),
         "api" => Ok(api(view)),
+        "db" => Ok(db(view)),
         other => Err(ProfileError::Invalid {
             field: "tool".into(),
             message: format!("{other} has no connect profile"),
@@ -594,6 +595,37 @@ fn langgraph(v: &View<'_>) -> Value {
     })
 }
 
+/// A Databases connection (DOC-33): the port and the application name have their defaults, the
+/// client key goes only with TLS on.
+fn db(v: &View<'_>) -> Value {
+    use crate::tools::db::profile::{DEFAULT_APPLICATION_NAME, DEFAULT_PORT};
+    let enabled = v.field("tls.enabled") == &Value::Bool(true);
+    let port = v.field("port");
+    let application = match trimmed(v.field("applicationName")) {
+        Value::Null => json!(DEFAULT_APPLICATION_NAME),
+        name => name,
+    };
+    let limit = v.field("defaultRowLimit");
+    json!({
+        "name": v.name,
+        "engine": text(v.field("engine")),
+        "host": text(v.field("host")).trim(),
+        "port": if port.is_u64() { port.clone() } else { json!(DEFAULT_PORT) },
+        "database": text(v.field("database")).trim(),
+        "user": text(v.field("user")).trim(),
+        "password": v.secret("password"),
+        "tls": {
+            "enabled": enabled,
+            "caPem": non_empty(v.field("tls.caPem")),
+            "clientCertPem": non_empty(v.field("tls.clientCertPem")),
+            "clientKeyPem": if enabled { v.secret("tls.clientKeyPem") } else { Value::Null },
+            "serverName": trimmed(v.field("tls.serverName")),
+        },
+        "applicationName": application,
+        "defaultRowLimit": if limit.is_u64() { limit.clone() } else { Value::Null },
+    })
+}
+
 fn tool_error(tool: &str, e: ProfileError) -> ToolError {
     match e {
         ProfileError::Invalid { field, message } => ToolError::invalid(tool, &field, message),
@@ -1022,6 +1054,10 @@ impl StoredProfiles for ProfileService {
         }
     }
 
+    fn permits(&self, p: &Principal, perm: &str, target: &TargetRef) -> bool {
+        self.authorizer.permits(p, perm, Some(target))
+    }
+
     fn codec_served(&self) -> Result<Vec<ServedCodec>, ToolError> {
         let rows = self
             .store
@@ -1379,5 +1415,41 @@ mod tests {
         serde_json::from_value::<temporal::ConnectTemporalProfile>(temporal(&v)).unwrap();
         serde_json::from_value::<docker::ConnectDockerProfile>(docker(&v)).unwrap();
         serde_json::from_value::<langgraph::ConnectLanggraphProfile>(langgraph(&v)).unwrap();
+        serde_json::from_value::<crate::tools::db::profile::ConnectDbProfile>(db(&v)).unwrap();
+    }
+
+    #[test]
+    fn db_defaults_its_port_and_name_and_sends_the_key_only_with_tls() {
+        let f = json!({ "engine": "postgresql", "host": " db.lan ", "database": "shop", "user": "app",
+            "tls": { "caPem": "CA" } });
+        let s = secrets(&[("password", "pw"), ("tls.clientKeyPem", "KEY")]);
+        let out = db(&view(&f, &json!({}), &s));
+        assert_eq!(
+            (
+                &out["host"],
+                &out["port"],
+                &out["applicationName"],
+                &out["password"]
+            ),
+            (
+                &json!("db.lan"),
+                &json!(5432),
+                &json!("Mightyconsole"),
+                &json!("pw")
+            )
+        );
+        assert_eq!(out["tls"]["clientKeyPem"], Value::Null);
+        assert_eq!(out["defaultRowLimit"], Value::Null);
+        let f = json!({ "engine": "postgresql", "host": "db", "port": 6432, "database": "d", "user": "u",
+            "applicationName": "ops", "defaultRowLimit": 500, "tls": { "enabled": true } });
+        let out = db(&view(&f, &json!({}), &s));
+        assert_eq!(
+            (&out["port"], &out["applicationName"]),
+            (&json!(6432), &json!("ops"))
+        );
+        assert_eq!(
+            (&out["tls"]["clientKeyPem"], &out["defaultRowLimit"]),
+            (&json!("KEY"), &json!(500))
+        );
     }
 }

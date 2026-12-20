@@ -28,6 +28,7 @@ mod audit;
 mod audit_api;
 mod backup;
 mod codegen;
+mod db;
 mod default_admin;
 mod docker;
 mod docker_lab;
