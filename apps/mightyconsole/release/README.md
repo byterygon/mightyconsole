@@ -260,7 +260,8 @@ accept or trust the certificate. To avoid the warning, give your own certificate
   ```
 
   `mightyconsole-server keys generate --out FILE` makes a new key file. A passphrase or a command
-  (Vault, a KMS, an HSM) can provide the key instead: `mightyconsole-server --help`, SECRETS.
+  (Vault, a KMS, an HSM) can provide the key instead: `mightyconsole-server --help`, SECRETS. A
+  passphrase file takes the owners and modes of a key file, so it too can be a Kubernetes secret.
   The server does not start when a key does not load or a stored secret's key is missing.
   **To rotate the key**, add the new key as the first `[[secrets.keys]]`, keep the old one after
   it, and send the server `SIGHUP` (`kill -HUP <pid>`, `docker kill -s HUP mightyconsole`; on
@@ -452,8 +453,8 @@ new chain that names it). Beyond that:
   (`[audit.syslog]` is not built), so someone who can write the data directory can roll back the
   log and its checkpoint together without `audit verify` seeing it.
 - **The data directory is the keys to the server**: whoever can write it can run `reset-admin`.
-  Keep it readable by the server's user only, and the secret key's file by the server's user,
-  or by root and the server's group (a Kubernetes secret), never by everyone.
+  Keep it readable by the server's user only, and the secret key's file (or its passphrase file)
+  by the server's user, or by root and the server's group (a Kubernetes secret), never by everyone.
 
 ## Stop it
 

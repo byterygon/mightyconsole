@@ -49,7 +49,7 @@
 //! file = "/run/secrets/mightyconsole-kek"
 //! [[secrets.keys]]
 //! source = "passphrase"      # passphrase_file, else $MIGHTYCONSOLE_SECRET_PASSPHRASE, else a prompt
-//! passphrase_file = "/run/secrets/mightyconsole-passphrase"
+//! passphrase_file = "/run/secrets/mightyconsole-passphrase"   # the modes of a key file
 //! [[secrets.keys]]
 //! source = "command"         # stdout is the key in base64; no shell, 30 s
 //! command = ["vault", "kv", "get", "-field=kek", "secret/mightyconsole"]

@@ -88,12 +88,12 @@ SECRETS
   key-encryption key) and never returned. The keys are listed in [[secrets.keys]], the active
   one first: source = \"file\" (file = PATH: 32 bytes in base64, owned by the server's user
   with mode 0400 or 0600, or by root with mode 0440 or 0640 and the server's group, as a
-  Kubernetes secret with fsGroup), \"passphrase\" (passphrase_file = PATH, else
-  $MIGHTYCONSOLE_SECRET_PASSPHRASE, else a prompt on the terminal; 16 characters or more;
-  Argon2id) or \"command\" (command = [program, args...]: run without a shell, a clean
-  environment and 30 s; its output is the key in base64). Without any, a first start
-  generates DATA/keys/kek-<id>.key: it protects copies of the store, not a compromise of the
-  machine, so move it to a separate mount.
+  Kubernetes secret with fsGroup), \"passphrase\" (passphrase_file = PATH, with the owners
+  and modes of a key file, else $MIGHTYCONSOLE_SECRET_PASSPHRASE, else a prompt on the
+  terminal; 16 characters or more; Argon2id) or \"command\" (command = [program, args...]: run
+  without a shell, a clean environment and 30 s; its output is the key in base64). Without
+  any, a first start generates DATA/keys/kek-<id>.key: it protects copies of the store, not a
+  compromise of the machine, so move it to a separate mount.
   A key that does not load, or a stored secret whose key is not configured, stops the start.
   Losing every copy of a key loses the secrets under it.
   `keys generate --out FILE` writes a new key file (mode 0600) and prints its id.
