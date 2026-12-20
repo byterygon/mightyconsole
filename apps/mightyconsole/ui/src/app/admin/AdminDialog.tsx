@@ -27,9 +27,10 @@ export interface AdminDialogProps {
   backups?: boolean;
 }
 
-export function AdminDialog({ open, onOpenChange, client, selfId, users = true, backups = false }: AdminDialogProps) {
+export function AdminDialog({ open, onOpenChange, client, selfId, users = false, backups = false }: AdminDialogProps) {
   const { t } = useTranslation("admin");
-  const profiles = useProfileChoices(client);
+  // Only the people's tabs limit an assignment to profiles.
+  const profiles = useProfileChoices(client, users);
   return (
     <Dialog open={open} onOpenChange={onOpenChange} size="xl">
       <DialogContent data-testid="admin-dialog" className="min-h-panel-lg">
@@ -40,6 +41,7 @@ export function AdminDialog({ open, onOpenChange, client, selfId, users = true, 
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex min-h-0 flex-1 flex-col">
+          {/* A tab whose grant is lost while open goes away; Base UI then selects one that exists (tested). */}
           <Tabs defaultValue={users ? "users" : "backups"} className="flex min-h-0 flex-1 flex-col gap-stack-md">
             <TabsList aria-label={t(($) => $.tabs.label)}>
               {users ? (

@@ -64,10 +64,11 @@ export interface ProfileChoice {
   tool: string;
 }
 
-/** The stored profiles an assignment can be limited to. */
-export function useProfileChoices(client: MightyClient): ProfileChoice[] {
+/** The stored profiles an assignment can be limited to; nothing is asked while `enabled` is false. */
+export function useProfileChoices(client: MightyClient, enabled = true): ProfileChoice[] {
   const [list, setList] = useState<ProfileChoice[]>([]);
   useEffect(() => {
+    if (!enabled) return undefined;
     let live = true;
     client.profiles.list({}).then(
       (out) => live && setList(out.profiles.map((p) => ({ id: p.id, name: p.name, tool: p.tool }))),
@@ -76,7 +77,7 @@ export function useProfileChoices(client: MightyClient): ProfileChoice[] {
     return () => {
       live = false;
     };
-  }, [client]);
+  }, [client, enabled]);
   return list;
 }
 
