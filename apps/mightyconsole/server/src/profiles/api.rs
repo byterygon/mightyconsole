@@ -1,9 +1,9 @@
-//! `profiles.*`, `secrets.*`, `admin.profiles.transfer` and `admin.profiles.personal` (DOC-25 §3.4.7, §3.3.7). Secrets are
-//! write-only: values arrive in `secrets` (create, update, import) and `value` (`secrets.set`),
-//! redacted from the audit digest, and no procedure answers one; a record lists its secrets'
-//! status only. Every procedure carries `profiles.personal` for the router (each built-in role
-//! holds it) and the target of the profile it names; who may see, use and edit which profile is
-//! decided per profile ([`super::ProfileService::access`]). The reads of
+//! `profiles.*`, `secrets.*`, `admin.profiles.transfer` and `admin.profiles.personal` (DOC-25
+//! §3.4.7, §3.3.7). Secrets are write-only: values arrive in `secrets` (create, update, import) and
+//! `value` (`secrets.set`), redacted from the audit digest, and no procedure answers one; a record
+//! lists its secrets' status only. Every procedure carries `profiles.personal` for the router
+//! (each built-in role holds it) and the target of the profile it names; who may see, use and edit
+//! which profile is decided per profile ([`super::ProfileService::access`]). The reads of
 //! [`crate::authz::catalogue::PROFILE_READS`] (`profiles.list` / `get`, `sshHosts.list` / `get`)
 //! also let in a person holding some `<tool>.read` without `profiles.personal` (DOC-25 §3.4.7),
 //! who is answered the shared rows their roles cover and none of their own (`shown`).

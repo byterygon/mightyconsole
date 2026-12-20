@@ -31,8 +31,9 @@
 //  8. Backups (TSK-294): Back up now writes the file the tab names, 0600, with its size and time;
 //     with a file where the folder was, the next one fails, said in place, and the last one stays.
 //  9. Alice makes a built-in account (Dora, viewer) whose setup link Dora redeems; Dora adds a
-//     personal connection. Alice deletes Dora's account after giving it to Bob (TSK-318, DOC-25
-//     OQ 38 (a)): the Give step names it and says SSH hosts and proxies still go; Bob then has it.
+//     personal connection. Alice deletes Dora's account after giving it to herself (TSK-318,
+//     DOC-25 OQ 38 (a)): the Give step names it and says SSH hosts and proxies still go, and does
+//     not offer Dora or Bob (turned off in step 5); Alice then has it.
 //
 // No step reads a secret back: the walk types the lab's codec header into the field and seeds it
 // into IndexedDB, and checks that no page shows it. The backup file of step 7 holds it in plain
@@ -643,13 +644,13 @@ async function main(server: string, evidence: string): Promise<number> {
     const dora = await browser("dora");
     await dora.navigate(setupUrl);
     must(await until(dora, field("New password"), 20_000), "Dora's setup link asks for a new password");
-    await run(dora, `__mc.type(${field("New password")}, ${JSON.stringify(`walk-${Date.now()}-Dora!`)})`);
+    await run(dora, `__mc.type(${field("New password")}, ${JSON.stringify(`walk-${Date.now()}-Kx9!`)})`);
     await run(dora, `${shown("Set password and sign in")}.click()`);
     must(await until(dora, `document.querySelector('[data-testid="account-button"]') !== null`, 30_000), "Dora is signed in");
     await tool(dora, "Temporal");
     await temporalPane(dora);
     await run(dora, `__mc.click(__mc.button("Add connection"))`);
-    must(await until(dora, field("Name"), 10_000), "Dora's profile sheet");
+    must(await until(dora, `${field("Name")} && ${field("Namespace")}`, 10_000), "Dora's profile sheet");
     await run(dora, `__mc.type(${field("Name")}, ${JSON.stringify(GIVEN)})`);
     await run(dora, `__mc.type(${field("Namespace")}, "lab")`);
     await run(dora, `__mc.click(__mc.button("Save"))`);
@@ -672,10 +673,11 @@ async function main(server: string, evidence: string): Promise<number> {
     must(await until(alice, `${text(giving)}.includes(${JSON.stringify(GIVEN)})`, 10_000), `the Give step lists ${GIVEN} by name`);
     check(await run<boolean>(alice, `${text(asking)}.includes("Their SSH hosts and proxies are still deleted.")`), "the Give step says SSH hosts and proxies are still deleted");
     await run(alice, press(`${asking}.querySelector('[aria-label="New owner"]')`));
-    const bobOption = `[...document.querySelectorAll("[role=option]")].find((o) => o.checkVisibility() && o.textContent.trim().startsWith("Bob Viewer"))`;
-    must(await until(alice, bobOption, 10_000), "the New owner list offers Bob");
-    check(!(await run<boolean>(alice, `[...document.querySelectorAll("[role=option]")].some((o) => o.textContent.includes("dora"))`)), "Dora is not offered her own connections");
-    await run(alice, press(bobOption));
+    const aliceOption = `[...document.querySelectorAll("[role=option]")].find((o) => o.checkVisibility() && o.textContent.trim().startsWith("Alice Admin"))`;
+    must(await until(alice, aliceOption, 10_000), "the New owner list offers Alice");
+    const offered = await run<string>(alice, `[...document.querySelectorAll("[role=option]")].map((o) => o.textContent.trim()).join("|")`);
+    check(!offered.includes("dora") && !offered.includes("Bob Viewer"), `neither Dora nor Bob (turned off) is offered (${offered})`);
+    await run(alice, press(aliceOption));
     await cdp.sleep(300);
     await shot(alice, "give-connections");
     await run(alice, `${shown("Give and delete account")}.click()`);
@@ -683,10 +685,11 @@ async function main(server: string, evidence: string): Promise<number> {
     must(await until(alice, confirmDelete, 20_000), "the server asks to type the user name");
     await run(alice, `__mc.type(${confirmDelete}.querySelector('[aria-label="Confirmation"]'), "dora")`);
     await run(alice, `[...${confirmDelete}.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith("Delete")).click()`);
-    check(await until(alice, `__mc.has("Connections given to Bob Viewer") && __mc.has("Account deleted") && !(${doraRow})`, 20_000), "the connections were given to Bob, then the account was deleted");
-    await temporalPane(bob);
-    check(await until(bob, tree(GIVEN), 20_000), `Bob now has ${GIVEN}`);
-    await shot(bob, "given-connection");
+    check(await until(alice, `__mc.has("Connections given to Alice Admin") && __mc.has("Account deleted") && !(${doraRow})`, 20_000), "the connections were given to Alice, then the account was deleted");
+    await escape(alice);
+    await temporalPane(alice);
+    check(await until(alice, tree(GIVEN), 20_000), `Alice now has ${GIVEN}`);
+    await shot(alice, "given-connection");
   } catch (error) {
     const message = String((error as Error).message);
     if (!message.startsWith("stopped: ")) failures.push(message);
