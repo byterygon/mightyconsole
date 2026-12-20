@@ -401,7 +401,7 @@ export function UsersPane({ client, profiles, selfId }: UsersPaneProps) {
                     // dialog closes and the person's count is read again.
                     const given = await act(t(($) => $.users.failed.give), () => client.admin.profiles.transfer({ profileIds, toUserId: to.id }), t(($) => $.users.done.given, { name: nameOf(to) }));
                     setDialog(null);
-                    if (!given) return;
+                    if (!given) return users.reload();
                     await act(t(($) => $.users.failed.delete), async () => {
                       await client.admin.users.delete({ userId: user.id, username: user.username ?? "" });
                       setSelected(null);
