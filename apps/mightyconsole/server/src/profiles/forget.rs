@@ -1,15 +1,12 @@
 //! What a deleted built-in account takes with it (DOC-25 §3.2.6, `admin.users.delete` in §3.3.7):
 //! its personal profiles and their secrets, and the rest of what it owned alone: personal SSH
 //! hosts, proxies, links, routes and lines with their secrets, its import rows, the copies a
-//! migration kept of its rows, its setup links, and its own credentials for every API.
+//! migration kept of its rows, its setup links, its own credentials for every API, and its rows
+//! of the API client on APIs it did not own (DOC-30 OQ 88): requests, settings, history, kept
+//! responses, usage and last-opened times. The samples it published stay: they are the API's.
 //!
 //! A personal profile goes as `profiles.delete` takes one (`connection_gone_in`), whatever
 //! its tool, so a tool's own rows of a connection go with it once that function names them.
-//!
-//! Its rows of the API client on APIs it did not own (`api_requests`, `api_prefs`, `api_history`,
-//! `api_history_responses`, `api_usage`, `api_opened`, `api_samples`) stay: DOC-30 says only that a
-//! person who loses access keeps them (§3.12), and its Open question 88 asks what an account
-//! delete does.
 
 use redb::{ReadableTable as _, ReadableTableMetadata as _, TableHandle as _};
 use serde::Deserialize;
@@ -29,7 +26,7 @@ pub struct Forgotten {
     pub things: usize,
     /// Secrets, of every kind.
     pub secrets: usize,
-    /// Import rows, kept copies and setup links.
+    /// Import rows, kept copies, setup links and rows of the API client.
     pub rows: usize,
 }
 
@@ -165,6 +162,8 @@ pub(crate) fn forget_person_in(
         out.rows +=
             crate::store::forget_setup_links_in(write, account).map_err(|e| store_err(e.0))?;
     }
+    out.rows +=
+        crate::store::api_mine::forget_person_in(write, user).map_err(|e| store_err(e.0))?;
     out.secrets = secrets_before.saturating_sub(secret_count()?);
     Ok(out)
 }
@@ -195,6 +194,7 @@ pub(crate) fn owners_in(
             out.insert(user.to_owned());
         }
     }
+    out.extend(crate::store::api_mine::people_in(write).map_err(|e| store_err(e.0))?);
     out.retain(|user| ambidex_axum::accounts::account_id_of(user).is_some());
     Ok(out)
 }

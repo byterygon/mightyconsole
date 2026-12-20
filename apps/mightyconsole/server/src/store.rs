@@ -1726,6 +1726,61 @@ mod tests {
             "shared/human:account:01A",
         ));
         store.put_setup_link([1; 32], "01A", 99).unwrap();
+        // Mia, Kim and 01G each keep their own rows on Kim's API p1 (DOC-30 OQ 88), Mia on the
+        // shared one too, and each publishes a sample on p1.
+        let api_rows = |user: &str, api: &str| {
+            store
+                .change_api_items(api, user, |items| {
+                    items.insert("r".into(), b"{}".to_vec());
+                    Ok(())
+                })
+                .unwrap();
+            store
+                .change_api_prefs(api, user, |_| Ok((Some(b"{}".to_vec()), ())))
+                .unwrap();
+            let id = api_mine::history_id(1, "a");
+            store
+                .add_api_history(api, user, &id, b"{}", Some(b"body"), 1)
+                .unwrap();
+            store.note_api_opened(api, user, 1).unwrap();
+        };
+        for user in [
+            "human:account:01A",
+            "human:account:01K",
+            "human:account:01G",
+        ] {
+            api_rows(user, "p1");
+            store
+                .change_api_samples("p1", |samples| {
+                    samples.insert(user.into(), (user.into(), b"{}".to_vec()));
+                    Ok(())
+                })
+                .unwrap();
+        }
+        api_rows("human:account:01A", "shared");
+        // Every key of the API client's own rows that names `user`.
+        let api_keys = |store: &Store, user: &str| -> Vec<String> {
+            let read = store.db.begin_read().unwrap();
+            let mut out = Vec::new();
+            for def in [
+                api_mine::API_REQUESTS,
+                api_mine::API_PREFS,
+                api_mine::API_HISTORY,
+                api_mine::API_HISTORY_RESPONSES,
+            ] {
+                for row in read.open_table(def).unwrap().iter().unwrap() {
+                    out.push(row.unwrap().0.value().to_owned());
+                }
+            }
+            for def in [api_specs::API_OPENED, api_mine::API_USAGE] {
+                for row in read.open_table(def).unwrap().iter().unwrap() {
+                    out.push(row.unwrap().0.value().to_owned());
+                }
+            }
+            out.retain(|k| k.contains(user));
+            out
+        };
+        assert_eq!(api_keys(&store, "01A").len(), 2 * 5 + 1);
         assert_eq!(
             store
                 .personal_profile_counts()
@@ -1736,6 +1791,18 @@ mod tests {
 
         let gone = store.delete_account("01A", 1).unwrap().unwrap();
         assert_eq!((gone.profiles, gone.things, gone.secrets), (1, 1, 3));
+        // A setup link (the import row went with its profile), and the API rows: five per API
+        // and the usage.
+        assert_eq!(gone.rows, 1 + 2 * 5 + 1);
+        assert!(api_keys(&store, "01A").is_empty());
+        // Kim's rows on her API stay, and so does the sample Mia published there.
+        assert_eq!(api_keys(&store, "01K").len(), 5 + 1);
+        assert!(
+            store
+                .api_samples("p1")
+                .unwrap()
+                .contains_key("human:account:01A")
+        );
         let owners = |store: &Store| -> Vec<String> {
             store
                 .secret_entries(None)
@@ -1768,6 +1835,10 @@ mod tests {
             (swept[0].1.profiles, swept[0].1.things, swept[0].1.secrets),
             (1, 1, 2)
         );
+        assert_eq!(swept[0].1.rows, 5 + 1);
+        assert!(api_keys(&store, "01G").is_empty());
+        assert_eq!(api_keys(&store, "01K").len(), 5 + 1);
+        assert_eq!(store.api_samples("p1").unwrap().len(), 3);
         let mut left = owners(&store);
         left.sort();
         assert_eq!(left, ["h1", "h3", "p1", "p3", "shared"]);
