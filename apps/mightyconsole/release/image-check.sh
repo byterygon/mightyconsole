@@ -18,9 +18,11 @@ fi
 offline="mightyconsole-check-offline-$$"
 served="mightyconsole-check-served-$$"
 volume="mightyconsole-check-data-$$"
+layers=$(mktemp -d)
 cleanup() {
   docker rm -f "$offline" "$served" >/dev/null 2>&1 || true
   docker volume rm "$volume" >/dev/null 2>&1 || true
+  rm -rf "$layers"
 }
 trap cleanup EXIT
 fail() { echo "image-check: $*" >&2; exit 1; }
@@ -47,6 +49,15 @@ docker logs "$offline" 2>&1 | grep -q "UI built in" || fail "no built-in UI"
 docker logs "$offline" 2>&1 | grep -q "made a self-signed certificate at /data/tls" || fail "no certificate in /data"
 # The default administrator (DOC-25 §3.2.7): its password in the volume, the log names the file.
 docker logs "$offline" 2>&1 | grep -q "its password is in /data/admin-password" || fail "the log does not name /data/admin-password"
+# The new volume took the image's /data: 0700, the server's (DOC-25 §3.6.3). GNU tar prints
+# 65532/65532, BSD tar 65532 65532.
+data=$(docker cp "$offline:/data" - | tar -tvf - | grep -E ' data/?$' || true)
+echo "$data" | grep -Eq '^drwx------ .*65532[/ ]+65532 ' || fail "/data in a new volume is not 0700 and 65532's: $data"
+# The Dockerfile copies rootfs/ to / as 65532: no layer may hold an entry for / itself, which
+# would hand the root directory to the server's user.
+docker image save "$image" | tar -xf - -C "$layers"
+root=$(find "$layers" -type f -exec sh -c 'tar -tf "$1" 2>/dev/null' sh {} \; | grep -Ex '\.|\./|/' || true)
+[ -z "$root" ] || fail "a layer of the image sets / itself"
 docker rm -f "$offline" >/dev/null
 
 # Published on loopback, with the same volume: the certificate is reused, the page is served.

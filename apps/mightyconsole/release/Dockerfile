@@ -1,6 +1,6 @@
 # Mightyconsole container image (TSK-87): the static (musl) release binary with the UI built in,
 # nothing else: no shell, no package manager, no CA bundle. Built by `release.mts image` from a
-# staged context (the binary, LICENSE, README.md, THIRD-PARTY-NOTICES.txt and an empty data/);
+# staged context (the binary, LICENSE, README.md, THIRD-PARTY-NOTICES.txt and an empty rootfs/data/);
 # FROM scratch needs no base image, so building it fetches nothing.
 FROM scratch
 ARG VERSION
@@ -13,7 +13,8 @@ LABEL org.opencontainers.image.title="Mightyconsole" \
       org.opencontainers.image.description="Offline web console for NATS, Kafka, Kubernetes, Temporal, Docker and LangGraph. Everyone signs in; the default administrator's password is in /data/admin-password."
 COPY mightyconsole-server /mightyconsole-server
 COPY LICENSE README.md THIRD-PARTY-NOTICES.txt /usr/share/doc/mightyconsole/
-COPY --chown=65532:65532 data/ /data/
+# rootfs/ holds only data/, 0700 (DOC-25 §3.6.3); a new volume mounted there copies its mode.
+COPY --chown=65532:65532 rootfs/ /
 # The certificate is kept in /data (a volume, so it survives a new container).
 ENV MIGHTYCONSOLE_DATA=/data
 USER 65532:65532
