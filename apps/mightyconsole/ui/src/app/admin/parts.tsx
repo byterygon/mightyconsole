@@ -19,6 +19,8 @@ export interface Loaded<T> {
   error: unknown;
   loading: boolean;
   reload(): void;
+  /** The auto refresh (apps/mightyconsole/AGENTS.md): the data stays, a failure is thrown, and a reload started meanwhile wins. */
+  refresh(): Promise<void>;
 }
 
 /** Runs `load` now and again on `reload()`; a stale answer is dropped. */
@@ -26,6 +28,8 @@ export function useLoad<T>(load: () => Promise<T>, deps: readonly unknown[]): Lo
   const [state, setState] = useState<{ data: T | null; error: unknown; loading: boolean }>({ data: null, error: null, loading: true });
   const [tick, setTick] = useState(0);
   const seq = useRef(0);
+  const latest = useRef(load);
+  latest.current = load;
   useEffect(() => {
     const mine = ++seq.current;
     setState((s) => ({ ...s, loading: true }));
@@ -36,12 +40,22 @@ export function useLoad<T>(load: () => Promise<T>, deps: readonly unknown[]): Lo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tick, ...deps]);
   const reload = useCallback(() => setTick((n) => n + 1), []);
-  return { ...state, reload };
+  const refresh = useCallback(async () => {
+    const mine = seq.current;
+    const data = await latest.current();
+    if (mine === seq.current) setState({ data, error: null, loading: false });
+  }, []);
+  return { ...state, reload, refresh };
 }
 
 /** A failed load or action, in place: a refusal reads as one, anything else as the error it is. */
 export function Failure({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  return <ErrorState error={describeError(error)} {...(onRetry ? { onRetry } : {})} />;
+  // ErrorState's margin beside a full-width alert would push it past the pane's edge.
+  return (
+    <div className="[&>[data-slot=alert]]:m-0">
+      <ErrorState error={describeError(error)} {...(onRetry ? { onRetry } : {})} />
+    </div>
+  );
 }
 
 export interface ProfileChoice {

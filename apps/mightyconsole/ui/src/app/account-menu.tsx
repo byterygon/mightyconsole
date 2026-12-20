@@ -33,7 +33,7 @@ export interface AccountMenuProps {
   onSessions(): void;
   /** "My access": the roles and the permissions they grant. */
   onMyAccess?(): void;
-  /** Users and roles, for people who hold `admin.users.read`. */
+  /** Users and roles, for people who hold `admin.users.read` or `admin.secrets.manage` (`adminReach`). */
   onAdmin?(): void;
   /** The audit log, for people who hold `audit.read`. */
   onAudit?(): void;

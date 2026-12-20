@@ -36,6 +36,7 @@ import { type Refusal, headline, holdsAnywhere, refusalBefore, toolOpen, toolPer
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AccountMenu, SessionsDialog } from "./account-menu";
 import { AdminDialog } from "./admin/AdminDialog";
+import { adminReach } from "./admin/admin";
 import { AuditDialog } from "./audit/AuditDialog";
 import { useAudience } from "./sharing";
 import { MyAccessDialog } from "./my-access";
@@ -1304,6 +1305,9 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   // --- Palette ----------------------------------------------------------------------------------
 
   const signedIn = session.me !== null;
+  // Users and roles opens for either gate; each tab keeps its own (DOC-25 OQ 40).
+  const admin = session.me ? adminReach(session.me) : { users: false, backups: false };
+  const adminOpenable = admin.users || admin.backups;
   const paletteGroups: CommandGroup[] = useMemo(() => {
     type Item = CommandGroup["items"][number];
     const goTo: Item[] = [];
@@ -1361,7 +1365,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     }
     for (const t of tools) connections.push({ id: `add:${t.id}`, label: ts(($) => $.palette.add, { tool: t.label }), disabled: addRefusal !== null, onSelect: () => dispatch({ type: "dialog", dialog: { kind: "profile", tool: t.id } }) });
     if (signedIn) {
-      if (session.me && holdsAnywhere(session.me, "admin.users.read")) app.push({ id: "account:admin", label: ts(($) => $.palette.admin), keywords: ["administration", "people", "roles", "groups", "backup"], onSelect: () => setAdminOpen(true) });
+      if (adminOpenable) app.push({ id: "account:admin", label: ts(($) => $.palette.admin), keywords: ["administration", "people", "roles", "groups", "backup"], onSelect: () => setAdminOpen(true) });
       if (session.me && holdsAnywhere(session.me, "audit.read")) app.push({ id: "account:audit", label: ts(($) => $.palette.audit), keywords: ["audit", "who did what", "history", "security"], onSelect: () => setAuditOpen(true) });
       app.push({ id: "account:sessions", label: ts(($) => $.palette.sessions), keywords: ["account", "sign out"], onSelect: () => setSessionsOpen(true) });
       app.push({ id: "account:signout", label: ts(($) => $.palette.signOut), keywords: ["account", "log out"], onSelect: () => void signOut(routerConfig.basePath) });
@@ -1374,7 +1378,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       { label: ts(($) => $.palette.group.app), items: app },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tools, nav, profiles, state.conns, state.tabs, state.activeTab, client, navCollapsed, width, signedIn, addRefusal !== null, importRefusal !== null, ts]);
+  }, [tools, nav, profiles, state.conns, state.tabs, state.activeTab, client, navCollapsed, width, signedIn, adminOpenable, addRefusal !== null, importRefusal !== null, ts]);
 
   // --- Dialog helpers ---------------------------------------------------------------------------
 
@@ -1689,7 +1693,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
             <TooltipContent>{ts(($) => $.withKey, { action: actionLabel("shortcuts"), key: bindingOf("shortcuts") })}</TooltipContent>
           </Tooltip>
           {session.me ? (
-            <AccountMenu me={session.me} onWorkspace={openWorkspaceSettings} idpName={idpName} startedMs={session.startedMs} settingsBinding={bindingOf("settings")} onSessions={() => setSessionsOpen(true)} onMyAccess={() => setMyAccessOpen(true)} {...(holdsAnywhere(session.me, "admin.users.read") ? { onAdmin: () => setAdminOpen(true) } : {})} {...(holdsAnywhere(session.me, "audit.read") ? { onAudit: () => setAuditOpen(true) } : {})} onSettings={() => perform("settings")} onSignOut={() => void signOut(routerConfig.basePath)} />
+            <AccountMenu me={session.me} onWorkspace={openWorkspaceSettings} idpName={idpName} startedMs={session.startedMs} settingsBinding={bindingOf("settings")} onSessions={() => setSessionsOpen(true)} onMyAccess={() => setMyAccessOpen(true)} {...(adminOpenable ? { onAdmin: () => setAdminOpen(true) } : {})} {...(holdsAnywhere(session.me, "audit.read") ? { onAudit: () => setAuditOpen(true) } : {})} onSettings={() => perform("settings")} onSignOut={() => void signOut(routerConfig.basePath)} />
           ) : null}
         </header>
         <div className="relative flex min-h-0 flex-1">
@@ -2077,7 +2081,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       })()}
       <AboutDialog open={dialog.kind === "about"} onOpenChange={(open) => !open && closeDialog()} info={state.info} diagnostics={state.diagnostics} />
       <ShortcutsDialog open={dialog.kind === "shortcuts"} onOpenChange={(open) => !open && closeDialog()} />
-      {session.me && holdsAnywhere(session.me, "admin.users.read") ? <AdminDialog open={adminOpen} onOpenChange={setAdminOpen} client={client} selfId={session.me.user} backups={holdsAnywhere(session.me, "admin.secrets.manage")} /> : null}
+      {session.me && adminOpenable ? <AdminDialog open={adminOpen} onOpenChange={setAdminOpen} client={client} selfId={session.me.user} users={admin.users} backups={admin.backups} /> : null}
       {session.me && holdsAnywhere(session.me, "audit.read") ? <AuditDialog open={auditOpen} onOpenChange={setAuditOpen} client={client} /> : null}
       {session.me ? <MyAccessDialog open={myAccessOpen} onOpenChange={setMyAccessOpen} me={session.me} /> : null}
       {session.me ? <SessionsDialog open={sessionsOpen} onOpenChange={setSessionsOpen} client={client} currentId={session.me.session} /> : null}

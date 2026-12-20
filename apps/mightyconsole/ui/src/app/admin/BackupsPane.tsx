@@ -1,7 +1,8 @@
 // Backups (DOC-25 §3.4.6, DOC-31 question 3, TSK-294): an administrator who holds
 // `admin.secrets.manage` takes the online backup (`admin.backup.snapshot`) and sees the newest one
 // still in the data directory (`admin.secrets.status`'s `lastBackup`). A failure (a full disk)
-// stays in place, and the last backup shown stays the one before it.
+// stays in place, and the last backup shown stays the one before it. The last backup refreshes on
+// its own (a backup taken elsewhere, by another administrator or the CLI), Off by default.
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -10,7 +11,9 @@ import { Code } from "@/components/ui/code";
 import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { useFormat } from "@/i18n/format";
+import { AutoRefreshControl, useAutoRefresh } from "../auto-refresh";
 import type { MightyClient } from "../client";
+import { describeError } from "../messages";
 import { EmptyLine, LoadingRows } from "../states";
 import { Failure, useLoad } from "./parts";
 
@@ -18,6 +21,8 @@ export function BackupsPane({ client }: { client: MightyClient }) {
   const { t } = useTranslation("admin");
   const format = useFormat();
   const status = useLoad(() => client.admin.secrets.status({}), [client]);
+  // The panel is mounted only while its tab is shown, so it is always active.
+  const auto = useAutoRefresh({ kind: "admin.backups", defaultMs: 0, active: true, enabled: status.data !== null, data: status.data, run: status.refresh, note: describeError });
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<unknown>(null);
   const backUp = async () => {
@@ -39,25 +44,19 @@ export function BackupsPane({ client }: { client: MightyClient }) {
     <div className="flex min-h-0 flex-1 flex-col gap-stack-lg overflow-auto" data-testid="admin-backups">
       <div className="flex flex-wrap items-center gap-inline-md">
         <p className="min-w-0 flex-1 text-caption-1 text-fg-muted">{t(($) => $.backups.lead)}</p>
+        <AutoRefreshControl auto={auto} />
         {/* busy: two presses in one second would write the same name. */}
         <Button appearance="primary" loading={busy} disabled={busy} onClick={() => void backUp()}>
           {t(($) => $.backups.backUp)}
         </Button>
       </div>
-      {/* ErrorState's margin beside a full-width alert would push it past the pane's edge. */}
-      {failed ? (
-        <div className="[&>[data-slot=alert]]:m-0">
-          <Failure error={failed} onRetry={() => void backUp()} />
-        </div>
-      ) : null}
+      {failed ? <Failure error={failed} onRetry={() => void backUp()} /> : null}
       <section aria-labelledby="backups-last" className="flex flex-col gap-stack-sm">
         <h3 id="backups-last" className="text-body-1-strong">
           {t(($) => $.backups.last)}
         </h3>
         {status.error ? (
-          <div className="[&>[data-slot=alert]]:m-0">
-            <Failure error={status.error} onRetry={status.reload} />
-          </div>
+          <Failure error={status.error} onRetry={status.reload} />
         ) : !status.data ? (
           <LoadingRows label={t(($) => $.backups.last)} />
         ) : last ? (
