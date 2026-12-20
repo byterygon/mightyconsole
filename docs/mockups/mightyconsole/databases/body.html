@@ -1,0 +1,59 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-314 · DOC-33, the Databases tool (DBee v0.1 in Mightyconsole)</p>
+    <h1>Databases: PostgreSQL connections, the schema, SQL with its risk, results, the cell viewer and export</h1>
+    <p class="lead">DBee's v0.1 screens redrawn in the Mightyconsole shell for the tool <code>db</code>, shown as Databases: the connection sheet with TLS and write-only secrets, the schema tree with auto refresh, the query tab (one statement per run, autocommit, the server's Read, Write or Destructive), the result as a snapshot in the data grid, the cell viewer, export of Read statements, the typed confirmation, READ ONLY sessions, errors and empty states. Drawn on the Byterygon preset with the guideline's patterns and components (<code>docs/design/guidelines.md</code>). Hosts, people and values are made up. Theme, density and language apply to every frame; frame links take <code>?solo=&lt;id&gt;&amp;theme=&amp;density=&amp;lang=en|vi</code>.</p>
+    <div class="who-key"><span><b>Carol Diaz</b> operator in workspace Payments (<code>db.read</code>, <code>db.write</code>): most frames</span><span><b>Alice Martin</b> admin there (<code>db.destroy</code> too)</span><span><b>Bob Nguyen</b> viewer there (<code>db.read</code>: READ ONLY sessions)</span><span><b>Finn Nolan</b> nothing in Payments</span></div>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="auto">Viewer</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-lang">Language</span><div class="seg" data-ctl="lang" aria-labelledby="lbl-lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+
+  <div id="parts" style="display: contents"></div>
+
+  <section class="part" id="components" aria-labelledby="h-components">
+    <div class="part-head">
+      <p class="eyebrow">Components</p>
+      <h2 class="s" id="h-components">Every region's pattern and the components it uses</h2>
+      <p class="lead">From the guideline's component table (§4.12). Two items exist in the repo but have no row in the table yet; they are proposed in Open question 9. No new component is needed.</p>
+    </div>
+    <ol class="choices">
+      <li><b>Connection sheet</b> (Form sheet §4.2): <code>Sheet</code>, <code>Field</code>, <code>Input</code>, <code>Textarea</code>, <code>Select</code>, <code>NumberInput</code>, <code>PasswordInput</code>, <code>Checkbox</code>, <code>Collapsible</code>, <code>Alert</code>, <code>InfoHint</code>, <code>Badge</code>, <code>Button</code>.</li>
+      <li><b>Schema tree</b> (Tree in the pane): <code>Tree</code>, <code>Icon</code>, <code>TypeBadge</code>, <code>Tooltip</code>, <code>Skeleton</code>, and the app's <b>AutoRefreshControl</b> (proposed row).</li>
+      <li><b>Query tab</b> (Editor with result §4.6): <code>SqlEditor</code>, <code>Toolbar</code>, <code>Button</code>, <code>Badge</code> (risk, Snapshot, Read only), <code>InfoHint</code>, <code>NumberInput</code>, <code>Resizable</code>, <code>DropdownMenu</code>, <code>Alert</code> (errors and the read-only banner), <code>DescriptionList</code>, <code>EmptyState</code>, <code>Spinner</code>, and <b>DataGrid</b> from <code>packages/data-grid</code> (proposed row).</li>
+      <li><b>Cell viewer</b> (Sheet): <code>Sheet</code>, <code>JsonViewer</code>, <code>CodeBlock</code>, <code>HexView</code>, <code>ToggleGroup</code>, <code>Checkbox</code>, <code>Button</code>.</li>
+      <li><b>Destructive confirmation</b> (Dialog §4.8): <code>AlertDialog</code>, <code>DescriptionList</code>, <code>CodeBlock</code>, <code>Badge</code>, <code>Field</code>, <code>Input</code>, <code>Button</code> (danger).</li>
+      <li><b>Export</b> (Dialog §4.8): <code>Dialog</code>, <code>RadioGroup</code>, <code>NumberInput</code>, <code>Collapsible</code>, <code>CodeBlock</code>, <code>Progress</code>, <code>Alert</code>, and <code>Toast</code> after it.</li>
+      <li><b>States</b> (§4.10): <code>EmptyState</code>, <code>Skeleton</code>, <code>Button</code>.</li>
+    </ol>
+  </section>
+
+  <section class="part" id="questions" aria-labelledby="h-questions">
+    <div class="part-head">
+      <p class="eyebrow">Open questions</p>
+      <h2 class="s" id="h-questions">What DOC-33 leaves to the mockup, each drawn with a default</h2>
+      <p class="lead">To be added to DOC-33's open questions with this mockup. Each is drawn as its default until it is decided.</p>
+    </div>
+    <ol class="choices">
+      <li><b>Where the tool sits in the rail.</b> A group of its own, <i>Databases</i>, between Messaging and Infrastructure, with the database icon as its mark. Alternative: inside Infrastructure. <span class="tagq">s-tree</span></li>
+      <li><b>The risk's colours.</b> Read neutral, Write warning, Destructive danger, always with the word and the statement's kind (<i>Write · UPDATE</i>). Alternative: Read and Write both neutral. <span class="tagq">q-notrun</span> <span class="tagq">r-destructive</span></li>
+      <li><b>TLS for a new connection.</b> On by default, trusting the system's CAs; off is marked Unencrypted. Alternative: off by default. <span class="tagq">c-add</span> <span class="tagq">c-plain</span></li>
+      <li><b>Several statements in the editor.</b> Run takes the statement at the cursor, marked in the editor; a selection wins over the cursor. The badge shows that statement's risk, from the server's classify call. DBee ran the first statement. <span class="tagq">q-cursor</span></li>
+      <li><b>Auto refresh of the schema tree.</b> A row under the open connection: when the schema was read, the interval (Off by default) and Refresh, as the API client's spec row. After a statement that changes the schema, the tree is read again once. <span class="tagq">s-tree</span> <span class="tagq">s-failed</span></li>
+      <li><b>Run for a statement the person may not run.</b> Run stays on and the server refuses, naming the missing right, as DOC-33 words it. Alternative: Run off with the reason, from the risk and the person's rights. <span class="tagq">r-readonly</span> <span class="tagq">r-operator</span></li>
+      <li><b>Export for a statement that is not Read.</b> Export stays on; its dialog says why and offers only Close. Alternative: Export off with the reason in its tooltip. <span class="tagq">x-notread</span></li>
+      <li><b>The phrase for a long connection name.</b> The whole name, as the other tools do. <span class="tagq">r-confirm-long</span></li>
+      <li><b>Two rows for the component table (§4.12).</b> <i>DataGrid</i>: rows of a query result, any number, streamed; row numbers, name and type in the header, NULL in italics, Enter opens the cell viewer; never for a list of things (that is <code>Table</code>). <i>AutoRefreshControl</i>: how often a screen reads its data again; Off for a new screen, in the header or the tree's first row. <span class="tagq">q-read</span></li>
+      <li><b>The cell viewer.</b> A sheet from the right over the result, as DBee had it. Alternative: a detail pane beside the grid. <span class="tagq">v-json</span></li>
+      <li><b>The Engine field with one engine.</b> A Select holding PostgreSQL only, so the field is in place when a second engine comes. Alternative: hidden until then. <span class="tagq">c-add</span></li>
+      <li><b>The sheet's title.</b> <i>Add Databases connection</i>, from the shared <code>Add {{tool}} connection</code>. Alternative: <i>Add database connection</i> for this tool. <span class="tagq">c-add</span></li>
+      <li><b>Row counts in the tree.</b> PostgreSQL's estimate after each table, rounded (1.2 M), <i>About n rows</i> in the tooltip. Alternative: none. <span class="tagq">s-tree</span></li>
+      <li><b>Read only in three places.</b> The tab's title, a banner with Copy access request, and the status bar. Alternative: the banner alone. <span class="tagq">r-readonly</span></li>
+      <li><b>Vietnamese words new to the glossary.</b> Stay English: SQL, PostgreSQL, engine, schema, view, index, NULL, SQLSTATE, autocommit, commit, rollback, CSV, TSV, JSON Lines, Hex, Base64. Translated: database = <i>cơ sở dữ liệu</i>, table = <i>bảng</i>, column = <i>cột</i>, row = <i>hàng</i>, statement = <i>câu lệnh</i>, snapshot = <i>ảnh chụp</i>, read only = <i>chỉ đọc</i>, Read / Write / Destructive = <i>Đọc / Ghi / Phá huỷ</i>, row limit = <i>giới hạn hàng</i>. <span class="tagq">q-read</span></li>
+    </ol>
+  </section>
+</div>

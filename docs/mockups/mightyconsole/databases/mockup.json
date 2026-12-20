@@ -1,0 +1,39 @@
+{
+  "id": "databases",
+  "title": "Databases: PostgreSQL connections, the schema, SQL with its risk, results, the cell viewer and export",
+  "tasks": [
+    "TSK-314"
+  ],
+  "specs": [
+    "DOC-33"
+  ],
+  "status": "in review",
+  "approved": null,
+  "approvedVersion": null,
+  "artifact": "none (mockups are kept in git, not published as artifacts)",
+  "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact&lang=en|vi",
+  "fonts": "none",
+  "source": "parts written in git; the page.css, monitor.css, icons, dark tokens, helpers and tail are the NATS monitor mockup's, k8s.css the Kubernetes mockup's and api.css the API client mockup's, used in place; the tokens are the live default (Byterygon) tokens until approval, so the sha256 follows them",
+  "sha256": "57f9c0f1c265f8c60de7cf744a764361b5cf58dd54d987c8a42452c8e34f2a41",
+  "parts": [
+    "head.html",
+    "../../../../packages/design-tokens/generated/default/tokens.css",
+    "../nats-monitor/tokens.dark.css",
+    "../nats-monitor/page.css",
+    "../nats-monitor/monitor.css",
+    "../kubernetes/k8s.css",
+    "../api-client/api.css",
+    "db.css",
+    "../nats-monitor/icons.svg.html",
+    "body.html",
+    "../nats-monitor/script/00-start.js",
+    "script/01-data.js",
+    "../nats-monitor/script/02-helpers.js",
+    "script/03-shell.js",
+    "script/04-query.js",
+    "script/05-forms.js",
+    "script/06-vi.js",
+    "script/07-frames.js",
+    "../nats-monitor/tail.html"
+  ]
+}
