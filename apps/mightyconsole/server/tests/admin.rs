@@ -628,9 +628,9 @@ async fn deleting_an_account_deletes_its_personal_profiles_and_their_secrets() {
     assert!(owners.contains(&format!("profile {shared}")), "{owners:?}");
     assert!(store.preferences(&dora).unwrap().is_none());
     assert_eq!(store.setup_links().unwrap(), 0, "her setup link went too");
-    // Her rows of the API client on the shared API stay until DOC-30 Open question 88 is
-    // answered: here, when she last opened it.
-    assert!(store.api_opened_since(&api, 0).unwrap().contains(&dora));
+    // Her rows of the API client on the shared API go too (DOC-30 Open question 88): here,
+    // when she last opened it.
+    assert!(!store.api_opened_since(&api, 0).unwrap().contains(&dora));
     assert_eq!(store.profile(&shared).unwrap().unwrap(), shared_before);
     // The audit entry counts what went.
     completions_written(|| Some(log.entries())).await;

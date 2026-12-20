@@ -313,7 +313,8 @@ impl Store {
                     .map_err(store_err)?;
             }
             let mut usage = write.open_table(API_USAGE).map_err(store_err)?;
-            for (author, (was, now)) in sizes {
+            // Only authors whose samples changed: a deleted author's usage row stays gone.
+            for (author, (was, now)) in sizes.into_iter().filter(|(_, (was, now))| was != now) {
                 move_usage(&mut usage, author, was, now)?;
             }
             out
@@ -395,6 +396,79 @@ pub(crate) fn forget_in(write: &redb::WriteTransaction, profile: &str) -> Result
         })?;
     }
     Ok(())
+}
+
+/// The person of a `<profile>\x1f<user>[\x1f<id>]` key.
+fn person_of(key: &str) -> Option<&str> {
+    key.split(SEP).nth(1)
+}
+
+/// The person of an `api_opened` key, `<profile>\0<user>`.
+fn opener_of(key: &str) -> Option<&str> {
+    key.split_once('\0').map(|(_, user)| user)
+}
+
+/// Removes `user`'s own rows on every API, in a transaction the caller holds (an account's
+/// delete, DOC-30 OQ 88): requests and folders, settings, history, kept responses, usage and
+/// last-opened times. The samples they published stay: they are the API's content. Gives back
+/// how many rows went.
+pub(crate) fn forget_person_in(
+    write: &redb::WriteTransaction,
+    user: &str,
+) -> Result<usize, StoreError> {
+    fn remove_keys<V: redb::Value + 'static>(
+        write: &redb::WriteTransaction,
+        def: TableDefinition<&'static str, V>,
+        user: &str,
+        person: fn(&str) -> Option<&str>,
+    ) -> Result<usize, StoreError> {
+        let mut table = write.open_table(def).map_err(err)?;
+        let mut keys = Vec::new();
+        for row in table.iter().map_err(err)? {
+            let (key, _) = row.map_err(err)?;
+            if person(key.value()) == Some(user) {
+                keys.push(key.value().to_owned());
+            }
+        }
+        for key in &keys {
+            table.remove(key.as_str()).map_err(err)?;
+        }
+        Ok(keys.len())
+    }
+    let mut gone = 0;
+    for def in [API_REQUESTS, API_PREFS, API_HISTORY, API_HISTORY_RESPONSES] {
+        gone += remove_keys(write, def, user, person_of)?;
+    }
+    gone += remove_keys(write, super::api_specs::API_OPENED, user, opener_of)?;
+    gone += remove_keys(write, API_USAGE, user, |user| Some(user))?;
+    Ok(gone)
+}
+
+/// The people [`forget_person_in`] would remove rows of. Kept responses are not read (they can
+/// be large and this runs at every start): each has its send's row in `api_history`.
+pub(crate) fn people_in(
+    write: &redb::WriteTransaction,
+) -> Result<std::collections::BTreeSet<String>, StoreError> {
+    fn add<V: redb::Value + 'static>(
+        out: &mut std::collections::BTreeSet<String>,
+        write: &redb::WriteTransaction,
+        def: TableDefinition<&'static str, V>,
+        person: fn(&str) -> Option<&str>,
+    ) -> Result<(), StoreError> {
+        let table = write.open_table(def).map_err(err)?;
+        for row in table.iter().map_err(err)? {
+            let (key, _) = row.map_err(err)?;
+            out.extend(person(key.value()).map(str::to_owned));
+        }
+        Ok(())
+    }
+    let mut out = std::collections::BTreeSet::new();
+    for def in [API_REQUESTS, API_PREFS, API_HISTORY] {
+        add(&mut out, write, def, person_of)?;
+    }
+    add(&mut out, write, super::api_specs::API_OPENED, opener_of)?;
+    add(&mut out, write, API_USAGE, |user| Some(user))?;
+    Ok(out)
 }
 
 /// A history id: the send's time, then something unique.
