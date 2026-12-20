@@ -2,7 +2,8 @@
 //! more keys, the first being the active one. Each has a source:
 //!
 //! - `file` (the default): 32 bytes in base64 (44 characters, then an optional newline), owned
-//!   by the server's user, mode 0400 or 0600 (Unix). With no key configured, the server uses the
+//!   by the server's user with mode 0400 or 0600, or by root with mode 0440 or 0640 and the
+//!   server's group (a Kubernetes secret with `fsGroup`) (Unix). With no key configured, the server uses the
 //!   key it generated in `DATA/keys/kek-<id>.key`, and generates one when there is none and the
 //!   store holds no secret.
 //! - `passphrase`: from `passphrase_file`, `$MIGHTYCONSOLE_SECRET_PASSPHRASE`, or a prompt when
@@ -380,9 +381,8 @@ fn write_key_file(path: &Path, kek: &Kek) -> Result<(), KeyError> {
     write_private_file(path, key_file_text(kek).as_bytes())
 }
 
-/// Owned by the server's user and mode 0400 or 0600 (Unix); for a passphrase file, not group-
-/// or world-readable.
-fn check_secret_file(path: &Path, what: &str) -> Result<(), KeyError> {
+/// A key or passphrase file may be read (Unix): see [`file_refusal`].
+fn check_secret_file(path: &Path, what: &str, root_group: bool) -> Result<(), KeyError> {
     let meta =
         fs::metadata(path).map_err(|e| key_err(format!("{what} {}: {e}", path.display())))?;
     if !meta.is_file() {
@@ -391,23 +391,54 @@ fn check_secret_file(path: &Path, what: &str) -> Result<(), KeyError> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+        let me = (
+            rustix::process::geteuid().as_raw(),
+            rustix::process::getegid().as_raw(),
+        );
         let mode = meta.permissions().mode() & 0o777;
-        if mode != 0o400 && mode != 0o600 {
-            return Err(key_err(format!(
-                "{what} {} has mode {mode:04o}: it must be 0400 or 0600 (chmod 600 it)",
-                path.display()
-            )));
-        }
-        let me = rustix::process::geteuid().as_raw();
-        if meta.uid() != me {
-            return Err(key_err(format!(
-                "{what} {} is owned by uid {}, not by the server's user (uid {me})",
-                path.display(),
-                meta.uid()
-            )));
+        if let Some(why) = file_refusal(mode, meta.uid(), meta.gid(), me, root_group) {
+            return Err(key_err(format!("{what} {} {why}", path.display())));
         }
     }
+    #[cfg(not(unix))]
+    let _ = root_group;
     Ok(())
+}
+
+/// Why a file of `mode`, owned by `uid` and `gid`, may not hold a key for a server running as
+/// `me` (effective uid, gid); `None` when it may. Owned by the server's user, mode 0400 or 0600.
+/// With `root_group` (key files, DOC-31 question 2, decided by Uy Son on 2026-12-16), also owned
+/// by root with the server's effective group allowed to read it and nobody else: mode 0440 or
+/// 0640, as a Kubernetes secret mounted with `fsGroup` is.
+#[cfg(unix)]
+fn file_refusal(mode: u32, uid: u32, gid: u32, me: (u32, u32), root_group: bool) -> Option<String> {
+    let (euid, egid) = me;
+    if uid == euid && (mode == 0o400 || mode == 0o600) {
+        return None;
+    }
+    if root_group && uid == 0 && gid == egid && (mode == 0o440 || mode == 0o640) {
+        return None;
+    }
+    Some(if root_group && uid == 0 && uid != euid {
+        if gid != egid {
+            format!(
+                "is owned by root and group {gid}: root may own it only when its group is the \
+                 server's (gid {egid})"
+            )
+        } else {
+            format!(
+                "is owned by root with mode {mode:04o}: it must be 0440 or 0640, readable by the \
+                 server's group and nobody else"
+            )
+        }
+    } else if uid == euid || (root_group && uid == 0) {
+        format!("has mode {mode:04o}: it must be 0400 or 0600 (chmod 600 it)")
+    } else {
+        format!(
+            "is owned by uid {uid}, not by the server's user (uid {euid}){}",
+            if root_group { " or root" } else { "" }
+        )
+    })
 }
 
 /// Reads a file of at most `limit` bytes into a zeroizing buffer.
@@ -446,7 +477,7 @@ fn decode_key(text: &[u8]) -> Option<Kek> {
 
 /// Reads and checks a key file.
 pub fn read_key_file(path: &Path) -> Result<Kek, KeyError> {
-    check_secret_file(path, "key file")?;
+    check_secret_file(path, "key file", true)?;
     let text = read_small(path, "key file", 64)?;
     decode_key(&text).ok_or_else(|| {
         key_err(format!(
@@ -674,7 +705,7 @@ fn new_passphrase_key(dir: &Path, passphrase: &str) -> Result<Kek, KeyError> {
 /// The passphrase: from the file, else the environment, else the terminal.
 fn read_passphrase(file: Option<&Path>, prompt: bool) -> Result<Zeroizing<String>, KeyError> {
     let passphrase = if let Some(path) = file {
-        check_secret_file(path, "passphrase file")?;
+        check_secret_file(path, "passphrase file", false)?;
         let bytes = read_small(path, "passphrase file", 4096)?;
         let text = std::str::from_utf8(&bytes)
             .map_err(|_| key_err(format!("passphrase file {}: not UTF-8", path.display())))?;
@@ -955,6 +986,37 @@ mod tests {
                 fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
             }
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_file_may_be_root_s_when_only_the_server_s_group_reads_it() {
+        let me = (65532, 65532);
+        let key = |mode, uid, gid| file_refusal(mode, uid, gid, me, true);
+        // The server's own file, as before.
+        assert_eq!(key(0o600, 65532, 1), None);
+        assert_eq!(key(0o400, 65532, 65532), None);
+        assert!(key(0o640, 65532, 65532).unwrap().contains("mode 0640"));
+        // Root's, read by the server's group only (Kubernetes: defaultMode 0400 or 0440, fsGroup).
+        assert_eq!(key(0o440, 0, 65532), None);
+        assert_eq!(key(0o640, 0, 65532), None);
+        for mode in [0o444, 0o644, 0o460, 0o660, 0o400, 0o600, 0o441, 0o470] {
+            let why = key(mode, 0, 65532).unwrap();
+            assert!(why.contains(&format!("mode {mode:04o}")), "{why}");
+        }
+        let why = key(0o440, 0, 0).unwrap();
+        assert!(
+            why.contains("group 0") && why.contains("gid 65532"),
+            "{why}"
+        );
+        assert!(key(0o440, 1000, 65532).unwrap().contains("uid 1000"));
+        // A passphrase file keeps the old rule.
+        let pass = |mode, uid, gid| file_refusal(mode, uid, gid, me, false);
+        assert_eq!(pass(0o600, 65532, 65532), None);
+        assert!(pass(0o440, 0, 65532).unwrap().contains("owned by uid 0"));
+        // A server running as root reads its own 0440 file only through the group rule.
+        assert_eq!(file_refusal(0o440, 0, 0, (0, 0), true), None);
+        assert!(file_refusal(0o440, 0, 0, (0, 0), false).is_some());
     }
 
     #[tokio::test]

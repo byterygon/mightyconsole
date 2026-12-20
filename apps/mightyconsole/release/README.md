@@ -72,6 +72,118 @@ starting with `serve --listen 0.0.0.0:7443`, for example
 `… byterygon/mightyconsole:<version> serve --listen 0.0.0.0:7443 --tls-cert /data/cert.pem --tls-key /data/key.pem`.
 The image in the file and the one on ghcr.io are the same bytes.
 
+### Or in Kubernetes
+
+**One server per data directory**: one replica, and `strategy: Recreate` so that the old server
+stops before the new one starts. Give it a volume on a local or block disk: a network file system
+(NFS and the like) is not tested, and the store depends on file locks and on real flushes to
+disk. Make the key first, keep a copy of `kek` somewhere safe (losing every copy loses the
+secrets), and give it to the cluster as a secret:
+
+```sh
+./mightyconsole-server keys generate --out kek
+kubectl create secret generic mightyconsole-key --from-file=kek
+kubectl apply -f mightyconsole.yaml
+kubectl exec deploy/mightyconsole -- /mightyconsole-server reset-admin --print   # admin's password
+kubectl port-forward deploy/mightyconsole 7443:7443                            # https://localhost:7443/
+```
+
+```yaml
+# mightyconsole.yaml
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mightyconsole-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mightyconsole-config
+data:
+  config.toml: |
+    [[secrets.keys]]
+    file = "/etc/mightyconsole/key/kek"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mightyconsole
+spec:
+  replicas: 1                   # never more: one server per data directory
+  strategy:
+    type: Recreate              # the old server stops before the new one starts
+  selector:
+    matchLabels:
+      app: mightyconsole
+  template:
+    metadata:
+      labels:
+        app: mightyconsole
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532          # the key file's group: it stays root's, mode 0440
+        fsGroupChangePolicy: OnRootMismatch
+      containers:
+        - name: mightyconsole
+          image: ghcr.io/byterygon/mightyconsole:<version>
+          env:
+            - name: MIGHTYCONSOLE_DATA          # a folder in the volume, not the volume itself
+              value: /data/mightyconsole
+            - name: MIGHTYCONSOLE_CONFIG
+              value: /etc/mightyconsole/config/config.toml
+          ports:
+            - containerPort: 7443
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 7443
+              scheme: HTTPS
+              httpHeaders:
+                - name: Host
+                  value: localhost:7443
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: config
+              mountPath: /etc/mightyconsole/config
+              readOnly: true
+            - name: key
+              mountPath: /etc/mightyconsole/key
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: mightyconsole-data
+        - name: config
+          configMap:
+            name: mightyconsole-config
+        - name: key
+          secret:
+            secretName: mightyconsole-key
+            defaultMode: 0440
+```
+
+The data directory is a folder inside the volume: `fsGroup` makes the volume's own top folder
+group-writable, and the server refuses a data directory that others can write to. It makes
+`/data/mightyconsole` itself, mode 0700, and `fsGroupChangePolicy: OnRootMismatch` keeps
+Kubernetes from changing it at the next start. The key file stays root's, readable by the group
+65532 and nobody else, which the server accepts. The server is reached through
+`kubectl port-forward`; behind an ingress it needs a real certificate (`--tls-cert`,
+`--tls-key`) and its address (`--host`, `--public-origin`; `mightyconsole-server --help`).
+
 ## Open it
 
 Open **https://localhost:7443/**. On its first start the server makes a self-signed certificate for
@@ -137,7 +249,7 @@ accept or trust the certificate. To avoid the warning, give your own certificate
 
   ```toml
   [[secrets.keys]]
-  file = "/run/secrets/mightyconsole-kek"   # mode 0600, owned by the server's user
+  file = "/run/secrets/mightyconsole-kek"   # the server's own, mode 0600; or root's, 0440, its group the server's
   ```
 
   `mightyconsole-server keys generate --out FILE` makes a new key file. A passphrase or a command
@@ -162,6 +274,7 @@ accept or trust the certificate. To avoid the warning, give your own certificate
   `mightyconsole-server restore --data NEW_DIR [--check-secrets] backup-<utc>.tar` (with
   `--check-secrets`, name the key in `[[secrets.keys]]` first), then provide the key file or the
   passphrase and start the server on `NEW_DIR`. Without them the restored server does not start.
+  In Docker and Kubernetes: the commands are under "Back up and restore a container" below.
 - **Upgrades, and going back to an older release.** A release that changes how `store.redb` is
   kept upgrades it at its first start, after it saves a copy of the store as it was beside it, as
   `store-v<N>.redb` (`N` is the old store version; the copy of an earlier upgrade is removed). It
@@ -172,6 +285,83 @@ accept or trust the certificate. To avoid the warning, give your own certificate
   only into the release that made it or a newer one.
 - Live connections are held in the server's memory for the browser tab that opened them and are
   released when the tab closes, on Disconnect, or after 10 minutes without use.
+
+## Back up and restore a container
+
+The image has no shell and no `tar`, so files go in and out with `docker cp` and through the
+server's own `restore`, which reads the backup from its input.
+
+**Docker** (the container `mightyconsole`, its data in the volume `mightyconsole-data`, the key
+the first start generated in it):
+
+```sh
+# Back up: Back up now in Users and roles → Backups, then copy the file off the machine.
+docker cp mightyconsole:/data/backups/backup-<utc>.tar .
+# Once: the key, kept apart from the backups (it opens them).
+docker cp mightyconsole:/data/keys - > mightyconsole-keys.tar
+
+# Restore into a new volume and a new container (stop the old one first).
+docker run --rm -i -v mightyconsole-data-2:/data ghcr.io/byterygon/mightyconsole:<version> \
+  restore --data /data /dev/stdin < backup-<utc>.tar
+docker create --name mightyconsole-2 -p 127.0.0.1:7443:7443 \
+  -v mightyconsole-data-2:/data ghcr.io/byterygon/mightyconsole:<version>
+docker cp -a - mightyconsole-2:/data < mightyconsole-keys.tar    # -a keeps its owner and mode
+docker start mightyconsole-2
+```
+
+**Kubernetes** (`mightyconsole.yaml` above; the key is the `kek` you kept). `kubectl cp` needs
+`tar` in the container, so a backup comes out through a small pod beside the server that has it
+(on a machine without network, load its image too):
+
+```yaml
+# mightyconsole-files.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: mightyconsole-files
+spec:
+  affinity:                     # on the server's node: the volume is ReadWriteOnce
+    podAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector:
+            matchLabels:
+              app: mightyconsole
+          topologyKey: kubernetes.io/hostname
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+  containers:
+    - name: files
+      image: busybox:1.37       # any image with tar
+      command: [sleep, "3600"]
+      volumeMounts:
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: data
+      persistentVolumeClaim:
+        claimName: mightyconsole-data
+```
+
+```sh
+# Back up: Back up now in Users and roles → Backups, then copy the file off the cluster.
+kubectl apply -f mightyconsole-files.yaml
+kubectl wait --for=condition=Ready pod/mightyconsole-files
+kubectl exec mightyconsole-files -- ls /data/mightyconsole/backups
+kubectl cp mightyconsole-files:/data/mightyconsole/backups/backup-<utc>.tar backup-<utc>.tar
+kubectl delete pod mightyconsole-files
+
+# Restore into a new folder of the volume through the server's pod (on a new cluster, apply
+# mightyconsole.yaml with the kek secret first), then move the server to it.
+kubectl exec -i deploy/mightyconsole -- /mightyconsole-server restore \
+  --data /data/restored --check-secrets /dev/stdin < backup-<utc>.tar
+# In mightyconsole.yaml, set MIGHTYCONSOLE_DATA to /data/restored, then:
+kubectl apply -f mightyconsole.yaml
+```
+
+The old folder stays in the volume; remove it with the files pod
+(`kubectl exec mightyconsole-files -- rm -r /data/mightyconsole`) once the restored server works.
 
 ## Run it securely
 
@@ -249,7 +439,8 @@ new chain that names it). Beyond that:
   (`[audit.syslog]` is not built), so someone who can write the data directory can roll back the
   log and its checkpoint together without `audit verify` seeing it.
 - **The data directory is the keys to the server**: whoever can write it can run `reset-admin`.
-  Keep it, and the secret key's file, readable by the server's user only.
+  Keep it readable by the server's user only, and the secret key's file by the server's user,
+  or by root and the server's group (a Kubernetes secret), never by everyone.
 
 ## Stop it
 

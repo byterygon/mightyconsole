@@ -224,7 +224,8 @@ export function buildImage(options: { arch: string; binary: string; notices: str
   // group- or world-writable one refuses the start (§3.6.2 point 4).
   mkdirSync(join(context, "data"));
   chmodSync(join(context, "data"), 0o700);
-  writeFileSync(join(context, "data", ".keep"), "");
+  // Left empty: Docker gives a new volume /data's owner even so, and `restore --data /data`
+  // refuses a directory that holds anything (TSK-293).
   const tag = `byterygon/mightyconsole:${version}`;
   // The commit the image was built from (label org.opencontainers.image.revision, TSK-88).
   const revision = options.revision ?? process.env["GITHUB_SHA"] ?? execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();

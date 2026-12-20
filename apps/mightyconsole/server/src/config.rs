@@ -44,7 +44,8 @@
 //! # The keys of the secret store (DOC-25 §3.4.4), the active one first. Without any, the key
 //! # the server generated in DATA/keys is used.
 //! [[secrets.keys]]
-//! source = "file"            # the default: 32 bytes in base64, mode 0400 or 0600
+//! source = "file"            # the default: 32 bytes in base64, mode 0400 or 0600 (or root's,
+//!                            # 0440 or 0640, with the server's group)
 //! file = "/run/secrets/mightyconsole-kek"
 //! [[secrets.keys]]
 //! source = "passphrase"      # passphrase_file, else $MIGHTYCONSOLE_SECRET_PASSPHRASE, else a prompt
