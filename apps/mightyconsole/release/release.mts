@@ -220,10 +220,9 @@ export function buildImage(options: { arch: string; binary: string; notices: str
   stageDocs(context, options.notices, notes);
   copyFileSync(options.binary, join(context, "mightyconsole-server"));
   chmodSync(join(context, "mightyconsole-server"), 0o755);
-  // The data directory is 0700 (DOC-25 §3.6.3), whatever the umask: COPY keeps the mode, and a
-  // group- or world-writable one refuses the start (§3.6.2 point 4).
+  // The Dockerfile's COPY --chmod makes /data 0700 (DOC-25 §3.6.3): COPY data/ makes /data with
+  // its own mode, whatever this one's, and a new volume takes the image directory's mode.
   mkdirSync(join(context, "data"));
-  chmodSync(join(context, "data"), 0o700);
   // Left empty: Docker gives a new volume /data's owner even so, and `restore --data /data`
   // refuses a directory that holds anything (TSK-293).
   const tag = `byterygon/mightyconsole:${version}`;

@@ -13,7 +13,8 @@ LABEL org.opencontainers.image.title="Mightyconsole" \
       org.opencontainers.image.description="Offline web console for NATS, Kafka, Kubernetes, Temporal, Docker and LangGraph. Everyone signs in; the default administrator's password is in /data/admin-password."
 COPY mightyconsole-server /mightyconsole-server
 COPY LICENSE README.md THIRD-PARTY-NOTICES.txt /usr/share/doc/mightyconsole/
-COPY --chown=65532:65532 data/ /data/
+# 0700 (DOC-25 §3.6.3): without --chmod, COPY makes /data 0755; a new volume mounted there copies it.
+COPY --chown=65532:65532 --chmod=0700 data/ /data/
 # The certificate is kept in /data (a volume, so it survives a new container).
 ENV MIGHTYCONSOLE_DATA=/data
 USER 65532:65532
