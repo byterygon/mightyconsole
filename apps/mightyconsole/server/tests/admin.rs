@@ -734,6 +734,47 @@ async fn connections_given_to_another_account_outlive_the_deleted_one() {
     )
     .await;
     a.error(12, Code::InvalidArgument).await;
+    // Refused on the second profile: the first has moved, and the entry says so.
+    a.call(
+        13,
+        "profiles.create",
+        json!({ "tool": "nats", "name": "team", "owner": { "kind": "shared" }, "fields": {} }),
+    )
+    .await;
+    let team = a.result(13).await["id"].as_str().unwrap().to_owned();
+    a.call(
+        14,
+        "admin.profiles.transfer",
+        json!({ "profileIds": [socket, team], "toUserId": erin }),
+    )
+    .await;
+    a.error(14, Code::InvalidArgument).await;
+    completions_written(|| Some(log.entries())).await;
+    let refused = log
+        .entries()
+        .into_iter()
+        .rfind(|e| {
+            e.action.name == "admin.profiles.transfer"
+                && e.outcome != security_types::Outcome::Started
+        })
+        .and_then(|e| e.detail)
+        .map(|d| {
+            d.iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    for (k, v) in [
+        ("owner", format!("personal:{dora} → personal:{erin}")),
+        ("profile", socket.clone()),
+        ("profile_count", "1".to_owned()),
+    ] {
+        assert!(refused.contains(&(k.to_owned(), v)), "{refused:?}");
+    }
+    assert_eq!(
+        t.server.store().profile(&socket).unwrap().unwrap().owner,
+        Ownership::Personal { user: erin.clone() }
+    );
     // Never to someone the server does not know.
     a.call(
         4,
@@ -750,10 +791,10 @@ async fn connections_given_to_another_account_outlive_the_deleted_one() {
     a.call(
         5,
         "admin.profiles.transfer",
-        json!({ "profileIds": [mine, socket], "toUserId": erin }),
+        json!({ "profileIds": [mine], "toUserId": erin }),
     )
     .await;
-    assert_eq!(a.result(5).await["transferred"], 2);
+    assert_eq!(a.result(5).await["transferred"], 1);
     a.confirmed(
         6,
         "admin.users.delete",
@@ -795,8 +836,8 @@ async fn connections_given_to_another_account_outlive_the_deleted_one() {
     let detail = last_detail(&log, "admin.profiles.transfer");
     for (k, v) in [
         ("owner", format!("personal:{dora} → personal:{erin}")),
-        ("profile", format!("{mine}, {socket}")),
-        ("profile_count", "2".to_owned()),
+        ("profile", mine.clone()),
+        ("profile_count", "1".to_owned()),
     ] {
         assert!(detail.contains(&(k.to_owned(), v)), "{detail:?}");
     }

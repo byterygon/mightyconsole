@@ -911,28 +911,56 @@ impl AdminProfilesApi {
         {
             return Err(ToolError::invalid(SYSTEM, "toUserId", "a user's principal id").into());
         }
-        let ids = input.profile_ids.clone();
         let to = Ownership::Personal {
             user: input.to_user_id.clone(),
         };
         let svc = Arc::clone(&s);
-        let from =
-            blocking(move || svc.transfer(&input.profile_ids, &input.to_user_id, &by, now()))
+        let (moved, refused) =
+            blocking(move || Ok(svc.transfer(&input.profile_ids, &input.to_user_id, &by, now())))
                 .await?;
-        // As a move records its owners (DOC-25 §3.5.1, DOC-27 §3.6), and which profiles went.
-        let mut owners: Vec<String> = from.iter().map(super::owner_label).collect();
-        owners.sort();
-        owners.dedup();
-        let mut notes = vec![(
-            "owner",
-            format!("{} → {}", owners.join(", "), super::owner_label(&to)),
-        )];
-        crate::audit::list_note(&mut notes, "profile", "profile_count", ids);
-        s.notes.add(&ctx, notes);
+        // As a move records its owners (DOC-25 §3.5.1, DOC-27 §3.6), and which profiles went,
+        // also when a refusal stopped the rest.
+        if !moved.is_empty() {
+            let from: Vec<&Ownership> = moved.iter().map(|(_, owner)| owner).collect();
+            let mut notes = vec![("owner", owner_change(&from, &to))];
+            crate::audit::list_note(
+                &mut notes,
+                "profile",
+                "profile_count",
+                moved.iter().map(|(id, _)| id.clone()),
+            );
+            s.notes.add(&ctx, notes);
+        }
+        if let Some(e) = refused {
+            return Err(tool_error(e).into());
+        }
         Ok(TransferOutput {
-            transferred: from.len() as u32,
+            transferred: moved.len() as u32,
         })
     }
+}
+
+/// `<previous owners> → <new owner>` within the audit detail's value limit: the new owner is
+/// always there, and previous owners that no longer fit are left out (their profiles are listed
+/// beside it).
+fn owner_change(from: &[&Ownership], to: &Ownership) -> String {
+    let suffix = format!(" → {}", super::owner_label(to));
+    let room = security_types::AuditDetail::MAX_VALUE_BYTES.saturating_sub(suffix.len());
+    let mut labels: Vec<String> = from.iter().map(|o| super::owner_label(o)).collect();
+    labels.sort();
+    labels.dedup();
+    let mut joined = String::new();
+    for label in labels {
+        let more = if joined.is_empty() { 0 } else { 2 } + label.len();
+        if joined.len() + more > room {
+            break;
+        }
+        if !joined.is_empty() {
+            joined.push_str(", ");
+        }
+        joined.push_str(&label);
+    }
+    joined + &suffix
 }
 
 // ---- SSH hosts (DOC-23 §4.3, §8.1) ------------------------------------------------------------
@@ -1453,5 +1481,35 @@ impl SshHostsApi {
         let host_key = ssh.host_key.clone();
         ssh.close().await;
         Ok(SshHostTestOutput { host_key, ms })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_new_owner_survives_many_or_long_previous_owners() {
+        let personal = |user: String| Ownership::Personal { user };
+        let to = personal(format!("human:oidc:{}", "r".repeat(60)));
+        let receiver = format!(" → personal:human:oidc:{}", "r".repeat(60));
+        // Six accounts of 40-byte principal ids: more than the limit together.
+        let many: Vec<Ownership> = (0..6)
+            .map(|i| personal(format!("human:account:01{i}{}", "X".repeat(23))))
+            .collect();
+        let text = owner_change(&many.iter().collect::<Vec<_>>(), &to);
+        assert!(text.ends_with(&receiver), "{text}");
+        assert!(text.len() <= security_types::AuditDetail::MAX_VALUE_BYTES);
+        assert!(text.starts_with("personal:human:account:010"), "{text}");
+        assert!(!text.contains(", ,") && !text.contains(",  →"), "{text}");
+        // One previous owner longer than the room left: only the receiver.
+        let long = personal(format!("human:oidc:{}", "o".repeat(300)));
+        assert_eq!(owner_change(&[&long], &to), receiver);
+        // The usual case: one owner, as profiles.move writes it.
+        let one = personal("human:account:01A".into());
+        assert_eq!(
+            owner_change(&[&one, &one], &to),
+            format!("personal:human:account:01A{receiver}")
+        );
     }
 }

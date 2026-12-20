@@ -1423,14 +1423,30 @@ impl ProfileService {
     }
 
     /// `admin.profiles.transfer`: personal profiles change owner; their secrets stay with them.
-    /// The owners they had, in order, for the audit detail.
+    /// One at a time: the profiles moved (with the owner each had), and the refusal that stopped
+    /// the rest, if any, so the audit detail names what moved either way.
     pub fn transfer(
         &self,
         ids: &[String],
         to_user: &str,
         by: &str,
         now_ms: u64,
-    ) -> Result<Vec<Ownership>, ProfileError> {
+    ) -> (Vec<(String, Ownership)>, Option<ProfileError>) {
+        let mut moved = Vec::new();
+        let refused = self
+            .transfer_into(ids, to_user, by, now_ms, &mut moved)
+            .err();
+        (moved, refused)
+    }
+
+    fn transfer_into(
+        &self,
+        ids: &[String],
+        to_user: &str,
+        by: &str,
+        now_ms: u64,
+        moved: &mut Vec<(String, Ownership)>,
+    ) -> Result<(), ProfileError> {
         // Only to a person the server knows: a mistyped id would leave the profiles to nobody.
         let known = match ambidex_axum::accounts::account_id_of(to_user) {
             Some(account) => self.store.account(account).map(|a| a.is_some()),
@@ -1443,7 +1459,6 @@ impl ProfileService {
                 format!("no user {to_user:?} (an OIDC user exists once they signed in)"),
             ));
         }
-        let mut from = Vec::new();
         for id in ids {
             let current = self.store.profile(id)?.ok_or(ProfileError::NotFound)?;
             // Only personal profiles: a shared or a workspace's one never goes to one person (a
@@ -1484,9 +1499,9 @@ impl ProfileService {
                 .release_profile(id, "the profile was given to another user");
             self.changed(&current);
             self.changed(&stored);
-            from.push(current.owner);
+            moved.push((id.clone(), current.owner));
         }
-        Ok(from)
+        Ok(())
     }
 }
 
