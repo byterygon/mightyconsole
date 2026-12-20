@@ -183,10 +183,11 @@ group-writable, and the server refuses a data directory that others can write to
 `/data/mightyconsole` itself, mode 0700, and `fsGroupChangePolicy: OnRootMismatch` keeps
 Kubernetes from changing it at the next start. Should Kubernetes apply `fsGroup` to the whole
 volume again anyway (its top folder was changed, or the storage driver applies it itself), the
-server refuses to start because its folder became group-writable; take the write bit away with
-the files pod below (`kubectl exec mightyconsole-files -- chmod -R go-w /data/mightyconsole`).
-The key file stays root's, readable by the group 65532 and nobody else, which the server
-accepts. Both pods pass a namespace with the `restricted` Pod Security level. The server is reached through
+server refuses to start because its folder became group-writable; give its files back to the
+server alone with the files pod below
+(`kubectl exec mightyconsole-files -- chmod -R go-rwx /data/mightyconsole`). The key file stays
+root's, readable by the group 65532 and nobody else, which the server accepts. Both pods pass a
+namespace with the `restricted` Pod Security level. The server is reached through
 `kubectl port-forward`; behind an ingress it needs a real certificate (`--tls-cert`,
 `--tls-key`) and its address (`--host`, `--public-origin`; `mightyconsole-server --help`).
 
