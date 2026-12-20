@@ -4,14 +4,17 @@
 // made here editable, Copy as a new role), the groups (members, mappings pinned read-only and
 // replaced with the etag, access in workspaces, delete with its mappings), the workspaces (TSK-168:
 // create, rename, admins, delete refused while they hold anything), a person's groups and workspaces,
-// and the Backups tab (TSK-294: Back up now, the last backup, a failure).
+// and the Backups tab (TSK-294: Back up now, the last backup, a failure; TSK-320: reached with
+// admin.secrets.manage alone, its own auto refresh).
+import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { COLUMNS, badgeRole, columnText, copyId, directOf, fromText, hasNoRole, idFromName, matrixOf, scopeOf, seenText, toggled, validRoleId, whereText, withoutDirect } from "@/app/admin/admin";
+import type { PermissionGrant } from "@/gen/api";
+import { COLUMNS, adminReach, badgeRole, columnText, copyId, directOf, fromText, hasNoRole, idFromName, matrixOf, scopeOf, seenText, toggled, validRoleId, whereText, withoutDirect } from "@/app/admin/admin";
 import { AdminDialog } from "@/app/admin/AdminDialog";
 import { openWorkspaceSettings, openedWorkspace } from "@/app/workspaces/WorkspaceSettingsDialog";
 import { Toast } from "@/components/ui/toast";
 import { createFakeServices, everyPermission } from "./support/fake-services";
-import { axeViolations, byRole, byText, cleanup, click, dialogWith, key, render, settle, type as typeText, useLanguage, waitFor } from "./support/render";
+import { act, axeViolations, byRole, byText, cleanup, click, dialogWith, key, render, settle, type as typeText, useLanguage, waitFor } from "./support/render";
 
 afterEach(cleanup);
 beforeEach(() => vi.useRealTimers());
@@ -89,7 +92,7 @@ type Fake = ReturnType<typeof createFakeServices>;
 async function open(fake: Fake, backups = false) {
   const view = render(
     <Toast>
-      <AdminDialog open onOpenChange={() => undefined} client={fake.services.client} selfId="human:account:01ADMIN" backups={backups} />
+      <AdminDialog open onOpenChange={() => undefined} client={fake.services.client} selfId="human:account:01ADMIN" users backups={backups} />
     </Toast>,
   );
   await waitFor(() => document.querySelector('[data-testid="admin-users"]') !== null && document.querySelectorAll("[data-person]").length > 0, "the people");
@@ -564,9 +567,77 @@ describe("Backups", () => {
     expect(byRole("button", "Back up now")!.hasAttribute("disabled")).toBe(false);
   });
 
-  test("without admin.secrets.manage there is no Backups tab", async () => {
-    await open(createFakeServices());
+  test("who reaches which tabs: the four with admin.users.read, Backups with admin.secrets.manage alone", () => {
+    const holding = (...perms: string[]) => ({ permissions: perms.map((perm): PermissionGrant => ({ perm, everywhere: true, scope: [] })) });
+    expect(adminReach(holding("admin.secrets.manage"))).toEqual({ users: false, backups: true });
+    expect(adminReach(holding("admin.users.read"))).toEqual({ users: true, backups: false });
+    expect(adminReach(holding("admin.users.read", "admin.secrets.manage"))).toEqual({ users: true, backups: true });
+    expect(adminReach(holding("audit.read", "profiles.personal"))).toEqual({ users: false, backups: false });
+  });
+
+  test("with admin.secrets.manage alone the dialog has only Backups, and asks nothing about people, roles, groups or workspaces", async () => {
+    const fake = createFakeServices();
+    render(
+      <Toast>
+        <AdminDialog open onOpenChange={() => undefined} client={fake.services.client} selfId="human:account:01KEEPER" users={false} backups />
+      </Toast>,
+    );
+    await waitFor(() => byRole("button", "Back up now") !== null && document.querySelector('[data-testid="admin-backups"] [aria-busy]') === null, "the Backups tab");
+    await settle(3);
+    expect([...document.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Backups"]);
+    expect(document.querySelector('[data-testid="admin-users"], [data-testid="admin-roles"], [data-testid="admin-groups"], [data-testid="admin-workspaces"]')).toBeNull();
+    expect(fake.server.calls.map((c) => c.procedure).filter((p) => /^admin\.(users|roles|groups|workspaces|sessions)\./.test(p))).toEqual([]);
+    expect(calls(fake, "admin.secrets.status").length).toBe(1);
+    expect(calls(fake, "profiles.list")).toEqual([]);
+  });
+
+  test("a grant lost while the dialog is open leaves a tab that exists selected, not an empty panel (Base UI does it)", async () => {
+    const fake = createFakeServices();
+    let revoke = () => undefined as void;
+    function Harness() {
+      const [backups, setBackups] = useState(true);
+      revoke = () => setBackups(false);
+      return <AdminDialog open onOpenChange={() => undefined} client={fake.services.client} selfId="human:account:01ADMIN" users backups={backups} />;
+    }
+    render(
+      <Toast>
+        <Harness />
+      </Toast>,
+    );
+    await click(tab("Backups"));
+    await waitFor(() => document.querySelector('[data-testid="admin-backups"]') !== null, "the Backups tab");
+    act(() => revoke());
+    await waitFor(() => document.querySelector('[data-testid="admin-users"]') !== null, "back on Users");
     expect(tab("Backups")).toBeNull();
+    expect(tab("Users")!.getAttribute("aria-selected")).toBe("true");
+  });
+
+  test("the last backup refreshes on its own once an interval is chosen; a failed refresh keeps it and says so", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    localStorage.setItem("mightyconsole.refresh.admin.backups", "5000");
+    try {
+      const fake = createFakeServices();
+      await openBackups(fake);
+      expect(backups().textContent).toContain("No backup in the data directory");
+      // Another administrator, or the CLI, takes one.
+      fake.server.admin.lastBackup = { file: "backups/backup-20261220T080000Z.tar", bytes: 1_048_576, takenMs: Date.now() };
+      await vi.advanceTimersByTimeAsync(5_100);
+      await waitFor(() => document.querySelector('[data-testid="backups-last"]')?.textContent?.includes("backup-20261220T080000Z.tar") === true, "the backup taken elsewhere");
+      vi.spyOn(fake.services.client.admin.secrets, "status").mockRejectedValueOnce(new Error("the server is restarting"));
+      await vi.advanceTimersByTimeAsync(5_100);
+      await waitFor(() => backups().textContent!.includes("Unable to update"), "the failed refresh");
+      expect(document.querySelector('[data-testid="backups-last"]')!.textContent).toContain("backup-20261220T080000Z.tar");
+      expect(backups().querySelector('[data-slot="alert"][data-intent="danger"]')).toBeNull();
+    } finally {
+      localStorage.clear();
+    }
+  });
+
+  test("without admin.secrets.manage there is no Backups tab", async () => {
+    const fake = createFakeServices();
+    await open(fake);
+    expect(tab("Backups")).toBeNull();
+    expect(calls(fake, "admin.secrets.status")).toHaveLength(0);
   });
 
   test("the Backups tab speaks Vietnamese", async () => {

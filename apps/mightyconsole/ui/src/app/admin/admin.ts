@@ -2,15 +2,24 @@
 // server's permission catalogue (tools × risks, then the sensitive permissions, then everything
 // else), how a role reached a person, and the scope entries of an assignment.
 import type { TFunction } from "i18next";
-import type { AssignmentInput, AssignmentWire, CataloguePermission, GroupsListOutput, MappingRow, RoleGrant, RoleInfo, UserSummary, WorkspaceView } from "@/gen/api";
+import type { AssignmentInput, AssignmentWire, CataloguePermission, GroupsListOutput, MappingRow, Me, RoleGrant, RoleInfo, UserSummary, WorkspaceView } from "@/gen/api";
 import { formatFor } from "@/i18n/format";
 import { formatLocaleOf, i18n } from "@/i18n/i18n";
+import { holdsAnywhere } from "../access";
 
 /** The admin screens' words in the UI's language (the default of the helpers below). */
 const words = (): TFunction<"admin"> => i18n.getFixedT(null, "admin");
 const format = () => formatFor(formatLocaleOf(i18n.language));
 /** Sorts names a person reads, by the UI's language. */
 export const byName = (a: string, b: string): number => format().compare(a, b);
+
+/**
+ * Which tabs of Users and roles a person reaches (DOC-25 OQ 40): Users, Roles, Groups and Workspaces
+ * with `admin.users.read`, Backups with `admin.secrets.manage` alone. The dialog is offered when either holds.
+ */
+export function adminReach(me: Pick<Me, "permissions">): { users: boolean; backups: boolean } {
+  return { users: holdsAnywhere(me, "admin.users.read"), backups: holdsAnywhere(me, "admin.secrets.manage") };
+}
 
 /** The columns of the matrix, in order: the three risks, then the sensitive permissions. */
 export const COLUMNS = [

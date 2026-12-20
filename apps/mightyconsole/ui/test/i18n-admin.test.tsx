@@ -59,7 +59,7 @@ async function openAdmin(lang: "vi" | "pseudo") {
   const fake = createFakeServices();
   render(
     <Toast>
-      <AdminDialog open onOpenChange={() => undefined} client={fake.services.client} selfId="human:account:01ADMIN" />
+      <AdminDialog open onOpenChange={() => undefined} client={fake.services.client} selfId="human:account:01ADMIN" users />
     </Toast>,
   );
   await waitFor(exists("[data-person]"), "the people");

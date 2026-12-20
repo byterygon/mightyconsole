@@ -22,6 +22,8 @@
 //     personal profile of his own he may destroy: Terminate asks him to type the name (cancelled).
 //     Carol, with Temporal's read and no personal profiles, lists the shared profile and connects;
 //     Add connection and Import are off for her, with the reason (TSK-173).
+//     Then Alice adds admin.secrets.manage to Carol's role (TSK-320, DOC-25 OQ 40): Carol, without
+//     admin.users.read, reaches Users and roles with the Backups tab and nothing else.
 //  5. Alice takes Carol's role away (Carol's session ends) and turns Bob's account off (his ends).
 //  6. The Audit log: filtered by who, an entry with its digests, Verify chain, the CSV export.
 //  7. A profile kept in Alice's browser (IndexedDB, seeded here and never read back) moves to the
@@ -439,6 +441,38 @@ async function main(server: string, evidence: string): Promise<number> {
     check(!(await run<boolean>(carol, `__mc.has("Unable to read the profiles")`)), "Carol's Temporal pane read the profiles with no Unable to read the profiles toast");
     must(await workflow(carol, SHARED, "fulfilment-long-running"), "Carol opens the running workflow through it");
     await shot(carol, "carol-shared-profile");
+
+    // Backups with admin.secrets.manage alone (TSK-320, DOC-25 OQ 40). Gaining a permission ends no
+    // session, so Carol only reloads to read her permissions again.
+    must(await accountMenu(carol), "Carol's account menu opens");
+    check(!/Users and roles/.test(await menuItems(carol)), "Carol's role grants no admin permission: no Users and roles");
+    await escape(carol);
+    await temporalPane(alice);
+    must(await accountMenu(alice), "Alice's menu for the roles");
+    await run(alice, `${shown("Users and roles")}.click()`);
+    must(await until(alice, shown("Roles"), 20_000), "Users and roles opens");
+    await run(alice, press(shown("Roles")));
+    must(await until(alice, `document.querySelector('[data-role="${ROLE_ID}"]')`, 10_000), `${ROLE} is listed`);
+    await run(alice, `document.querySelector('[data-role="${ROLE_ID}"]').click()`);
+    const manage = `document.querySelector('[aria-label="${ROLE}, admin.secrets.manage"]')`;
+    must(await until(alice, manage, 10_000), `${ROLE} offers admin.secrets.manage`);
+    await run(alice, press(manage));
+    must(await until(alice, `${manage}?.getAttribute("aria-checked") === "true"`, 5_000), `${ROLE}: admin.secrets.manage ticked`);
+    await run(alice, `[...${dialog("admin-roles")}.querySelectorAll("button")].find((b) => b.textContent.trim() === "Save").click()`);
+    check(await until(alice, `__mc.has("Role saved")`, 10_000), `${ROLE} is saved with admin.secrets.manage`);
+    await run(alice, press(shown("Users")));
+    await escape(alice);
+    await carol.navigate(`${ORIGIN}/`);
+    must(await accountMenu(carol), "Carol's account menu after a reload");
+    const carolItems = await menuItems(carol);
+    check(/Users and roles/.test(carolItems) && !/Audit log/.test(carolItems), `with admin.secrets.manage Carol's menu has Users and roles (${carolItems})`);
+    await run(carol, `${shown("Users and roles")}.click()`);
+    must(await until(carol, dialog("admin-backups"), 20_000), "Carol's Users and roles opens on Backups");
+    const carolTabs = await run<string[]>(carol, `[...document.querySelectorAll('[data-testid="admin-dialog"] [role=tab]')].map((t) => t.textContent.trim())`);
+    check(carolTabs.join("|") === "Backups" && !(await run<boolean>(carol, `${dialog("admin-users")} !== null`)), `without admin.users.read the dialog has Backups and nothing else (${carolTabs.join(", ")})`);
+    check(await until(carol, `${text(dialog("admin-backups"))}.includes("No backup in the data directory")`, 10_000), "Carol's Backups reads the last backup (none yet)");
+    await shot(carol, "carol-backups-only");
+    await escape(carol);
 
     // --- 5. Taking a role away and turning an account off end their sessions -----------------
     await temporalPane(alice);
