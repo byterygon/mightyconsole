@@ -3,6 +3,7 @@
 -- changes nothing but the passwords. Tests never write into these tables (README): a test that
 -- writes creates its own table and drops it.
 \set ON_ERROR_STOP on
+SET client_min_messages = warning;
 
 CREATE EXTENSION IF NOT EXISTS postgis;
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;

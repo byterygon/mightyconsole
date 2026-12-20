@@ -552,3 +552,72 @@ async fn a_record_is_checked_when_it_is_saved() {
     // The password is a secret, never a field.
     assert_eq!(answer(&mut tab, 2).await["field"], "fields.password");
 }
+
+#[tokio::test]
+async fn connect_and_test_are_audited_with_the_profile_and_never_the_password() {
+    let log = std::sync::Arc::new(security_types::MemoryAuditLog::new());
+    let t = start_with(
+        None,
+        StartOptions {
+            audit_sink: Some(
+                std::sync::Arc::clone(&log) as std::sync::Arc<dyn security_types::AuditSink>
+            ),
+            ..StartOptions::default()
+        },
+    )
+    .await;
+    let mut tab = t.tab(&t.browser().await).await;
+    // Nothing listens there: both calls fail, and are recorded all the same.
+    let closed = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let db = json!({ "engine": "postgresql", "host": "127.0.0.1", "port": closed,
+                     "database": "d", "user": "u" });
+    let profile = tab
+        .store_profile(
+            "db",
+            "audited",
+            db.clone(),
+            json!({ "password": "audit-pw-91c3" }),
+        )
+        .await;
+    tab.call(1, "db.connect", json!({ "profileId": profile }))
+        .await;
+    assert_eq!(answer(&mut tab, 1).await["kind"], "Connect");
+    tab.call(
+        2,
+        "db.test",
+        json!({ "draft": { "name": "d", "fields": db, "secrets": { "password": "audit-pw-77ab" } } }),
+    )
+    .await;
+    assert_eq!(answer(&mut tab, 2).await["kind"], "Connect");
+    completions_written(|| Some(log.entries())).await;
+    let entries = log.entries();
+    // The profile is the admission's target, as for every tool; the tool is in the detail.
+    let entry = |action: &str| {
+        entries
+            .iter()
+            .rfind(|e| e.action.name == action && e.outcome == security_types::Outcome::Started)
+            .unwrap_or_else(|| panic!("no {action}"))
+    };
+    let tool = |e: &security_types::AuditEntry| {
+        e.detail
+            .as_ref()
+            .is_some_and(|d| d.iter().any(|(k, v)| k == "tool" && v == "db"))
+    };
+    let connect = entry("db.connect");
+    assert_eq!(
+        connect.target,
+        Some(TargetRef::new("profile", profile.as_str())),
+        "{connect:?}"
+    );
+    assert!(tool(connect), "{connect:?}");
+    assert!(tool(entry("db.test")));
+    let text = format!("{entries:?}");
+    assert!(
+        !text.contains("audit-pw"),
+        "a password reached the audit log"
+    );
+}

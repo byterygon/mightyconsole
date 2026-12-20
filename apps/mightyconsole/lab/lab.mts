@@ -214,7 +214,7 @@ async function check(tools: readonly Tool[]): Promise<number> {
   if (tools.includes("db")) {
     try {
       await tcpOpen(15432);
-      const sql = "SELECT (SELECT count(*) FROM analytics.events), (SELECT count(*) FROM pg_roles WHERE rolname IN ('lab_ro', 'lab_rw')), (SELECT count(*) FROM pg_extension WHERE extname IN ('postgis', 'pg_stat_statements')), (SELECT count(DISTINCT srid) FROM geometry_columns)";
+      const sql = "SELECT (SELECT count(*) FROM analytics.events), (SELECT count(*) FROM pg_roles WHERE rolname IN ('lab_ro', 'lab_rw')), (SELECT count(*) FROM pg_extension WHERE extname IN ('postgis', 'pg_stat_statements')), (SELECT count(DISTINCT srid) FROM geometry_columns WHERE f_table_schema = 'geo')";
       const row = compose(["exec", "-T", "db", "psql", "-U", "postgres", "-d", "lab", "-tAc", sql], { stdio: ["ignore", "pipe", "pipe"] }).trim();
       if (row !== "1000000|2|2|2") failures.push(`db: the seed is not there (events, logins, extensions, SRIDs: ${row})`);
     } catch (e) {
