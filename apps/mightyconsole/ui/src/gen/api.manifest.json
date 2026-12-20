@@ -7972,6 +7972,59 @@
       ],
       "type": "object"
     },
+    "DbConnIdInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "DbConnectInput": {
+      "properties": {
+        "profileId": {
+          "description": "The stored profile to connect with: the server opens its secrets; the browser never sends\none.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "profileId"
+      ],
+      "type": "object"
+    },
+    "DbConnectOutput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "defaultRowLimit": {
+          "description": "The profile's row limit for a query tab, when it sets one.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "readOnly": {
+          "description": "The caller holds `db.read` but not `db.write` here: every session is read only.",
+          "type": "boolean"
+        },
+        "unencrypted": {
+          "description": "TLS is off: the UI marks the connection Unencrypted.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "connId",
+        "readOnly",
+        "unencrypted"
+      ],
+      "type": "object"
+    },
     "DecodeInput": {
       "properties": {
         "bytes": {
@@ -29978,6 +30031,74 @@
     },
     {
       "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbConnectInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "db.connect",
+      "output": {
+        "$ref": "#/$defs/DbConnectOutput"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbConnIdInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "db.disconnect",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ToolTestInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "db.test",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "db.read",
+      "redact": [
+        "draft.secrets",
+        "draft.line.env.value"
+      ],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
       "deprecated": false,
       "error": {
         "$ref": "#/$defs/ToolError"
@@ -36234,5 +36355,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:26be6ee0a8f14eaff0a172c8553c69b7e28bdd383d462c56f1e4de316af296ac"
+  "schema_hash": "sha256:2147dc7ae716efc7312caf9d0476c6cc0323ef250e9530b7c77b6b904787a7ab"
 }

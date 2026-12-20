@@ -1,0 +1,262 @@
+//! `db`: Databases (DOC-33, TSK-315), PostgreSQL through the first-party driver
+//! (`db-driver-postgres`), which merges DBee into Mightyconsole.
+//!
+//! A connection is a stored profile reached along its line in the connection tree, as every
+//! tool's: `db.connect` and `db.test` load the profile, its path and its secrets
+//! ([`crate::core::stored`]), and the driver gets two adapters bound to that profile
+//! ([`broker`]): the broker dials only that profile's host along that path, and the settings
+//! source hands the password out once. A line that is refused (reached from nothing, a command
+//! nobody confirmed, the outbound policy) is refused before any byte is sent, naming its hop.
+//!
+//! **Access mode.** A caller who holds `db.read` but not `db.write` on the connection gets
+//! sessions in [`AccessMode::ReadOnly`] (`default_transaction_read_only = on`, each statement in
+//! `BEGIN TRANSACTION READ ONLY`), decided when the session opens: a role change applies to
+//! sessions opened after it.
+//!
+//! The live handle (`connId`) belongs to the login session, as every tool's, and holds the
+//! browser session of the schema tree; the query tabs' sessions, the schema, query streams,
+//! cancel and export come in the next batches. [`classify`] is the fail-closed classifier those
+//! procedures check every statement with.
+
+pub mod broker;
+pub mod classify;
+pub mod profile;
+
+use std::sync::Arc;
+
+use ambidex::{Ctx, rpc};
+use db_driver::{Connection, DbError, Driver as _};
+use db_driver_postgres::{AccessMode, Password, PgTls, PostgresDriver};
+use schemars::JsonSchema;
+use security_types::TargetRef;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use self::broker::{BoundTls, ProfileBroker, ProfileSettings};
+use self::profile::ConnectDbProfile;
+use crate::core::route::Via;
+use crate::core::stored::ToolTestInput;
+use crate::core::{Empty, Hub, RemoteError, ToolError, ToolErrorKind, ToolResult};
+
+/// The tool's id and namespace.
+pub const TOOL: &str = "db";
+
+/// The driver, for the About dialog.
+pub const LIBRARY: &str = "db-driver-postgres 0.1";
+
+/// Write on a connection: without it, sessions are read only.
+pub const WRITE: &str = "db.write";
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DbConnectInput {
+    /// The stored profile to connect with: the server opens its secrets; the browser never sends
+    /// one.
+    pub profile_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DbConnectOutput {
+    pub conn_id: String,
+    /// The caller holds `db.read` but not `db.write` here: every session is read only.
+    pub read_only: bool,
+    /// TLS is off: the UI marks the connection Unencrypted.
+    pub unencrypted: bool,
+    /// The profile's row limit for a query tab, when it sets one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub default_row_limit: Option<u64>,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DbConnIdInput {
+    pub conn_id: String,
+}
+
+/// A live connection: its browser session (the schema tree's), opened by `db.connect`.
+pub struct DbConnection {
+    pub browser: Box<dyn Connection>,
+    pub access: AccessMode,
+}
+
+/// The access mode of a caller's sessions.
+pub fn access_mode(may_write: bool) -> AccessMode {
+    if may_write {
+        AccessMode::ReadWrite
+    } else {
+        AccessMode::ReadOnly
+    }
+}
+
+/// The tool error of a failed connect: the broker's own (a refused hop, a TLS cause) when it has
+/// one, else the driver's category.
+pub fn connect_error(e: DbError, broker: &ProfileBroker) -> ToolError {
+    if let Some(e) = broker.take_failure() {
+        return e;
+    }
+    let message = |m: &str| ToolError::new(ToolErrorKind::Connect, TOOL, m).retryable(true);
+    match e {
+        DbError::AuthenticationFailed => ToolError::new(
+            ToolErrorKind::Auth,
+            TOOL,
+            "the database refused the user or the password",
+        ),
+        DbError::TlsFailed => ToolError::new(ToolErrorKind::Tls, TOOL, "TLS failed"),
+        DbError::PermissionDenied => ToolError::new(
+            ToolErrorKind::Forbidden,
+            TOOL,
+            "this connection cannot be opened",
+        ),
+        DbError::Timeout => message("no answer in time"),
+        DbError::ConnectionLost => message("the database closed the connection"),
+        DbError::InvalidQuery(q) | DbError::DatabaseError(q) => {
+            let code = q.sqlstate.clone().unwrap_or_default();
+            ToolError::new(ToolErrorKind::Remote, TOOL, q.message).with_remote(RemoteError {
+                code,
+                name: None,
+                detail: None,
+            })
+        }
+        DbError::Unsupported(m) => ToolError::new(ToolErrorKind::Remote, TOOL, m),
+        DbError::Cancelled | DbError::Internal => {
+            ToolError::new(ToolErrorKind::Remote, TOOL, "the driver failed")
+        }
+    }
+}
+
+/// Opens one database session of `profile` on `target`, along `via`, in `access` mode: the
+/// adapters are bound to this profile alone, and the password leaves them with this session's
+/// authentication.
+pub async fn open(
+    mut profile: ConnectDbProfile,
+    target: &TargetRef,
+    via: Via,
+    access: AccessMode,
+) -> Result<Box<dyn Connection>, ToolError> {
+    let target_id = format!("{}:{}", target.kind, target.id);
+    let tls_on = profile.tls_on();
+    let options = profile.tls.take().unwrap_or_default();
+    let (bound, pg_tls) = if tls_on {
+        let config = crate::core::tls::client_config(&options)
+            .map_err(|e| ToolError::invalid(TOOL, e.field, e.message))?;
+        let server_name = options
+            .server_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&profile.host)
+            .to_owned();
+        (
+            Some(BoundTls {
+                config: Arc::new(config),
+                server_name: server_name.clone(),
+            }),
+            PgTls::InProtocolUpgrade { server_name },
+        )
+    } else {
+        (None, PgTls::Disabled)
+    };
+    let broker = Arc::new(ProfileBroker::new(
+        target_id.clone(),
+        profile.host.clone(),
+        profile.port,
+        via,
+        bound,
+    ));
+    let settings = Arc::new(ProfileSettings::new(
+        target_id.clone(),
+        std::mem::take(&mut profile.user),
+        std::mem::take(&mut profile.database),
+        std::mem::take(&mut profile.application_name),
+        pg_tls,
+        access,
+        profile.password.take().map(Password::new),
+    ));
+    let driver = PostgresDriver::new(Arc::clone(&broker) as _, settings);
+    driver
+        .connect(&*broker, &target_id, None)
+        .await
+        .map_err(|e| connect_error(e, &broker))
+}
+
+/// `db.connect`, `db.disconnect` and `db.test`.
+pub struct DbApi(pub Arc<Hub>);
+
+#[rpc::router(namespace = "db")]
+impl DbApi {
+    /// Opens a connection: its browser session, read only unless the caller holds `db.write`
+    /// on it.
+    #[rpc::mutation(perm = "db.read", risk = Risk::Read, audit = "always")]
+    async fn connect(&self, ctx: Ctx, input: DbConnectInput) -> ToolResult<DbConnectOutput> {
+        let (profile, target, via) = self
+            .0
+            .connect_profile_via::<ConnectDbProfile>(&ctx, TOOL, input.profile_id)
+            .await?;
+        let may_write = self.0.permits(&ctx, TOOL, WRITE, &target).await?;
+        let access = access_mode(may_write);
+        let unencrypted = !profile.tls_on();
+        let default_row_limit = profile.default_row_limit;
+        let browser = open(profile, &target, via, access).await?;
+        let handle = self.0.insert_for(
+            &ctx.session().id,
+            TOOL,
+            Arc::new(DbConnection { browser, access }),
+            target,
+        );
+        Ok(DbConnectOutput {
+            conn_id: handle.conn_id,
+            read_only: access == AccessMode::ReadOnly,
+            unencrypted,
+            default_row_limit,
+        })
+    }
+
+    /// Test connection of the profile form: the draft's database accepts its login, read only;
+    /// nothing is kept.
+    #[rpc::mutation(perm = "db.read", risk = Risk::Read, redact = ["draft.secrets", "draft.line.env.value"], audit = "always")]
+    async fn test(&self, ctx: Ctx, input: ToolTestInput) -> ToolResult<Empty> {
+        let (profile, target, via) = self
+            .0
+            .test_profile_via::<ConnectDbProfile>(&ctx, TOOL, input)
+            .await?;
+        drop(open(profile, &target, via, AccessMode::ReadOnly).await?);
+        Ok(Empty {})
+    }
+
+    /// Releases the connection and its sessions; idempotent.
+    #[rpc::mutation(perm = "db.read", risk = Risk::Read)]
+    async fn disconnect(&self, ctx: Ctx, input: DbConnIdInput) -> ToolResult<Empty> {
+        self.0.remove(&ctx.session().id, TOOL, &input.conn_id);
+        Ok(Empty {})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_writer_gets_read_write_sessions() {
+        assert_eq!(access_mode(false), AccessMode::ReadOnly);
+        assert_eq!(access_mode(true), AccessMode::ReadWrite);
+    }
+
+    #[test]
+    fn the_broker_s_own_error_wins_and_driver_errors_keep_their_sqlstate() {
+        let broker = ProfileBroker::new("p", "h", 1, Via::Direct, None);
+        let e = connect_error(DbError::AuthenticationFailed, &broker);
+        assert_eq!(e.kind, ToolErrorKind::Auth);
+        let e = connect_error(
+            DbError::DatabaseError(db_driver::QueryError {
+                message: "database \"x\" does not exist".into(),
+                position: None,
+                sqlstate: Some("3D000".into()),
+                vendor_code: None,
+            }),
+            &broker,
+        );
+        assert_eq!(e.remote.unwrap().code, "3D000");
+    }
+}

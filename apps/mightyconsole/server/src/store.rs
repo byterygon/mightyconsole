@@ -1698,8 +1698,10 @@ mod tests {
         ];
         for (i, user) in users.iter().enumerate() {
             let (p, h) = (format!("p{i}"), format!("h{i}"));
+            // Mia's is a database (DOC-33): every tool's personal rows go the same way.
+            let tool = if i == 0 { "db" } else { "nats" };
             store
-                .put_profile(owned_row(&p, "nats", personal(user)), None, |write, _| {
+                .put_profile(owned_row(&p, tool, personal(user)), None, |write, _| {
                     put_in(
                         write,
                         SSH_HOSTS,

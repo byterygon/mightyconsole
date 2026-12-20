@@ -55,6 +55,12 @@ fn drafts(host: &str) -> Vec<(&'static str, &'static str, Value, Value)> {
             json!({ "url": format!("http://{host}:2024") }),
             json!({}),
         ),
+        (
+            "db.test",
+            "db",
+            json!({ "engine": "postgresql", "host": host, "port": 5432, "database": "d", "user": "u" }),
+            json!({ "password": "p" }),
+        ),
     ]
 }
 
@@ -97,6 +103,36 @@ async fn tests_to(t: &TestServer, host: &str) -> Vec<(String, Value)> {
     ));
     tab.disconnect().await;
     out
+}
+
+/// `db.test` of a database at `host` behind a proxy on this machine: the answer, and whether the
+/// proxy was asked for anything (DOC-33: a refused line is refused before any byte is sent).
+async fn database_behind_a_proxy(t: &TestServer, host: &str) -> (Value, bool) {
+    let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let browser = t.browser_as("human:account:reach", &[]).await;
+    let mut tab = t.tab(&browser).await;
+    tab.call(
+        1,
+        "proxies.create",
+        json!({ "name": format!("db proxy to {host}"), "owner": { "kind": "personal" },
+                "fields": { "kind": "httpConnect", "host": "127.0.0.1", "port": proxy.local_addr().unwrap().port(), "tls": false },
+                "line": { "from": { "kind": "server" }, "method": "tcp" } }),
+    )
+    .await;
+    let id = tab.result(1).await["id"].clone();
+    tab.call(
+        2,
+        "db.test",
+        json!({ "draft": { "name": "d", "secrets": { "password": "p" },
+                "fields": { "engine": "postgresql", "host": host, "database": "d", "user": "u" },
+                "line": { "from": { "kind": "proxy", "id": id }, "method": "connect" } } }),
+    )
+    .await;
+    let frame = tab.frame(2).await;
+    let asked = tokio::time::timeout(std::time::Duration::from_millis(50), proxy.accept()).await;
+    tab.disconnect().await;
+    let answer = serde_json::from_slice(&frame.payload).unwrap_or(Value::Null);
+    (answer, asked.is_ok())
 }
 
 /// `messaging.registry.test` of a registry at `host` behind a proxy on this machine: the answer,
@@ -185,6 +221,12 @@ async fn every_tool_connects_through_the_outbound_policy() {
             && !asked,
         "{answer}"
     );
+    let (answer, asked) = database_behind_a_proxy(&t, "db.corp.example").await;
+    let details = &answer["details"];
+    assert_eq!(details["kind"], "Forbidden", "{answer}");
+    assert_eq!(details["hop"]["kind"], "target", "{answer}");
+    assert_eq!(details["hop"]["label"], "db.corp.example", "{answer}");
+    assert!(!asked, "the proxy was asked: {answer}");
     for (procedure, answer) in tests_to(&t, "localhost").await {
         let message = answer["message"].as_str().unwrap_or_default();
         assert!(

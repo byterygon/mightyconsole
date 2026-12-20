@@ -77,6 +77,11 @@ pub trait StoredProfiles: Send + Sync {
     /// Whether `p` may read the stored profile `profile_id`.
     fn may_read(&self, p: &Principal, profile_id: &str) -> Result<bool, ToolError>;
 
+    /// Whether `p` holds `perm` on `target`, as a call would be decided (its own personal
+    /// profile, a workspace's, its roles): a tool's question that one procedure permission cannot
+    /// answer (a Databases session is read only without `db.write`, DOC-33).
+    fn permits(&self, p: &Principal, perm: &str, target: &TargetRef) -> bool;
+
     /// The API `profile_id` as the background check fetches its spec, with no person behind it
     /// (DOC-30 §3.17.6, OQ 70): only an API reached directly, with only the secrets a spec fetch
     /// uses. `None` for another tool, an API with a Reached from, or one gone.
@@ -213,6 +218,21 @@ impl Hub {
         let store = self.stored_profiles(tool)?;
         let p = ctx.principal().clone();
         blocking(tool, move || store.may_edit(&p, &profile_id)).await
+    }
+
+    /// [`StoredProfiles::permits`] for the caller, decided now: a role change applies from the
+    /// next question.
+    pub async fn permits(
+        &self,
+        ctx: &Ctx,
+        tool: &'static str,
+        perm: &'static str,
+        target: &TargetRef,
+    ) -> Result<bool, ToolError> {
+        let store = self.stored_profiles(tool)?;
+        let p = ctx.principal().clone();
+        let target = target.clone();
+        blocking(tool, move || Ok(store.permits(&p, perm, &target))).await
     }
 
     /// [`StoredProfiles::codec_served`]. In-process only.

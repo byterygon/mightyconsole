@@ -26,6 +26,7 @@
 //! [`Hub::busy`]: crate::core::Hub::busy
 
 pub mod api;
+pub mod db;
 pub mod docker;
 pub mod echo;
 pub mod k8s;
@@ -79,6 +80,10 @@ pub fn infos() -> Vec<ToolInfo> {
             id: temporal::TOOL.into(),
             version: env!("CARGO_PKG_VERSION").into(),
         },
+        ToolInfo {
+            id: db::TOOL.into(),
+            version: db::LIBRARY.into(),
+        },
     ]
 }
 
@@ -119,5 +124,6 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(temporal::TemporalWorkersApi(Arc::clone(hub)))?;
     router.mount(temporal::TemporalActivitiesApi(Arc::clone(hub)))?;
     router.mount(temporal::TemporalPayloadApi(Arc::clone(hub)))?;
+    router.mount(db::DbApi(Arc::clone(hub)))?;
     Ok(())
 }

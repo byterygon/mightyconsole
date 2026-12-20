@@ -198,6 +198,26 @@ services:
       retries: 60
     profiles: [langgraph, all]
 
+  # Databases (DOC-33, TSK-315): PostgreSQL 17 with PostGIS 3.5 and pg_stat_statements, database
+  # `lab`, seeded by `lab seed db` (db/seed.sql); logins in .generated/credentials.json under `db`.
+  # Also on routes-internal as db.routes.internal, the same server behind the jump hosts.
+  db:
+    image: postgis/postgis:17-3.5@sha256:01a6a70e41e6c4467c8f55f6063555ed72db2d6662cd0d571040d42eadaeb6f6
+    command: ["postgres", "-c", "shared_preload_libraries=pg_stat_statements"]
+    environment:
+      POSTGRES_DB: lab
+      POSTGRES_PASSWORD_FILE: /generated/db/postgres-password
+    volumes: ["./.generated:/generated:ro", "./db:/lab:ro", "db-data:/var/lib/postgresql/data"]
+    networks:
+      default: {}
+      routes-internal: { aliases: [db.routes.internal] }
+    ports: ["127.0.0.1:15432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d lab"]
+      interval: 2s
+      retries: 60
+    profiles: [db, all]
+
   # The identity provider for sign-in (TSK-136, DOC-25): Dex over TLS with its own CA, fixed
   # users and groups, one confidential client; everything generated into .generated/idp/.
   dex:
@@ -340,3 +360,4 @@ volumes:
   k3s-data: {}
   k3s-output: {}
   docker-host-data: {}
+  db-data: {}

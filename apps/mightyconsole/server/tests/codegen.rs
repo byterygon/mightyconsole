@@ -567,6 +567,10 @@ fn the_procedures_of_the_spec() {
                 Some(Duration::from_secs(600)),
             ),
         ),
+        // Databases (DOC-33, TSK-315): connect and test are audited reads.
+        ("db.connect", Mutation, "db.read", Risk::Read, defaults),
+        ("db.disconnect", Mutation, "db.read", Risk::Read, defaults),
+        ("db.test", Mutation, "db.read", Risk::Read, defaults),
         // Docker over SSH (TSK-81, spec §10.6): connect waits for SSH, the login and the ping.
         // Compose Down and Clean up (TSK-245, DOC-21 OQ 115, 116): Destructive, docker.destroy;
         // the preview is a Read of its own; Forget is a Write.
@@ -2459,7 +2463,7 @@ fn the_procedures_of_the_spec() {
         );
     }
     // No connect takes a secret (DOC-25 §3.4.7): the server opens the stored profile's.
-    for tool in ["echo", "nats", "temporal", "docker", "langgraph"] {
+    for tool in ["echo", "nats", "temporal", "docker", "langgraph", "db"] {
         assert!(redact(&format!("{tool}.connect")).is_empty(), "{tool}");
     }
     // Secret values given to the profile procedures never reach the digest or a log.
@@ -2539,6 +2543,7 @@ fn every_secret_field_goes_through_the_secret_store() {
                 json!({ "auth": "password" }),
             ],
             "api" => vec![json!({ "spec": { "link": "https://a/docs", "credential": "basic" } })],
+            "db" => vec![json!({ "tls": { "enabled": true } })],
             _ => vec![json!({})],
         }
     };
@@ -2621,6 +2626,7 @@ fn every_procedure_that_carries_a_secret_has_a_budget() {
         tests,
         [
             "api.test",
+            "db.test",
             "docker.test",
             "echo.test",
             "k8s.test",

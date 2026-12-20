@@ -114,6 +114,12 @@ fn drafts(tool: &str) -> Vec<Value> {
         ],
         "langgraph" => vec![json!({ "url": format!("http://{closed}"), "headers": ["X-Seed"] })],
         "k8s" => vec![json!({})],
+        "db" => [true, false]
+            .map(|tls| {
+                json!({ "engine": "postgresql", "host": "127.0.0.1", "port": 1, "database": "d",
+                        "user": "u", "tls": { "enabled": tls } })
+            })
+            .into(),
         "kafka" => ["SASL_SSL", "SASL_PLAINTEXT"]
             .map(|security| {
                 json!({ "bootstrapServers": [closed], "security": security,

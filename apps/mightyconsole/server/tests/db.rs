@@ -1,0 +1,554 @@
+//! The `db` tool (DOC-33, TSK-315): `db.connect` and `db.test` along a connection's line, the
+//! access mode a caller's roles give, and the driver's adapters against a throwaway PostgreSQL.
+//!
+//! The PostgreSQL cases start a cluster from `initdb`/`postgres` (on `PATH`, in
+//! `BYTERYGON_PG_BIN` or under `/usr/lib/postgresql/*/bin`) on 127.0.0.1 with TLS from a test CA,
+//! trust for `postgres` and SCRAM for the rest, as `db-driver-postgres`'s tests do. Without the
+//! binaries (or as root) they are skipped, unless `BYTERYGON_REQUIRE_POSTGRES` is set (CI).
+//! `BYTERYGON_PG_EXTERNAL=<dir>` uses a running server instead: its port in `<dir>/port`, the CA
+//! of its certificate (for [`SERVER_NAME`]) in `<dir>/ca.pem`, with the same `pg_hba` rules.
+
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use crate::support::*;
+use db_driver::{Connection, DbError, ExecuteOptions, NextItem, OperationId};
+use db_driver_postgres::AccessMode;
+use mightyconsole_server::StartOptions;
+use mightyconsole_server::core::route::Via;
+use mightyconsole_server::tools::db::{open, profile::ConnectDbProfile};
+use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair};
+use security_types::TargetRef;
+use serde_json::{Value, json};
+
+/// The name in the server's certificate.
+const SERVER_NAME: &str = "db.test";
+
+/// The login the tests connect with: it may write in `public`.
+const APP: (&str, &str) = ("app", "db-test-6b1f");
+
+struct Cluster {
+    port: u16,
+    ca_pem: String,
+}
+
+/// The cluster of this test process, started and set up on first use; `None` to skip.
+fn cluster() -> Option<&'static Cluster> {
+    static CLUSTER: OnceLock<Option<Cluster>> = OnceLock::new();
+    CLUSTER
+        .get_or_init(|| {
+            let started = std::thread::spawn(|| start_cluster().and_then(set_up))
+                .join()
+                .unwrap();
+            match started {
+                Ok(c) => Some(c),
+                Err(why) if std::env::var_os("BYTERYGON_REQUIRE_POSTGRES").is_some() => {
+                    panic!("PostgreSQL is required but unavailable: {why}")
+                }
+                Err(why) => {
+                    eprintln!("skipping the db tool's PostgreSQL tests: {why}");
+                    None
+                }
+            }
+        })
+        .as_ref()
+}
+
+fn bin_dir() -> Option<PathBuf> {
+    let has = |d: &Path| d.join("initdb").is_file() && d.join("postgres").is_file();
+    if let Some(dir) = std::env::var_os("BYTERYGON_PG_BIN") {
+        return Some(dir.into());
+    }
+    if let Some(path) = std::env::var_os("PATH")
+        && let Some(dir) = std::env::split_paths(&path).find(|d| has(d))
+    {
+        return Some(dir);
+    }
+    let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir("/usr/lib/postgresql")
+        .ok()?
+        .filter_map(|e| {
+            let e = e.ok()?;
+            let version = e.file_name().to_str()?.parse().ok()?;
+            let dir = e.path().join("bin");
+            has(&dir).then_some((version, dir))
+        })
+        .collect();
+    found.sort();
+    found.pop().map(|(_, dir)| dir)
+}
+
+fn start_cluster() -> Result<Cluster, String> {
+    if let Some(dir) = std::env::var_os("BYTERYGON_PG_EXTERNAL") {
+        let dir = PathBuf::from(dir);
+        let read = |name: &str| {
+            std::fs::read_to_string(dir.join(name)).map_err(|e| format!("{name}: {e}"))
+        };
+        let port = read("port")?
+            .trim()
+            .parse()
+            .map_err(|e| format!("port: {e}"))?;
+        return Ok(Cluster {
+            port,
+            ca_pem: read("ca.pem")?,
+        });
+    }
+    let bin = bin_dir().ok_or("no initdb/postgres binaries found")?;
+    let uid = Command::new("id")
+        .arg("-u")
+        .output()
+        .map_err(|e| e.to_string())?;
+    if String::from_utf8_lossy(&uid.stdout).trim() == "0" {
+        return Err("initdb refuses to run as root".into());
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .subsec_nanos();
+    let data = std::env::temp_dir().join(format!("mc-db-pg-{}-{nanos}", std::process::id()));
+    let out = Command::new(bin.join("initdb"))
+        .arg("-D")
+        .arg(&data)
+        .args([
+            "-U",
+            "postgres",
+            "--auth=trust",
+            "--no-sync",
+            "-E",
+            "UTF8",
+            "--locale=C",
+        ])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !out.status.success() {
+        return Err(format!(
+            "initdb failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    let ca_key = KeyPair::generate().unwrap();
+    let mut ca_params = CertificateParams::new(Vec::<String>::new()).unwrap();
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca_params
+        .distinguished_name
+        .push(DnType::CommonName, "Mightyconsole db test CA");
+    let ca = ca_params.self_signed(&ca_key).unwrap();
+    let ca_pem = ca.pem();
+    let issuer = Issuer::new(ca_params, ca_key);
+    let key = KeyPair::generate().unwrap();
+    let cert = CertificateParams::new(vec![SERVER_NAME.to_owned()])
+        .unwrap()
+        .signed_by(&key, &issuer)
+        .unwrap();
+    std::fs::write(data.join("server.crt"), cert.pem()).unwrap();
+    std::fs::write(data.join("server.key"), key.serialize_pem()).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(
+        data.join("server.key"),
+        std::fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    let port = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let conf = format!(
+        "listen_addresses = '127.0.0.1'\nport = {port}\nunix_socket_directories = ''\n\
+         ssl = on\nssl_cert_file = 'server.crt'\nssl_key_file = 'server.key'\n\
+         fsync = off\nsynchronous_commit = off\nfull_page_writes = off\n"
+    );
+    let mut existing = std::fs::read_to_string(data.join("postgresql.conf")).unwrap();
+    existing.push_str(&conf);
+    std::fs::write(data.join("postgresql.conf"), existing).unwrap();
+    std::fs::write(
+        data.join("pg_hba.conf"),
+        "host all postgres 127.0.0.1/32 trust\nhost all all 127.0.0.1/32 scram-sha-256\n",
+    )
+    .unwrap();
+    // The watchdog stops the server and deletes its files once this test process is gone.
+    Command::new("sh")
+        .arg("-c")
+        .arg(
+            r#""$1/postgres" -D "$2" >"$2.log" 2>&1 & pg=$!
+               while kill -0 "$3" 2>/dev/null && kill -0 "$pg" 2>/dev/null; do sleep 0.2; done
+               kill -INT "$pg" 2>/dev/null; wait "$pg"; rm -rf "$2" "$2.log""#,
+        )
+        .arg("sh")
+        .arg(&bin)
+        .arg(&data)
+        .arg(std::process::id().to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while std::net::TcpStream::connect(("127.0.0.1", port)).is_err() {
+        if Instant::now() > deadline {
+            return Err("server not ready".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(Cluster { port, ca_pem })
+}
+
+/// The `app` login and a table it may write, made through the tool's own adapters as
+/// `postgres` (trusted on loopback). An external server may have them already.
+fn set_up(cluster: Cluster) -> Result<Cluster, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let conn = loop {
+            match open(
+                profile(&cluster, ("postgres", ""), false),
+                &target(),
+                Via::Direct,
+                AccessMode::ReadWrite,
+            )
+            .await
+            {
+                Ok(conn) => break conn,
+                Err(e) if Instant::now() > deadline => return Err(format!("not ready: {e:?}")),
+                Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+        };
+        for sql in [
+            format!("CREATE ROLE {} LOGIN PASSWORD '{}'", APP.0, APP.1),
+            "CREATE TABLE public.items (id int PRIMARY KEY, name text)".to_owned(),
+            format!("GRANT ALL ON public.items TO {}", APP.0),
+        ] {
+            match run(&*conn, &sql).await {
+                // 42710 duplicate_object, 42P07 duplicate_table: an external server set up before.
+                Err(DbError::DatabaseError(q) | DbError::InvalidQuery(q))
+                    if matches!(q.sqlstate.as_deref(), Some("42710" | "42P07")) => {}
+                Err(e) => return Err(format!("{sql}: {e:?}")),
+                Ok(_) => {}
+            }
+        }
+        Ok(())
+    })?;
+    Ok(cluster)
+}
+
+fn target() -> TargetRef {
+    TargetRef::new("profile", "P1")
+}
+
+/// A connect profile for `login` on the cluster, with TLS against its CA when `tls`.
+fn profile(cluster: &Cluster, login: (&str, &str), tls: bool) -> ConnectDbProfile {
+    serde_json::from_value(json!({
+        "name": "pg",
+        "engine": "postgresql",
+        "host": "127.0.0.1",
+        "port": cluster.port,
+        "database": "postgres",
+        "user": login.0,
+        "password": if login.1.is_empty() { Value::Null } else { json!(login.1) },
+        "tls": { "enabled": tls, "caPem": cluster.ca_pem, "serverName": SERVER_NAME },
+        "applicationName": "Mightyconsole",
+    }))
+    .unwrap()
+}
+
+/// Runs one statement to its end: the rows it changed.
+async fn run(conn: &dyn Connection, sql: &str) -> Result<Option<u64>, DbError> {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let id = OperationId(format!(
+        "op-{}",
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    ));
+    let mut stream = conn.execute(&id, sql, ExecuteOptions::default()).await?;
+    while let Some(item) = stream.next().await? {
+        if let NextItem::Finished(summary) = item {
+            return Ok(summary.rows_affected);
+        }
+    }
+    Err(DbError::Internal)
+}
+
+#[tokio::test]
+async fn a_read_only_session_refuses_a_write_and_a_writer_s_session_writes() {
+    let Some(c) = cluster() else { return };
+    for tls in [false, true] {
+        let reader = open(
+            profile(c, APP, tls),
+            &target(),
+            Via::Direct,
+            AccessMode::ReadOnly,
+        )
+        .await
+        .unwrap();
+        match run(&*reader, "INSERT INTO public.items VALUES (1, 'x')").await {
+            // read_only_sql_transaction
+            Err(DbError::DatabaseError(q)) => assert_eq!(q.sqlstate.as_deref(), Some("25006")),
+            other => panic!("a read-only session wrote: {other:?}"),
+        }
+        run(&*reader, "SELECT count(*) FROM public.items")
+            .await
+            .unwrap();
+        let writer = open(
+            profile(c, APP, tls),
+            &target(),
+            Via::Direct,
+            AccessMode::ReadWrite,
+        )
+        .await
+        .unwrap();
+        let id = if tls { 3 } else { 2 };
+        assert_eq!(
+            run(
+                &*writer,
+                &format!("INSERT INTO public.items VALUES ({id}, 'y')")
+            )
+            .await
+            .unwrap(),
+            Some(1)
+        );
+    }
+}
+
+#[tokio::test]
+async fn tls_is_checked_against_the_profile_and_a_wrong_password_is_auth() {
+    let Some(c) = cluster() else { return };
+    let mut wrong_name = profile(c, APP, true);
+    wrong_name.tls.as_mut().unwrap().server_name = Some("other.test".into());
+    let e = open(wrong_name, &target(), Via::Direct, AccessMode::ReadOnly)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(
+        e.kind,
+        mightyconsole_server::core::ToolErrorKind::Tls,
+        "{e:?}"
+    );
+    let mut system_trust = profile(c, APP, true);
+    system_trust.tls.as_mut().unwrap().ca_pem = None;
+    let e = open(system_trust, &target(), Via::Direct, AccessMode::ReadOnly)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(
+        e.kind,
+        mightyconsole_server::core::ToolErrorKind::Tls,
+        "{e:?}"
+    );
+    let e = open(
+        profile(c, (APP.0, "wrong"), true),
+        &target(),
+        Via::Direct,
+        AccessMode::ReadOnly,
+    )
+    .await
+    .err()
+    .unwrap();
+    assert_eq!(
+        e.kind,
+        mightyconsole_server::core::ToolErrorKind::Auth,
+        "{e:?}"
+    );
+    assert!(!e.message.contains("wrong"), "{e:?}");
+}
+
+fn admin_id(t: &TestServer) -> String {
+    t.server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .expect("the default administrator")
+        .principal_id()
+}
+
+/// The fields of a stored profile on the cluster.
+fn fields(c: &Cluster, tls: bool) -> Value {
+    json!({ "engine": "postgresql", "host": "127.0.0.1", "port": c.port, "database": "postgres",
+            "user": APP.0, "tls": { "enabled": tls, "caPem": c.ca_pem, "serverName": SERVER_NAME } })
+}
+
+/// The answer of call `id`: its result, or its error's details.
+async fn answer(tab: &mut Tab, id: u32) -> Value {
+    let frame = tab.frame(id).await;
+    let v: Value = serde_json::from_slice(&frame.payload).unwrap();
+    match v.get("details") {
+        Some(details) if v.get("code").is_some() => details.clone(),
+        _ => v,
+    }
+}
+
+/// `db.connect` of `profile` as `user`: the answer.
+async fn connect_as(t: &TestServer, user: &str, profile: &str) -> Value {
+    let mut tab = t.tab(&t.browser_as(user, &[]).await).await;
+    tab.call(1, "db.connect", json!({ "profileId": profile }))
+        .await;
+    answer(&mut tab, 1).await
+}
+
+#[tokio::test]
+async fn a_viewer_s_connection_is_read_only_and_an_operator_s_is_not() {
+    let Some(c) = cluster() else { return };
+    let t = start_with(None, StartOptions::default()).await;
+    let mut a = t.tab(&t.browser_as(&admin_id(&t), &[]).await).await;
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "db", "name": "shop", "owner": { "kind": "shared" },
+                "fields": fields(c, true), "secrets": { "password": APP.1 } }),
+    )
+    .await;
+    let shared = a.result(1).await["id"].as_str().unwrap().to_owned();
+    let mut users = Vec::new();
+    for (n, (name, role)) in [("vera", "viewer"), ("otto", "operator"), ("mel", "member")]
+        .into_iter()
+        .enumerate()
+    {
+        let id = n as u32 + 2;
+        a.call(
+            id,
+            "admin.users.create",
+            json!({ "username": name, "roles": [{ "role": role }] }),
+        )
+        .await;
+        users.push(a.result(id).await["userId"].as_str().unwrap().to_owned());
+    }
+    let vera = connect_as(&t, &users[0], &shared).await;
+    assert_eq!(
+        (&vera["readOnly"], &vera["unencrypted"]),
+        (&json!(true), &json!(false)),
+        "{vera}"
+    );
+    let otto = connect_as(&t, &users[1], &shared).await;
+    assert_eq!(otto["readOnly"], json!(false), "{otto}");
+    // A member holds no db.read on a shared connection.
+    let mel = connect_as(&t, &users[2], &shared).await;
+    assert!(mel.get("connId").is_none(), "{mel}");
+
+    // The owner of a personal connection holds all three on it; Test connection is read only and
+    // keeps nothing.
+    let mut me = t.tab(&t.browser().await).await;
+    let mine = me
+        .store_profile("db", "mine", fields(c, false), json!({ "password": APP.1 }))
+        .await;
+    me.call(1, "db.connect", json!({ "profileId": mine })).await;
+    let out = answer(&mut me, 1).await;
+    assert_eq!(
+        (&out["readOnly"], &out["unencrypted"]),
+        (&json!(false), &json!(true)),
+        "{out}"
+    );
+    me.call(2, "db.disconnect", json!({ "connId": out["connId"] }))
+        .await;
+    me.result(2).await;
+    me.call(
+        3,
+        "db.test",
+        json!({ "draft": { "name": "d", "fields": fields(c, true), "secrets": { "password": "wrong" } } }),
+    )
+    .await;
+    assert_eq!(answer(&mut me, 3).await["kind"], "Auth");
+    me.call(
+        4,
+        "db.test",
+        json!({ "draft": { "name": "d", "fields": fields(c, true), "secrets": { "password": APP.1 } } }),
+    )
+    .await;
+    me.result(4).await;
+}
+
+#[tokio::test]
+async fn a_refused_line_is_refused_before_anything_is_sent_and_names_its_hop() {
+    let t = start_with(None, StartOptions::default()).await;
+    let mut tab = t.tab(&t.browser().await).await;
+    let target = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = target.local_addr().unwrap().port();
+    let db = json!({ "engine": "postgresql", "host": "127.0.0.1", "port": port,
+                     "database": "d", "user": "u" });
+
+    // Reached from nothing: never Direct.
+    tab.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "db", "name": "nowhere", "owner": { "kind": "personal" }, "fields": db,
+                "secrets": { "password": "p" }, "line": { "from": null, "method": "tcp" } }),
+    )
+    .await;
+    let nowhere = tab.result(1).await["id"].clone();
+    tab.call(2, "db.connect", json!({ "profileId": nowhere }))
+        .await;
+    let e = answer(&mut tab, 2).await;
+    assert!(
+        e["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("eached from nothing"),
+        "{e}"
+    );
+
+    // Through a proxy nothing listens on: the error names the proxy's hop.
+    let closed = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    tab.call(
+        3,
+        "proxies.create",
+        json!({ "name": "gone", "owner": { "kind": "personal" },
+                "fields": { "kind": "httpConnect", "host": "127.0.0.1", "port": closed, "tls": false },
+                "line": { "from": { "kind": "server" }, "method": "tcp" } }),
+    )
+    .await;
+    let proxy = tab.result(3).await["id"].clone();
+    tab.call(
+        4,
+        "profiles.create",
+        json!({ "tool": "db", "name": "behind", "owner": { "kind": "personal" }, "fields": db,
+                "secrets": { "password": "p" },
+                "line": { "from": { "kind": "proxy", "id": proxy }, "method": "connect" } }),
+    )
+    .await;
+    let behind = tab.result(4).await["id"].clone();
+    tab.call(5, "db.connect", json!({ "profileId": behind }))
+        .await;
+    let e = answer(&mut tab, 5).await;
+    assert_eq!(e["hop"]["index"], 0, "{e}");
+    assert_eq!(e["hop"]["kind"], "httpConnect", "{e}");
+    assert!(
+        e["message"].as_str().unwrap_or_default().contains("hop 1"),
+        "{e}"
+    );
+
+    // Neither reached the database.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), target.accept())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_record_is_checked_when_it_is_saved() {
+    let t = start_with(None, StartOptions::default()).await;
+    let mut tab = t.tab(&t.browser().await).await;
+    tab.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "db", "name": "x", "owner": { "kind": "personal" },
+                "fields": { "engine": "mysql", "host": "h", "database": "d", "user": "u" } }),
+    )
+    .await;
+    assert_eq!(answer(&mut tab, 1).await["field"], "fields.engine");
+    tab.call(
+        2,
+        "profiles.create",
+        json!({ "tool": "db", "name": "x", "owner": { "kind": "personal" },
+                "fields": { "engine": "postgresql", "host": "h", "user": "u", "password": "p" } }),
+    )
+    .await;
+    // The password is a secret, never a field.
+    assert_eq!(answer(&mut tab, 2).await["field"], "fields.password");
+}
