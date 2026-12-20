@@ -381,10 +381,25 @@ fn write_key_file(path: &Path, kek: &Kek) -> Result<(), KeyError> {
     write_private_file(path, key_file_text(kek).as_bytes())
 }
 
-/// A key or passphrase file may be read (Unix): see [`file_refusal`].
-fn check_secret_file(path: &Path, what: &str, root_group: bool) -> Result<(), KeyError> {
-    let meta =
-        fs::metadata(path).map_err(|e| key_err(format!("{what} {}: {e}", path.display())))?;
+/// Reads a key or passphrase file of at most `limit` bytes, after checking it (Unix: see
+/// [`file_refusal`]) on the same open handle, so the file checked is the file read.
+fn read_secret_file(
+    path: &Path,
+    what: &str,
+    root_group: bool,
+    limit: u64,
+) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+    let fail = |e: io::Error| key_err(format!("{what} {}: {e}", path.display()));
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        // A FIFO in its place must not block the start; a regular file reads the same.
+        options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+    }
+    let file = options.open(path).map_err(fail)?;
+    let meta = file.metadata().map_err(fail)?;
     if !meta.is_file() {
         return Err(key_err(format!("{what} {}: not a file", path.display())));
     }
@@ -402,7 +417,7 @@ fn check_secret_file(path: &Path, what: &str, root_group: bool) -> Result<(), Ke
     }
     #[cfg(not(unix))]
     let _ = root_group;
-    Ok(())
+    read_limited(file, path, what, limit)
 }
 
 /// Why a file of `mode`, owned by `uid` and `gid`, may not hold a key for a server running as
@@ -419,7 +434,9 @@ fn file_refusal(mode: u32, uid: u32, gid: u32, me: (u32, u32), root_group: bool)
     if root_group && uid == 0 && gid == egid && (mode == 0o440 || mode == 0o640) {
         return None;
     }
-    Some(if root_group && uid == 0 && uid != euid {
+    // Root's file in a 0440/0640 shape fails only on its group, whoever the server runs as.
+    let root_shape = mode == 0o440 || mode == 0o640;
+    Some(if root_group && uid == 0 && (uid != euid || root_shape) {
         if gid != egid {
             format!(
                 "is owned by root and group {gid}: root may own it only when its group is the \
@@ -443,9 +460,19 @@ fn file_refusal(mode: u32, uid: u32, gid: u32, me: (u32, u32), root_group: bool)
 
 /// Reads a file of at most `limit` bytes into a zeroizing buffer.
 fn read_small(path: &Path, what: &str, limit: u64) -> Result<Zeroizing<Vec<u8>>, KeyError> {
+    let file =
+        fs::File::open(path).map_err(|e| key_err(format!("{what} {}: {e}", path.display())))?;
+    read_limited(file, path, what, limit)
+}
+
+fn read_limited(
+    file: fs::File,
+    path: &Path,
+    what: &str,
+    limit: u64,
+) -> Result<Zeroizing<Vec<u8>>, KeyError> {
     use std::io::Read as _;
     let fail = |e: io::Error| key_err(format!("{what} {}: {e}", path.display()));
-    let file = fs::File::open(path).map_err(fail)?;
     let mut bytes = Zeroizing::new(Vec::new());
     file.take(limit + 1).read_to_end(&mut bytes).map_err(fail)?;
     if bytes.len() as u64 > limit {
@@ -477,8 +504,7 @@ fn decode_key(text: &[u8]) -> Option<Kek> {
 
 /// Reads and checks a key file.
 pub fn read_key_file(path: &Path) -> Result<Kek, KeyError> {
-    check_secret_file(path, "key file", true)?;
-    let text = read_small(path, "key file", 64)?;
+    let text = read_secret_file(path, "key file", true, 64)?;
     decode_key(&text).ok_or_else(|| {
         key_err(format!(
             "key file {}: not a key (32 bytes in base64, 44 characters, then an optional newline)",
@@ -705,8 +731,7 @@ fn new_passphrase_key(dir: &Path, passphrase: &str) -> Result<Kek, KeyError> {
 /// The passphrase: from the file, else the environment, else the terminal.
 fn read_passphrase(file: Option<&Path>, prompt: bool) -> Result<Zeroizing<String>, KeyError> {
     let passphrase = if let Some(path) = file {
-        check_secret_file(path, "passphrase file", false)?;
-        let bytes = read_small(path, "passphrase file", 4096)?;
+        let bytes = read_secret_file(path, "passphrase file", false, 4096)?;
         let text = std::str::from_utf8(&bytes)
             .map_err(|_| key_err(format!("passphrase file {}: not UTF-8", path.display())))?;
         let text = text
@@ -1000,7 +1025,9 @@ mod tests {
         // Root's, read by the server's group only (Kubernetes: defaultMode 0400 or 0440, fsGroup).
         assert_eq!(key(0o440, 0, 65532), None);
         assert_eq!(key(0o640, 0, 65532), None);
-        for mode in [0o444, 0o644, 0o460, 0o660, 0o400, 0o600, 0o441, 0o470] {
+        for mode in [
+            0o444, 0o644, 0o460, 0o660, 0o400, 0o600, 0o441, 0o470, 0o000, 0o040,
+        ] {
             let why = key(mode, 0, 65532).unwrap();
             assert!(why.contains(&format!("mode {mode:04o}")), "{why}");
         }
@@ -1017,6 +1044,23 @@ mod tests {
         // A server running as root reads its own 0440 file only through the group rule.
         assert_eq!(file_refusal(0o440, 0, 0, (0, 0), true), None);
         assert!(file_refusal(0o440, 0, 0, (0, 0), false).is_some());
+        // ... and of another group, it is the group that is named.
+        let why = file_refusal(0o440, 0, 5, (0, 0), true).unwrap();
+        assert!(why.contains("group 5") && why.contains("gid 0"), "{why}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_in_place_of_a_key_file_is_refused_without_waiting() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("kek");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let e = read_key_file(&path).err().unwrap();
+        assert!(e.0.contains("not a file"), "{e}");
     }
 
     #[tokio::test]

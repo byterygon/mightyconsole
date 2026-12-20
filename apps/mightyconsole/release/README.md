@@ -131,6 +131,8 @@ spec:
         runAsGroup: 65532
         fsGroup: 65532          # the key file's group: it stays root's, mode 0440
         fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: mightyconsole
           image: ghcr.io/byterygon/mightyconsole:<version>
@@ -179,8 +181,12 @@ spec:
 The data directory is a folder inside the volume: `fsGroup` makes the volume's own top folder
 group-writable, and the server refuses a data directory that others can write to. It makes
 `/data/mightyconsole` itself, mode 0700, and `fsGroupChangePolicy: OnRootMismatch` keeps
-Kubernetes from changing it at the next start. The key file stays root's, readable by the group
-65532 and nobody else, which the server accepts. The server is reached through
+Kubernetes from changing it at the next start. Should Kubernetes apply `fsGroup` to the whole
+volume again anyway (its top folder was changed, or the storage driver applies it itself), the
+server refuses to start because its folder became group-writable; take the write bit away with
+the files pod below (`kubectl exec mightyconsole-files -- chmod -R go-w /data/mightyconsole`).
+The key file stays root's, readable by the group 65532 and nobody else, which the server
+accepts. Both pods pass a namespace with the `restricted` Pod Security level. The server is reached through
 `kubectl port-forward`; behind an ingress it needs a real certificate (`--tls-cert`,
 `--tls-key`) and its address (`--host`, `--public-origin`; `mightyconsole-server --help`).
 
@@ -297,8 +303,8 @@ the first start generated in it):
 ```sh
 # Back up: Back up now in Users and roles → Backups, then copy the file off the machine.
 docker cp mightyconsole:/data/backups/backup-<utc>.tar .
-# Once: the key, kept apart from the backups (it opens them).
-docker cp mightyconsole:/data/keys - > mightyconsole-keys.tar
+# Once: the key. Keep it somewhere other than the backups (offline, like a password).
+(umask 077; docker cp mightyconsole:/data/keys - > mightyconsole-keys.tar)
 
 # Restore into a new volume and a new container (stop the old one first).
 docker run --rm -i -v mightyconsole-data-2:/data ghcr.io/byterygon/mightyconsole:<version> \
@@ -331,13 +337,19 @@ spec:
     runAsNonRoot: true
     runAsUser: 65532
     runAsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
   containers:
     - name: files
       image: busybox:1.37       # any image with tar
       command: [sleep, "3600"]
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
       volumeMounts:
         - name: data
-          mountPath: /data
+          mountPath: /data      # writable: the clean-up and the chmod below write
   volumes:
     - name: data
       persistentVolumeClaim:
@@ -349,7 +361,7 @@ spec:
 kubectl apply -f mightyconsole-files.yaml
 kubectl wait --for=condition=Ready pod/mightyconsole-files
 kubectl exec mightyconsole-files -- ls /data/mightyconsole/backups
-kubectl cp mightyconsole-files:/data/mightyconsole/backups/backup-<utc>.tar backup-<utc>.tar
+(umask 077; kubectl cp mightyconsole-files:/data/mightyconsole/backups/backup-<utc>.tar backup-<utc>.tar)
 kubectl delete pod mightyconsole-files
 
 # Restore into a new folder of the volume through the server's pod (on a new cluster, apply
