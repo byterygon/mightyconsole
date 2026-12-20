@@ -313,7 +313,8 @@ impl Store {
                     .map_err(store_err)?;
             }
             let mut usage = write.open_table(API_USAGE).map_err(store_err)?;
-            for (author, (was, now)) in sizes {
+            // Only authors whose samples changed: a deleted author's usage row stays gone.
+            for (author, (was, now)) in sizes.into_iter().filter(|(_, (was, now))| was != now) {
                 move_usage(&mut usage, author, was, now)?;
             }
             out

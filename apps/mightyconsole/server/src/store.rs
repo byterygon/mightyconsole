@@ -1803,6 +1803,14 @@ mod tests {
                 .unwrap()
                 .contains_key("human:account:01A")
         );
+        // A later sample on that API does not bring Mia's usage back.
+        store
+            .change_api_samples("p1", |samples| {
+                samples.insert("k2".into(), ("human:account:01K".into(), b"{}".to_vec()));
+                Ok(())
+            })
+            .unwrap();
+        assert!(api_keys(&store, "01A").is_empty());
         let owners = |store: &Store| -> Vec<String> {
             store
                 .secret_entries(None)
@@ -1838,7 +1846,7 @@ mod tests {
         assert_eq!(swept[0].1.rows, 5 + 1);
         assert!(api_keys(&store, "01G").is_empty());
         assert_eq!(api_keys(&store, "01K").len(), 5 + 1);
-        assert_eq!(store.api_samples("p1").unwrap().len(), 3);
+        assert_eq!(store.api_samples("p1").unwrap().len(), 4);
         let mut left = owners(&store);
         left.sort();
         assert_eq!(left, ["h1", "h3", "p1", "p3", "shared"]);
