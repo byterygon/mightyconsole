@@ -1430,6 +1430,18 @@ impl ProfileService {
         by: &str,
         now_ms: u64,
     ) -> Result<u32, ProfileError> {
+        // Only to a person the server knows: a mistyped id would leave the profiles to nobody.
+        let known = match ambidex_axum::accounts::account_id_of(to_user) {
+            Some(account) => self.store.account(account).map(|a| a.is_some()),
+            None => self.store.oidc_user(to_user).map(|u| u.is_some()),
+        }
+        .map_err(|e| ProfileError::Store(e.0))?;
+        if !known {
+            return Err(invalid(
+                "toUserId",
+                format!("no user {to_user:?} (an OIDC user exists once they signed in)"),
+            ));
+        }
         let mut done = 0;
         for id in ids {
             let current = self.store.profile(id)?.ok_or(ProfileError::NotFound)?;

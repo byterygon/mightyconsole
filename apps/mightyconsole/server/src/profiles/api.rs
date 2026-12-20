@@ -1,4 +1,4 @@
-//! `profiles.*`, `secrets.*` and `admin.profiles.transfer` (DOC-25 §3.4.7, §3.3.7). Secrets are
+//! `profiles.*`, `secrets.*`, `admin.profiles.transfer` and `admin.profiles.personal` (DOC-25 §3.4.7, §3.3.7). Secrets are
 //! write-only: values arrive in `secrets` (create, update, import) and `value` (`secrets.set`),
 //! redacted from the audit digest, and no procedure answers one; a record lists its secrets'
 //! status only. Every procedure carries `profiles.personal` for the router (each built-in role
@@ -486,6 +486,28 @@ pub struct TransferOutput {
     pub transferred: u32,
 }
 
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PersonalOfInput {
+    /// The owner's principal id.
+    pub user_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonalOfOutput {
+    /// By name; no fields and no secrets.
+    pub profiles: Vec<PersonalProfileName>,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonalProfileName {
+    pub id: String,
+    pub tool: String,
+    pub name: String,
+}
+
 /// What a `secrets.*` call names: a profile, an SSH host or a proxy.
 enum SecretOwnerRef {
     Profile(String),
@@ -849,6 +871,34 @@ pub struct AdminProfilesApi(pub Option<Arc<ProfileService>>);
 
 #[rpc::router(namespace = "admin.profiles")]
 impl AdminProfilesApi {
+    /// A person's personal profiles by name, for the transfer before their account is deleted
+    /// (DOC-25 OQ 38): under the transfer's own permission, names and tools only.
+    #[rpc::query(perm = "admin.users.write", risk = Risk::Read)]
+    async fn personal(&self, _ctx: Ctx, input: PersonalOfInput) -> ToolResult<PersonalOfOutput> {
+        let s = service(&self.0)?;
+        Ok(blocking(move || {
+            let mut profiles: Vec<PersonalProfileName> = s
+                .store
+                .profiles()?
+                .into_iter()
+                .filter(|p| {
+                    p.owner
+                        == Ownership::Personal {
+                            user: input.user_id.clone(),
+                        }
+                })
+                .map(|p| PersonalProfileName {
+                    id: p.id,
+                    tool: p.tool,
+                    name: p.name,
+                })
+                .collect();
+            profiles.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+            Ok(PersonalOfOutput { profiles })
+        })
+        .await?)
+    }
+
     /// Gives personal profiles to another user; their secrets stay with them, so the new owner
     /// connects with them.
     #[rpc::mutation(perm = "admin.users.write", risk = Risk::Write)]

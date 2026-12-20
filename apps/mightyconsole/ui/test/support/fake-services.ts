@@ -95,7 +95,7 @@ export interface FakeServer {
   /** What `app.me` answers; change it to test roles, limits and who is signed in. */
   me: api.Me;
   /** The people, roles and group mappings `admin.*` answers (TSK-140 batch 3); groups and workspaces (TSK-168). */
-  admin: { users: api.UserSummary[]; roles: api.RoleInfo[]; mappings: api.MappingRow[]; pinned: api.MappingRow[]; etag: number; deleted: string[]; localGroups: api.LocalGroup[]; idpGroups: api.IdpGroup[]; workspaces: api.WorkspaceView[]; lastBackup: api.LastBackup | null; backupFails: string | null };
+  admin: { users: api.UserSummary[]; roles: api.RoleInfo[]; mappings: api.MappingRow[]; pinned: api.MappingRow[]; etag: number; deleted: string[]; /** Personal connections by owner, for the delete dialog's Give step. */ personal: Record<string, api.PersonalProfileName[]>; localGroups: api.LocalGroup[]; idpGroups: api.IdpGroup[]; workspaces: api.WorkspaceView[]; lastBackup: api.LastBackup | null; backupFails: string | null };
   /** The audit log `audit.*` answers (TSK-140 batch 3c): newest first, as the server returns it. */
   audit: { rows: api.AuditRow[]; records: Map<number, api.AuditRecordView>; status: api.AuditStatusOutput; verify: api.AuditVerifyOutput; verifyDelay: Promise<void> | null };
   /** The person's own sessions (`app.sessions.list`). */
@@ -449,6 +449,7 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
       pinned: [{ group: "idp:platform-admins", role: "admin", scope: null }],
       etag: 1,
       deleted: [],
+      personal: {},
       localGroups: [
         { name: "payments-dev", members: ["human:oidc:lan"], description: "Payments developers.", createdMs: 1_700_000_000_000, createdBy: "human:account:01ADMIN", updatedMs: 1_700_000_000_000 },
         { name: "release", members: [], description: null, createdMs: 1_700_000_000_000, createdBy: "human:account:01ADMIN", updatedMs: 1_700_000_000_000 },
@@ -954,6 +955,20 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
           server.admin.deleted.push(input.userId);
           server.admin.users = server.admin.users.filter((u) => u.id !== input.userId);
           return {};
+        },
+      },
+      profiles: {
+        personal: async (input: api.PersonalOfInput) => {
+          record("admin.profiles.personal", input);
+          return { profiles: server.admin.personal[input.userId] ?? [] };
+        },
+        transfer: async (input: api.TransferInput) => {
+          record("admin.profiles.transfer", input);
+          const moving = Object.values(server.admin.personal).flat().filter((p) => input.profileIds.includes(p.id));
+          for (const [user, list] of Object.entries(server.admin.personal)) server.admin.personal[user] = list.filter((p) => !input.profileIds.includes(p.id));
+          server.admin.personal[input.toUserId] = [...(server.admin.personal[input.toUserId] ?? []), ...moving];
+          for (const u of server.admin.users) u.personalProfiles = server.admin.personal[u.id]?.length ?? u.personalProfiles;
+          return { transferred: moving.length };
         },
       },
       roles: {

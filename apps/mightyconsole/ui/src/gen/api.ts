@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:ae0aa4b6a0c44c9a5b215ff6effafff67c1e14b9febb2dc49610bf44478c1e36";
+export const SCHEMA_HASH = "sha256:26be6ee0a8f14eaff0a172c8553c69b7e28bdd383d462c56f1e4de316af296ac";
 
 // ---- Types
 
@@ -5651,6 +5651,20 @@ export type Person = {
  */
 id: string, displayName: string, };
 
+export type PersonalOfInput = { 
+/**
+ * The owner's principal id.
+ */
+userId: string, };
+
+export type PersonalOfOutput = { 
+/**
+ * By name; no fields and no secrets.
+ */
+profiles: Array<PersonalProfileName>, };
+
+export type PersonalProfileName = { id: string, tool: string, name: string, };
+
 /**
  * The input of `k8s.pods.exec`.
  */
@@ -8120,6 +8134,7 @@ export interface Procedures {
   readonly "admin.groups.removeMembers": ProcedureDef<"mutation", GroupMembersInput, Empty, ToolError>;
   readonly "admin.groups.set": ProcedureDef<"mutation", GroupsSetInput, GroupsListOutput, ToolError>;
   readonly "admin.groups.update": ProcedureDef<"mutation", GroupUpdateInput, Empty, ToolError>;
+  readonly "admin.profiles.personal": ProcedureDef<"query", PersonalOfInput, PersonalOfOutput, ToolError>;
   readonly "admin.profiles.transfer": ProcedureDef<"mutation", TransferInput, TransferOutput, ToolError>;
   readonly "admin.roles.create": ProcedureDef<"mutation", RoleInput, RoleInfo, ToolError>;
   readonly "admin.roles.delete": ProcedureDef<"mutation", RoleIdInput, Empty, ToolError>;
@@ -8508,6 +8523,7 @@ export interface Api {
       readonly update: Procedures["admin.groups.update"];
     };
     readonly profiles: {
+      readonly personal: Procedures["admin.profiles.personal"];
       readonly transfer: Procedures["admin.profiles.transfer"];
     };
     readonly roles: {
@@ -9160,6 +9176,16 @@ export const procedures: Api = {
       },
     },
     profiles: {
+      personal: {
+        name: "admin.profiles.personal",
+        kind: "query",
+        perm: "admin.users.write",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       transfer: {
         name: "admin.profiles.transfer",
         kind: "mutation",

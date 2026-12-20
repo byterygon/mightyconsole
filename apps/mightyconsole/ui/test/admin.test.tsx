@@ -177,6 +177,64 @@ describe("Users", () => {
     expect(document.querySelector('[aria-label="Roles and where they apply"]')?.textContent).toContain("pinned in the configuration");
   });
 
+  test("Delete account… gives the personal connections to another account first, then deletes it (DOC-25 OQ 38)", async () => {
+    const fake = createFakeServices();
+    const dora = { ...fake.server.admin.users[0]!, id: "human:account:01DORA", username: "dora", displayName: "Dora", defaultAdmin: false, roles: [], sessions: 0, personalProfiles: 2 };
+    fake.server.admin.users.push(dora, { ...dora, id: "human:account:01OFF", username: "off", displayName: "Gone person", disabled: true, personalProfiles: 0 });
+    fake.server.admin.personal[dora.id] = [
+      { id: "P1", tool: "nats", name: "alpha" },
+      { id: "P2", tool: "docker", name: "Build socket on a very long host name that does not fit" },
+    ];
+    await open(fake);
+    await click(person(dora.id));
+    await click(byRole("button", "Delete account…"));
+    await waitFor(() => dialogWith("Delete dora?") !== null, "the question");
+    expect(dialogWith("Delete dora?")!.textContent).toContain("Its 2 personal connections and their secrets are deleted too.");
+    await click(byRole("button", "Give to another account…"));
+    const step = "Give the connections of dora and delete the account?";
+    await waitFor(() => dialogWith(step)?.querySelector('[data-testid="give-connections"]') != null, "the give step");
+    const dialog = dialogWith(step)!;
+    expect([...dialog.querySelectorAll('[data-testid="give-connections"] li')].map((li) => li.textContent)).toEqual(["alphanats", "Build socket on a very long host name that does not fitdocker"]);
+    expect(dialog.textContent).toContain("Their SSH hosts and proxies are still deleted.");
+    const give = byRole("button", "Give and delete account", dialog) as HTMLButtonElement;
+    expect(give.disabled).toBe(true);
+    expect(await axeViolations()).toEqual([]);
+    // Neither the person nor an account that is off can receive them.
+    await click(byRole("combobox", "New owner", dialog));
+    const options = [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+    expect(options.some((o) => o?.startsWith("Dora"))).toBe(false);
+    expect(options.some((o) => o?.startsWith("Gone person"))).toBe(false);
+    await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.startsWith("Lan Pham"))!);
+    await click(give);
+    await waitFor(() => calls(fake, "admin.users.delete").length === 1, "the delete");
+    const order = fake.server.calls.map((c) => c.procedure).filter((p) => p === "admin.profiles.transfer" || p === "admin.users.delete");
+    expect(order).toEqual(["admin.profiles.transfer", "admin.users.delete"]);
+    expect(calls(fake, "admin.profiles.transfer")[0]!.input).toEqual({ profileIds: ["P1", "P2"], toUserId: "human:oidc:lan" });
+    expect(calls(fake, "admin.users.delete")[0]!.input).toEqual({ userId: dora.id, username: "dora" });
+    expect(fake.server.admin.personal["human:oidc:lan"]!.map((p) => p.id)).toEqual(["P1", "P2"]);
+  });
+
+  test("a failed give deletes nothing", async () => {
+    const fake = createFakeServices();
+    const dora = { ...fake.server.admin.users[0]!, id: "human:account:01DORA", username: "dora", displayName: "Dora", defaultAdmin: false, roles: [], sessions: 0, personalProfiles: 1 };
+    fake.server.admin.users.push(dora);
+    fake.server.admin.personal[dora.id] = [{ id: "P1", tool: "nats", name: "alpha" }];
+    vi.spyOn(fake.services.client.admin.profiles, "transfer").mockRejectedValue(new Error("another profile of this tool has this name"));
+    await open(fake);
+    await click(person(dora.id));
+    await click(byRole("button", "Delete account…"));
+    await waitFor(() => byRole("button", "Give to another account…") !== null, "the question");
+    await click(byRole("button", "Give to another account…"));
+    const step = "Give the connections of dora and delete the account?";
+    await waitFor(() => dialogWith(step)?.querySelector('[data-testid="give-connections"]') != null, "the give step");
+    await click(byRole("combobox", "New owner", dialogWith(step)!));
+    await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.startsWith("Lan Pham"))!);
+    await click(byRole("button", "Give and delete account", dialogWith(step)!));
+    await waitFor(() => byText(/Unable to give the connections/) !== null, "the failure");
+    expect(calls(fake, "admin.users.delete").length).toBe(0);
+    expect(dialogWith(step)).toBeNull();
+  });
+
   test("a new account answers with a setup link to hand over", async () => {
     const fake = createFakeServices();
     await open(fake);

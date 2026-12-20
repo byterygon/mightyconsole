@@ -57,6 +57,14 @@
     "everyone": "tất cả",
     "pinned": "cấu hình"
   },
+  "give": {
+    "connections": "Các kết nối được giao",
+    "lead": "SSH host và proxy của tài khoản vẫn bị xoá. Kết nối đi qua chúng cần chủ sở hữu mới chọn đường khác.",
+    "pick": "Chọn một tài khoản",
+    "submit": "Giao và xoá tài khoản",
+    "title": "Giao các kết nối của {{name}} rồi xoá tài khoản?",
+    "to": "Chủ sở hữu mới"
+  },
   "groups": {
     "changeMapping": "Đổi",
     "column": {
@@ -250,11 +258,11 @@
     "deleteButton": "Xoá tài khoản",
     "deleteLead": "Xoá tài khoản, các phiên và vai trò của nó.",
     "deleteNoProfiles": "Tài khoản không có kết nối cá nhân nào.",
-    "deleteNoTransfer": "Chưa thể chuyển chúng cho người khác từ đây.",
     "deleteProfiles_other": "{{count}} kết nối cá nhân của tài khoản và các secret của chúng cũng bị xoá.",
     "deleteTitle": "Xoá {{name}}?",
     "done": {
       "deleted": "Đã xoá tài khoản",
+      "given": "Đã giao các kết nối cho {{name}}",
       "roleAdded": "Đã thêm vai trò",
       "roleTaken": "Đã gỡ vai trò và kết thúc các phiên của họ",
       "sessionEnded": "Đã kết thúc phiên",
@@ -266,6 +274,7 @@
       "addRole": "Không thêm được vai trò",
       "create": "Không tạo được tài khoản",
       "delete": "Không xoá được tài khoản",
+      "give": "Không giao được các kết nối",
       "joinGroup": "Không thêm được vào nhóm",
       "leaveGroup": "Không gỡ được khỏi nhóm",
       "signOut": "Không đăng xuất được",
@@ -278,6 +287,7 @@
     "fromGroupsHint": "Vai trò từ nhóm được đổi ở nhà cung cấp danh tính hoặc ở tab Nhóm.",
     "fromGroupsHintLabel": "Về vai trò từ nhóm",
     "fromIdp": "Từ nhà cung cấp danh tính",
+    "give": "Giao cho tài khoản khác…",
     "grant": "{{role}} trên {{where}} · {{from}}",
     "group": "Nhóm",
     "groupAny": "Nhóm: bất kỳ",

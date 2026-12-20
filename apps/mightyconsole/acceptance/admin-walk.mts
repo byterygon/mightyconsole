@@ -30,6 +30,9 @@
 //     server with its secret, and connects from there.
 //  8. Backups (TSK-294): Back up now writes the file the tab names, 0600, with its size and time;
 //     with a file where the folder was, the next one fails, said in place, and the last one stays.
+//  9. Alice makes a built-in account (Dora, viewer) whose setup link Dora redeems; Dora adds a
+//     personal connection. Alice deletes Dora's account after giving it to Bob (TSK-318, DOC-25
+//     OQ 38 (a)): the Give step names it and says SSH hosts and proxies still go; Bob then has it.
 //
 // No step reads a secret back: the walk types the lab's codec header into the field and seeds it
 // into IndexedDB, and checks that no page shows it. The backup file of step 7 holds it in plain
@@ -49,6 +52,7 @@ const ORIGIN = `https://localhost:${PORT}`;
 const SHARED = "team-temporal";
 const PERSONAL = "bob-temporal";
 const MOVED = "browser-temporal";
+const GIVEN = "dora-temporal";
 const ROLE = "Temporal readers";
 const ROLE_ID = "temporal-readers";
 /** What the lab's codec workflow carries in its input once decrypted (not a secret: test data). */
@@ -624,6 +628,65 @@ async function main(server: string, evidence: string): Promise<number> {
       rmSync(backups, { force: true });
       renameSync(`${backups}.keep`, backups);
     }
+
+    // --- 9. Give a person's connections to another account, then delete it (TSK-318) --------
+    await run(alice, press(shown("Users")));
+    must(await until(alice, shown("New account…"), 10_000), "the Users tab");
+    await run(alice, `${shown("New account…")}.click()`);
+    must(await until(alice, dialog("new-account"), 10_000), "New account opens");
+    await run(alice, `__mc.type(${dialog("new-account")}.querySelector("input"), "dora")`);
+    await choose(alice, dialog("new-account"), "Role", "Viewer");
+    await run(alice, `${shown("Create account")}.click()`);
+    must(await until(alice, `${dialog("setup-link")}?.querySelector("code")`, 10_000), "the new account's setup link");
+    const setupUrl = (await run<string>(alice, `${dialog("setup-link")}.querySelector("code").textContent`)).trim();
+    await escape(alice);
+    const dora = await browser("dora");
+    await dora.navigate(setupUrl);
+    must(await until(dora, field("New password"), 20_000), "Dora's setup link asks for a new password");
+    await run(dora, `__mc.type(${field("New password")}, ${JSON.stringify(`walk-${Date.now()}-Dora!`)})`);
+    await run(dora, `${shown("Set password and sign in")}.click()`);
+    must(await until(dora, `document.querySelector('[data-testid="account-button"]') !== null`, 30_000), "Dora is signed in");
+    await tool(dora, "Temporal");
+    await temporalPane(dora);
+    await run(dora, `__mc.click(__mc.button("Add connection"))`);
+    must(await until(dora, field("Name"), 10_000), "Dora's profile sheet");
+    await run(dora, `__mc.type(${field("Name")}, ${JSON.stringify(GIVEN)})`);
+    await run(dora, `__mc.type(${field("Namespace")}, "lab")`);
+    await run(dora, `__mc.click(__mc.button("Save"))`);
+    must(await until(dora, tree(GIVEN), 20_000), `Dora keeps ${GIVEN}, personal`);
+
+    // A fresh dialog reads Dora's count of personal connections.
+    await escape(alice);
+    await temporalPane(alice);
+    must(await accountMenu(alice), "Alice's menu for Users and roles");
+    await run(alice, `${shown("Users and roles")}.click()`);
+    const doraRow = `[...document.querySelectorAll("[data-person]")].find((b) => b.textContent.includes("dora"))`;
+    must(await until(alice, doraRow, 20_000), "Dora is listed");
+    await run(alice, `${doraRow}.click()`);
+    must(await until(alice, shown("Delete account…"), 10_000), "Dora's detail offers Delete account…");
+    await run(alice, `${shown("Delete account…")}.click()`);
+    const asking = `[...document.querySelectorAll("[role=alertdialog]")].find((d) => d.checkVisibility())`;
+    must(await until(alice, `${text(asking)}.includes("Its 1 personal connection")`, 10_000), "the delete says one personal connection goes");
+    await run(alice, `${shown("Give to another account…")}.click()`);
+    const giving = `document.querySelector('[data-testid="give-connections"]')`;
+    must(await until(alice, `${text(giving)}.includes(${JSON.stringify(GIVEN)})`, 10_000), `the Give step lists ${GIVEN} by name`);
+    check(await run<boolean>(alice, `${text(asking)}.includes("Their SSH hosts and proxies are still deleted.")`), "the Give step says SSH hosts and proxies are still deleted");
+    await run(alice, press(`${asking}.querySelector('[aria-label="New owner"]')`));
+    const bobOption = `[...document.querySelectorAll("[role=option]")].find((o) => o.checkVisibility() && o.textContent.trim().startsWith("Bob Viewer"))`;
+    must(await until(alice, bobOption, 10_000), "the New owner list offers Bob");
+    check(!(await run<boolean>(alice, `[...document.querySelectorAll("[role=option]")].some((o) => o.textContent.includes("dora"))`)), "Dora is not offered her own connections");
+    await run(alice, press(bobOption));
+    await cdp.sleep(300);
+    await shot(alice, "give-connections");
+    await run(alice, `${shown("Give and delete account")}.click()`);
+    const confirmDelete = `[...document.querySelectorAll("[role=alertdialog]")].find((d) => d.checkVisibility() && d.querySelector('[aria-label="Confirmation"]'))`;
+    must(await until(alice, confirmDelete, 20_000), "the server asks to type the user name");
+    await run(alice, `__mc.type(${confirmDelete}.querySelector('[aria-label="Confirmation"]'), "dora")`);
+    await run(alice, `[...${confirmDelete}.querySelectorAll("button")].find((b) => b.textContent.trim().startsWith("Delete")).click()`);
+    check(await until(alice, `__mc.has("Connections given to Bob Viewer") && __mc.has("Account deleted") && !(${doraRow})`, 20_000), "the connections were given to Bob, then the account was deleted");
+    await temporalPane(bob);
+    check(await until(bob, tree(GIVEN), 20_000), `Bob now has ${GIVEN}`);
+    await shot(bob, "given-connection");
   } catch (error) {
     const message = String((error as Error).message);
     if (!message.startsWith("stopped: ")) failures.push(message);

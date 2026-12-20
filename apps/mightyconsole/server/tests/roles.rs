@@ -234,6 +234,10 @@ async fn a_tool_reader_without_profiles_personal_lists_the_shared_profiles_it_co
     let admins = create(3, "Admin's own", json!({ "kind": "personal" })).await;
     let carols = create(4, "Carol's own", json!({ "kind": "personal" })).await;
     // Carol owns a personal profile without holding profiles.personal (given to her).
+    t.server
+        .store()
+        .record_oidc_user("human:oidc:carol", "carol", "Carol", None, &[], 1)
+        .unwrap();
     a.call(
         5,
         "admin.profiles.transfer",

@@ -652,6 +652,111 @@ async fn deleting_an_account_deletes_its_personal_profiles_and_their_secrets() {
 }
 
 #[tokio::test]
+async fn connections_given_to_another_account_outlive_the_deleted_one() {
+    let log = Arc::new(security_types::MemoryAuditLog::new());
+    let t = start_with(
+        None,
+        StartOptions {
+            audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
+            ..StartOptions::default()
+        },
+    )
+    .await;
+    let mut a = t.tab(&t.browser_as(&admin_id(&t), &[]).await).await;
+    let mut ids = Vec::new();
+    for (wire, name) in [(1, "dora"), (2, "erin")] {
+        a.call(wire, "admin.users.create", json!({ "username": name }))
+            .await;
+        ids.push(a.result(wire).await["userId"].as_str().unwrap().to_owned());
+    }
+    let [dora, erin] = [ids[0].clone(), ids[1].clone()];
+
+    // Dora keeps a profile with a secret, reached from her own SSH host, and a second one.
+    let mut d = t.tab(&t.browser_as(&dora, &[]).await).await;
+    let host = d
+        .store_ssh_host(
+            "box",
+            json!({ "host": "box.lan", "port": 22, "username": "u", "auth": "password" }),
+            json!({ "password": "dora-ssh" }),
+        )
+        .await;
+    let socket = d.store_socket_on_host("Build socket", &host).await;
+    let mine = d
+        .store_profile("nats", "alpha", json!({}), json!({ "password": "dora-pw" }))
+        .await;
+
+    // The dialog's list: names and tools only, by name; under the transfer's permission.
+    a.call(3, "admin.profiles.personal", json!({ "userId": dora }))
+        .await;
+    assert_eq!(
+        a.result(3).await["profiles"],
+        json!([{ "id": mine, "tool": "nats", "name": "alpha" },
+               { "id": socket, "tool": "docker", "name": "Build socket" }])
+    );
+    d.call(1, "admin.profiles.personal", json!({ "userId": erin }))
+        .await;
+    d.error(1, Code::PermissionDenied).await;
+    // Never to someone the server does not know.
+    a.call(
+        4,
+        "admin.profiles.transfer",
+        json!({ "profileIds": [mine], "toUserId": "human:account:01NOBODY" }),
+    )
+    .await;
+    a.error(4, Code::InvalidArgument).await;
+    assert_eq!(
+        t.server.store().profile(&mine).unwrap().unwrap().owner,
+        Ownership::Personal { user: dora.clone() }
+    );
+
+    a.call(
+        5,
+        "admin.profiles.transfer",
+        json!({ "profileIds": [mine, socket], "toUserId": erin }),
+    )
+    .await;
+    assert_eq!(a.result(5).await["transferred"], 2);
+    a.confirmed(
+        6,
+        "admin.users.delete",
+        json!({ "userId": dora, "username": "dora" }),
+    )
+    .await;
+    a.result(6).await;
+
+    // Both are Erin's with their secret; the SSH host went with Dora, so the socket is reached
+    // from nothing until Erin picks a way.
+    let store = t.server.store();
+    assert!(store.ssh_host(&host).unwrap().is_none());
+    let mut e = t.tab(&t.browser_as(&erin, &[]).await).await;
+    e.call(1, "profiles.get", json!({ "id": mine })).await;
+    let hers = e.result(1).await;
+    assert_eq!(hers["access"], "owner");
+    assert_eq!(hers["secrets"][0]["field"], "password", "{hers}");
+    assert!(secret_owners(&t).contains(&format!("profile {mine}")));
+    e.call(2, "profiles.get", json!({ "id": socket })).await;
+    let socket_view = e.result(2).await;
+    assert_eq!(socket_view["access"], "owner");
+    assert_eq!(socket_view["line"]["from"], Value::Null, "{socket_view}");
+    completions_written(|| Some(log.entries())).await;
+    // The delete counts only what went: her SSH host, no profile.
+    let detail = last_detail(&log, "admin.users.delete");
+    assert!(!detail.iter().any(|(k, _)| k == "profiles"), "{detail:?}");
+    assert!(
+        detail.contains(&("things".into(), "1".into())),
+        "{detail:?}"
+    );
+    // The transfer is in the log as the administrator's.
+    assert!(
+        log.entries()
+            .iter()
+            .any(|e| e.action.name == "admin.profiles.transfer"
+                && e.outcome == security_types::Outcome::Success
+                && e.principal_chain[0].id == admin_id(&t))
+    );
+}
+
+#[tokio::test]
 async fn the_start_removes_what_accounts_deleted_before_left_and_says_so() {
     // An account deleted by an older server: its principal still owns a profile with a secret.
     let t = start().await;

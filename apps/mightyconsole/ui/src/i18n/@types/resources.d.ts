@@ -59,6 +59,14 @@ export default interface Resources {
       "everyone": "everyone",
       "pinned": "pinned"
     },
+    "give": {
+      "connections": "Connections given",
+      "lead": "Their SSH hosts and proxies are still deleted. A connection reached through one needs its new owner to pick a new way.",
+      "pick": "Pick an account",
+      "submit": "Give and delete account",
+      "title": "Give the connections of {{name}} and delete the account?",
+      "to": "New owner"
+    },
     "groups": {
       "changeMapping": "Change",
       "column": {
@@ -252,11 +260,11 @@ export default interface Resources {
       "deleteButton": "Delete account",
       "deleteLead": "Removes the account, its sessions and its roles.",
       "deleteNoProfiles": "It keeps no personal connections.",
-      "deleteNoTransfer": "They cannot be given to another person from here.",
       "deleteProfiles": "Its {{count}} personal connection and its secrets are deleted too." | "Its {{count}} personal connections and their secrets are deleted too.",
       "deleteTitle": "Delete {{name}}?",
       "done": {
         "deleted": "Account deleted",
+        "given": "Connections given to {{name}}",
         "roleAdded": "Role added",
         "roleTaken": "Role taken away and their sessions ended",
         "sessionEnded": "Session ended",
@@ -268,6 +276,7 @@ export default interface Resources {
         "addRole": "Unable to add the role",
         "create": "Unable to create the account",
         "delete": "Unable to delete the account",
+        "give": "Unable to give the connections",
         "joinGroup": "Unable to add to the group",
         "leaveGroup": "Unable to remove from the group",
         "signOut": "Unable to sign out",
@@ -280,6 +289,7 @@ export default interface Resources {
       "fromGroupsHint": "A role from a group changes in the identity provider or in Groups.",
       "fromGroupsHintLabel": "About roles from groups",
       "fromIdp": "From the identity provider",
+      "give": "Give to another account…",
       "grant": "{{role}} on {{where}} · {{from}}",
       "group": "Group",
       "groupAny": "Group: any",
