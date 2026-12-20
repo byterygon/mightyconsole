@@ -7,9 +7,10 @@
 //!   the server uses the key it generated in `DATA/keys/kek-<id>.key`, and generates one when
 //!   there is none and the store holds no secret.
 //! - `passphrase`: from `passphrase_file` (the same owners and modes as a key file),
-//!   `$MIGHTYCONSOLE_SECRET_PASSPHRASE`, or a prompt when stdin is a terminal; at least 16 characters. KEK = Argon2id (m = 64 MiB, t = 3, p = 1) over a
-//!   16-byte random salt kept in `DATA/keys/<id>.salt`, with a check value in
-//!   `DATA/keys/<id>.check` that tells a wrong passphrase from a damaged store.
+//!   `$MIGHTYCONSOLE_SECRET_PASSPHRASE`, or a prompt when stdin is a terminal; at least 16
+//!   characters. KEK = Argon2id (m = 64 MiB, t = 3, p = 1) over a 16-byte random salt kept in
+//!   `DATA/keys/<id>.salt`, with a check value in `DATA/keys/<id>.check` that tells a wrong
+//!   passphrase from a damaged store.
 //! - `command`: an argument list (no shell) run once with a clean environment (`PATH`, `HOME`,
 //!   `LANG`) and a 30 s timeout, whose stdout is the key in base64.
 //!
@@ -1026,7 +1027,8 @@ mod tests {
             why.contains("group 0") && why.contains("gid 65532"),
             "{why}"
         );
-        assert!(key(0o440, 1000, 65532).unwrap().contains("uid 1000"));
+        let why = key(0o440, 1000, 65532).unwrap();
+        assert!(why.contains("uid 1000") && why.contains("or root"), "{why}");
         // A server running as root reads its own 0440 file through the group rule ...
         assert_eq!(file_refusal(0o440, 0, 0, (0, 0)), None);
         // ... and of another group, it is the group that is named.
@@ -1044,10 +1046,10 @@ mod tests {
             read_passphrase(Some(&path), false).unwrap().as_str(),
             "a long enough passphrase"
         );
-        write_mode(&path, "a long enough passphrase\n", 0o640);
+        write_mode(&path, "a long enough passphrase\n", 0o644);
         let e = read_passphrase(Some(&path), false).err().unwrap();
         assert!(
-            e.0.contains("passphrase file") && e.0.contains("mode 0640"),
+            e.0.contains("passphrase file") && e.0.contains("mode 0644"),
             "{e}"
         );
     }
