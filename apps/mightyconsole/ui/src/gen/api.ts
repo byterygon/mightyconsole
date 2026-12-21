@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:e0a3b4217a8486fb08a5f570bd1a9b63df70a91be036ba68d520924faf787e28";
+export const SCHEMA_HASH = "sha256:698eb7d9f09238e4b079b9f7c82a180f583e25001c6820bf67bbf3daafbc061c";
 
 // ---- Types
 
@@ -2349,7 +2349,7 @@ export type DbExportInput = { connId: string, sessionId: string,
 /**
  * One Read statement: the export runs it again.
  */
-sql: string, format: ExportFormat, options?: ExportOptions, 
+sql: string, format: ExportFormat, options?: ExportOptionsInput | null, 
 /**
  * Row limit for this export; `null` is unlimited (the 256 MiB cap still holds).
  */
@@ -2747,21 +2747,30 @@ export type EventsOutput = { events: Array<EventRow>, };
 export type ExportFormat = "csv" | "tsv" | "jsonl";
 
 /**
- * Encoding options (DBee spec §3.8). `delimiter` and `quote` apply to CSV only.
+ * Encoding options as the client sends them (DBee spec §3.8); any left out (or `null`) takes its
+ * default. `delimiter` and `quote` apply to CSV only.
  */
-export type ExportOptions = { header?: boolean, 
+export type ExportOptionsInput = { 
 /**
- * One character, not a quote or a line break.
+ * Default `true`.
  */
-delimiter?: string, 
+header?: boolean | null, 
 /**
- * One character, or empty for none.
+ * One character, not a quote or a line break; default `,`.
  */
-quote?: string, 
+delimiter?: string | null, 
+/**
+ * One character, or empty for none; default `"`.
+ */
+quote?: string | null, 
 /**
  * Text written for NULL (CSV and TSV); empty by default.
  */
-nullText?: string, lineEnding?: LineEnding, };
+nullText?: string | null, 
+/**
+ * Default `lf`.
+ */
+lineEnding?: LineEnding | null, };
 
 /**
  * One entry of a folder.

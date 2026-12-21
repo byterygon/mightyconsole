@@ -57,43 +57,54 @@ pub enum LineEnding {
     Crlf,
 }
 
-fn default_true() -> bool {
-    true
-}
-
-fn default_delimiter() -> String {
-    ",".into()
-}
-
-fn default_quote() -> String {
-    "\"".into()
-}
-
-fn default_line_ending() -> LineEnding {
-    LineEnding::Lf
-}
-
-/// Encoding options (DBee spec §3.8). `delimiter` and `quote` apply to CSV only.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+/// Encoding options as the client sends them (DBee spec §3.8); any left out (or `null`) takes its
+/// default. `delimiter` and `quote` apply to CSV only.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ExportOptions {
-    #[serde(default = "default_true")]
+pub struct ExportOptionsInput {
+    /// Default `true`.
+    #[serde(default)]
     #[ts(optional = nullable)]
-    pub header: bool,
-    /// One character, not a quote or a line break.
-    #[serde(default = "default_delimiter")]
+    pub header: Option<bool>,
+    /// One character, not a quote or a line break; default `,`.
+    #[serde(default)]
     #[ts(optional = nullable)]
-    pub delimiter: String,
-    /// One character, or empty for none.
-    #[serde(default = "default_quote")]
+    pub delimiter: Option<String>,
+    /// One character, or empty for none; default `"`.
+    #[serde(default)]
     #[ts(optional = nullable)]
-    pub quote: String,
+    pub quote: Option<String>,
     /// Text written for NULL (CSV and TSV); empty by default.
     #[serde(default)]
     #[ts(optional = nullable)]
-    pub null_text: String,
-    #[serde(default = "default_line_ending")]
+    pub null_text: Option<String>,
+    /// Default `lf`.
+    #[serde(default)]
     #[ts(optional = nullable)]
+    pub line_ending: Option<LineEnding>,
+}
+
+impl ExportOptionsInput {
+    /// The options with every default filled in.
+    pub fn resolve(self) -> ExportOptions {
+        let d = ExportOptions::default();
+        ExportOptions {
+            header: self.header.unwrap_or(d.header),
+            delimiter: self.delimiter.unwrap_or(d.delimiter),
+            quote: self.quote.unwrap_or(d.quote),
+            null_text: self.null_text.unwrap_or(d.null_text),
+            line_ending: self.line_ending.unwrap_or(d.line_ending),
+        }
+    }
+}
+
+/// The encoder's options, every one set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportOptions {
+    pub header: bool,
+    pub delimiter: String,
+    pub quote: String,
+    pub null_text: String,
     pub line_ending: LineEnding,
 }
 
@@ -101,8 +112,8 @@ impl Default for ExportOptions {
     fn default() -> Self {
         ExportOptions {
             header: true,
-            delimiter: default_delimiter(),
-            quote: default_quote(),
+            delimiter: ",".into(),
+            quote: "\"".into(),
             null_text: String::new(),
             line_ending: LineEnding::Lf,
         }
@@ -171,6 +182,8 @@ impl IpcDecoder {
 pub enum EncodeError {
     /// The chunks are not an Arrow IPC stream.
     Decode,
+    /// The encoded rows would pass the budget [`Encoder::encode`] was given.
+    TooLarge,
     /// A column has a type the encoder does not know.
     UnsupportedType,
 }
@@ -180,6 +193,7 @@ impl std::fmt::Display for EncodeError {
         f.write_str(match self {
             EncodeError::Decode => "the result is not an Arrow stream",
             EncodeError::UnsupportedType => "a column type cannot be exported",
+            EncodeError::TooLarge => "the export would pass its size limit",
         })
     }
 }
@@ -254,8 +268,12 @@ impl Encoder {
         }
     }
 
-    /// Encodes every row of `batch`.
-    pub fn encode(&mut self, batch: &RecordBatch) -> Result<String, EncodeError> {
+    /// Encodes every row of `batch` into at most `budget` bytes, or fails with
+    /// [`EncodeError::TooLarge`]. Each cell's largest encoding is checked against what is left
+    /// before the cell is built, so memory stays near the budget whatever a cell holds (a
+    /// gigabyte of control characters would be six as JSON).
+    pub fn encode(&mut self, batch: &RecordBatch, budget: u64) -> Result<String, EncodeError> {
+        let budget = usize::try_from(budget).unwrap_or(usize::MAX);
         let mut out = self.header(&batch.schema());
         let columns: Vec<Column<'_>> = batch
             .columns()
@@ -264,6 +282,15 @@ impl Encoder {
             .collect::<Result<_, _>>()?;
         let schema = batch.schema();
         let newline = self.newline();
+        let null_len = self.options.null_text.len();
+        let fits = |out: &String, more: usize| {
+            if out.len().saturating_add(more) > budget {
+                Err(EncodeError::TooLarge)
+            } else {
+                Ok(())
+            }
+        };
+        let mut rows = 0;
         for row in 0..batch.num_rows() {
             match self.format {
                 ExportFormat::Csv => {
@@ -271,6 +298,9 @@ impl Encoder {
                         if i > 0 {
                             out.push_str(&self.options.delimiter);
                         }
+                        // Quotes around it, and every character a doubled quote (up to 4 bytes).
+                        let text = column.text_len(row).unwrap_or(null_len);
+                        fits(&out, text.saturating_mul(2).saturating_add(8))?;
                         match column.text(row) {
                             Some(text) => self.csv_field(&mut out, &text),
                             None => self.csv_field(&mut out, &self.options.null_text.clone()),
@@ -282,6 +312,9 @@ impl Encoder {
                         if i > 0 {
                             out.push('\t');
                         }
+                        // Every byte a two-character escape at most.
+                        let text = column.text_len(row).unwrap_or(null_len);
+                        fits(&out, text.saturating_mul(2))?;
                         match column.text(row) {
                             Some(text) => tsv_escape(&mut out, &text),
                             None => tsv_escape(&mut out, &self.options.null_text),
@@ -294,16 +327,20 @@ impl Encoder {
                         if i > 0 {
                             out.push(',');
                         }
+                        fits(&out, json_len(field.name().len()) + 1)?;
                         json_string(&mut out, field.name());
                         out.push(':');
+                        fits(&out, column.json_len(row))?;
                         column.json(row, &mut out);
                     }
                     out.push('}');
                 }
             }
             out.push_str(newline);
-            self.rows += 1;
+            fits(&out, 0)?;
+            rows += 1;
         }
+        self.rows += rows;
         Ok(out)
     }
 
@@ -336,6 +373,11 @@ fn tsv_escape(out: &mut String, text: &str) {
             c => out.push(c),
         }
     }
+}
+
+/// The largest JSON string for `bytes` bytes of text: quotes, and `\u00XX` for each byte.
+fn json_len(bytes: usize) -> usize {
+    bytes.saturating_mul(6).saturating_add(2)
 }
 
 fn json_string(out: &mut String, text: &str) {
@@ -405,6 +447,32 @@ impl<'a> Column<'a> {
             Column::Date32(a) => a.is_null(row),
             Column::TimeMicros(a) => a.is_null(row),
             Column::TimestampMicros { array, .. } => array.is_null(row),
+        }
+    }
+
+    /// The length of [`Column::text`] at most, without building it; `None` for NULL.
+    fn text_len(&self, row: usize) -> Option<usize> {
+        if self.is_null(row) {
+            return None;
+        }
+        Some(match self {
+            Column::Utf8(a) => a.value(row).len(),
+            Column::LargeUtf8(a) => a.value(row).len(),
+            // `\x` and two hex digits a byte.
+            Column::Binary(a) => 2 + 2 * a.value(row).len(),
+            Column::FixedBinary(a) => 2 + 2 * a.value(row).len(),
+            // Numbers, dates, times, uuids: short.
+            _ => 64,
+        })
+    }
+
+    /// The length of [`Column::json`] at most, without building it.
+    fn json_len(&self, row: usize) -> usize {
+        match self {
+            // A string may escape every byte as `\u00XX`.
+            Column::Utf8(_) | Column::LargeUtf8(_) => json_len(self.text_len(row).unwrap_or(4)),
+            // Hex, numbers, dates and the like have nothing to escape.
+            _ => self.text_len(row).unwrap_or(4) + 2,
         }
     }
 
@@ -629,7 +697,7 @@ mod tests {
     #[test]
     fn csv_quotes_only_what_needs_it_and_tells_null_from_empty() {
         let mut enc = Encoder::new(ExportFormat::Csv, ExportOptions::default());
-        let out = enc.encode(&batch()).unwrap();
+        let out = enc.encode(&batch(), u64::MAX).unwrap();
         let expected = concat!(
             "id,name,ok,ratio,data,uid,day,at,created\n",
             "9000000000,\"a,\"\"b\"\"\nc\",true,0.25,\\x00ff10,",
@@ -650,7 +718,7 @@ mod tests {
                 ..ExportOptions::default()
             },
         );
-        let out = enc.encode(&batch()).unwrap();
+        let out = enc.encode(&batch(), u64::MAX).unwrap();
         assert!(out.starts_with("9000000000;\"a,\"\"b\"\"\nc\";true;"));
         assert!(out.contains("2;NULL;NULL;NULL;"));
     }
@@ -658,13 +726,13 @@ mod tests {
     #[test]
     fn tsv_escapes_and_jsonl_types() {
         let mut enc = Encoder::new(ExportFormat::Tsv, ExportOptions::default());
-        let out = enc.encode(&batch()).unwrap();
+        let out = enc.encode(&batch(), u64::MAX).unwrap();
         let lines: Vec<&str> = out.lines().collect();
         assert_eq!(lines[0], "id\tname\tok\tratio\tdata\tuid\tday\tat\tcreated");
         assert!(lines[1].starts_with("9000000000\ta,\"b\"\\nc\ttrue\t0.25\t"));
 
         let mut enc = Encoder::new(ExportFormat::Jsonl, ExportOptions::default());
-        let out = enc.encode(&batch()).unwrap();
+        let out = enc.encode(&batch(), u64::MAX).unwrap();
         let lines: Vec<serde_json::Value> = out
             .lines()
             .map(|l| serde_json::from_str(l).unwrap())
@@ -714,6 +782,58 @@ mod tests {
         let header = enc.header(decoder.schema().unwrap());
         assert_eq!(header, "id,name,ok,ratio,data,uid,day,at,created\n");
         assert_eq!(enc.header(decoder.schema().unwrap()), "");
+    }
+
+    /// One row: a text of `n` control characters and `n` bytes.
+    fn wide(n: usize) -> RecordBatch {
+        let schema = Arc::new(Schema::new(vec![
+            Field::new("t", DataType::Utf8, false),
+            Field::new("b", DataType::Binary, false),
+        ]));
+        let text = "\u{1}".repeat(n);
+        let bytes = vec![0xab_u8; n];
+        RecordBatch::try_new(
+            schema,
+            vec![
+                Arc::new(StringArray::from(vec![text.as_str()])),
+                Arc::new(BinaryArray::from_vec(vec![bytes.as_slice()])),
+            ],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_cell_whose_largest_encoding_passes_the_budget_is_refused_before_it_is_built() {
+        // JSON: each control character may become `\u0001`, six bytes.
+        let mut enc = Encoder::new(ExportFormat::Jsonl, ExportOptions::default());
+        assert_eq!(enc.encode(&wide(1000), 5_000), Err(EncodeError::TooLarge));
+        assert_eq!(enc.rows(), 0);
+        let out = enc.encode(&wide(1000), 10_000).unwrap();
+        assert!(out.contains("\\u0001"));
+        assert_eq!(enc.rows(), 1);
+        // CSV: every character a doubled quote, and the quotes; TSV: two bytes a byte.
+        let mut enc = Encoder::new(ExportFormat::Csv, ExportOptions::default());
+        assert_eq!(enc.encode(&wide(1000), 1_500), Err(EncodeError::TooLarge));
+        let mut enc = Encoder::new(ExportFormat::Tsv, ExportOptions::default());
+        // The text fits (2,000), the hex of the bytes (2 + 2,000, escaped: 4,004) does not.
+        assert_eq!(enc.encode(&wide(1000), 5_000), Err(EncodeError::TooLarge));
+        assert!(enc.encode(&wide(1000), 7_000).is_ok());
+    }
+
+    #[test]
+    fn options_left_out_or_null_take_their_defaults() {
+        let input: ExportOptionsInput =
+            serde_json::from_value(serde_json::json!({ "header": null, "delimiter": ";" }))
+                .unwrap();
+        let o = input.resolve();
+        assert_eq!(
+            (o.header, o.delimiter.as_str(), o.quote.as_str()),
+            (true, ";", "\"")
+        );
+        assert_eq!(
+            ExportOptionsInput::default().resolve(),
+            ExportOptions::default()
+        );
     }
 
     #[test]

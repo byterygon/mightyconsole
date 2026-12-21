@@ -48,7 +48,7 @@ use ts_rs::TS;
 
 use super::classify::{Classification, SqlRisk, classify};
 use super::export::{
-    EncodeError, Encoder, ExportFormat, ExportOptions, IpcDecoder, MAX_EXPORT_BYTES,
+    EncodeError, Encoder, ExportFormat, ExportOptionsInput, IpcDecoder, MAX_EXPORT_BYTES,
 };
 use super::sessions::{StringsCheck, check_standard_strings};
 use super::{DbConnection, TOOL};
@@ -123,7 +123,7 @@ pub struct DbExportInput {
     pub format: ExportFormat,
     #[serde(default)]
     #[ts(optional = nullable)]
-    pub options: ExportOptions,
+    pub options: Option<ExportOptionsInput>,
     /// Row limit for this export; `null` is unlimited (the 256 MiB cap still holds).
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -355,13 +355,21 @@ struct FileOut {
     sink: BinarySink,
     encoder: Encoder,
     pending: Vec<u8>,
+    /// Bytes encoded so far: what the cap is counted against.
     bytes: u64,
+    /// Bytes the client was sent: what the audit log and the summary say.
+    sent: u64,
     chunk: usize,
 }
 
 impl FileOut {
+    /// What the encoder may still produce before the cap.
+    fn budget(&self) -> u64 {
+        MAX_EXPORT_BYTES.saturating_sub(self.bytes)
+    }
+
     async fn write(&mut self, text: String) -> QueryResult<()> {
-        if self.bytes + text.len() as u64 > MAX_EXPORT_BYTES {
+        if text.len() as u64 > self.budget() {
             return Err(DbQueryError::TooLarge {
                 max_bytes: MAX_EXPORT_BYTES,
             }
@@ -369,11 +377,22 @@ impl FileOut {
         }
         self.bytes += text.len() as u64;
         self.pending.extend_from_slice(text.as_bytes());
-        while self.pending.len() >= self.chunk {
-            let rest = self.pending.split_off(self.chunk);
-            let chunk = std::mem::replace(&mut self.pending, rest);
-            self.sink.send(chunk).await.map_err(ended)?;
+        // Whole chunks go out; the rest waits for more.
+        let full = self.pending.len() / self.chunk * self.chunk;
+        if full > 0 {
+            let rest = self.pending.split_off(full);
+            let body = std::mem::replace(&mut self.pending, rest);
+            for chunk in body.chunks(self.chunk) {
+                self.send(chunk.to_vec()).await?;
+            }
         }
+        Ok(())
+    }
+
+    async fn send(&mut self, chunk: Vec<u8>) -> QueryResult<()> {
+        let n = chunk.len() as u64;
+        self.sink.send(chunk).await.map_err(ended)?;
+        self.sent += n;
         Ok(())
     }
 }
@@ -402,7 +421,8 @@ impl Output {
             }
             Output::File(f) => {
                 for batch in &batches {
-                    let text = f.encoder.encode(batch).map_err(encode_error)?;
+                    let budget = f.budget();
+                    let text = f.encoder.encode(batch, budget).map_err(encode_error)?;
                     f.write(text).await?;
                 }
             }
@@ -429,7 +449,7 @@ impl Output {
                 }
                 if !f.pending.is_empty() {
                     let rest = std::mem::take(&mut f.pending);
-                    f.sink.send(rest).await.map_err(ended)?;
+                    f.send(rest).await?;
                 }
             }
         }
@@ -442,6 +462,10 @@ fn encode_error(e: EncodeError) -> RpcError<DbQueryError> {
         EncodeError::Decode => RpcError::new(Code::Internal, "internal error"),
         EncodeError::UnsupportedType => DbQueryError::Unsupported {
             message: e.to_string(),
+        }
+        .into(),
+        EncodeError::TooLarge => DbQueryError::TooLarge {
+            max_bytes: MAX_EXPORT_BYTES,
         }
         .into(),
     }
@@ -492,7 +516,17 @@ impl DbQueryApi {
         input: DbExportInput,
         sink: BinarySink,
     ) -> QueryResult<DbExportSummary> {
-        if let Some((field, why)) = input.options.problem() {
+        let options = input.options.clone().unwrap_or_default().resolve();
+        if let Some((field, why)) = options.problem() {
+            // A refusal like the others: one entry with its reason (Open question 34).
+            self.0.audit_notes().add(
+                ctx,
+                vec![
+                    ("format", input.format.as_str().to_owned()),
+                    ("sql_sha256", sql_sha256(&input.sql)),
+                    ("reason", "bad_options".to_owned()),
+                ],
+            );
             return Err(RpcError::new(
                 Code::InvalidArgument,
                 format!("options.{field}: {why}"),
@@ -511,9 +545,10 @@ impl DbQueryApi {
         let chunk = sink.max_chunk_bytes().clamp(1, EXPORT_CHUNK_BYTES);
         let mut out = Output::File(FileOut {
             sink,
-            encoder: Encoder::new(input.format, input.options.clone()),
+            encoder: Encoder::new(input.format, options),
             pending: Vec::new(),
             bytes: 0,
+            sent: 0,
             chunk,
         });
         let result = self.execute(ctx, &run, &c, &mut out).await;
@@ -523,7 +558,7 @@ impl DbQueryApi {
         let mut notes: Vec<Note> = vec![
             ("format", input.format.as_str().to_owned()),
             ("rows", file.encoder.rows().to_string()),
-            ("bytes", file.bytes.to_string()),
+            ("bytes", file.sent.to_string()),
             ("sql_sha256", sql_sha256(&input.sql)),
         ];
         let refused = result
@@ -537,7 +572,7 @@ impl DbQueryApi {
         self.0.audit_notes().add(ctx, notes);
         result.map(|_| DbExportSummary {
             rows: file.encoder.rows(),
-            bytes: file.bytes,
+            bytes: file.sent,
         })
     }
 

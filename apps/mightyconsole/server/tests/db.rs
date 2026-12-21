@@ -1080,6 +1080,18 @@ async fn export_large_rows_and_a_role_change() {
         exported(&mut v, 2).await.unwrap().0,
         "{\"id\":1}\n{\"id\":2}\n"
     );
+    // Options left out or null take their defaults; options that cannot make a file are refused.
+    let mut with_options = export("SELECT 1 AS n", "csv");
+    with_options["options"] = json!({ "header": null, "delimiter": ";" });
+    v.call(7, "db.export", with_options).await;
+    assert_eq!(exported(&mut v, 7).await.unwrap().0, "n\n1\n");
+    let mut bad = export("SELECT 1 AS n", "csv");
+    bad["options"] = json!({ "delimiter": "" });
+    v.call(8, "db.export", bad).await;
+    assert_eq!(
+        exported(&mut v, 8).await.unwrap_err().0,
+        Code::InvalidArgument
+    );
     // A statement that writes is not run again by an export.
     v.call(
         3,
@@ -1143,7 +1155,7 @@ async fn export_large_rows_and_a_role_change() {
         .iter()
         .filter(|e| e.action.name == "db.export" && e.is_completion())
         .collect();
-    assert_eq!(exports.len(), 4, "{exports:?}");
+    assert_eq!(exports.len(), 6, "{exports:?}");
     let first = exports
         .iter()
         .find(|e| {
@@ -1162,6 +1174,11 @@ async fn export_large_rows_and_a_role_change() {
         exports
             .iter()
             .any(|e| detail(e, "reason").as_deref() == Some("export_not_read"))
+    );
+    assert!(
+        exports
+            .iter()
+            .any(|e| detail(e, "reason").as_deref() == Some("bad_options"))
     );
     let text = format!("{entries:?}");
     assert!(

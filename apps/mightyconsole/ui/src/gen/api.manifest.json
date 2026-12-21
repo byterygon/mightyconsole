@@ -8159,14 +8159,14 @@
           ]
         },
         "options": {
-          "$ref": "#/$defs/ExportOptions",
-          "default": {
-            "delimiter": ",",
-            "header": true,
-            "lineEnding": "lf",
-            "nullText": "",
-            "quote": "\""
-          }
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExportOptionsInput"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "sessionId": {
           "type": "string"
@@ -9830,31 +9830,52 @@
       ],
       "type": "string"
     },
-    "ExportOptions": {
-      "description": "Encoding options (DBee spec §3.8). `delimiter` and `quote` apply to CSV only.",
+    "ExportOptionsInput": {
+      "description": "Encoding options as the client sends them (DBee spec §3.8); any left out (or `null`) takes its\ndefault. `delimiter` and `quote` apply to CSV only.",
       "properties": {
         "delimiter": {
-          "default": ",",
-          "description": "One character, not a quote or a line break.",
-          "type": "string"
+          "default": null,
+          "description": "One character, not a quote or a line break; default `,`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "header": {
-          "default": true,
-          "type": "boolean"
+          "default": null,
+          "description": "Default `true`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "lineEnding": {
-          "$ref": "#/$defs/LineEnding",
-          "default": "lf"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LineEnding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Default `lf`."
         },
         "nullText": {
-          "default": "",
+          "default": null,
           "description": "Text written for NULL (CSV and TSV); empty by default.",
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "quote": {
-          "default": "\"",
-          "description": "One character, or empty for none.",
-          "type": "string"
+          "default": null,
+          "description": "One character, or empty for none; default `\"`.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "type": "object"
@@ -37212,5 +37233,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:e0a3b4217a8486fb08a5f570bd1a9b63df70a91be036ba68d520924faf787e28"
+  "schema_hash": "sha256:698eb7d9f09238e4b079b9f7c82a180f583e25001c6820bf67bbf3daafbc061c"
 }
