@@ -457,6 +457,11 @@ mod tests {
             t.send(&SSL_REQUEST).await.is_err(),
             "the transport is closed"
         );
+        drop(t);
+        let (mut s, _) = listener.accept().await.unwrap();
+        let mut got = Vec::new();
+        let _ = tokio::time::timeout(Duration::from_millis(300), s.read_to_end(&mut got)).await;
+        assert!(got.is_empty(), "the server received {got:?}");
 
         // A server that answers N (no TLS) is not talked to in the clear.
         let (port, seen) = server(b"Nhello").await;

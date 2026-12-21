@@ -10,19 +10,23 @@
 //!
 //! **Access mode.** A caller who holds `db.read` but not `db.write` on the connection gets
 //! sessions in [`AccessMode::ReadOnly`] (`default_transaction_read_only = on`, each statement in
-//! `BEGIN TRANSACTION READ ONLY`), decided when the session opens: a role change applies to
-//! sessions opened after it.
+//! `BEGIN TRANSACTION READ ONLY`), decided when each session opens by asking the roles again: a
+//! role change applies to sessions opened after it.
 //!
 //! The live handle (`connId`) belongs to the login session, as every tool's, and holds the
-//! browser session of the schema tree; the query tabs' sessions, the schema, query streams,
-//! cancel and export come in the next batches. [`classify`] is the fail-closed classifier those
-//! procedures check every statement with.
+//! browser session of the schema tree ([`schema`]) and the query tabs' sessions ([`sessions`]),
+//! which end with it. Statements run through [`query`]: three streams whose permissions follow
+//! the risk [`classify`] gives (DOC-33 §5.2). Export comes in the next batch.
 
 pub mod broker;
 pub mod classify;
 pub mod profile;
+pub mod query;
+pub mod schema;
+pub mod sessions;
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use ambidex::{Ctx, rpc};
 use db_driver::{Connection, DbError, Driver as _};
@@ -40,9 +44,6 @@ use crate::core::{Empty, Hub, RemoteError, ToolError, ToolErrorKind, ToolResult}
 
 /// The tool's id and namespace.
 pub const TOOL: &str = "db";
-
-/// The driver, for the About dialog.
-pub const LIBRARY: &str = "db-driver-postgres 0.1";
 
 /// Write on a connection: without it, sessions are read only.
 pub const WRITE: &str = "db.write";
@@ -75,10 +76,26 @@ pub struct DbConnIdInput {
     pub conn_id: String,
 }
 
-/// A live connection: its browser session (the schema tree's), opened by `db.connect`.
+/// A live connection: its browser session (the schema tree's), opened by `db.connect`, and the
+/// query tabs' sessions. It keeps no access mode: each session asks the roles when it opens.
 pub struct DbConnection {
     pub browser: Box<dyn Connection>,
-    pub access: AccessMode,
+    /// The stored profile: each session loads it and its secrets again (DOC-33 OQ 32).
+    pub profile_id: String,
+    /// The profile's name when it was connected: the phrase of `db.query.destroy`.
+    pub name: String,
+    pub sessions: Mutex<HashMap<String, Arc<sessions::DbSession>>>,
+}
+
+impl DbConnection {
+    /// The query tab's session `id`, if it is open.
+    pub fn session(&self, id: &str) -> Option<Arc<sessions::DbSession>> {
+        self.sessions
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(id)
+            .cloned()
+    }
 }
 
 /// The access mode of a caller's sessions.
@@ -93,9 +110,14 @@ pub fn access_mode(may_write: bool) -> AccessMode {
 /// The tool error of a failed connect: the broker's own (a refused hop, a TLS cause) when it has
 /// one, else the driver's category.
 pub fn connect_error(e: DbError, broker: &ProfileBroker) -> ToolError {
-    if let Some(e) = broker.take_failure() {
-        return e;
+    match broker.take_failure() {
+        Some(e) => e,
+        None => db_error(e),
     }
+}
+
+/// The tool error of a driver error.
+pub fn db_error(e: DbError) -> ToolError {
     let message = |m: &str| ToolError::new(ToolErrorKind::Connect, TOOL, m).retryable(true);
     match e {
         DbError::AuthenticationFailed => ToolError::new(
@@ -192,17 +214,23 @@ impl DbApi {
     async fn connect(&self, ctx: Ctx, input: DbConnectInput) -> ToolResult<DbConnectOutput> {
         let (profile, target, via) = self
             .0
-            .connect_profile_via::<ConnectDbProfile>(&ctx, TOOL, input.profile_id)
+            .connect_profile_via::<ConnectDbProfile>(&ctx, TOOL, input.profile_id.clone())
             .await?;
         let may_write = self.0.permits(&ctx, TOOL, WRITE, &target).await?;
         let access = access_mode(may_write);
         let unencrypted = !profile.tls_on();
         let default_row_limit = profile.default_row_limit;
+        let name = profile.name.clone();
         let browser = open(profile, &target, via, access).await?;
         let handle = self.0.insert_for(
             &ctx.session().id,
             TOOL,
-            Arc::new(DbConnection { browser, access }),
+            Arc::new(DbConnection {
+                browser,
+                profile_id: input.profile_id,
+                name,
+                sessions: Mutex::default(),
+            }),
             target,
         );
         Ok(DbConnectOutput {

@@ -259,6 +259,7 @@ pub struct McAuditSink {
     settings: AuditSettings,
     lines: Arc<dyn LineWriter>,
     notes: AuditNotes,
+    confirmations: Option<Arc<crate::authz::confirm::Confirmations>>,
 }
 
 impl McAuditSink {
@@ -274,7 +275,19 @@ impl McAuditSink {
             settings,
             lines,
             notes: AuditNotes::default(),
+            confirmations: None,
         }
+    }
+
+    /// Names, on an allowed Destructive call's entries, the confirmation it used (DOC-25 §3.5:
+    /// `approval`).
+    #[must_use]
+    pub fn with_confirmations(
+        mut self,
+        confirmations: Arc<crate::authz::confirm::Confirmations>,
+    ) -> McAuditSink {
+        self.confirmations = Some(confirmations);
+        self
     }
 
     /// Takes the handlers' detail from `notes` ([`AuditNotes`]).
@@ -364,6 +377,18 @@ impl AuditSink for McAuditSink {
         }
         if entry.detail.is_none() {
             entry.detail = call_detail(&entry, notes);
+        }
+        if entry.approval_id.is_none()
+            && entry.risk == Risk::Destructive
+            && entry.decision == AuditDecision::Allow
+            && let (Some(c), Some(p)) = (&self.confirmations, entry.principal_chain.first())
+        {
+            entry.approval_id = c.used_by(
+                ambidex_axum::login_session_of(p.session.as_str()),
+                &p.id,
+                &entry.action.name,
+                entry.input_digest,
+            );
         }
         self.inner.append(entry)
     }

@@ -6275,6 +6275,30 @@
       ],
       "type": "object"
     },
+    "Classification": {
+      "description": "What [`classify`] says of a text.",
+      "properties": {
+        "kind": {
+          "description": "The leading keyword(s) of the first statement, e.g. `SELECT`, `DROP TABLE`, or\n`unparseable`.",
+          "type": "string"
+        },
+        "risk": {
+          "$ref": "#/$defs/SqlRisk"
+        },
+        "statements": {
+          "description": "Statements in the text; the server runs one per call.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "risk",
+        "statements",
+        "kind"
+      ],
+      "type": "object"
+    },
     "CleanupBy": {
       "description": "Why an item is the project's.",
       "oneOf": [
@@ -7972,6 +7996,62 @@
       ],
       "type": "object"
     },
+    "DbClassifyInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "sql": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "sql"
+      ],
+      "type": "object"
+    },
+    "DbColumnInfo": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "nullable": {
+          "type": "boolean"
+        },
+        "typeName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "typeName",
+        "nullable"
+      ],
+      "type": "object"
+    },
+    "DbColumnsInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "schema": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "table": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "table"
+      ],
+      "type": "object"
+    },
     "DbConnIdInput": {
       "properties": {
         "connId": {
@@ -8022,6 +8102,404 @@
         "connId",
         "readOnly",
         "unencrypted"
+      ],
+      "type": "object"
+    },
+    "DbDestroyInput": {
+      "description": "Input of `db.query.destroy`: also the connection's name, the phrase of the confirmation.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "connectionName": {
+          "description": "The connection's (profile's) name, whole: what the person types to confirm.",
+          "type": "string"
+        },
+        "maxRows": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "sql": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "sessionId",
+        "sql",
+        "connectionName"
+      ],
+      "type": "object"
+    },
+    "DbQueryError": {
+      "description": "Typed errors of `db.query.read` / `write` / `destroy` (DOC-18's `QueryError`).",
+      "oneOf": [
+        {
+          "description": "The statement does not parse; `position` is a one-based character offset.",
+          "properties": {
+            "kind": {
+              "const": "Syntax",
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "position": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "sqlstate": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "message",
+            "position",
+            "sqlstate"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "Database",
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "sqlstate": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "vendorCode": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "message",
+            "sqlstate",
+            "vendorCode"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The database session is gone, or the statement could not be sent.",
+          "properties": {
+            "kind": {
+              "const": "Connection",
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "message"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "Cancelled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "Unsupported",
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "message"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The statement's risk is above this procedure's: `procedure` may run it.",
+          "properties": {
+            "kind": {
+              "const": "NeedsProcedure",
+              "type": "string"
+            },
+            "procedure": {
+              "type": "string"
+            },
+            "risk": {
+              "$ref": "#/$defs/SqlRisk"
+            },
+            "statementKind": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "procedure",
+            "risk",
+            "statementKind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A run takes exactly one statement.",
+          "properties": {
+            "kind": {
+              "const": "OneStatement",
+              "type": "string"
+            },
+            "statements": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "statements"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`connectionName` is not the connection's name.",
+          "properties": {
+            "kind": {
+              "const": "WrongConnectionName",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The session has `standard_conforming_strings` off.",
+          "properties": {
+            "kind": {
+              "const": "StandardStringsOff",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "No such session (closed, or another connection's), or the connection is gone.",
+          "properties": {
+            "kind": {
+              "const": "NotFound",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DbQueryInput": {
+      "description": "Input of `db.query.read` and `db.query.write`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "maxRows": {
+          "default": null,
+          "description": "Row limit for this run; `null` is unlimited (DOC-18 Decision 13).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "sql": {
+          "description": "One statement.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "sessionId",
+        "sql"
+      ],
+      "type": "object"
+    },
+    "DbQuerySummary": {
+      "description": "The end of a run (Ambidex §13's summary).",
+      "properties": {
+        "elapsedMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notices": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "risk": {
+          "$ref": "#/$defs/SqlRisk"
+        },
+        "rowsAffected": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rowsReturned": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "statementKind": {
+          "description": "The classifier's kind of the statement.",
+          "type": "string"
+        },
+        "truncated": {
+          "description": "`maxRows` cut the result short.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "rowsAffected",
+        "rowsReturned",
+        "elapsedMs",
+        "notices",
+        "truncated",
+        "statementKind",
+        "risk"
+      ],
+      "type": "object"
+    },
+    "DbSessionInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "sessionId"
+      ],
+      "type": "object"
+    },
+    "DbSessionOpenInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "DbSessionOpenOutput": {
+      "properties": {
+        "readOnly": {
+          "description": "The caller holds `db.read` but not `db.write` now: the session is read only.",
+          "type": "boolean"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId",
+        "readOnly"
+      ],
+      "type": "object"
+    },
+    "DbTableInfo": {
+      "properties": {
+        "kind": {
+          "description": "The driver's kind: `table`, `view`, `materialized view`, …",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "schema": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "name",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "DbTablesInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "schema": {
+          "default": null,
+          "description": "`null` lists what the session's search path makes visible.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
       ],
       "type": "object"
     },
@@ -24134,6 +24612,15 @@
       ],
       "type": "object"
     },
+    "SqlRisk": {
+      "description": "How risky a statement is, as the procedure that may run it needs.",
+      "enum": [
+        "Read",
+        "Write",
+        "Destructive"
+      ],
+      "type": "string"
+    },
     "SshFacts": {
       "description": "The connection's SSH side, for the Host page's subtitle (SSH transport only).",
       "properties": {
@@ -30065,6 +30552,204 @@
       "name": "db.disconnect",
       "output": {
         "$ref": "#/$defs/Empty"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbClassifyInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.query.classify",
+      "output": {
+        "$ref": "#/$defs/Classification"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/DbQueryError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbDestroyInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "db.query.destroy",
+      "output": {
+        "$ref": "#/$defs/DbQuerySummary"
+      },
+      "perm": "db.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 300000,
+      "timeout_max_ms": 3600000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/DbQueryError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbQueryInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "db.query.read",
+      "output": {
+        "$ref": "#/$defs/DbQuerySummary"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 300000,
+      "timeout_max_ms": 3600000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/DbQueryError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbQueryInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "db.query.write",
+      "output": {
+        "$ref": "#/$defs/DbQuerySummary"
+      },
+      "perm": "db.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 300000,
+      "timeout_max_ms": 3600000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbColumnsInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.schema.columns",
+      "output": {
+        "items": {
+          "$ref": "#/$defs/DbColumnInfo"
+        },
+        "type": "array"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.schema.schemas",
+      "output": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbTablesInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.schema.tables",
+      "output": {
+        "items": {
+          "$ref": "#/$defs/DbTableInfo"
+        },
+        "type": "array"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbSessionInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "db.sessions.close",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbSessionOpenInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "db.sessions.open",
+      "output": {
+        "$ref": "#/$defs/DbSessionOpenOutput"
       },
       "perm": "db.read",
       "redact": [],
@@ -36355,5 +37040,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:2147dc7ae716efc7312caf9d0476c6cc0323ef250e9530b7c77b6b904787a7ab"
+  "schema_hash": "sha256:0ced03e7c094175021f7a38cee8020ba0cae213c57f455438454f54ac1803bb2"
 }

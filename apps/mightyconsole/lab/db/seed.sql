@@ -1,7 +1,7 @@
 -- The Databases lab (DOC-33, TSK-315): `lab seed db` runs it as postgres in database `lab`, with
--- the passwords of the two logins as psql variables ro_pw and rw_pw. Idempotent: seeding again
--- changes nothing but the passwords. Tests never write into these tables (README): a test that
--- writes creates its own table and drops it.
+-- the passwords of the two logins as psql variables ro_pw and rw_pw, set on psql's stdin.
+-- Idempotent: seeding again changes nothing but the passwords. Tests never write into these
+-- tables (README): a test that writes creates its own table and drops it.
 \set ON_ERROR_STOP on
 SET client_min_messages = warning;
 
