@@ -82,7 +82,7 @@ pub fn infos() -> Vec<ToolInfo> {
         },
         ToolInfo {
             id: db::TOOL.into(),
-            version: db::LIBRARY.into(),
+            version: env!("CARGO_PKG_VERSION").into(),
         },
     ]
 }
@@ -125,5 +125,8 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(temporal::TemporalActivitiesApi(Arc::clone(hub)))?;
     router.mount(temporal::TemporalPayloadApi(Arc::clone(hub)))?;
     router.mount(db::DbApi(Arc::clone(hub)))?;
+    router.mount(db::sessions::DbSessionsApi(Arc::clone(hub)))?;
+    router.mount(db::schema::DbSchemaApi(Arc::clone(hub)))?;
+    router.mount(db::query::DbQueryApi(Arc::clone(hub)))?;
     Ok(())
 }

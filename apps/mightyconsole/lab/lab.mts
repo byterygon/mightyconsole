@@ -95,7 +95,13 @@ function seedHere(tools: readonly Tool[]): void {
   if (tools.includes("docker")) compose(["exec", "-T", "docker-host", "sh", "/lab/seed.sh"]);
   if (tools.includes("db")) {
     const db = (JSON.parse(readFileSync(join(GENERATED, "credentials.json"), "utf8")) as { db: { readOnly: { password: string }; readWrite: { password: string } } }).db;
-    compose(["exec", "-T", "db", "psql", "-U", "postgres", "-d", "lab", "-q", "-v", `ro_pw=${db.readOnly.password}`, "-v", `rw_pw=${db.readWrite.password}`, "-f", "/lab/seed.sql"]);
+    // The passwords go on psql's stdin, never as arguments the container's process list shows.
+    const quoted = (pw: string) => {
+      if (!/^[A-Za-z0-9_-]+$/.test(pw)) throw new Error("lab db: a generated password has unexpected characters");
+      return `'${pw}'`;
+    };
+    const script = `\\set ro_pw ${quoted(db.readOnly.password)}\n\\set rw_pw ${quoted(db.readWrite.password)}\n\\i /lab/seed.sql\n`;
+    compose(["exec", "-T", "db", "psql", "-U", "postgres", "-d", "lab", "-q", "-f", "-"], { input: script, stdio: ["pipe", "inherit", "inherit"] });
   }
   // Temporal: the worker starts its sample workflows itself.
 }

@@ -47,6 +47,10 @@ fn the_procedures_of_the_spec() {
         Some(Duration::from_secs(30)),
         Some(Duration::from_secs(12 * 3600)),
     );
+    let statements = (
+        Some(Duration::from_secs(300)),
+        Some(Duration::from_secs(3600)),
+    );
     use ProcedureKind::{Mutation, Query, Stream, Subscription};
     let expected = [
         // The management procedures (DOC-25 §3.3.7, TSK-138).
@@ -570,6 +574,40 @@ fn the_procedures_of_the_spec() {
         // Databases (DOC-33, TSK-315): connect and test are audited reads.
         ("db.connect", Mutation, "db.read", Risk::Read, defaults),
         ("db.disconnect", Mutation, "db.read", Risk::Read, defaults),
+        ("db.query.classify", Query, "db.read", Risk::Read, defaults),
+        // DOC-33 §5.2: the statement's risk selects the procedure.
+        (
+            "db.query.destroy",
+            Stream,
+            "db.destroy",
+            Risk::Destructive,
+            statements,
+        ),
+        ("db.query.read", Stream, "db.read", Risk::Read, statements),
+        (
+            "db.query.write",
+            Stream,
+            "db.write",
+            Risk::Write,
+            statements,
+        ),
+        ("db.schema.columns", Query, "db.read", Risk::Read, defaults),
+        ("db.schema.schemas", Query, "db.read", Risk::Read, defaults),
+        ("db.schema.tables", Query, "db.read", Risk::Read, defaults),
+        (
+            "db.sessions.close",
+            Mutation,
+            "db.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "db.sessions.open",
+            Mutation,
+            "db.read",
+            Risk::Read,
+            defaults,
+        ),
         ("db.test", Mutation, "db.read", Risk::Read, defaults),
         // Docker over SSH (TSK-81, spec §10.6): connect waits for SSH, the login and the ping.
         // Compose Down and Clean up (TSK-245, DOC-21 OQ 115, 116): Destructive, docker.destroy;

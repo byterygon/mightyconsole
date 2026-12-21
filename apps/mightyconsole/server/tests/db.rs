@@ -621,3 +621,353 @@ async fn connect_and_test_are_audited_with_the_profile_and_never_the_password() 
         "a password reached the audit log"
     );
 }
+
+/// What stream call `id` answered: its chunks and summary, or its error's code and details. One
+/// credit goes back per chunk.
+async fn stream(tab: &mut Tab, id: u32) -> Result<(Vec<Vec<u8>>, Value), (ambidex::Code, Value)> {
+    let mut chunks = Vec::new();
+    loop {
+        let frame = tab.frame(id).await;
+        match frame.kind {
+            ambidex::Kind::Chunk => {
+                chunks.push(frame.payload);
+                tab.credit(id, 1).await;
+            }
+            ambidex::Kind::StreamEnd => {
+                return Ok((chunks, serde_json::from_slice(&frame.payload).unwrap()));
+            }
+            ambidex::Kind::Error => {
+                let e: ambidex::ErrorPayload = serde_json::from_slice(&frame.payload).unwrap();
+                return Err((e.code, e.details.unwrap_or_default()));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+/// The first cell of the Arrow IPC stream in `chunks`, as text.
+fn first_text(chunks: &[Vec<u8>]) -> String {
+    use arrow_array::Array as _;
+    use arrow_array::cast::AsArray as _;
+    let reader =
+        arrow_ipc::reader::StreamReader::try_new(std::io::Cursor::new(chunks.concat()), None)
+            .unwrap();
+    for batch in reader {
+        let batch = batch.unwrap();
+        let column = batch.column(0);
+        if column.is_empty() {
+            continue;
+        }
+        return match column.as_string_opt::<i32>() {
+            Some(s) => s.value(0).to_owned(),
+            None => column.as_string::<i64>().value(0).to_owned(),
+        };
+    }
+    panic!("no rows")
+}
+
+/// A query tab's session on a new connection to `profile`: (connId, sessionId, readOnly).
+async fn session_on(tab: &mut Tab, profile: &str) -> (Value, Value, Value) {
+    tab.call(90, "db.connect", json!({ "profileId": profile }))
+        .await;
+    let conn = tab.result(90).await["connId"].clone();
+    tab.call(91, "db.sessions.open", json!({ "connId": conn }))
+        .await;
+    let out = tab.result(91).await;
+    (conn, out["sessionId"].clone(), out["readOnly"].clone())
+}
+
+fn query(conn: &Value, session: &Value, sql: &str) -> Value {
+    json!({ "connId": conn, "sessionId": session, "sql": sql })
+}
+
+#[tokio::test]
+async fn statements_run_by_their_risk_in_the_caller_s_access_mode_and_are_audited() {
+    use ambidex::Code;
+    let Some(c) = cluster() else { return };
+    let log = std::sync::Arc::new(security_types::MemoryAuditLog::new());
+    let t = start_with(
+        None,
+        StartOptions {
+            audit_sink: Some(
+                std::sync::Arc::clone(&log) as std::sync::Arc<dyn security_types::AuditSink>
+            ),
+            ..StartOptions::default()
+        },
+    )
+    .await;
+    let mut a = t.tab(&t.browser_as(&admin_id(&t), &[]).await).await;
+    // A name longer than a confirmation's short form: it is typed whole.
+    let name = "shop primary database, eu-central (rw)";
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "db", "name": name, "owner": { "kind": "shared" },
+                "fields": fields(c, true), "secrets": { "password": APP.1 } }),
+    )
+    .await;
+    let shared = a.result(1).await["id"].as_str().unwrap().to_owned();
+    let mut users = Vec::new();
+    for (n, (user, role)) in [("vic", "viewer"), ("oona", "operator")]
+        .into_iter()
+        .enumerate()
+    {
+        let id = n as u32 + 2;
+        a.call(
+            id,
+            "admin.users.create",
+            json!({ "username": user, "roles": [{ "role": role }] }),
+        )
+        .await;
+        users.push(a.result(id).await["userId"].as_str().unwrap().to_owned());
+    }
+
+    // A viewer: a READ ONLY session; a write is refused by its permission, and a call the
+    // classifier cannot see into needs db.query.write.
+    let mut v = t.tab(&t.browser_as(&users[0], &[]).await).await;
+    let (vc, vs, read_only) = session_on(&mut v, &shared).await;
+    assert_eq!(read_only, json!(true));
+    v.call(
+        1,
+        "db.query.read",
+        query(&vc, &vs, "SHOW transaction_read_only"),
+    )
+    .await;
+    let (chunks, summary) = stream(&mut v, 1).await.unwrap();
+    assert_eq!(first_text(&chunks), "on");
+    assert_eq!(summary["risk"], "Read");
+    v.call(2, "db.query.read", query(&vc, &vs, "SELECT purge_items()"))
+        .await;
+    let (code, details) = stream(&mut v, 2).await.unwrap_err();
+    assert_eq!(code, Code::InvalidArgument);
+    assert_eq!(
+        (&details["kind"], &details["procedure"]),
+        (&json!("NeedsProcedure"), &json!("db.query.write")),
+        "{details}"
+    );
+    v.call(
+        3,
+        "db.query.write",
+        query(&vc, &vs, "INSERT INTO public.items VALUES (50, 'v')"),
+    )
+    .await;
+    assert_eq!(
+        stream(&mut v, 3).await.unwrap_err().0,
+        Code::PermissionDenied
+    );
+    v.call(4, "db.query.read", query(&vc, &vs, "select 1; select 2"))
+        .await;
+    assert_eq!(
+        stream(&mut v, 4).await.unwrap_err().1["kind"],
+        "OneStatement"
+    );
+
+    // An operator: read-write; a DROP needs db.query.destroy.
+    let mut o = t.tab(&t.browser_as(&users[1], &[]).await).await;
+    let (oc, os, read_only) = session_on(&mut o, &shared).await;
+    assert_eq!(read_only, json!(false));
+    o.call(
+        1,
+        "db.query.write",
+        query(&oc, &os, "DROP TABLE public.items"),
+    )
+    .await;
+    let (code, details) = stream(&mut o, 1).await.unwrap_err();
+    assert_eq!(code, Code::InvalidArgument);
+    assert_eq!(details["procedure"], "db.query.destroy", "{details}");
+    let insert = "INSERT INTO public.items VALUES (51, 'o'), (52, 'o')";
+    o.call(2, "db.query.write", query(&oc, &os, insert)).await;
+    let (_, summary) = stream(&mut o, 2).await.unwrap();
+    assert_eq!(
+        (&summary["rowsAffected"], &summary["statementKind"]),
+        (&json!(2), &json!("INSERT"))
+    );
+    // A session that turns standard_conforming_strings off runs nothing more.
+    o.call(
+        3,
+        "db.query.write",
+        query(&oc, &os, "SET standard_conforming_strings = off"),
+    )
+    .await;
+    stream(&mut o, 3).await.unwrap();
+    o.call(4, "db.query.write", query(&oc, &os, "SELECT 1"))
+        .await;
+    let (code, details) = stream(&mut o, 4).await.unwrap_err();
+    assert_eq!(
+        (code, &details["kind"]),
+        (Code::FailedPrecondition, &json!("StandardStringsOff"))
+    );
+
+    // The administrator: a Destructive statement needs the connection's whole name typed, and
+    // that name must be the connection's.
+    let (ac, asn, _) = session_on(&mut a, &shared).await;
+    let delete = "DELETE FROM public.items";
+    a.call(
+        10,
+        "db.query.destroy",
+        json!({ "connId": ac, "sessionId": asn, "sql": delete, "connectionName": name }),
+    )
+    .await;
+    assert_eq!(
+        stream(&mut a, 10).await.unwrap_err().0,
+        Code::ApprovalRequired
+    );
+    a.confirmed(
+        11,
+        "db.query.destroy",
+        json!({ "connId": ac, "sessionId": asn, "sql": delete, "connectionName": "shop" }),
+    )
+    .await;
+    assert_eq!(
+        stream(&mut a, 11).await.unwrap_err().1["kind"],
+        "WrongConnectionName"
+    );
+    a.confirmed(
+        12,
+        "db.query.destroy",
+        json!({ "connId": ac, "sessionId": asn, "sql": delete, "connectionName": name }),
+    )
+    .await;
+    let (_, summary) = stream(&mut a, 12).await.unwrap();
+    assert!(summary["rowsAffected"].as_u64().unwrap() >= 2, "{summary}");
+    assert_eq!(summary["risk"], "Destructive");
+
+    // A result larger than a chunk is cut by bytes, and every row arrives.
+    let wide = "SELECT repeat('x', 1000000) FROM generate_series(1, 10)";
+    a.call(13, "db.query.write", query(&ac, &asn, wide)).await;
+    let (chunks, summary) = stream(&mut a, 13).await.unwrap();
+    assert_eq!(summary["rowsReturned"], 10);
+    let limit = mightyconsole_server::tools::db::query::CHUNK_BYTES;
+    assert!(
+        chunks.iter().all(|c| c.len() <= limit),
+        "a chunk over {limit} bytes"
+    );
+    assert!(chunks.len() > 3, "{} chunks", chunks.len());
+    // Cancel reaches the database: the session runs the next statement at once.
+    a.call(
+        14,
+        "db.query.write",
+        query(&ac, &asn, "SELECT pg_sleep(30)"),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    a.cancel(14).await;
+    assert_eq!(stream(&mut a, 14).await.unwrap_err().0, Code::Cancelled);
+    let started = Instant::now();
+    a.call(15, "db.query.read", query(&ac, &asn, "SELECT 1"))
+        .await;
+    tokio::time::timeout(Duration::from_secs(10), stream(&mut a, 15))
+        .await
+        .expect("the session is free again")
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(10));
+
+    completions_written(|| Some(log.entries())).await;
+    let entries = log.entries();
+    let detail = |e: &security_types::AuditEntry, key: &str| {
+        e.detail
+            .as_ref()
+            .and_then(|d| d.iter().find(|(k, _)| *k == key).map(|(_, v)| v.to_owned()))
+    };
+    let done = |action: &str| {
+        entries
+            .iter()
+            .filter(|e| e.action.name == action && e.is_completion())
+            .collect::<Vec<_>>()
+    };
+    let insert_entry = done("db.query.write")
+        .into_iter()
+        .find(|e| detail(e, "kind").as_deref() == Some("INSERT"))
+        .expect("the INSERT's completion");
+    assert_eq!(
+        detail(insert_entry, "sql_sha256"),
+        Some(mightyconsole_server::tools::db::query::sql_sha256(insert))
+    );
+    assert_eq!(detail(insert_entry, "rows").as_deref(), Some("2"));
+    // The profile is the admission's target, as for every tool.
+    let admission = entries
+        .iter()
+        .find(|e| {
+            e.correlation_id == insert_entry.correlation_id
+                && e.outcome == security_types::Outcome::Started
+        })
+        .expect("the INSERT's admission");
+    assert_eq!(
+        admission.target,
+        Some(TargetRef::new("profile", shared.as_str()))
+    );
+    let destroyed = done("db.query.destroy")
+        .into_iter()
+        .find(|e| e.outcome == security_types::Outcome::Success)
+        .expect("the DELETE's completion");
+    assert_eq!(detail(destroyed, "kind").as_deref(), Some("DELETE"));
+    assert!(destroyed.approval_id.is_some(), "{destroyed:?}");
+    // The viewer's refused write: one entry, with its reason.
+    let refused: Vec<_> = entries
+        .iter()
+        .filter(|e| {
+            e.action.name == "db.query.write" && e.decision != security_types::AuditDecision::Allow
+        })
+        .collect();
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(
+        detail(refused[0], "reason").as_deref(),
+        Some("missing_permission")
+    );
+    // A read is not recorded, but each refusal by the handler is: one entry with its reason
+    // (DOC-33 Open question 34).
+    let reasons = |action: &str| {
+        let mut r: Vec<String> = entries
+            .iter()
+            .filter(|e| e.action.name == action)
+            .filter_map(|e| detail(e, "reason"))
+            .collect();
+        r.sort();
+        r
+    };
+    let reads: Vec<_> = entries
+        .iter()
+        .filter(|e| e.action.name == "db.query.read")
+        .collect();
+    assert_eq!(reads.len(), 2, "{reads:?}");
+    assert_eq!(
+        reasons("db.query.read"),
+        ["needs_procedure", "one_statement"]
+    );
+    assert!(
+        reasons("db.query.write")
+            .iter()
+            .any(|r| r == "standard_conforming_strings_off")
+    );
+    assert!(
+        reasons("db.query.write")
+            .iter()
+            .any(|r| r == "needs_procedure")
+    );
+    assert!(
+        reasons("db.query.destroy")
+            .iter()
+            .any(|r| r == "wrong_confirmation_name")
+    );
+    // Opening a session is recorded with its access mode (Open question 33).
+    let mut modes: Vec<String> = done("db.sessions.open")
+        .into_iter()
+        .filter_map(|e| detail(e, "access"))
+        .collect();
+    modes.sort();
+    assert_eq!(
+        modes,
+        ["read_only", "read_write", "read_write"],
+        "{modes:?}"
+    );
+    // No entry holds SQL text.
+    let text = format!("{entries:?}");
+    for sql in [
+        "public.items",
+        "transaction_read_only",
+        "standard_conforming_strings = off",
+        "purge_items",
+    ] {
+        assert!(!text.contains(sql), "{sql} reached the audit log");
+    }
+}

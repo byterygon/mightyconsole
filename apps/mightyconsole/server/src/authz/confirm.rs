@@ -39,21 +39,30 @@ pub const CONFIRMED_FOR_MS: u64 = 60_000;
 pub const MAX_PENDING: usize = 16;
 /// Wrong answers per minute per login session before a minute's pause.
 pub const WRONG_PER_MINUTE: u32 = 5;
+/// How long the audit log can still name the challenge a call used: the longest call (a stream
+/// of an hour) and a margin. At most [`MAX_USED`] are kept.
+pub const USED_FOR_MS: u64 = 2 * 60 * 60 * 1000;
+pub const MAX_USED: usize = 1024;
 
 /// Names of at most this many characters are typed whole; longer ones by their first
 /// [`SHORT_PHRASE`] characters (a container id, a UUID).
 pub const LONG_NAME: usize = 32;
 pub const SHORT_PHRASE: usize = 12;
 
+/// Procedures whose name is typed whole however long it is: a Destructive statement is confirmed
+/// by the connection's whole name (DOC-33 Open questions 1 and 21).
+pub const WHOLE_NAME: [&str; 1] = ["db.query.destroy"];
+
 /// What each Destructive procedure asks a person to type: the kind of resource and the input
 /// field that names it. A list (Docker removes several at once) is confirmed by its one name, or
 /// by its count (`3 containers`). The completeness test fails for a Destructive procedure
 /// missing here.
-pub const SUBJECTS: [(&str, &str, &str); 36] = [
+pub const SUBJECTS: [(&str, &str, &str); 37] = [
     ("admin.groups.delete", "group", "name"),
     ("admin.roles.delete", "role", "roleId"),
     ("admin.users.delete", "user", "username"),
     ("admin.workspaces.delete", "workspace", "name"),
+    ("db.query.destroy", "connection", "connectionName"),
     ("docker.compose.cleanup", "project", "project"),
     ("docker.compose.down", "project", "project"),
     ("docker.containers.remove", "container", "ids"),
@@ -129,7 +138,11 @@ pub fn subject(procedure: &str, input: &Value) -> Option<Subject> {
     };
     Some(Subject {
         kind: (*kind).to_owned(),
-        phrase: phrase_of(&name),
+        phrase: if WHOLE_NAME.contains(&procedure) {
+            name.clone()
+        } else {
+            phrase_of(&name)
+        },
         name,
     })
 }
@@ -161,10 +174,18 @@ struct Wrong {
     paused_until_ms: u64,
 }
 
+/// A call that used a challenge: login session, principal, action and input digest.
+type UsedKey = (String, String, String, Digest);
+
 #[derive(Default)]
 struct Inner {
     challenges: HashMap<String, Challenge>,
     wrong: HashMap<String, Wrong>,
+    /// Challenges used by allowed calls whose admission is not written yet, oldest first, with
+    /// when (DOC-25 §3.5: `approval` of a Destructive call).
+    used: std::collections::VecDeque<(UsedKey, String, u64)>,
+    /// The challenge of each admitted call, by correlation id, until its completion.
+    calls: HashMap<String, (String, u64)>,
 }
 
 /// What `app.confirmations.get` shows of a challenge.
@@ -369,8 +390,9 @@ impl Confirmations {
     ) -> bool {
         let now = self.now_ms();
         let login_session = login_session_of(principal.session.as_str());
-        let mut inner = self.lock();
-        let found = inner.challenges.values_mut().find(|c| {
+        let mut guard = self.lock();
+        let inner = &mut *guard;
+        let found = inner.challenges.iter_mut().find(|(_, c)| {
             matches!(c.state, State::Confirmed { until_ms } if until_ms > now)
                 && c.login_session == login_session
                 && c.principal == principal.id
@@ -378,13 +400,65 @@ impl Confirmations {
                 && c.target.as_ref() == target
                 && c.input_digest == input_digest
         });
-        match found {
-            Some(c) => {
-                c.state = State::Used;
-                true
-            }
-            None => false,
+        let Some((id, c)) = found else {
+            return false;
+        };
+        c.state = State::Used;
+        let id = id.clone();
+        let key = (
+            login_session.to_owned(),
+            principal.id.clone(),
+            action.to_owned(),
+            input_digest,
+        );
+        inner
+            .used
+            .retain(|(_, _, at)| now.saturating_sub(*at) < USED_FOR_MS);
+        while inner.used.len() >= MAX_USED {
+            inner.used.pop_front();
         }
+        inner.used.push_back((key, id, now));
+        true
+    }
+
+    /// The challenge an allowed call used, for its audit entries: its admission takes the oldest
+    /// unclaimed one of (login session, principal, action, input digest) and ties it to the
+    /// call's correlation id; its completion finds it by that id. Two calls with the same input
+    /// therefore each name their own challenge.
+    pub fn approval_of(
+        &self,
+        key: (&str, &str, &str, Digest),
+        correlation_id: &str,
+        admission: bool,
+    ) -> Option<String> {
+        let now = self.now_ms();
+        let mut guard = self.lock();
+        let inner = &mut *guard;
+        if !admission {
+            return inner.calls.remove(correlation_id).map(|(id, _)| id);
+        }
+        let (session, principal, action, digest) = key;
+        let at = inner.used.iter().position(|(k, _, _)| {
+            k.0 == session && k.1 == principal && k.2 == action && k.3 == digest
+        })?;
+        let (_, id, _) = inner.used.remove(at)?;
+        inner
+            .calls
+            .retain(|_, (_, at)| now.saturating_sub(*at) < USED_FOR_MS);
+        if inner.calls.len() >= MAX_USED {
+            let oldest = inner
+                .calls
+                .iter()
+                .min_by_key(|(_, (_, at))| *at)
+                .map(|(k, _)| k.clone());
+            if let Some(k) = oldest {
+                inner.calls.remove(&k);
+            }
+        }
+        inner
+            .calls
+            .insert(correlation_id.to_owned(), (id.clone(), now));
+        Some(id)
     }
 
     /// Records a challenge as the router would (tests of the Authorizer).
@@ -549,6 +623,38 @@ mod tests {
     }
 
     #[test]
+    fn two_calls_with_the_same_input_each_name_their_own_challenge() {
+        let (_, c) = fixture();
+        let alice = principal("human:account:A", "ls_a");
+        let target = targets::browser("nats");
+        let key = ("ls_a", "human:account:A", "nats.kv.delete", Digest([1; 32]));
+        let first = ask(&c, &alice, 1);
+        c.confirm(&alice, &first, "orders.1").unwrap();
+        assert!(c.consume(&alice, "nats.kv.delete", Some(&target), Digest([1; 32])));
+        assert_eq!(
+            c.approval_of(key, "corr-a", true).as_deref(),
+            Some(first.as_str())
+        );
+        let second = ask(&c, &alice, 1);
+        c.confirm(&alice, &second, "orders.1").unwrap();
+        assert!(c.consume(&alice, "nats.kv.delete", Some(&target), Digest([1; 32])));
+        assert_eq!(
+            c.approval_of(key, "corr-b", true).as_deref(),
+            Some(second.as_str())
+        );
+        // The first call's completion, after the second began, still names the first challenge.
+        assert_eq!(
+            c.approval_of(key, "corr-a", false).as_deref(),
+            Some(first.as_str())
+        );
+        assert_eq!(
+            c.approval_of(key, "corr-b", false).as_deref(),
+            Some(second.as_str())
+        );
+        assert_eq!(c.approval_of(key, "corr-c", true), None);
+    }
+
+    #[test]
     fn another_session_or_principal_cannot_see_or_answer_it() {
         let (_, c) = fixture();
         let alice = principal("human:account:A", "ls_a");
@@ -643,6 +749,10 @@ mod tests {
         let long = "4f1c2a9e8d7b6c5a4f1c2a9e8d7b6c5a4f1c2a9e8d7b6c5a4f1c2a9e8d7b6c5a";
         let s = subject("docker.containers.remove", &json!({ "ids": [long] })).unwrap();
         assert_eq!((s.name.as_str(), s.phrase.as_str()), (long, "4f1c2a9e8d7b"));
+        // A Destructive statement: the connection's whole name, however long.
+        let name = "payments primary (read-write, eu-central-1, 2026)";
+        let s = subject("db.query.destroy", &json!({ "connectionName": name })).unwrap();
+        assert_eq!((s.kind.as_str(), s.phrase.as_str()), ("connection", name));
         assert!(subject("docker.containers.remove", &json!({ "ids": [] })).is_none());
         assert!(subject("nats.kv.delete", &json!({ "key": "" })).is_none());
         assert!(subject("nats.kv.get", &json!({ "key": "k" })).is_none());

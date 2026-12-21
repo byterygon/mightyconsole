@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:2147dc7ae716efc7312caf9d0476c6cc0323ef250e9530b7c77b6b904787a7ab";
+export const SCHEMA_HASH = "sha256:0ced03e7c094175021f7a38cee8020ba0cae213c57f455438454f54ac1803bb2";
 
 // ---- Types
 
@@ -1757,6 +1757,20 @@ targetKind: string, };
 export type ChangePasswordInput = { current: string, new: string, };
 
 /**
+ * What [`classify`] says of a text.
+ */
+export type Classification = { risk: SqlRisk, 
+/**
+ * Statements in the text; the server runs one per call.
+ */
+statements: number, 
+/**
+ * The leading keyword(s) of the first statement, e.g. `SELECT`, `DROP TABLE`, or
+ * `unparseable`.
+ */
+kind: string, };
+
+/**
  * Why an item is the project's.
  */
 export type CleanupBy = "label" | "container" | "remembered";
@@ -2290,6 +2304,12 @@ export type CreateUserInput = { username: string, displayName?: string | null, r
  */
 groups?: Array<string> | null, };
 
+export type DbClassifyInput = { connId: string, sql: string, };
+
+export type DbColumnInfo = { name: string, typeName: string, nullable: boolean, };
+
+export type DbColumnsInput = { connId: string, schema?: string | null, table: string, };
+
 export type DbConnIdInput = { connId: string, };
 
 export type DbConnectInput = { 
@@ -2312,6 +2332,68 @@ unencrypted: boolean,
  * The profile's row limit for a query tab, when it sets one.
  */
 defaultRowLimit?: number, };
+
+/**
+ * Input of `db.query.destroy`: also the connection's name, the phrase of the confirmation.
+ */
+export type DbDestroyInput = { connId: string, sessionId: string, sql: string, maxRows?: number | null, 
+/**
+ * The connection's (profile's) name, whole: what the person types to confirm.
+ */
+connectionName: string, };
+
+/**
+ * Typed errors of `db.query.read` / `write` / `destroy` (DOC-18's `QueryError`).
+ */
+export type DbQueryError = { "kind": "Syntax", message: string, position: number | null, sqlstate: string | null, } | { "kind": "Database", message: string, sqlstate: string | null, vendorCode: string | null, } | { "kind": "Connection", message: string, } | { "kind": "Cancelled" } | { "kind": "Unsupported", message: string, } | { "kind": "NeedsProcedure", procedure: string, risk: SqlRisk, statementKind: string, } | { "kind": "OneStatement", statements: number, } | { "kind": "WrongConnectionName" } | { "kind": "StandardStringsOff" } | { "kind": "NotFound" };
+
+/**
+ * Input of `db.query.read` and `db.query.write`.
+ */
+export type DbQueryInput = { connId: string, sessionId: string, 
+/**
+ * One statement.
+ */
+sql: string, 
+/**
+ * Row limit for this run; `null` is unlimited (DOC-18 Decision 13).
+ */
+maxRows?: number | null, };
+
+/**
+ * The end of a run (Ambidex §13's summary).
+ */
+export type DbQuerySummary = { rowsAffected: number | null, rowsReturned: number | null, elapsedMs: number, notices: Array<string>, 
+/**
+ * `maxRows` cut the result short.
+ */
+truncated: boolean, 
+/**
+ * The classifier's kind of the statement.
+ */
+statementKind: string, risk: SqlRisk, };
+
+export type DbSessionInput = { connId: string, sessionId: string, };
+
+export type DbSessionOpenInput = { connId: string, };
+
+export type DbSessionOpenOutput = { sessionId: string, 
+/**
+ * The caller holds `db.read` but not `db.write` now: the session is read only.
+ */
+readOnly: boolean, };
+
+export type DbTableInfo = { schema: string | null, name: string, 
+/**
+ * The driver's kind: `table`, `view`, `materialized view`, …
+ */
+kind: string, };
+
+export type DbTablesInput = { connId: string, 
+/**
+ * `null` lists what the session's search path makes visible.
+ */
+schema?: string | null, };
 
 export type DecodeInput = { connId?: string | null, 
 /**
@@ -6983,6 +7065,11 @@ file: string, bytes: number,
 auditSeq: number | null, };
 
 /**
+ * How risky a statement is, as the procedure that may run it needs.
+ */
+export type SqlRisk = "Read" | "Write" | "Destructive";
+
+/**
  * The connection's SSH side, for the Host page's subtitle (SSH transport only).
  */
 export type SshFacts = { 
@@ -8242,6 +8329,15 @@ export interface Procedures {
   readonly "audit.verify": ProcedureDef<"query", Empty, AuditVerifyOutput, ToolError>;
   readonly "db.connect": ProcedureDef<"mutation", DbConnectInput, DbConnectOutput, ToolError>;
   readonly "db.disconnect": ProcedureDef<"mutation", DbConnIdInput, Empty, ToolError>;
+  readonly "db.query.classify": ProcedureDef<"query", DbClassifyInput, Classification, ToolError>;
+  readonly "db.query.destroy": ProcedureDef<"stream", DbDestroyInput, DbQuerySummary, DbQueryError>;
+  readonly "db.query.read": ProcedureDef<"stream", DbQueryInput, DbQuerySummary, DbQueryError>;
+  readonly "db.query.write": ProcedureDef<"stream", DbQueryInput, DbQuerySummary, DbQueryError>;
+  readonly "db.schema.columns": ProcedureDef<"query", DbColumnsInput, Array<DbColumnInfo>, ToolError>;
+  readonly "db.schema.schemas": ProcedureDef<"query", DbConnIdInput, Array<string>, ToolError>;
+  readonly "db.schema.tables": ProcedureDef<"query", DbTablesInput, Array<DbTableInfo>, ToolError>;
+  readonly "db.sessions.close": ProcedureDef<"mutation", DbSessionInput, Empty, ToolError>;
+  readonly "db.sessions.open": ProcedureDef<"mutation", DbSessionOpenInput, DbSessionOpenOutput, ToolError>;
   readonly "db.test": ProcedureDef<"mutation", ToolTestInput, Empty, ToolError>;
   readonly "docker.compose.cleanup": ProcedureDef<"mutation", ComposeCleanupInput, ComposeCleanupOutput, ToolError>;
   readonly "docker.compose.cleanupPreview": ProcedureDef<"query", ComposeProjectInput, CleanupPlan, ToolError>;
@@ -8687,6 +8783,21 @@ export interface Api {
   readonly db: {
     readonly connect: Procedures["db.connect"];
     readonly disconnect: Procedures["db.disconnect"];
+    readonly query: {
+      readonly classify: Procedures["db.query.classify"];
+      readonly destroy: Procedures["db.query.destroy"];
+      readonly read: Procedures["db.query.read"];
+      readonly write: Procedures["db.query.write"];
+    };
+    readonly schema: {
+      readonly columns: Procedures["db.schema.columns"];
+      readonly schemas: Procedures["db.schema.schemas"];
+      readonly tables: Procedures["db.schema.tables"];
+    };
+    readonly sessions: {
+      readonly close: Procedures["db.sessions.close"];
+      readonly open: Procedures["db.sessions.open"];
+    };
     readonly test: Procedures["db.test"];
   };
   readonly docker: {
@@ -10109,6 +10220,102 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+    query: {
+      classify: {
+        name: "db.query.classify",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      destroy: {
+        name: "db.query.destroy",
+        kind: "stream",
+        perm: "db.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 300000,
+        timeoutMaxMs: 3600000,
+      },
+      read: {
+        name: "db.query.read",
+        kind: "stream",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 300000,
+        timeoutMaxMs: 3600000,
+      },
+      write: {
+        name: "db.query.write",
+        kind: "stream",
+        perm: "db.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 300000,
+        timeoutMaxMs: 3600000,
+      },
+    },
+    schema: {
+      columns: {
+        name: "db.schema.columns",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      schemas: {
+        name: "db.schema.schemas",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      tables: {
+        name: "db.schema.tables",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    sessions: {
+      close: {
+        name: "db.sessions.close",
+        kind: "mutation",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      open: {
+        name: "db.sessions.open",
+        kind: "mutation",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
     test: {
       name: "db.test",

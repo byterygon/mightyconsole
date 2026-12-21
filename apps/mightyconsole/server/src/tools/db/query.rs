@@ -1,0 +1,569 @@
+//! Statements (DOC-33 §4, §5.2, §6): `db.query.classify`, and the three streams that run one
+//! statement on a query tab's session, `db.query.read` (`db.read`), `db.query.write`
+//! (`db.write`) and `db.query.destroy` (`db.destroy`).
+//!
+//! - **The risk selects the permission** (DOC-33 Open question 12). Each stream classifies the
+//!   statement again ([`classify`]) and refuses one whose risk is above its own
+//!   ([`DbQueryError::NeedsProcedure`], naming the procedure that may run it), and text that is
+//!   not exactly one statement. The UI's `classify` only shapes the screen.
+//! - **Destructive** statements go through DOC-25's confirmation: `db.query.destroy` names the
+//!   connection in `connectionName`, which is the phrase to type (the whole name, Open questions
+//!   1 and 21), and the server refuses a name that is not the connection's.
+//! - **Running**: autocommit, one statement per run (DOC-18 Decision 11), one at a time per
+//!   session. A read-write session is checked for `standard_conforming_strings` before each
+//!   statement ([`super::sessions::check_standard_strings`]). Cancel (the stream's cancel, a
+//!   deadline, the handle's release) sends the driver's cancel request on a socket of its own,
+//!   through the same line.
+//! - **Results**: the driver's Arrow IPC stream is decoded and encoded again by
+//!   [`ArrowSink`], which cuts batches by bytes to [`CHUNK_BYTES`] (never above the frame limit);
+//!   the driver is pulled only when the client has a credit.
+//! - **Audit** (§6): `db.query.write` and `db.query.destroy` are recorded at admission and
+//!   completion (by their risk); the completion carries `kind`, `sql_sha256` and `rows` (rows
+//!   affected), and the approval id of a confirmed Destructive call (the audit sink). Never the
+//!   SQL text or rows read. `db.query.read` is an ordinary read. A refusal by the handler
+//!   ([`refusal`]) is recorded on all three with its `reason` (DOC-33 Open question 34).
+//! - The confirmation's name is the profile's as the session loaded it.
+//!
+//! Errors keep DOC-18's `QueryError` shape ([`DbQueryError`]).
+
+use std::sync::Arc;
+
+use ambidex::arrow::{ArrowSink, ArrowSinkError};
+use ambidex::{BinarySink, Code, Ctx, DomainError, RpcError, rpc};
+use arrow_array::RecordBatch;
+use arrow_buffer::Buffer;
+use arrow_ipc::reader::StreamDecoder;
+use arrow_schema::SchemaRef;
+use db_driver::{DbError, ExecuteOptions, NextItem};
+use db_driver_postgres::AccessMode;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
+use ts_rs::TS;
+
+use super::classify::{Classification, SqlRisk, classify};
+use super::sessions::{StringsCheck, check_standard_strings};
+use super::{DbConnection, TOOL};
+use crate::audit::Note;
+use crate::core::{Hub, ToolResult};
+
+/// Arrow chunks sent to the client are at most this large (the frame limit when it is lower).
+pub const CHUNK_BYTES: usize = 4 * 1024 * 1024;
+
+/// How long a cancelled statement may take to end before its session is given up.
+const CANCEL_SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Statements that end a transaction: they run without the strings check, so a session whose
+/// transaction failed can still roll it back.
+const TRANSACTION_END: [&str; 4] = ["ROLLBACK", "ABORT", "COMMIT", "END"];
+
+/// The procedure that may run a statement of `risk`.
+pub fn procedure_for(risk: SqlRisk) -> &'static str {
+    match risk {
+        SqlRisk::Read => "db.query.read",
+        SqlRisk::Write => "db.query.write",
+        SqlRisk::Destructive => "db.query.destroy",
+    }
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DbClassifyInput {
+    pub conn_id: String,
+    pub sql: String,
+}
+
+/// Input of `db.query.read` and `db.query.write`.
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DbQueryInput {
+    pub conn_id: String,
+    pub session_id: String,
+    /// One statement.
+    pub sql: String,
+    /// Row limit for this run; `null` is unlimited (DOC-18 Decision 13).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub max_rows: Option<u64>,
+}
+
+/// Input of `db.query.destroy`: also the connection's name, the phrase of the confirmation.
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DbDestroyInput {
+    pub conn_id: String,
+    pub session_id: String,
+    pub sql: String,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub max_rows: Option<u64>,
+    /// The connection's (profile's) name, whole: what the person types to confirm.
+    pub connection_name: String,
+}
+
+/// The end of a run (Ambidex §13's summary).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DbQuerySummary {
+    pub rows_affected: Option<u64>,
+    pub rows_returned: Option<u64>,
+    pub elapsed_ms: u64,
+    pub notices: Vec<String>,
+    /// `maxRows` cut the result short.
+    pub truncated: bool,
+    /// The classifier's kind of the statement.
+    pub statement_kind: String,
+    pub risk: SqlRisk,
+}
+
+/// Typed errors of `db.query.read` / `write` / `destroy` (DOC-18's `QueryError`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(tag = "kind", rename_all_fields = "camelCase")]
+pub enum DbQueryError {
+    /// The statement does not parse; `position` is a one-based character offset.
+    Syntax {
+        message: String,
+        position: Option<u64>,
+        sqlstate: Option<String>,
+    },
+    Database {
+        message: String,
+        sqlstate: Option<String>,
+        vendor_code: Option<String>,
+    },
+    /// The database session is gone, or the statement could not be sent.
+    Connection {
+        message: String,
+    },
+    Cancelled,
+    Unsupported {
+        message: String,
+    },
+    /// The statement's risk is above this procedure's: `procedure` may run it.
+    NeedsProcedure {
+        procedure: String,
+        risk: SqlRisk,
+        statement_kind: String,
+    },
+    /// A run takes exactly one statement.
+    OneStatement {
+        statements: u32,
+    },
+    /// `connectionName` is not the connection's name.
+    WrongConnectionName,
+    /// The session has `standard_conforming_strings` off.
+    StandardStringsOff,
+    /// No such session (closed, or another connection's), or the connection is gone.
+    NotFound,
+}
+
+impl DomainError for DbQueryError {
+    fn code(&self) -> Code {
+        match self {
+            DbQueryError::Syntax { .. }
+            | DbQueryError::NeedsProcedure { .. }
+            | DbQueryError::OneStatement { .. }
+            | DbQueryError::WrongConnectionName => Code::InvalidArgument,
+            DbQueryError::Database { .. } | DbQueryError::StandardStringsOff => {
+                Code::FailedPrecondition
+            }
+            DbQueryError::Connection { .. } => Code::Unavailable,
+            DbQueryError::Cancelled => Code::Cancelled,
+            DbQueryError::Unsupported { .. } => Code::Unimplemented,
+            DbQueryError::NotFound => Code::NotFound,
+        }
+    }
+
+    fn message(&self) -> String {
+        match self {
+            DbQueryError::Syntax { message, .. }
+            | DbQueryError::Database { message, .. }
+            | DbQueryError::Connection { message }
+            | DbQueryError::Unsupported { message } => message.clone(),
+            DbQueryError::Cancelled => "cancelled".into(),
+            DbQueryError::NeedsProcedure { procedure, .. } => {
+                format!("this statement needs {procedure}")
+            }
+            DbQueryError::OneStatement { statements } => {
+                format!("a run takes one statement, not {statements}")
+            }
+            DbQueryError::WrongConnectionName => {
+                "connectionName is not this connection's name".into()
+            }
+            DbQueryError::StandardStringsOff => {
+                "standard_conforming_strings is off in this session; Mightyconsole runs statements \
+                 only with it on"
+                    .into()
+            }
+            DbQueryError::NotFound => "unknown session".into(),
+        }
+    }
+
+    fn retryable(&self) -> bool {
+        matches!(self, DbQueryError::Connection { .. })
+    }
+}
+
+type QueryResult<T> = Result<T, RpcError<DbQueryError>>;
+
+/// The audit `reason` of a refusal by the handler (DOC-33 Open question 34); `None` for an error
+/// that is not one.
+pub fn refusal(e: &DbQueryError) -> Option<&'static str> {
+    match e {
+        DbQueryError::NeedsProcedure { .. } => Some("needs_procedure"),
+        DbQueryError::OneStatement { .. } => Some("one_statement"),
+        DbQueryError::WrongConnectionName => Some("wrong_confirmation_name"),
+        DbQueryError::StandardStringsOff => Some("standard_conforming_strings_off"),
+        _ => None,
+    }
+}
+
+/// The typed error of a driver failure during a statement.
+fn query_error(e: DbError) -> RpcError<DbQueryError> {
+    let connection = |message: &str| DbQueryError::Connection {
+        message: message.into(),
+    };
+    match e {
+        DbError::InvalidQuery(q) => DbQueryError::Syntax {
+            message: q.message,
+            position: q.position,
+            sqlstate: q.sqlstate,
+        },
+        DbError::DatabaseError(q) => DbQueryError::Database {
+            message: q.message,
+            sqlstate: q.sqlstate,
+            vendor_code: q.vendor_code,
+        },
+        DbError::Cancelled => DbQueryError::Cancelled,
+        DbError::PermissionDenied => connection("the connection was refused"),
+        DbError::ConnectionLost | DbError::AuthenticationFailed | DbError::TlsFailed => {
+            connection("connection lost")
+        }
+        DbError::Timeout => connection("the database did not answer in time"),
+        DbError::Unsupported(message) => DbQueryError::Unsupported { message },
+        DbError::Internal => return RpcError::new(Code::Internal, "internal error"),
+    }
+    .into()
+}
+
+fn sink_error(e: ArrowSinkError) -> RpcError<DbQueryError> {
+    RpcError::new(e.code(), e.to_string())
+}
+
+/// Milliseconds left until the call's deadline, for the driver's own deadline.
+fn remaining_ms(ctx: &Ctx) -> Option<u64> {
+    ctx.deadline().map(|deadline| {
+        u64::try_from(
+            deadline
+                .saturating_duration_since(tokio::time::Instant::now())
+                .as_millis(),
+        )
+        .unwrap_or(u64::MAX)
+    })
+}
+
+/// SHA-256 of the statement's text, in hex: what the audit log keeps of it.
+pub fn sql_sha256(sql: &str) -> String {
+    Sha256::digest(sql.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Decodes a driver's Arrow IPC stream chunk by chunk (moved from DBee's `export.rs`).
+#[derive(Default)]
+pub struct IpcDecoder {
+    decoder: StreamDecoder,
+    schema: Option<SchemaRef>,
+}
+
+impl IpcDecoder {
+    /// The schema, once the decoder has read it.
+    pub fn schema(&self) -> Option<&SchemaRef> {
+        self.schema.as_ref()
+    }
+
+    /// The record batches completed by `chunk` (whole IPC messages). The schema becomes known
+    /// with the chunk after the schema message, so a result always has it by its end.
+    pub fn push(&mut self, chunk: &[u8]) -> Option<Vec<RecordBatch>> {
+        let mut buffer = Buffer::from(chunk);
+        let mut batches = Vec::new();
+        while !buffer.is_empty() {
+            if let Some(batch) = self.decoder.decode(&mut buffer).ok()? {
+                batches.push(batch);
+            }
+        }
+        if self.schema.is_none() {
+            self.schema = self.decoder.schema();
+        }
+        Some(batches)
+    }
+}
+
+/// One run: what the three streams share.
+struct Run<'a> {
+    conn_id: &'a str,
+    session_id: &'a str,
+    sql: &'a str,
+    max_rows: Option<u64>,
+    /// The highest risk the procedure may run.
+    allowed: SqlRisk,
+    /// `db.query.destroy`'s `connectionName`.
+    connection_name: Option<&'a str>,
+}
+
+/// `db.query.*`.
+pub struct DbQueryApi(pub Arc<Hub>);
+
+impl DbQueryApi {
+    /// Runs `run` and, for the audited procedures, leaves the completion's detail.
+    async fn audited(
+        &self,
+        ctx: &Ctx,
+        run: Run<'_>,
+        sink: BinarySink,
+    ) -> QueryResult<DbQuerySummary> {
+        let c = classify(run.sql);
+        let result = self.execute(ctx, &run, &c, sink).await;
+        let refused = result
+            .as_ref()
+            .err()
+            .and_then(|e| e.details.as_ref())
+            .and_then(refusal);
+        // Write and Destructive calls are recorded by their risk; a refusal is recorded on any
+        // of the three (the `reason` makes the sink keep a Read completion, Open question 34).
+        if run.allowed > SqlRisk::Read || refused.is_some() {
+            let mut notes: Vec<Note> = vec![
+                ("kind", c.kind.clone()),
+                ("sql_sha256", sql_sha256(run.sql)),
+            ];
+            if let Ok(Some(rows)) = result.as_ref().map(|s| s.rows_affected) {
+                notes.push(("rows", rows.to_string()));
+            }
+            if let Some(reason) = refused {
+                notes.push(("reason", reason.to_owned()));
+            }
+            self.0.audit_notes().add(ctx, notes);
+        }
+        result
+    }
+
+    async fn execute(
+        &self,
+        ctx: &Ctx,
+        run: &Run<'_>,
+        c: &Classification,
+        sink: BinarySink,
+    ) -> QueryResult<DbQuerySummary> {
+        if c.statements != 1 {
+            return Err(DbQueryError::OneStatement {
+                statements: c.statements,
+            }
+            .into());
+        }
+        if c.risk > run.allowed {
+            return Err(DbQueryError::NeedsProcedure {
+                procedure: procedure_for(c.risk).into(),
+                risk: c.risk,
+                statement_kind: c.kind.clone(),
+            }
+            .into());
+        }
+        let (handle, _busy) = self
+            .0
+            .busy::<DbConnection>(&ctx.session().id, TOOL, run.conn_id)
+            .map_err(|_| DbQueryError::NotFound)?;
+        let session = handle
+            .value
+            .session(run.session_id)
+            .ok_or(DbQueryError::NotFound)?;
+        if run.connection_name.is_some_and(|name| name != session.name) {
+            return Err(DbQueryError::WrongConnectionName.into());
+        }
+        let _turn = session.turn.lock().await;
+        if session.access == AccessMode::ReadWrite && !TRANSACTION_END.contains(&c.kind.as_str()) {
+            match check_standard_strings(&session).await {
+                Ok(()) => {}
+                Err(StringsCheck::Off) => return Err(DbQueryError::StandardStringsOff.into()),
+                Err(StringsCheck::Failed(e)) => return Err(query_error(e)),
+            }
+        }
+        let op = session.next_operation();
+        let opts = ExecuteOptions {
+            max_rows: run.max_rows,
+            deadline_ms: remaining_ms(ctx),
+            batch_size_hint: None,
+        };
+        let mut stream = session
+            .conn
+            .execute(&op, run.sql, opts)
+            .await
+            .map_err(query_error)?;
+        let mut out = ArrowSink::new(sink).with_max_chunk_bytes(CHUNK_BYTES);
+        let mut decoder = IpcDecoder::default();
+        let undecodable = || RpcError::new(Code::Internal, "internal error");
+        loop {
+            // Pull the driver only when the client has room.
+            out.ready().await.map_err(sink_error)?;
+            let cancelled = async {
+                tokio::select! {
+                    () = ctx.cancelled() => {}
+                    () = handle.token.cancelled() => {}
+                }
+            };
+            // The pull is never dropped half-way: that would leave the session's wire mid-message
+            // (the driver then calls it lost). On cancel, the request goes out on its own socket
+            // and the pull goes on until the statement ends.
+            let item = {
+                let next = stream.next();
+                tokio::pin!(next);
+                tokio::select! {
+                    biased;
+                    item = &mut next => item,
+                    () = cancelled => {
+                        let _ = session.conn.cancel(&op).await;
+                        let _ = tokio::time::timeout(CANCEL_SETTLE, &mut next).await;
+                        return Err(DbQueryError::Cancelled.into());
+                    }
+                }
+            };
+            match item.map_err(query_error)? {
+                Some(NextItem::Chunk(chunk)) => {
+                    for batch in decoder.push(&chunk).ok_or_else(undecodable)? {
+                        out.send(&batch).await.map_err(sink_error)?;
+                    }
+                }
+                Some(NextItem::Finished(summary)) => {
+                    // A result without rows still gives the client its columns.
+                    if let Some(schema) = decoder.schema().cloned() {
+                        out.start(&schema).await.map_err(sink_error)?;
+                    }
+                    out.finish().await.map_err(sink_error)?;
+                    return Ok(DbQuerySummary {
+                        rows_affected: summary.rows_affected,
+                        rows_returned: summary.rows_returned,
+                        elapsed_ms: summary.elapsed_ms,
+                        notices: summary.notices,
+                        truncated: summary.truncated,
+                        statement_kind: c.kind.clone(),
+                        risk: c.risk,
+                    });
+                }
+                None => {
+                    return Err(DbQueryError::Connection {
+                        message: "the driver ended the result early".into(),
+                    }
+                    .into());
+                }
+            }
+        }
+    }
+}
+
+#[rpc::router(namespace = "db.query")]
+impl DbQueryApi {
+    /// The fail-closed classification the server applies before running: the UI calls the
+    /// procedure it names.
+    #[rpc::query(perm = "db.read", risk = Risk::Read)]
+    async fn classify(&self, ctx: Ctx, input: DbClassifyInput) -> ToolResult<Classification> {
+        // The handle must be live: it names the connection.
+        self.0
+            .get::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)?;
+        Ok(classify(&input.sql))
+    }
+
+    /// Runs one Read statement.
+    #[rpc::stream(
+        perm = "db.read",
+        risk = Risk::Read,
+        timeout_default = "5m",
+        timeout_max = "1h"
+    )]
+    async fn read(
+        &self,
+        ctx: Ctx,
+        input: DbQueryInput,
+        sink: BinarySink,
+    ) -> QueryResult<DbQuerySummary> {
+        let run = Run {
+            conn_id: &input.conn_id,
+            session_id: &input.session_id,
+            sql: &input.sql,
+            max_rows: input.max_rows,
+            allowed: SqlRisk::Read,
+            connection_name: None,
+        };
+        self.audited(&ctx, run, sink).await
+    }
+
+    /// Runs one Read or Write statement.
+    #[rpc::stream(
+        perm = "db.write",
+        risk = Risk::Write,
+        timeout_default = "5m",
+        timeout_max = "1h"
+    )]
+    async fn write(
+        &self,
+        ctx: Ctx,
+        input: DbQueryInput,
+        sink: BinarySink,
+    ) -> QueryResult<DbQuerySummary> {
+        let run = Run {
+            conn_id: &input.conn_id,
+            session_id: &input.session_id,
+            sql: &input.sql,
+            max_rows: input.max_rows,
+            allowed: SqlRisk::Write,
+            connection_name: None,
+        };
+        self.audited(&ctx, run, sink).await
+    }
+
+    /// Runs one statement of any risk, after the confirmation of the connection's name.
+    #[rpc::stream(
+        perm = "db.destroy",
+        risk = Risk::Destructive,
+        timeout_default = "5m",
+        timeout_max = "1h"
+    )]
+    async fn destroy(
+        &self,
+        ctx: Ctx,
+        input: DbDestroyInput,
+        sink: BinarySink,
+    ) -> QueryResult<DbQuerySummary> {
+        let run = Run {
+            conn_id: &input.conn_id,
+            session_id: &input.session_id,
+            sql: &input.sql,
+            max_rows: input.max_rows,
+            allowed: SqlRisk::Destructive,
+            connection_name: Some(&input.connection_name),
+        };
+        self.audited(&ctx, run, sink).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_risk_names_its_procedure_and_the_digest_is_hex() {
+        assert_eq!(procedure_for(SqlRisk::Write), "db.query.write");
+        assert_eq!(
+            DbQueryError::NeedsProcedure {
+                procedure: procedure_for(SqlRisk::Destructive).into(),
+                risk: SqlRisk::Destructive,
+                statement_kind: "DROP TABLE".into(),
+            }
+            .message(),
+            "this statement needs db.query.destroy"
+        );
+        assert_eq!(
+            sql_sha256("select 1"),
+            "822ae07d4783158bc1912bb623e5107cc9002d519e1143a9c200ed6ee18b6d0f"
+        );
+    }
+}
