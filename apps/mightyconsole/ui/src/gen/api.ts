@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:0ced03e7c094175021f7a38cee8020ba0cae213c57f455438454f54ac1803bb2";
+export const SCHEMA_HASH = "sha256:698eb7d9f09238e4b079b9f7c82a180f583e25001c6820bf67bbf3daafbc061c";
 
 // ---- Types
 
@@ -2343,9 +2343,27 @@ export type DbDestroyInput = { connId: string, sessionId: string, sql: string, m
 connectionName: string, };
 
 /**
+ * Input of `db.export`.
+ */
+export type DbExportInput = { connId: string, sessionId: string, 
+/**
+ * One Read statement: the export runs it again.
+ */
+sql: string, format: ExportFormat, options?: ExportOptionsInput | null, 
+/**
+ * Row limit for this export; `null` is unlimited (the 256 MiB cap still holds).
+ */
+maxRows?: number | null, };
+
+/**
+ * The end of an export.
+ */
+export type DbExportSummary = { rows: number, bytes: number, };
+
+/**
  * Typed errors of `db.query.read` / `write` / `destroy` (DOC-18's `QueryError`).
  */
-export type DbQueryError = { "kind": "Syntax", message: string, position: number | null, sqlstate: string | null, } | { "kind": "Database", message: string, sqlstate: string | null, vendorCode: string | null, } | { "kind": "Connection", message: string, } | { "kind": "Cancelled" } | { "kind": "Unsupported", message: string, } | { "kind": "NeedsProcedure", procedure: string, risk: SqlRisk, statementKind: string, } | { "kind": "OneStatement", statements: number, } | { "kind": "WrongConnectionName" } | { "kind": "StandardStringsOff" } | { "kind": "NotFound" };
+export type DbQueryError = { "kind": "Syntax", message: string, position: number | null, sqlstate: string | null, } | { "kind": "Database", message: string, sqlstate: string | null, vendorCode: string | null, } | { "kind": "Connection", message: string, } | { "kind": "Cancelled" } | { "kind": "Unsupported", message: string, } | { "kind": "NeedsProcedure", procedure: string, risk: SqlRisk, statementKind: string, } | { "kind": "OneStatement", statements: number, } | { "kind": "WrongConnectionName" } | { "kind": "StandardStringsOff" } | { "kind": "ExportNeedsRead", risk: SqlRisk, statementKind: string, } | { "kind": "TooLarge", maxBytes: number, } | { "kind": "NotFound" };
 
 /**
  * Input of `db.query.read` and `db.query.write`.
@@ -2725,6 +2743,34 @@ namespace?: string | null, uid: string, };
  * What `k8s.events.forObject` returns, newest first.
  */
 export type EventsOutput = { events: Array<EventRow>, };
+
+export type ExportFormat = "csv" | "tsv" | "jsonl";
+
+/**
+ * Encoding options as the client sends them (DBee spec §3.8); any left out (or `null`) takes its
+ * default. `delimiter` and `quote` apply to CSV only.
+ */
+export type ExportOptionsInput = { 
+/**
+ * Default `true`.
+ */
+header?: boolean | null, 
+/**
+ * One character, not a quote or a line break; default `,`.
+ */
+delimiter?: string | null, 
+/**
+ * One character, or empty for none; default `"`.
+ */
+quote?: string | null, 
+/**
+ * Text written for NULL (CSV and TSV); empty by default.
+ */
+nullText?: string | null, 
+/**
+ * Default `lf`.
+ */
+lineEnding?: LineEnding | null, };
 
 /**
  * One entry of a folder.
@@ -3847,6 +3893,8 @@ export type LineConfirmInput = { thing: Thing,
  * The line's etag as the form read it: a line changed since is not confirmed unread.
  */
 etag: string, };
+
+export type LineEnding = "lf" | "crlf";
 
 /**
  * A thing's Reached from, as a save sends it.
@@ -8329,6 +8377,7 @@ export interface Procedures {
   readonly "audit.verify": ProcedureDef<"query", Empty, AuditVerifyOutput, ToolError>;
   readonly "db.connect": ProcedureDef<"mutation", DbConnectInput, DbConnectOutput, ToolError>;
   readonly "db.disconnect": ProcedureDef<"mutation", DbConnIdInput, Empty, ToolError>;
+  readonly "db.export": ProcedureDef<"stream", DbExportInput, DbExportSummary, DbQueryError>;
   readonly "db.query.classify": ProcedureDef<"query", DbClassifyInput, Classification, ToolError>;
   readonly "db.query.destroy": ProcedureDef<"stream", DbDestroyInput, DbQuerySummary, DbQueryError>;
   readonly "db.query.read": ProcedureDef<"stream", DbQueryInput, DbQuerySummary, DbQueryError>;
@@ -8783,6 +8832,7 @@ export interface Api {
   readonly db: {
     readonly connect: Procedures["db.connect"];
     readonly disconnect: Procedures["db.disconnect"];
+    readonly export: Procedures["db.export"];
     readonly query: {
       readonly classify: Procedures["db.query.classify"];
       readonly destroy: Procedures["db.query.destroy"];
@@ -10220,6 +10270,16 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+    export: {
+      name: "db.export",
+      kind: "stream",
+      perm: "db.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 300000,
+      timeoutMaxMs: 3600000,
     },
     query: {
       classify: {

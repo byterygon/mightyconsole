@@ -222,6 +222,9 @@ fn set_up(cluster: Cluster) -> Result<Cluster, String> {
             format!("CREATE ROLE {} LOGIN PASSWORD '{}'", APP.0, APP.1),
             "CREATE TABLE public.items (id int PRIMARY KEY, name text)".to_owned(),
             format!("GRANT ALL ON public.items TO {}", APP.0),
+            // The export test's own table: no other test touches it.
+            "CREATE TABLE public.big_export (id int, v text)".to_owned(),
+            format!("GRANT ALL ON public.big_export TO {}", APP.0),
         ] {
             match run(&*conn, &sql).await {
                 // 42710 duplicate_object, 42P07 duplicate_table: an external server set up before.
@@ -970,4 +973,216 @@ async fn statements_run_by_their_risk_in_the_caller_s_access_mode_and_are_audite
     ] {
         assert!(!text.contains(sql), "{sql} reached the audit log");
     }
+}
+
+/// The bytes of export call `id`, or its error's code and details.
+async fn exported(tab: &mut Tab, id: u32) -> Result<(String, Value), (ambidex::Code, Value)> {
+    let (chunks, summary) = stream(tab, id).await?;
+    Ok((String::from_utf8(chunks.concat()).unwrap(), summary))
+}
+
+#[tokio::test]
+async fn export_large_rows_and_a_role_change() {
+    use ambidex::Code;
+    let Some(c) = cluster() else { return };
+    let log = std::sync::Arc::new(security_types::MemoryAuditLog::new());
+    let t = start_with(
+        None,
+        StartOptions {
+            audit_sink: Some(
+                std::sync::Arc::clone(&log) as std::sync::Arc<dyn security_types::AuditSink>
+            ),
+            ..StartOptions::default()
+        },
+    )
+    .await;
+    let mut a = t.tab(&t.browser_as(&admin_id(&t), &[]).await).await;
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "db", "name": "exports", "owner": { "kind": "shared" },
+                "fields": fields(c, false), "secrets": { "password": APP.1 } }),
+    )
+    .await;
+    let shared = a.result(1).await["id"].as_str().unwrap().to_owned();
+    a.call(
+        2,
+        "admin.users.create",
+        json!({ "username": "vito", "roles": [{ "role": "viewer" }] }),
+    )
+    .await;
+    let vito = a.result(2).await["userId"].as_str().unwrap().to_owned();
+
+    // 27 rows of 10 MB (more than an export may hold) and one of 20 MB (more than a frame).
+    let (ac, asn, _) = session_on(&mut a, &shared).await;
+    for (n, sql) in [
+        "DELETE FROM public.big_export WHERE true",
+        "INSERT INTO public.big_export SELECT g, repeat('x', 10000000) FROM generate_series(1, 27) g",
+        "INSERT INTO public.big_export VALUES (100, repeat('y', 20000000))",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = 10 + n as u32;
+        a.call(id, "db.query.write", query(&ac, &asn, sql)).await;
+        stream(&mut a, id).await.unwrap();
+    }
+
+    // A row larger than an Arrow chunk but within the frame limit goes in one frame.
+    a.call(
+        20,
+        "db.query.read",
+        query(&ac, &asn, "SELECT v FROM public.big_export WHERE id = 1"),
+    )
+    .await;
+    let (chunks, summary) = stream(&mut a, 20).await.unwrap();
+    assert_eq!(summary["rowsReturned"], 1);
+    assert_eq!(first_text(&chunks).len(), 10_000_000);
+    // A row larger than the frame limit ends the call with a clear error; the connection and
+    // the session go on.
+    a.call(
+        21,
+        "db.query.read",
+        query(&ac, &asn, "SELECT v FROM public.big_export WHERE id = 100"),
+    )
+    .await;
+    assert_eq!(
+        stream(&mut a, 21).await.unwrap_err().0,
+        Code::ResourceExhausted
+    );
+    a.call(22, "db.query.read", query(&ac, &asn, "SELECT 1"))
+        .await;
+    stream(&mut a, 22).await.unwrap();
+
+    // A viewer exports on a READ ONLY session.
+    let mut v = t.tab(&t.browser_as(&vito, &[]).await).await;
+    let (vc, vs, read_only) = session_on(&mut v, &shared).await;
+    assert_eq!(read_only, json!(true));
+    let export = |sql: &str, format: &str| json!({ "connId": vc, "sessionId": vs, "sql": sql, "format": format });
+    v.call(1, "db.export", export("SHOW transaction_read_only", "csv"))
+        .await;
+    let (text, summary) = exported(&mut v, 1).await.unwrap();
+    assert_eq!(text, "transaction_read_only\non\n");
+    assert_eq!(
+        (&summary["rows"], &summary["bytes"]),
+        (&json!(1), &json!(25))
+    );
+    v.call(
+        2,
+        "db.export",
+        export(
+            "SELECT id FROM public.big_export WHERE id < 3 ORDER BY id",
+            "jsonl",
+        ),
+    )
+    .await;
+    assert_eq!(
+        exported(&mut v, 2).await.unwrap().0,
+        "{\"id\":1}\n{\"id\":2}\n"
+    );
+    // Options left out or null take their defaults; options that cannot make a file are refused.
+    let mut with_options = export("SELECT 1 AS n", "csv");
+    with_options["options"] = json!({ "header": null, "delimiter": ";" });
+    v.call(7, "db.export", with_options).await;
+    assert_eq!(exported(&mut v, 7).await.unwrap().0, "n\n1\n");
+    let mut bad = export("SELECT 1 AS n", "csv");
+    bad["options"] = json!({ "delimiter": "" });
+    v.call(8, "db.export", bad).await;
+    assert_eq!(
+        exported(&mut v, 8).await.unwrap_err().0,
+        Code::InvalidArgument
+    );
+    // A statement that writes is not run again by an export.
+    v.call(
+        3,
+        "db.export",
+        export("DELETE FROM public.big_export", "csv"),
+    )
+    .await;
+    let (code, details) = exported(&mut v, 3).await.unwrap_err();
+    assert_eq!(
+        (code, &details["kind"]),
+        (Code::InvalidArgument, &json!("ExportNeedsRead"))
+    );
+    // More than 256 MiB ends with an error that names the cap.
+    v.call(
+        4,
+        "db.export",
+        export("SELECT v FROM public.big_export WHERE id <= 27", "tsv"),
+    )
+    .await;
+    let (code, details) = exported(&mut v, 4).await.unwrap_err();
+    assert_eq!(
+        (code, &details["maxBytes"]),
+        (Code::ResourceExhausted, &json!(256 * 1024 * 1024))
+    );
+
+    // A role change reaches the sessions opened after it, not the ones open already.
+    a.call(
+        30,
+        "admin.users.setRoles",
+        json!({ "userId": vito, "assignments": [{ "role": "operator" }] }),
+    )
+    .await;
+    a.result(30).await;
+    v.call(5, "db.sessions.open", json!({ "connId": vc })).await;
+    assert_eq!(v.result(5).await["readOnly"], json!(false));
+    v.call(
+        6,
+        "db.query.read",
+        query(&vc, &vs, "SHOW transaction_read_only"),
+    )
+    .await;
+    assert_eq!(first_text(&stream(&mut v, 6).await.unwrap().0), "on");
+    a.call(
+        31,
+        "db.query.write",
+        query(&ac, &asn, "DELETE FROM public.big_export WHERE true"),
+    )
+    .await;
+    stream(&mut a, 31).await.unwrap();
+
+    // Every export is recorded as a download with its format, rows, bytes and digest; the
+    // refused one with its reason; never the SQL text.
+    completions_written(|| Some(log.entries())).await;
+    let entries = log.entries();
+    let detail = |e: &security_types::AuditEntry, key: &str| {
+        e.detail
+            .as_ref()
+            .and_then(|d| d.iter().find(|(k, _)| *k == key).map(|(_, v)| v.to_owned()))
+    };
+    let exports: Vec<_> = entries
+        .iter()
+        .filter(|e| e.action.name == "db.export" && e.is_completion())
+        .collect();
+    assert_eq!(exports.len(), 6, "{exports:?}");
+    let first = exports
+        .iter()
+        .find(|e| {
+            detail(e, "format").as_deref() == Some("csv")
+                && detail(e, "rows").as_deref() == Some("1")
+        })
+        .expect("the first export");
+    assert_eq!(detail(first, "bytes").as_deref(), Some("25"));
+    assert_eq!(
+        detail(first, "sql_sha256"),
+        Some(mightyconsole_server::tools::db::query::sql_sha256(
+            "SHOW transaction_read_only"
+        ))
+    );
+    assert!(
+        exports
+            .iter()
+            .any(|e| detail(e, "reason").as_deref() == Some("export_not_read"))
+    );
+    assert!(
+        exports
+            .iter()
+            .any(|e| detail(e, "reason").as_deref() == Some("bad_options"))
+    );
+    let text = format!("{entries:?}");
+    assert!(
+        !text.contains("big_export"),
+        "SQL text reached the audit log"
+    );
 }

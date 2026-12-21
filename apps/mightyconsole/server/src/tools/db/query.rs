@@ -24,6 +24,13 @@
 //!   ([`refusal`]) is recorded on all three with its `reason` (DOC-33 Open question 34).
 //! - The confirmation's name is the profile's as the session loaded it.
 //!
+//! - **Export** (`db.export`, mounted on `db`): only a statement classified Read, because it runs
+//!   the statement again (DOC-33 Open question 13), on one of the caller's sessions (READ ONLY for
+//!   a viewer). The result is encoded as CSV, TSV or JSON Lines ([`super::export`]) and streamed in
+//!   chunks of at most [`EXPORT_CHUNK_BYTES`], pulled only against credits, up to
+//!   [`MAX_EXPORT_BYTES`] (an error names the cap). Always audited as a download: `format`,
+//!   `rows`, `bytes`, `sql_sha256`; a refusal with its `reason`.
+//!
 //! Errors keep DOC-18's `QueryError` shape ([`DbQueryError`]).
 
 use std::sync::Arc;
@@ -31,8 +38,6 @@ use std::sync::Arc;
 use ambidex::arrow::{ArrowSink, ArrowSinkError};
 use ambidex::{BinarySink, Code, Ctx, DomainError, RpcError, rpc};
 use arrow_array::RecordBatch;
-use arrow_buffer::Buffer;
-use arrow_ipc::reader::StreamDecoder;
 use arrow_schema::SchemaRef;
 use db_driver::{DbError, ExecuteOptions, NextItem};
 use db_driver_postgres::AccessMode;
@@ -42,6 +47,9 @@ use sha2::{Digest as _, Sha256};
 use ts_rs::TS;
 
 use super::classify::{Classification, SqlRisk, classify};
+use super::export::{
+    EncodeError, Encoder, ExportFormat, ExportOptionsInput, IpcDecoder, MAX_EXPORT_BYTES,
+};
 use super::sessions::{StringsCheck, check_standard_strings};
 use super::{DbConnection, TOOL};
 use crate::audit::Note;
@@ -49,6 +57,9 @@ use crate::core::{Hub, ToolResult};
 
 /// Arrow chunks sent to the client are at most this large (the frame limit when it is lower).
 pub const CHUNK_BYTES: usize = 4 * 1024 * 1024;
+
+/// Export chunks are at most this large (the frame limit when it is lower).
+pub const EXPORT_CHUNK_BYTES: usize = 1024 * 1024;
 
 /// How long a cancelled statement may take to end before its session is given up.
 const CANCEL_SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
@@ -99,6 +110,32 @@ pub struct DbDestroyInput {
     pub max_rows: Option<u64>,
     /// The connection's (profile's) name, whole: what the person types to confirm.
     pub connection_name: String,
+}
+
+/// Input of `db.export`.
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DbExportInput {
+    pub conn_id: String,
+    pub session_id: String,
+    /// One Read statement: the export runs it again.
+    pub sql: String,
+    pub format: ExportFormat,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub options: Option<ExportOptionsInput>,
+    /// Row limit for this export; `null` is unlimited (the 256 MiB cap still holds).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub max_rows: Option<u64>,
+}
+
+/// The end of an export.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DbExportSummary {
+    pub rows: u64,
+    pub bytes: u64,
 }
 
 /// The end of a run (Ambidex §13's summary).
@@ -153,6 +190,15 @@ pub enum DbQueryError {
     WrongConnectionName,
     /// The session has `standard_conforming_strings` off.
     StandardStringsOff,
+    /// `db.export` runs the statement again, so it takes only a Read statement.
+    ExportNeedsRead {
+        risk: SqlRisk,
+        statement_kind: String,
+    },
+    /// The export reached the largest download, `maxBytes`.
+    TooLarge {
+        max_bytes: u64,
+    },
     /// No such session (closed, or another connection's), or the connection is gone.
     NotFound,
 }
@@ -163,7 +209,9 @@ impl DomainError for DbQueryError {
             DbQueryError::Syntax { .. }
             | DbQueryError::NeedsProcedure { .. }
             | DbQueryError::OneStatement { .. }
-            | DbQueryError::WrongConnectionName => Code::InvalidArgument,
+            | DbQueryError::WrongConnectionName
+            | DbQueryError::ExportNeedsRead { .. } => Code::InvalidArgument,
+            DbQueryError::TooLarge { .. } => Code::ResourceExhausted,
             DbQueryError::Database { .. } | DbQueryError::StandardStringsOff => {
                 Code::FailedPrecondition
             }
@@ -195,6 +243,16 @@ impl DomainError for DbQueryError {
                  only with it on"
                     .into()
             }
+            DbQueryError::ExportNeedsRead { .. } => {
+                "export runs Read statements only, because it runs the statement again: run this \
+                 one in the query tab"
+                    .into()
+            }
+            DbQueryError::TooLarge { max_bytes } => format!(
+                "the export is larger than {} MiB, the most a download takes: narrow the \
+                 statement or set a row limit",
+                max_bytes / (1024 * 1024)
+            ),
             DbQueryError::NotFound => "unknown session".into(),
         }
     }
@@ -214,6 +272,7 @@ pub fn refusal(e: &DbQueryError) -> Option<&'static str> {
         DbQueryError::OneStatement { .. } => Some("one_statement"),
         DbQueryError::WrongConnectionName => Some("wrong_confirmation_name"),
         DbQueryError::StandardStringsOff => Some("standard_conforming_strings_off"),
+        DbQueryError::ExportNeedsRead { .. } => Some("export_not_read"),
         _ => None,
     }
 }
@@ -270,36 +329,6 @@ pub fn sql_sha256(sql: &str) -> String {
         .collect()
 }
 
-/// Decodes a driver's Arrow IPC stream chunk by chunk (moved from DBee's `export.rs`).
-#[derive(Default)]
-pub struct IpcDecoder {
-    decoder: StreamDecoder,
-    schema: Option<SchemaRef>,
-}
-
-impl IpcDecoder {
-    /// The schema, once the decoder has read it.
-    pub fn schema(&self) -> Option<&SchemaRef> {
-        self.schema.as_ref()
-    }
-
-    /// The record batches completed by `chunk` (whole IPC messages). The schema becomes known
-    /// with the chunk after the schema message, so a result always has it by its end.
-    pub fn push(&mut self, chunk: &[u8]) -> Option<Vec<RecordBatch>> {
-        let mut buffer = Buffer::from(chunk);
-        let mut batches = Vec::new();
-        while !buffer.is_empty() {
-            if let Some(batch) = self.decoder.decode(&mut buffer).ok()? {
-                batches.push(batch);
-            }
-        }
-        if self.schema.is_none() {
-            self.schema = self.decoder.schema();
-        }
-        Some(batches)
-    }
-}
-
 /// One run: what the three streams share.
 struct Run<'a> {
     conn_id: &'a str,
@@ -310,6 +339,136 @@ struct Run<'a> {
     allowed: SqlRisk,
     /// `db.query.destroy`'s `connectionName`.
     connection_name: Option<&'a str>,
+    /// `db.export`: only a Read statement, because it runs again (Open question 13).
+    export: bool,
+}
+
+/// Where a run's rows go: Arrow chunks for the grid, or a file's bytes for a download.
+enum Output {
+    Arrow(Option<ArrowSink>),
+    File(FileOut),
+}
+
+/// The bytes of an export, sent in chunks of at most [`EXPORT_CHUNK_BYTES`] (never above the frame
+/// limit), and counted against [`MAX_EXPORT_BYTES`].
+struct FileOut {
+    sink: BinarySink,
+    encoder: Encoder,
+    pending: Vec<u8>,
+    /// Bytes encoded so far: what the cap is counted against.
+    bytes: u64,
+    /// Bytes the client was sent: what the audit log and the summary say.
+    sent: u64,
+    chunk: usize,
+}
+
+impl FileOut {
+    /// What the encoder may still produce before the cap.
+    fn budget(&self) -> u64 {
+        MAX_EXPORT_BYTES.saturating_sub(self.bytes)
+    }
+
+    async fn write(&mut self, text: String) -> QueryResult<()> {
+        if text.len() as u64 > self.budget() {
+            return Err(DbQueryError::TooLarge {
+                max_bytes: MAX_EXPORT_BYTES,
+            }
+            .into());
+        }
+        self.bytes += text.len() as u64;
+        self.pending.extend_from_slice(text.as_bytes());
+        // Whole chunks go out; the rest waits for more.
+        let full = self.pending.len() / self.chunk * self.chunk;
+        if full > 0 {
+            let rest = self.pending.split_off(full);
+            let body = std::mem::replace(&mut self.pending, rest);
+            for chunk in body.chunks(self.chunk) {
+                self.send(chunk.to_vec()).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn send(&mut self, chunk: Vec<u8>) -> QueryResult<()> {
+        let n = chunk.len() as u64;
+        self.sink.send(chunk).await.map_err(ended)?;
+        self.sent += n;
+        Ok(())
+    }
+}
+
+fn ended(e: ambidex::StreamEnded) -> RpcError<DbQueryError> {
+    RpcError::new(e.code(), e.to_string())
+}
+
+impl Output {
+    async fn ready(&self) -> QueryResult<()> {
+        match self {
+            Output::Arrow(Some(out)) => out.ready().await.map_err(sink_error),
+            Output::Arrow(None) => Ok(()),
+            Output::File(f) => f.sink.ready().await.map_err(ended),
+        }
+    }
+
+    async fn batches(&mut self, batches: Vec<RecordBatch>) -> QueryResult<()> {
+        match self {
+            Output::Arrow(out) => {
+                if let Some(out) = out {
+                    for batch in &batches {
+                        out.send(batch).await.map_err(sink_error)?;
+                    }
+                }
+            }
+            Output::File(f) => {
+                for batch in &batches {
+                    let budget = f.budget();
+                    let text = f.encoder.encode(batch, budget).map_err(encode_error)?;
+                    f.write(text).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn finish(&mut self, schema: Option<SchemaRef>) -> QueryResult<()> {
+        match self {
+            Output::Arrow(out) => {
+                if let Some(mut out) = out.take() {
+                    // A result without rows still gives the client its columns.
+                    if let Some(schema) = schema {
+                        out.start(&schema).await.map_err(sink_error)?;
+                    }
+                    out.finish().await.map_err(sink_error)?;
+                }
+            }
+            Output::File(f) => {
+                // A result without rows still gets its header.
+                if let Some(schema) = schema {
+                    let header = f.encoder.header(&schema);
+                    f.write(header).await?;
+                }
+                if !f.pending.is_empty() {
+                    let rest = std::mem::take(&mut f.pending);
+                    f.send(rest).await?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+fn encode_error(e: EncodeError) -> RpcError<DbQueryError> {
+    match e {
+        EncodeError::Decode => RpcError::new(Code::Internal, "internal error"),
+        EncodeError::UnsupportedType => DbQueryError::Unsupported {
+            message: e.to_string(),
+        }
+        .into(),
+        EncodeError::TooLarge => DbQueryError::TooLarge {
+            max_bytes: MAX_EXPORT_BYTES,
+        }
+        .into(),
+    }
 }
 
 /// `db.query.*`.
@@ -324,7 +483,8 @@ impl DbQueryApi {
         sink: BinarySink,
     ) -> QueryResult<DbQuerySummary> {
         let c = classify(run.sql);
-        let result = self.execute(ctx, &run, &c, sink).await;
+        let mut out = Output::Arrow(Some(ArrowSink::new(sink).with_max_chunk_bytes(CHUNK_BYTES)));
+        let result = self.execute(ctx, &run, &c, &mut out).await;
         let refused = result
             .as_ref()
             .err()
@@ -348,16 +508,91 @@ impl DbQueryApi {
         result
     }
 
+    /// `db.export`: the statement's result as a file, streamed for the browser to save; always
+    /// audited with `format`, `rows`, `bytes` and `sql_sha256`.
+    pub async fn export(
+        &self,
+        ctx: &Ctx,
+        input: DbExportInput,
+        sink: BinarySink,
+    ) -> QueryResult<DbExportSummary> {
+        let options = input.options.clone().unwrap_or_default().resolve();
+        if let Some((field, why)) = options.problem() {
+            // A refusal like the others: one entry with its reason (Open question 34).
+            self.0.audit_notes().add(
+                ctx,
+                vec![
+                    ("format", input.format.as_str().to_owned()),
+                    ("sql_sha256", sql_sha256(&input.sql)),
+                    ("reason", "bad_options".to_owned()),
+                ],
+            );
+            return Err(RpcError::new(
+                Code::InvalidArgument,
+                format!("options.{field}: {why}"),
+            ));
+        }
+        let c = classify(&input.sql);
+        let run = Run {
+            conn_id: &input.conn_id,
+            session_id: &input.session_id,
+            sql: &input.sql,
+            max_rows: input.max_rows,
+            allowed: SqlRisk::Read,
+            connection_name: None,
+            export: true,
+        };
+        let chunk = sink.max_chunk_bytes().clamp(1, EXPORT_CHUNK_BYTES);
+        let mut out = Output::File(FileOut {
+            sink,
+            encoder: Encoder::new(input.format, options),
+            pending: Vec::new(),
+            bytes: 0,
+            sent: 0,
+            chunk,
+        });
+        let result = self.execute(ctx, &run, &c, &mut out).await;
+        let Output::File(file) = out else {
+            unreachable!("an export writes a file")
+        };
+        let mut notes: Vec<Note> = vec![
+            ("format", input.format.as_str().to_owned()),
+            ("rows", file.encoder.rows().to_string()),
+            ("bytes", file.sent.to_string()),
+            ("sql_sha256", sql_sha256(&input.sql)),
+        ];
+        let refused = result
+            .as_ref()
+            .err()
+            .and_then(|e| e.details.as_ref())
+            .and_then(refusal);
+        if let Some(reason) = refused {
+            notes.push(("reason", reason.to_owned()));
+        }
+        self.0.audit_notes().add(ctx, notes);
+        result.map(|_| DbExportSummary {
+            rows: file.encoder.rows(),
+            bytes: file.sent,
+        })
+    }
+
     async fn execute(
         &self,
         ctx: &Ctx,
         run: &Run<'_>,
         c: &Classification,
-        sink: BinarySink,
+        out: &mut Output,
     ) -> QueryResult<DbQuerySummary> {
         if c.statements != 1 {
             return Err(DbQueryError::OneStatement {
                 statements: c.statements,
+            }
+            .into());
+        }
+        if run.export && c.risk > SqlRisk::Read {
+            return Err(DbQueryError::ExportNeedsRead {
+                risk: c.risk,
+                statement_kind: c.kind.clone(),
             }
             .into());
         }
@@ -399,12 +634,11 @@ impl DbQueryApi {
             .execute(&op, run.sql, opts)
             .await
             .map_err(query_error)?;
-        let mut out = ArrowSink::new(sink).with_max_chunk_bytes(CHUNK_BYTES);
-        let mut decoder = IpcDecoder::default();
+        let mut decoder = IpcDecoder::new();
         let undecodable = || RpcError::new(Code::Internal, "internal error");
         loop {
             // Pull the driver only when the client has room.
-            out.ready().await.map_err(sink_error)?;
+            out.ready().await?;
             let cancelled = async {
                 tokio::select! {
                     () = ctx.cancelled() => {}
@@ -429,16 +663,11 @@ impl DbQueryApi {
             };
             match item.map_err(query_error)? {
                 Some(NextItem::Chunk(chunk)) => {
-                    for batch in decoder.push(&chunk).ok_or_else(undecodable)? {
-                        out.send(&batch).await.map_err(sink_error)?;
-                    }
+                    let batches = decoder.push(&chunk).map_err(|_| undecodable())?;
+                    out.batches(batches).await?;
                 }
                 Some(NextItem::Finished(summary)) => {
-                    // A result without rows still gives the client its columns.
-                    if let Some(schema) = decoder.schema().cloned() {
-                        out.start(&schema).await.map_err(sink_error)?;
-                    }
-                    out.finish().await.map_err(sink_error)?;
+                    out.finish(decoder.schema().cloned()).await?;
                     return Ok(DbQuerySummary {
                         rows_affected: summary.rows_affected,
                         rows_returned: summary.rows_returned,
@@ -492,6 +721,7 @@ impl DbQueryApi {
             max_rows: input.max_rows,
             allowed: SqlRisk::Read,
             connection_name: None,
+            export: false,
         };
         self.audited(&ctx, run, sink).await
     }
@@ -516,6 +746,7 @@ impl DbQueryApi {
             max_rows: input.max_rows,
             allowed: SqlRisk::Write,
             connection_name: None,
+            export: false,
         };
         self.audited(&ctx, run, sink).await
     }
@@ -540,6 +771,7 @@ impl DbQueryApi {
             max_rows: input.max_rows,
             allowed: SqlRisk::Destructive,
             connection_name: Some(&input.connection_name),
+            export: false,
         };
         self.audited(&ctx, run, sink).await
     }
