@@ -66,7 +66,7 @@ const READ_STARTS: &[&str] = &["SELECT", "VALUES", "TABLE", "SHOW", "EXPLAIN"];
 
 /// Words that modify data, schema, session or transaction state. Any of them anywhere in a
 /// statement that starts read-only makes it `Write`.
-const WRITE_WORDS: &[&str] = &[
+pub const WRITE_WORDS: &[&str] = &[
     "INSERT",
     "UPDATE",
     "DELETE",
