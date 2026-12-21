@@ -207,8 +207,8 @@
   },
   "tree": {
     "noTables": "Không có bảng trong {{schema}}",
-    "notNull": "Không null",
-    "nullable": "Có thể null",
+    "notNull": "{{type}} · không null",
+    "nullable": "{{type}} · có thể null",
     "refresh": "Đọc lại schema",
     "schema": "Schema của cơ sở dữ liệu",
     "tables": "Bảng",

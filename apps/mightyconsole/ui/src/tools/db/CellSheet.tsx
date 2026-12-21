@@ -86,9 +86,10 @@ export function CellSheet({ open, onOpenChange, name, format, row, value }: Cell
                   <ToggleGroupItem value="hex">Hex</ToggleGroupItem>
                   <ToggleGroupItem value="base64">Base64</ToggleGroupItem>
                 </ToggleGroup>
-                {copyButton(bytesAs === "hex" ? value : base64Of(bytes))}
+                {/* HexView has its own Copy hex and Copy text. */}
+                {bytesAs === "base64" ? copyButton(base64Of(bytes)) : null}
               </div>
-              {bytesAs === "hex" ? <HexView bytes={bytes} aria-label={t(($) => $.cell.value)} className="min-h-0 flex-1" /> : <CodeBlock code={base64Of(bytes)} appearance="inset" wrap aria-label={t(($) => $.cell.value)} className="min-h-0 flex-1" />}
+              {bytesAs === "hex" ? <HexView bytes={bytes} bytesPerRow={8} aria-label={t(($) => $.cell.value)} className="min-h-0 flex-1" /> : <CodeBlock code={base64Of(bytes)} appearance="inset" wrap aria-label={t(($) => $.cell.value)} className="min-h-0 flex-1" />}
             </>
           ) : format?.family === "json" && parses(value) ? (
             // The JSON view has its own Tree | Text, Find and Copy (TSK-112).

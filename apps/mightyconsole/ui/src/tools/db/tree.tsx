@@ -80,7 +80,7 @@ function tableNode(p: string, connId: string, info: DbTableInfo, schema: string)
       label: c.name,
       icon: <Icon icon={Subtract} />,
       meta: (
-        <span className="font-mono text-caption-1 text-fg-subtle" title={c.nullable ? t(($) => $.tree.nullable, { ns: "db" }) : t(($) => $.tree.notNull, { ns: "db" })}>
+        <span className="max-w-1/2 truncate font-mono text-caption-1 text-fg-subtle" title={c.nullable ? t(($) => $.tree.nullable, { ns: "db", type: c.typeName }) : t(($) => $.tree.notNull, { ns: "db", type: c.typeName })}>
           {c.typeName}
         </span>
       ),
@@ -91,9 +91,11 @@ function tableNode(p: string, connId: string, info: DbTableInfo, schema: string)
 
 export function dbTree(p: ProfileRecord, connId: string): readonly ResourceNode[] {
   const tree = treeOf(connId);
-  const refreshRow: ResourceNode = { id: node.refresh(p.id), label: t(($) => $.tree.schema, { ns: "db" }), icon: <Icon icon={ArrowClockwise} />, meta: <SchemaRefresh connId={connId} /> };
+  // Once read, the row is its control (when, the interval, Refresh), which needs the pane's width; "Schema" is kept for the filter.
+  const refreshRow: ResourceNode = { id: node.refresh(p.id), label: "", keywords: t(($) => $.tree.schema, { ns: "db" }), meta: <SchemaRefresh connId={connId} /> };
   if (!tree.schemas) {
-    return [tree.error ? { ...refreshRow, error: tree.error, hasChildren: true } : { ...refreshRow, loading: true, hasChildren: true, expanded: true }];
+    const reading: ResourceNode = { ...refreshRow, label: t(($) => $.tree.schema, { ns: "db" }), icon: <Icon icon={ArrowClockwise} />, hasChildren: true };
+    return [tree.error ? { ...reading, error: tree.error } : { ...reading, loading: true, expanded: true }];
   }
   return [
     refreshRow,

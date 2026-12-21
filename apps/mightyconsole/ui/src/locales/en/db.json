@@ -207,8 +207,8 @@
   },
   "tree": {
     "noTables": "No tables in {{schema}}",
-    "notNull": "Not null",
-    "nullable": "Nullable",
+    "notNull": "{{type}} · not null",
+    "nullable": "{{type}} · nullable",
     "refresh": "Read the schema again",
     "schema": "Schema",
     "tables": "Tables",

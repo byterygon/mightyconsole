@@ -85,7 +85,7 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError }
   const ms = (n: number) => f.duration(Math.round(n));
   const snapshot = (at: Date) => (
     <Tooltip>
-      <TooltipTrigger render={<Badge variant="neutral" appearance="tint" data-testid="db-snapshot" />}>
+      <TooltipTrigger render={<Badge variant="neutral" appearance="tint" className="shrink-0" data-testid="db-snapshot" />}>
         <Icon icon={Clock} size="xs" /> {t(($) => $.result.snapshot, { time: f.time(at) })}
       </TooltipTrigger>
       <TooltipContent>{t(($) => $.result.snapshotHint)}</TooltipContent>
@@ -154,7 +154,7 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError }
         const n = s.rowsReturned;
         status = (
           <>
-            <span>{s.truncated ? t(($) => $.result.truncated, { count: n, n: f.count(n), time: ms(s.elapsedMs) }) : t(($) => $.result.rowsIn, { count: n, n: f.count(n), time: ms(s.elapsedMs) })}</span>
+            <span className="truncate">{s.truncated ? t(($) => $.result.truncated, { count: n, n: f.count(n), time: ms(s.elapsedMs) }) : t(($) => $.result.rowsIn, { count: n, n: f.count(n), time: ms(s.elapsedMs) })}</span>
             {snapshot(run.at)}
           </>
         );
@@ -165,7 +165,7 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError }
       status = (
         <>
           <Icon icon={DismissCircle} size="sm" />
-          <span>{t(($) => $.result.cancelled, { time: ms(run.elapsedMs), count: rows, n: f.count(rows) })}</span>
+          <span className="truncate">{t(($) => $.result.cancelled, { time: ms(run.elapsedMs), count: rows, n: f.count(rows) })}</span>
           {rows > 0 ? snapshot(run.at) : null}
         </>
       );

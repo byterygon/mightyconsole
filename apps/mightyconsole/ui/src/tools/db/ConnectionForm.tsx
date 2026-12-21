@@ -54,7 +54,7 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
         </Field>
         <Field className="w-field" invalid={errors["port"] !== undefined}>
           <FieldLabel>{t(($) => $.form.port)}</FieldLabel>
-          <NumberInput aria-label={t(($) => $.form.port)} value={typeof port === "number" ? port : null} min={1} onValueChange={(v) => onFields({ port: v ?? undefined })} placeholder={String(DEFAULT_PORT)} disabled={disabled} />
+          <NumberInput aria-label={t(($) => $.form.port)} value={typeof port === "number" ? port : null} min={1} format={{ useGrouping: false }} onValueChange={(v) => onFields({ port: v ?? undefined })} placeholder={String(DEFAULT_PORT)} disabled={disabled} />
           {error("port")}
         </Field>
       </div>
