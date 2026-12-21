@@ -5,7 +5,10 @@
 //! Every `open` loads the profile and its secrets again (the password leaves the store for that
 //! session's authentication only, DOC-33 Open question 32) and asks the roles again whether the
 //! caller holds `db.write`: without it the session is READ ONLY (§5.3). A role change therefore
-//! reaches the sessions opened after it, never through a mode kept on the connection.
+//! reaches the sessions opened after it, never through a mode kept on the connection. Because it
+//! releases the password and decides the access mode, `open` is always audited, with the mode
+//! (`access`: `read_only` or `read_write`, Open question 33). The session keeps the profile's
+//! name as it was then: the phrase of `db.query.destroy`.
 //!
 //! A session is checked for `standard_conforming_strings = on` when it opens, and a read-write one
 //! again before each statement ([`check_standard_strings`]): the classifier reads strings that way
@@ -37,6 +40,8 @@ const STANDARD_STRINGS: &str =
 pub struct DbSession {
     pub conn: Box<dyn Connection>,
     pub access: AccessMode,
+    /// The profile's name when the session opened.
+    pub name: String,
     /// One statement at a time.
     pub turn: tokio::sync::Mutex<()>,
     id: String,
@@ -106,7 +111,7 @@ pub struct DbSessionsApi(pub Arc<Hub>);
 impl DbSessionsApi {
     /// Opens a query tab's session: read only unless the caller holds `db.write` on the
     /// connection now.
-    #[rpc::mutation(perm = "db.read", risk = Risk::Read)]
+    #[rpc::mutation(perm = "db.read", risk = Risk::Read, audit = "always")]
     async fn open(&self, ctx: Ctx, input: DbSessionOpenInput) -> ToolResult<DbSessionOpenOutput> {
         let handle = self
             .0
@@ -133,10 +138,19 @@ impl DbSessionsApi {
             .connect_profile_via::<ConnectDbProfile>(&ctx, TOOL, handle.value.profile_id.clone())
             .await?;
         let access = access_mode(self.0.permits(&ctx, TOOL, WRITE, &target).await?);
+        let mode = match access {
+            AccessMode::ReadOnly => "read_only",
+            AccessMode::ReadWrite => "read_write",
+        };
+        self.0
+            .audit_notes()
+            .add(&ctx, vec![("access", mode.to_owned())]);
         let id = format!("dbs_{}", random_id());
+        let name = profile.name.clone();
         let session = Arc::new(DbSession {
             conn: open(profile, &target, via, access).await?,
             access,
+            name,
             turn: tokio::sync::Mutex::new(()),
             id: id.clone(),
             ops: AtomicU64::new(0),

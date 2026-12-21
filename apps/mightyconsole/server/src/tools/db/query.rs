@@ -20,7 +20,9 @@
 //! - **Audit** (§6): `db.query.write` and `db.query.destroy` are recorded at admission and
 //!   completion (by their risk); the completion carries `kind`, `sql_sha256` and `rows` (rows
 //!   affected), and the approval id of a confirmed Destructive call (the audit sink). Never the
-//!   SQL text or rows read. `db.query.read` is an ordinary read.
+//!   SQL text or rows read. `db.query.read` is an ordinary read. A refusal by the handler
+//!   ([`refusal`]) is recorded on all three with its `reason` (DOC-33 Open question 34).
+//! - The confirmation's name is the profile's as the session loaded it.
 //!
 //! Errors keep DOC-18's `QueryError` shape ([`DbQueryError`]).
 
@@ -204,6 +206,18 @@ impl DomainError for DbQueryError {
 
 type QueryResult<T> = Result<T, RpcError<DbQueryError>>;
 
+/// The audit `reason` of a refusal by the handler (DOC-33 Open question 34); `None` for an error
+/// that is not one.
+pub fn refusal(e: &DbQueryError) -> Option<&'static str> {
+    match e {
+        DbQueryError::NeedsProcedure { .. } => Some("needs_procedure"),
+        DbQueryError::OneStatement { .. } => Some("one_statement"),
+        DbQueryError::WrongConnectionName => Some("wrong_confirmation_name"),
+        DbQueryError::StandardStringsOff => Some("standard_conforming_strings_off"),
+        _ => None,
+    }
+}
+
 /// The typed error of a driver failure during a statement.
 fn query_error(e: DbError) -> RpcError<DbQueryError> {
     let connection = |message: &str| DbQueryError::Connection {
@@ -310,13 +324,24 @@ impl DbQueryApi {
         sink: BinarySink,
     ) -> QueryResult<DbQuerySummary> {
         let c = classify(run.sql);
-        let audited = run.allowed > SqlRisk::Read;
-        let sha = audited.then(|| sql_sha256(run.sql));
         let result = self.execute(ctx, &run, &c, sink).await;
-        if let Some(sha) = sha {
-            let mut notes: Vec<Note> = vec![("kind", c.kind.clone()), ("sql_sha256", sha)];
+        let refused = result
+            .as_ref()
+            .err()
+            .and_then(|e| e.details.as_ref())
+            .and_then(refusal);
+        // Write and Destructive calls are recorded by their risk; a refusal is recorded on any
+        // of the three (the `reason` makes the sink keep a Read completion, Open question 34).
+        if run.allowed > SqlRisk::Read || refused.is_some() {
+            let mut notes: Vec<Note> = vec![
+                ("kind", c.kind.clone()),
+                ("sql_sha256", sql_sha256(run.sql)),
+            ];
             if let Ok(Some(rows)) = result.as_ref().map(|s| s.rows_affected) {
                 notes.push(("rows", rows.to_string()));
+            }
+            if let Some(reason) = refused {
+                notes.push(("reason", reason.to_owned()));
             }
             self.0.audit_notes().add(ctx, notes);
         }
@@ -348,16 +373,13 @@ impl DbQueryApi {
             .0
             .busy::<DbConnection>(&ctx.session().id, TOOL, run.conn_id)
             .map_err(|_| DbQueryError::NotFound)?;
-        if run
-            .connection_name
-            .is_some_and(|name| name != handle.value.name)
-        {
-            return Err(DbQueryError::WrongConnectionName.into());
-        }
         let session = handle
             .value
             .session(run.session_id)
             .ok_or(DbQueryError::NotFound)?;
+        if run.connection_name.is_some_and(|name| name != session.name) {
+            return Err(DbQueryError::WrongConnectionName.into());
+        }
         let _turn = session.turn.lock().await;
         if session.access == AccessMode::ReadWrite && !TRANSACTION_END.contains(&c.kind.as_str()) {
             match check_standard_strings(&session).await {

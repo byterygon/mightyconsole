@@ -369,7 +369,8 @@ fn reason_kind(reason: &Reason) -> &'static str {
 impl AuditSink for McAuditSink {
     fn append(&self, mut entry: AuditEntry) -> BoxFuture<'_, Result<(), AuditError>> {
         let notes = self.notes.take(&entry);
-        if !self.recorded(&entry) {
+        // A handler's refusal (its detail names a `reason`) is recorded whatever the call's risk.
+        if !self.recorded(&entry) && !notes.iter().any(|(k, _)| *k == "reason") {
             return Box::pin(std::future::ready(Ok(())));
         }
         if self.settings.stderr {
@@ -383,11 +384,15 @@ impl AuditSink for McAuditSink {
             && entry.decision == AuditDecision::Allow
             && let (Some(c), Some(p)) = (&self.confirmations, entry.principal_chain.first())
         {
-            entry.approval_id = c.used_by(
-                ambidex_axum::login_session_of(p.session.as_str()),
-                &p.id,
-                &entry.action.name,
-                entry.input_digest,
+            entry.approval_id = c.approval_of(
+                (
+                    ambidex_axum::login_session_of(p.session.as_str()),
+                    &p.id,
+                    &entry.action.name,
+                    entry.input_digest,
+                ),
+                &entry.correlation_id,
+                entry.outcome == Outcome::Started,
             );
         }
         self.inner.append(entry)

@@ -914,13 +914,59 @@ async fn statements_run_by_their_risk_in_the_caller_s_access_mode_and_are_audite
         detail(refused[0], "reason").as_deref(),
         Some("missing_permission")
     );
-    // Reads are not recorded, and no entry holds SQL text.
-    assert!(!entries.iter().any(|e| e.action.name == "db.query.read"));
+    // A read is not recorded, but each refusal by the handler is: one entry with its reason
+    // (DOC-33 Open question 34).
+    let reasons = |action: &str| {
+        let mut r: Vec<String> = entries
+            .iter()
+            .filter(|e| e.action.name == action)
+            .filter_map(|e| detail(e, "reason"))
+            .collect();
+        r.sort();
+        r
+    };
+    let reads: Vec<_> = entries
+        .iter()
+        .filter(|e| e.action.name == "db.query.read")
+        .collect();
+    assert_eq!(reads.len(), 2, "{reads:?}");
+    assert_eq!(
+        reasons("db.query.read"),
+        ["needs_procedure", "one_statement"]
+    );
+    assert!(
+        reasons("db.query.write")
+            .iter()
+            .any(|r| r == "standard_conforming_strings_off")
+    );
+    assert!(
+        reasons("db.query.write")
+            .iter()
+            .any(|r| r == "needs_procedure")
+    );
+    assert!(
+        reasons("db.query.destroy")
+            .iter()
+            .any(|r| r == "wrong_confirmation_name")
+    );
+    // Opening a session is recorded with its access mode (Open question 33).
+    let mut modes: Vec<String> = done("db.sessions.open")
+        .into_iter()
+        .filter_map(|e| detail(e, "access"))
+        .collect();
+    modes.sort();
+    assert_eq!(
+        modes,
+        ["read_only", "read_write", "read_write"],
+        "{modes:?}"
+    );
+    // No entry holds SQL text.
     let text = format!("{entries:?}");
     for sql in [
         "public.items",
         "transaction_read_only",
-        "standard_conforming",
+        "standard_conforming_strings = off",
+        "purge_items",
     ] {
         assert!(!text.contains(sql), "{sql} reached the audit log");
     }

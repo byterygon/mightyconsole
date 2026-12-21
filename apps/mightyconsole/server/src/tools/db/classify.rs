@@ -2,8 +2,11 @@
 //! of DOC-33 Open question 29).
 //!
 //! The classifier reads PostgreSQL's lexical structure only (strings, `E''` strings, dollar
-//! quotes, quoted identifiers, `--` and nested `/* */` comments, parentheses, `;`), with
-//! `standard_conforming_strings = on` (the server refuses to run statements otherwise). It does
+//! quotes, quoted identifiers, `--` and nested `/* */` comments, numbers, parentheses, `;`), with
+//! `standard_conforming_strings = on` (the server refuses to run statements otherwise), and with
+//! PostgreSQL's own character classes (`scan.l`): only `[ \t\n\r\f\v]` is space, every
+//! non-ASCII character is an identifier character (in a dollar-quote tag too), and a line comment
+//! ends at `\n` or `\r`. It does
 //! not parse statements; within that, when it cannot tell, it goes up a level: unparseable or not
 //! provably read-only is `Write`, and unsure between `Write` and `Destructive` is `Destructive`.
 //!
@@ -11,13 +14,17 @@
 //!   top-level `WHERE` (a `WHERE` inside a subquery does not count); a `MERGE` that deletes or
 //!   updates; `EXPLAIN ANALYZE` of a destructive statement; a `WITH` whose CTE list does not read
 //!   as one; any text naming a function that signals other sessions ([`SIGNAL_FUNCTIONS`]); a call
-//!   through a quoted name in a read, and through a `U&"…"` name anywhere (it could spell one).
+//!   through a quoted name in a read; a `U&"…"` name or a `UESCAPE` anywhere (they could spell
+//!   one).
 //! - **WITH:** the statement after the CTE list is judged as itself (`WITH … DELETE` is a
 //!   `DELETE`), and so is every statement in parentheses (a CTE's `DELETE … RETURNING`).
 //! - **Read:** a statement whose first keyword is `SELECT`, `VALUES`, `TABLE`, `SHOW` or
 //!   `EXPLAIN` and that contains no word that can modify data or state ([`WRITE_WORDS`]), no row
 //!   lock (`FOR UPDATE`…) and no function call except the known-pure ones ([`PURE_FUNCTIONS`],
-//!   unqualified): `SELECT purge_orders()` is `Write`.
+//!   unqualified): `SELECT purge_orders()` is `Write`. A `(` that follows anything but a known
+//!   word, another `(`, a comma or an operator (a literal, `)`) counts as a call.
+//! - The `kind` comes from fixed keyword lists only, never a name the person typed: an unknown
+//!   first word is `OTHER`, `TRUNCATE payroll` is `TRUNCATE`.
 //! - Everything else is `Write`.
 //!
 //! The UI classifies to shape the screen; the server classifies again before running (the dialog
@@ -223,6 +230,67 @@ enum Token {
     Punct(char),
 }
 
+// PostgreSQL's character classes (`src/backend/parser/scan.l`). Every byte from 0x80 up is an
+// identifier character there, so every non-ASCII character is one here: Unicode's own classes
+// (`char::is_whitespace`, `is_alphanumeric`) would read `x\u{a0}WHERE` or `$✓$` differently.
+
+/// `space`: `[ \t\n\r\f\v]`.
+fn is_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c' | '\x0b')
+}
+
+/// `ident_start` and `dolq_start`: `[A-Za-z\200-\377_]`.
+fn is_ident_start(c: char) -> bool {
+    c.is_ascii_alphabetic() || c == '_' || !c.is_ascii()
+}
+
+/// `dolq_cont`: `[A-Za-z\200-\377_0-9]`.
+fn is_dolq_cont(c: char) -> bool {
+    is_ident_start(c) || c.is_ascii_digit()
+}
+
+/// `ident_cont`: `dolq_cont` and `$`.
+fn is_ident_cont(c: char) -> bool {
+    is_dolq_cont(c) || c == '$'
+}
+
+/// The end of the digits (and `_` separators) from `i`.
+fn digits_end(chars: &[char], mut i: usize, digit: fn(&char) -> bool) -> usize {
+    while chars.get(i).is_some_and(|c| digit(c) || *c == '_') {
+        i += 1;
+    }
+    i
+}
+
+/// The end of a number that starts at `i` (a digit): `0x…`, `0o…`, `0b…`, or digits with an
+/// optional fraction and exponent. What follows (`1abc`) is scanned as its own token, as
+/// PostgreSQL 15 and older do (16 and later refuse it).
+fn number_end(chars: &[char], i: usize) -> usize {
+    let radix = |c: Option<&char>| c.map(char::to_ascii_lowercase);
+    if chars[i] == '0' {
+        let digit: Option<fn(&char) -> bool> = match radix(chars.get(i + 1)) {
+            Some('x') => Some(char::is_ascii_hexdigit),
+            Some('o') => Some(|c| ('0'..='7').contains(c)),
+            Some('b') => Some(|c| matches!(c, '0' | '1')),
+            _ => None,
+        };
+        if let Some(digit) = digit {
+            return digits_end(chars, i + 2, digit);
+        }
+    }
+    let mut j = digits_end(chars, i, char::is_ascii_digit);
+    if chars.get(j) == Some(&'.') && chars.get(j + 1) != Some(&'.') {
+        j = digits_end(chars, j + 1, char::is_ascii_digit);
+    }
+    if matches!(chars.get(j), Some('e' | 'E')) {
+        let sign = usize::from(matches!(chars.get(j + 1), Some('+' | '-')));
+        if chars.get(j + 1 + sign).is_some_and(char::is_ascii_digit) {
+            j = digits_end(chars, j + 1 + sign, char::is_ascii_digit);
+        }
+    }
+    j
+}
+
 /// Statements as token lists, or `None` when the text does not tokenize.
 fn tokenize(sql: &str) -> Option<Vec<Vec<Token>>> {
     let chars: Vec<char> = sql.chars().collect();
@@ -230,13 +298,13 @@ fn tokenize(sql: &str) -> Option<Vec<Vec<Token>>> {
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        if c.is_whitespace() {
+        if is_space(c) {
             i += 1;
             continue;
         }
-        // Line comment.
+        // Line comment: up to a newline or a carriage return (`non_newline` is `[^\n\r]`).
         if c == '-' && chars.get(i + 1) == Some(&'-') {
-            while i < chars.len() && chars[i] != '\n' {
+            while i < chars.len() && !matches!(chars[i], '\n' | '\r') {
                 i += 1;
             }
             continue;
@@ -267,7 +335,7 @@ fn tokenize(sql: &str) -> Option<Vec<Vec<Token>>> {
             continue;
         }
         let current = statements.last_mut().expect("one statement always open");
-        // Standard string, with '' as the escape.
+        // Standard string, with '' as the escape (also the body of N'', U&'', B'' and X'').
         if c == '\'' {
             i = string_end(&chars, i + 1, false)?;
             current.push(Token::Literal);
@@ -296,15 +364,15 @@ fn tokenize(sql: &str) -> Option<Vec<Vec<Token>>> {
             current.push(Token::Quoted);
             continue;
         }
-        // Dollar quote: $tag$ ... $tag$ (the tag may be empty).
+        // Dollar quote: $tag$ ... $tag$; the tag (`dolq_start dolq_cont*`) may be empty.
         if c == '$' {
             let mut j = i + 1;
-            while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_') {
-                j += 1;
+            if chars.get(j).is_some_and(|c| is_ident_start(*c)) {
+                while chars.get(j).is_some_and(|c| is_dolq_cont(*c)) {
+                    j += 1;
+                }
             }
-            if chars.get(j) == Some(&'$')
-                && !chars[i + 1..j].first().is_some_and(char::is_ascii_digit)
-            {
+            if chars.get(j) == Some(&'$') {
                 let tag: String = chars[i..=j].iter().collect();
                 let body_start = j + 1;
                 let text: String = chars[body_start..].iter().collect();
@@ -314,16 +382,14 @@ fn tokenize(sql: &str) -> Option<Vec<Vec<Token>>> {
                 current.push(Token::Literal);
                 continue;
             }
-            // A positional parameter ($1) or a stray dollar: punctuation.
+            // A positional parameter ($1) or a stray dollar: punctuation, then rescanned.
             current.push(Token::Punct('$'));
             i += 1;
             continue;
         }
-        if c.is_alphabetic() || c == '_' {
+        if is_ident_start(c) {
             let mut j = i;
-            while j < chars.len()
-                && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '$')
-            {
+            while chars.get(j).is_some_and(|c| is_ident_cont(*c)) {
                 j += 1;
             }
             let word: String = chars[i..j].iter().collect::<String>().to_ascii_uppercase();
@@ -332,14 +398,8 @@ fn tokenize(sql: &str) -> Option<Vec<Vec<Token>>> {
             continue;
         }
         if c.is_ascii_digit() {
-            let mut j = i;
-            while j < chars.len()
-                && (chars[j].is_alphanumeric() || chars[j] == '.' || chars[j] == '_')
-            {
-                j += 1;
-            }
+            i = number_end(&chars, i);
             current.push(Token::Literal);
-            i = j;
             continue;
         }
         current.push(Token::Punct(c));
@@ -367,6 +427,129 @@ fn word(token: &Token) -> Option<&str> {
     match token {
         Token::Word(w) => Some(w.as_str()),
         _ => None,
+    }
+}
+
+/// Statement kinds the audit log may name: a first word outside this list is `OTHER`, so the
+/// `kind` field never holds text the person typed (DOC-33 §6).
+const KINDS: &[&str] = &[
+    "SELECT",
+    "VALUES",
+    "TABLE",
+    "SHOW",
+    "EXPLAIN",
+    "WITH",
+    "INSERT",
+    "UPDATE",
+    "DELETE",
+    "MERGE",
+    "CREATE",
+    "ALTER",
+    "DROP",
+    "TRUNCATE",
+    "GRANT",
+    "REVOKE",
+    "CALL",
+    "DO",
+    "COPY",
+    "SET",
+    "RESET",
+    "LOCK",
+    "VACUUM",
+    "ANALYZE",
+    "ANALYSE",
+    "REINDEX",
+    "CLUSTER",
+    "REFRESH",
+    "DISCARD",
+    "LISTEN",
+    "NOTIFY",
+    "UNLISTEN",
+    "LOAD",
+    "SECURITY",
+    "COMMENT",
+    "IMPORT",
+    "PREPARE",
+    "EXECUTE",
+    "DEALLOCATE",
+    "DECLARE",
+    "FETCH",
+    "MOVE",
+    "CLOSE",
+    "BEGIN",
+    "START",
+    "COMMIT",
+    "END",
+    "ROLLBACK",
+    "ABORT",
+    "SAVEPOINT",
+    "RELEASE",
+    "CHECKPOINT",
+    "REASSIGN",
+];
+
+/// Object types named after `CREATE`, `ALTER` and `DROP` in a kind (`DROP TABLE`); any other
+/// second word (a name) is left out.
+const OBJECT_KINDS: &[&str] = &[
+    "ACCESS",
+    "AGGREGATE",
+    "CAST",
+    "COLLATION",
+    "CONVERSION",
+    "DATABASE",
+    "DEFAULT",
+    "DOMAIN",
+    "EVENT",
+    "EXTENSION",
+    "FOREIGN",
+    "FUNCTION",
+    "GROUP",
+    "INDEX",
+    "LANGUAGE",
+    "LARGE",
+    "MATERIALIZED",
+    "OPERATOR",
+    "OR",
+    "OWNED",
+    "POLICY",
+    "PROCEDURE",
+    "PUBLICATION",
+    "ROLE",
+    "ROUTINE",
+    "RULE",
+    "SCHEMA",
+    "SEQUENCE",
+    "SERVER",
+    "STATISTICS",
+    "SUBSCRIPTION",
+    "SYSTEM",
+    "TABLE",
+    "TABLESPACE",
+    "TEMP",
+    "TEMPORARY",
+    "TEXT",
+    "TRANSFORM",
+    "TRIGGER",
+    "TYPE",
+    "UNIQUE",
+    "UNLOGGED",
+    "USER",
+    "VIEW",
+];
+
+/// The kind of a statement from its first two words, from fixed lists only.
+fn kind_of(first: &str, second: Option<&str>) -> String {
+    if !KINDS.contains(&first) {
+        return "OTHER".into();
+    }
+    let named = match first {
+        "CREATE" | "ALTER" | "DROP" => second.filter(|w| OBJECT_KINDS.contains(w)),
+        "TRUNCATE" => second.filter(|w| *w == "TABLE"),
+        _ => None,
+    };
+    match named {
+        Some(second) => format!("{first} {second}"),
+        None => first.to_owned(),
     }
 }
 
@@ -476,14 +659,40 @@ fn after_with(s: &[Token]) -> Option<usize> {
     }
 }
 
-/// A call through a `U&"…"` name: its escapes could spell any function.
-fn unicode_name_call(s: &[Token]) -> bool {
-    s.windows(4).any(|w| {
-        matches!(&w[0], Token::Word(u) if u == "U")
-            && w[1] == Token::Punct('&')
-            && w[2] == Token::Quoted
-            && w[3] == Token::Punct('(')
-    })
+/// A `U&"…"` name or a `UESCAPE` clause: their escapes could spell any function, so the
+/// classifier cannot read the name.
+fn unicode_name(s: &[Token]) -> bool {
+    s.iter().any(|t| word(t) == Some("UESCAPE"))
+        || s.windows(3).any(|w| {
+            matches!(&w[0], Token::Word(u) if u == "U")
+                && w[1] == Token::Punct('&')
+                && w[2] == Token::Quoted
+        })
+}
+
+/// Punctuation a `(` may follow without being a call: another `(`, a comma, an operator.
+fn opens_group(c: char) -> bool {
+    matches!(
+        c,
+        '(' | ','
+            | '+'
+            | '-'
+            | '*'
+            | '/'
+            | '<'
+            | '>'
+            | '='
+            | '~'
+            | '!'
+            | '@'
+            | '#'
+            | '%'
+            | '^'
+            | '&'
+            | '|'
+            | '`'
+            | '?'
+    )
 }
 
 /// The risk of a statement that starts as a read: `Write` for a word that writes, a row lock or
@@ -511,6 +720,10 @@ fn read_risk(s: &[Token]) -> SqlRisk {
         }
         match &s[i] {
             Token::Quoted => return SqlRisk::Destructive,
+            Token::Punct(c) if opens_group(*c) => {}
+            // A `(` after a literal, `)`, `]`, `.` or `$`: not syntax the classifier knows, so
+            // possibly a call.
+            Token::Literal | Token::Punct(_) => risk = SqlRisk::Write,
             Token::Word(w) => {
                 let qualified = before == Some(&Token::Punct('.'));
                 if !qualified
@@ -521,7 +734,6 @@ fn read_risk(s: &[Token]) -> SqlRisk {
                 }
                 risk = SqlRisk::Write;
             }
-            _ => {}
         }
     }
     risk
@@ -535,7 +747,7 @@ fn judge(s: &[Token]) -> (SqlRisk, String) {
         return (SqlRisk::Write, "unparseable".into());
     };
     let (own, kind) = own_risk(s);
-    let unicode = if unicode_name_call(s) {
+    let unicode = if unicode_name(s) {
         SqlRisk::Destructive
     } else {
         SqlRisk::Read
@@ -551,13 +763,7 @@ fn own_risk(s: &[Token]) -> (SqlRisk, String) {
         _ => return (SqlRisk::Write, "unparseable".into()),
     };
     let words: Vec<&str> = s.iter().filter_map(word).collect();
-    let kind = match first {
-        "DROP" | "CREATE" | "ALTER" | "TRUNCATE" => match words.get(1) {
-            Some(second) => format!("{first} {second}"),
-            None => first.to_owned(),
-        },
-        _ => first.to_owned(),
-    };
+    let kind = kind_of(first, words.get(1).copied());
     let has = |w: &str| words.contains(&w);
     let risk = match first {
         "WITH" => {
@@ -773,6 +979,72 @@ mod tests {
             risk("update t set note = 'where' -- where"),
             SqlRisk::Destructive
         );
+    }
+
+    /// Text read as PostgreSQL 17's scanner reads it (`scan.l`); each payload ran on postgres:17
+    /// and was classed lower before (TSK-315 review of #511).
+    #[test]
+    fn text_is_read_with_postgresql_s_character_classes() {
+        for sql in [
+            // A dollar-quote tag of non-ASCII characters hides nothing.
+            "SELECT $✓$'$✓$, lo_unlink(1), $✓$'$✓$",
+            "SELECT $✓$'$✓$, pg_advisory_lock(7), $✓$'$✓$",
+            // Nor does an identifier with one, before `$a$`.
+            "SELECT x✓$a$, lo_unlink(1), x✓$a$",
+            // A line comment ends at a carriage return too.
+            "SELECT 1 -- note\r, lo_unlink(1)",
+            // `1INTO` is `1` then INTO on PostgreSQL 15 and older.
+            "SELECT 1INTO t2",
+            "select 0xff, 1e5, 1.5e-3, 1_000 into t3",
+            // A backslash escape in an E'' string.
+            "select e'\\'' , lo_unlink(1) --'",
+            // A `(` after a literal could be a call.
+            "select 'a' (1)",
+        ] {
+            assert_eq!(risk(sql), SqlRisk::Write, "{sql}");
+        }
+        for sql in [
+            "SELECT U&\"pg!005fterminate!005fbackend\" UESCAPE '!' (12345)",
+            "select U&\"x\" from t",
+            "select U&'d!0061t' uescape '!'",
+            "WITH x AS (SELECT $✓$'$✓$), d AS (DELETE FROM t RETURNING 1), y AS (SELECT $✓$'$✓$) SELECT 1",
+            "ALTER TABLE t ADD COLUMN x text DEFAULT $✓$'$✓$, DROP COLUMN y, ADD COLUMN z text DEFAULT $✓$'$✓$",
+            // No-break and other Unicode spaces are identifier characters: `x\u{a0}WHERE\u{a0}y`
+            // is one alias, and the DELETE has no WHERE.
+            "DELETE FROM t AS x\u{a0}WHERE\u{a0}y",
+            "UPDATE t AS x\u{3000}WHERE\u{3000}y SET a = 1",
+        ] {
+            assert_eq!(risk(sql), SqlRisk::Destructive, "{sql}");
+        }
+        for sql in [
+            "select (1), (2)",
+            "select a from t where a = (select 1) and b in ((1), (2))",
+            "values (1), (2)",
+            "select $$it's$$, $a1$x$a1$, a$b from t",
+            "select 1 /* a /* nested */ comment */ from t",
+        ] {
+            assert_eq!(risk(sql), SqlRisk::Read, "{sql}");
+        }
+        // A whole word with a no-break space is no SELECT.
+        assert_eq!(classify("SELECT\u{a0}1").kind, "OTHER");
+    }
+
+    #[test]
+    fn the_kind_never_holds_a_name() {
+        for (sql, kind) in [
+            ("TRUNCATE payroll", "TRUNCATE"),
+            ("truncate table payroll", "TRUNCATE TABLE"),
+            ("drop table payroll", "DROP TABLE"),
+            ("create secret_things (a int)", "CREATE"),
+            (
+                "alter materialized view v rename to w",
+                "ALTER MATERIALIZED",
+            ),
+            ("frobnicate payroll", "OTHER"),
+            ("rollback", "ROLLBACK"),
+        ] {
+            assert_eq!(classify(sql).kind, kind, "{sql}");
+        }
     }
 
     #[test]

@@ -181,9 +181,11 @@ type UsedKey = (String, String, String, Digest);
 struct Inner {
     challenges: HashMap<String, Challenge>,
     wrong: HashMap<String, Wrong>,
-    /// The challenge each allowed call used, and when, for its audit entries (DOC-25 §3.5:
-    /// `approval` of a Destructive call).
-    used: HashMap<UsedKey, (String, u64)>,
+    /// Challenges used by allowed calls whose admission is not written yet, oldest first, with
+    /// when (DOC-25 §3.5: `approval` of a Destructive call).
+    used: std::collections::VecDeque<(UsedKey, String, u64)>,
+    /// The challenge of each admitted call, by correlation id, until its completion.
+    calls: HashMap<String, (String, u64)>,
 }
 
 /// What `app.confirmations.get` shows of a challenge.
@@ -403,46 +405,60 @@ impl Confirmations {
         };
         c.state = State::Used;
         let id = id.clone();
-        inner
-            .used
-            .retain(|_, (_, at)| now.saturating_sub(*at) < USED_FOR_MS);
-        while inner.used.len() >= MAX_USED {
-            let oldest = inner
-                .used
-                .iter()
-                .min_by_key(|(_, (_, at))| *at)
-                .map(|(k, _)| k.clone());
-            match oldest {
-                Some(k) => inner.used.remove(&k),
-                None => break,
-            };
-        }
         let key = (
             login_session.to_owned(),
             principal.id.clone(),
             action.to_owned(),
             input_digest,
         );
-        inner.used.insert(key, (id, now));
+        inner
+            .used
+            .retain(|(_, _, at)| now.saturating_sub(*at) < USED_FOR_MS);
+        while inner.used.len() >= MAX_USED {
+            inner.used.pop_front();
+        }
+        inner.used.push_back((key, id, now));
         true
     }
 
-    /// The challenge the allowed call (login session, principal, action, input digest) used, for
-    /// its admission and completion entries.
-    pub fn used_by(
+    /// The challenge an allowed call used, for its audit entries: its admission takes the oldest
+    /// unclaimed one of (login session, principal, action, input digest) and ties it to the
+    /// call's correlation id; its completion finds it by that id. Two calls with the same input
+    /// therefore each name their own challenge.
+    pub fn approval_of(
         &self,
-        login_session: &str,
-        principal: &str,
-        action: &str,
-        input_digest: Digest,
+        key: (&str, &str, &str, Digest),
+        correlation_id: &str,
+        admission: bool,
     ) -> Option<String> {
-        let key = (
-            login_session.to_owned(),
-            principal.to_owned(),
-            action.to_owned(),
-            input_digest,
-        );
-        self.lock().used.get(&key).map(|(id, _)| id.clone())
+        let now = self.now_ms();
+        let mut guard = self.lock();
+        let inner = &mut *guard;
+        if !admission {
+            return inner.calls.remove(correlation_id).map(|(id, _)| id);
+        }
+        let (session, principal, action, digest) = key;
+        let at = inner.used.iter().position(|(k, _, _)| {
+            k.0 == session && k.1 == principal && k.2 == action && k.3 == digest
+        })?;
+        let (_, id, _) = inner.used.remove(at)?;
+        inner
+            .calls
+            .retain(|_, (_, at)| now.saturating_sub(*at) < USED_FOR_MS);
+        if inner.calls.len() >= MAX_USED {
+            let oldest = inner
+                .calls
+                .iter()
+                .min_by_key(|(_, (_, at))| *at)
+                .map(|(k, _)| k.clone());
+            if let Some(k) = oldest {
+                inner.calls.remove(&k);
+            }
+        }
+        inner
+            .calls
+            .insert(correlation_id.to_owned(), (id.clone(), now));
+        Some(id)
     }
 
     /// Records a challenge as the router would (tests of the Authorizer).
@@ -604,6 +620,38 @@ mod tests {
             !c.consume(&alice, "nats.kv.delete", Some(&target), Digest([1; 32])),
             "used"
         );
+    }
+
+    #[test]
+    fn two_calls_with_the_same_input_each_name_their_own_challenge() {
+        let (_, c) = fixture();
+        let alice = principal("human:account:A", "ls_a");
+        let target = targets::browser("nats");
+        let key = ("ls_a", "human:account:A", "nats.kv.delete", Digest([1; 32]));
+        let first = ask(&c, &alice, 1);
+        c.confirm(&alice, &first, "orders.1").unwrap();
+        assert!(c.consume(&alice, "nats.kv.delete", Some(&target), Digest([1; 32])));
+        assert_eq!(
+            c.approval_of(key, "corr-a", true).as_deref(),
+            Some(first.as_str())
+        );
+        let second = ask(&c, &alice, 1);
+        c.confirm(&alice, &second, "orders.1").unwrap();
+        assert!(c.consume(&alice, "nats.kv.delete", Some(&target), Digest([1; 32])));
+        assert_eq!(
+            c.approval_of(key, "corr-b", true).as_deref(),
+            Some(second.as_str())
+        );
+        // The first call's completion, after the second began, still names the first challenge.
+        assert_eq!(
+            c.approval_of(key, "corr-a", false).as_deref(),
+            Some(first.as_str())
+        );
+        assert_eq!(
+            c.approval_of(key, "corr-b", false).as_deref(),
+            Some(second.as_str())
+        );
+        assert_eq!(c.approval_of(key, "corr-c", true), None);
     }
 
     #[test]

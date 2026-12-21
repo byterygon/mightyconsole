@@ -82,8 +82,6 @@ pub struct DbConnection {
     pub browser: Box<dyn Connection>,
     /// The stored profile: each session loads it and its secrets again (DOC-33 OQ 32).
     pub profile_id: String,
-    /// The profile's name when it was connected: the phrase of `db.query.destroy`.
-    pub name: String,
     pub sessions: Mutex<HashMap<String, Arc<sessions::DbSession>>>,
 }
 
@@ -220,7 +218,6 @@ impl DbApi {
         let access = access_mode(may_write);
         let unencrypted = !profile.tls_on();
         let default_row_limit = profile.default_row_limit;
-        let name = profile.name.clone();
         let browser = open(profile, &target, via, access).await?;
         let handle = self.0.insert_for(
             &ctx.session().id,
@@ -228,7 +225,6 @@ impl DbApi {
             Arc::new(DbConnection {
                 browser,
                 profile_id: input.profile_id,
-                name,
                 sessions: Mutex::default(),
             }),
             target,

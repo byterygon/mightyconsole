@@ -437,6 +437,15 @@ new chain that names it). Beyond that:
   samples. A sync never moves a request: the spec's `servers` are shown to the API's editors and
   never become environments by themselves, and changing a base URL removes that environment's
   secrets, the API's and every person's own.
+- **Databases: the database's own rights come last.** The server classifies every statement as
+  Read, Write or Destructive and lets each person run only what their role allows. It reads only
+  the statement's text, though. A view, a trigger, a column default, a user-defined operator or cast, or a `DO` block
+  or `EXECUTE` that builds its SQL can call functions the text does not show, and so can a
+  function such as `pg_terminate_backend`, which also works in a read-only session. Give the
+  connection a database login with only the rights its people should have. A connection that
+  viewers use should log in as a role with no write grants and without `pg_signal_backend`.
+  Viewers' sessions are read only, and statements that write or destroy are refused before
+  they are sent, but the login is what the database itself enforces.
 - **Limits.** Sign-in is limited per account (5 wrong passwords lock it for 15 minutes) and per
   client address; Test connection with typed credentials is limited to 20 a minute per person;
   a person keeps at most 200 personal profiles (64 MiB). Behind a reverse proxy every request
