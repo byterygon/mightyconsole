@@ -574,6 +574,8 @@ fn the_procedures_of_the_spec() {
         // Databases (DOC-33, TSK-315): connect and test are audited reads.
         ("db.connect", Mutation, "db.read", Risk::Read, defaults),
         ("db.disconnect", Mutation, "db.read", Risk::Read, defaults),
+        // DOC-33 §4: Read statements only, streamed as a download.
+        ("db.export", Stream, "db.read", Risk::Read, statements),
         ("db.query.classify", Query, "db.read", Risk::Read, defaults),
         // DOC-33 §5.2: the statement's risk selects the procedure.
         (

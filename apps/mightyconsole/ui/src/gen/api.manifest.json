@@ -8139,6 +8139,71 @@
       ],
       "type": "object"
     },
+    "DbExportInput": {
+      "description": "Input of `db.export`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "format": {
+          "$ref": "#/$defs/ExportFormat"
+        },
+        "maxRows": {
+          "default": null,
+          "description": "Row limit for this export; `null` is unlimited (the 256 MiB cap still holds).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "options": {
+          "$ref": "#/$defs/ExportOptions",
+          "default": {
+            "delimiter": ",",
+            "header": true,
+            "lineEnding": "lf",
+            "nullText": "",
+            "quote": "\""
+          }
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "sql": {
+          "description": "One Read statement: the export runs it again.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "sessionId",
+        "sql",
+        "format"
+      ],
+      "type": "object"
+    },
+    "DbExportSummary": {
+      "description": "The end of an export.",
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rows": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rows",
+        "bytes"
+      ],
+      "type": "object"
+    },
     "DbQueryError": {
       "description": "Typed errors of `db.query.read` / `write` / `destroy` (DOC-18's `QueryError`).",
       "oneOf": [
@@ -8317,6 +8382,46 @@
           },
           "required": [
             "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`db.export` runs the statement again, so it takes only a Read statement.",
+          "properties": {
+            "kind": {
+              "const": "ExportNeedsRead",
+              "type": "string"
+            },
+            "risk": {
+              "$ref": "#/$defs/SqlRisk"
+            },
+            "statementKind": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "risk",
+            "statementKind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The export reached the largest download, `maxBytes`.",
+          "properties": {
+            "kind": {
+              "const": "TooLarge",
+              "type": "string"
+            },
+            "maxBytes": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "maxBytes"
           ],
           "type": "object"
         },
@@ -9715,6 +9820,43 @@
       "required": [
         "events"
       ],
+      "type": "object"
+    },
+    "ExportFormat": {
+      "enum": [
+        "csv",
+        "tsv",
+        "jsonl"
+      ],
+      "type": "string"
+    },
+    "ExportOptions": {
+      "description": "Encoding options (DBee spec §3.8). `delimiter` and `quote` apply to CSV only.",
+      "properties": {
+        "delimiter": {
+          "default": ",",
+          "description": "One character, not a quote or a line break.",
+          "type": "string"
+        },
+        "header": {
+          "default": true,
+          "type": "boolean"
+        },
+        "lineEnding": {
+          "$ref": "#/$defs/LineEnding",
+          "default": "lf"
+        },
+        "nullText": {
+          "default": "",
+          "description": "Text written for NULL (CSV and TSV); empty by default.",
+          "type": "string"
+        },
+        "quote": {
+          "default": "\"",
+          "description": "One character, or empty for none.",
+          "type": "string"
+        }
+      },
       "type": "object"
     },
     "FileEntry": {
@@ -13713,6 +13855,13 @@
         "etag"
       ],
       "type": "object"
+    },
+    "LineEnding": {
+      "enum": [
+        "lf",
+        "crlf"
+      ],
+      "type": "string"
     },
     "LineInput": {
       "additionalProperties": false,
@@ -30561,6 +30710,28 @@
     },
     {
       "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/DbQueryError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbExportInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "db.export",
+      "output": {
+        "$ref": "#/$defs/DbExportSummary"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 300000,
+      "timeout_max_ms": 3600000
+    },
+    {
+      "agent": "hidden",
       "deprecated": false,
       "error": {
         "$ref": "#/$defs/ToolError"
@@ -37041,5 +37212,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:0ced03e7c094175021f7a38cee8020ba0cae213c57f455438454f54ac1803bb2"
+  "schema_hash": "sha256:e0a3b4217a8486fb08a5f570bd1a9b63df70a91be036ba68d520924faf787e28"
 }

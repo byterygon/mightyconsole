@@ -16,10 +16,12 @@
 //! The live handle (`connId`) belongs to the login session, as every tool's, and holds the
 //! browser session of the schema tree ([`schema`]) and the query tabs' sessions ([`sessions`]),
 //! which end with it. Statements run through [`query`]: three streams whose permissions follow
-//! the risk [`classify`] gives (DOC-33 §5.2). Export comes in the next batch.
+//! the risk [`classify`] gives (DOC-33 §5.2), and `db.export` streams one Read statement's result
+//! as a download ([`export`]).
 
 pub mod broker;
 pub mod classify;
+pub mod export;
 pub mod profile;
 pub mod query;
 pub mod schema;
@@ -247,6 +249,26 @@ impl DbApi {
             .await?;
         drop(open(profile, &target, via, AccessMode::ReadOnly).await?);
         Ok(Empty {})
+    }
+
+    /// Exports one Read statement's result on a query tab's session as CSV, TSV or JSON Lines:
+    /// the bytes stream to the browser as a download, at most 256 MiB (DOC-33 §4, §7).
+    #[rpc::stream(
+        perm = "db.read",
+        risk = Risk::Read,
+        audit = "always",
+        timeout_default = "5m",
+        timeout_max = "1h"
+    )]
+    async fn export(
+        &self,
+        ctx: Ctx,
+        input: query::DbExportInput,
+        sink: ambidex::BinarySink,
+    ) -> Result<query::DbExportSummary, ambidex::RpcError<query::DbQueryError>> {
+        query::DbQueryApi(Arc::clone(&self.0))
+            .export(&ctx, input, sink)
+            .await
     }
 
     /// Releases the connection and its sessions; idempotent.

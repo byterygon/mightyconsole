@@ -370,6 +370,7 @@ impl AuditSink for McAuditSink {
     fn append(&self, mut entry: AuditEntry) -> BoxFuture<'_, Result<(), AuditError>> {
         let notes = self.notes.take(&entry);
         // A handler's refusal (its detail names a `reason`) is recorded whatever the call's risk.
+        // So `reason` is reserved for refusals: a handler note under that key is always kept.
         if !self.recorded(&entry) && !notes.iter().any(|(k, _)| *k == "reason") {
             return Box::pin(std::future::ready(Ok(())));
         }

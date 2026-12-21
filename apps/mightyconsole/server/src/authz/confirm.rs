@@ -424,7 +424,10 @@ impl Confirmations {
     /// The challenge an allowed call used, for its audit entries: its admission takes the oldest
     /// unclaimed one of (login session, principal, action, input digest) and ties it to the
     /// call's correlation id; its completion finds it by that id. Two calls with the same input
-    /// therefore each name their own challenge.
+    /// therefore each name their own challenge. Two identical calls allowed at the same moment
+    /// may swap ids if their admissions are written in the other order: the Authorizer's request
+    /// carries no correlation id to tie the challenge to the call. Both ids then still name a
+    /// confirmation of the same action, target and input by the same person.
     pub fn approval_of(
         &self,
         key: (&str, &str, &str, Digest),

@@ -255,6 +255,8 @@ fn the_sensitive_reads_are_the_ones_the_spec_names() {
             // Databases (DOC-33): opening a connection, a query tab's session (it releases the
             // password and decides the access mode, Open question 33) and Test connection.
             "db.connect",
+            // A download (DOC-33 §6).
+            "db.export",
             "db.sessions.open",
             "db.test",
             // It runs commands on the host as the login (DOC-21 Open question 116, TSK-246).
