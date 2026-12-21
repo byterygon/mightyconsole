@@ -1,0 +1,46 @@
+{
+  "id": "databases-v02",
+  "title": "Databases v0.2: the ER diagram, EXPLAIN plans, schema compare with snapshots, charts, column profile and pivot, Parquet, Arrow and BI links, maps with an offline basemap, the map source, and performance with cancel and terminate",
+  "tasks": [
+    "TSK-65"
+  ],
+  "specs": [
+    "DOC-19",
+    "DOC-33"
+  ],
+  "status": "in review",
+  "approved": null,
+  "approvedVersion": null,
+  "artifact": "none (mockups are kept in git, not published as artifacts)",
+  "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact&lang=en|vi",
+  "fonts": "none",
+  "source": "parts written in git; the v0.1 Databases mockup's db.css and scripts 01, 03 to 06 are used in place, as are the NATS monitor's page.css, monitor.css, icons, dark tokens, helpers and tail, k8s.css and api.css; the tokens are the live default (Byterygon) tokens until approval, so the sha256 follows them",
+  "sha256": "6d52939bbc140c0238a2cf938d8a4aee01322897e1849ca06ea051d7f3b970da",
+  "parts": [
+    "head.html",
+    "../../../../packages/design-tokens/generated/default/tokens.css",
+    "../nats-monitor/tokens.dark.css",
+    "../nats-monitor/page.css",
+    "../nats-monitor/monitor.css",
+    "../kubernetes/k8s.css",
+    "../api-client/api.css",
+    "../databases/db.css",
+    "v02.css",
+    "../nats-monitor/icons.svg.html",
+    "body.html",
+    "../nats-monitor/script/00-start.js",
+    "../databases/script/01-data.js",
+    "../nats-monitor/script/02-helpers.js",
+    "../databases/script/03-shell.js",
+    "../databases/script/04-query.js",
+    "../databases/script/05-forms.js",
+    "../databases/script/06-vi.js",
+    "script/10-shared.js",
+    "script/11-diagrams.js",
+    "script/12-analytics-map.js",
+    "script/13-perf.js",
+    "script/16-vi.js",
+    "script/17-frames.js",
+    "../nats-monitor/tail.html"
+  ]
+}
