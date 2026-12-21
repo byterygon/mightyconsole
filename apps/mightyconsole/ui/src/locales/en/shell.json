@@ -229,6 +229,7 @@
   "nav": {
     "category": {
       "apis": "APIs",
+      "databases": "Databases",
       "infrastructure": "Infrastructure",
       "messaging": "Messaging",
       "other": "Other",

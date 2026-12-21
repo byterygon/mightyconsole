@@ -1,0 +1,316 @@
+// The Databases tool's screens (TSK-316, DOC-33 §2 to §5; mockup docs/mockups/mightyconsole/databases):
+// the profile's checks, the query tab (Run at the cursor, the server's risk choosing the procedure,
+// a snapshot result, a statement without rows), the Destructive confirmation answering the server's
+// challenge with the same call, a refusal naming the missing right, read-only sessions, the export
+// dialog for a statement that is not Read, and the tab in Vietnamese and the pseudo-language.
+import { RpcError, type StreamCall } from "@byterygon/ambidex";
+import * as A from "apache-arrow";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { AccessProvider } from "@/app/access-ui";
+import { ServicesContext, type MightyClient } from "@/app/client";
+import { ConfirmationGate, withConfirmations } from "@/app/confirmations";
+import { describeError } from "@/app/messages";
+import { Toast } from "@/components/ui/toast";
+import type * as api from "@/gen/api";
+import type { ProfileRecord } from "@/profiles/record";
+import { dbTool } from "@/tools/db";
+import { profile as schema } from "@/tools/db/profile";
+import { QueryTab } from "@/tools/db/QueryTab";
+import { changesSchema, released } from "@/tools/db/state";
+import type { TabProps } from "@/tools/types";
+import { fake as monaco } from "../../../../packages/ui/test/fakes/monaco.ts";
+import { ipcChunks } from "../../../../packages/data-grid/test/support.ts";
+import { createFakeServices, everyPermission } from "./support/fake-services";
+import { DATA, leftovers } from "./support/pseudo";
+import { axeViolations, cleanup, click, key, render, settle, type, useLanguage, waitFor } from "./support/render";
+
+afterEach(() => {
+  cleanup();
+  released("c1");
+});
+beforeEach(() => monaco.reset());
+
+const NAME = "orders-prod";
+const record = (): ProfileRecord => ({ id: "01P", tool: "db", version: 1, name: NAME, createdAt: "x", updatedAt: "x", ...schema.defaults(), fields: { ...schema.defaults().fields, host: "db.example", database: "payments", user: "app_rw" } });
+
+const summary = (over: Partial<api.DbQuerySummary> = {}): api.DbQuerySummary => ({ rowsAffected: null, rowsReturned: 2, elapsedMs: 12, notices: [], truncated: false, statementKind: "SELECT", risk: "Read", ...over });
+
+/** A stream call that yields `chunks` then ends with `end`, or fails with `error` before any chunk. */
+function call<T>(chunks: Uint8Array[], end: T, error?: unknown): StreamCall<T, Uint8Array> {
+  const result = error ? Promise.reject(error) : Promise.resolve(end);
+  result.catch(() => {});
+  return {
+    result,
+    cancel: () => {},
+    async *chunks() {
+      if (error) throw error;
+      for (const c of chunks) yield c.slice();
+    },
+  } as unknown as StreamCall<T, Uint8Array>;
+}
+
+const rows = () => ipcChunks(A.tableFromArrays({ id: Int32Array.from([1, 2]), email: ["a@example.org", "b@example.org"] }));
+
+/** What classify answers, as the server's classifier would for these statements. */
+function classifyOf(sql: string): api.Classification {
+  const s = sql.trim().toUpperCase();
+  if (s.startsWith("SELECT")) return { risk: "Read", statements: 1, kind: "SELECT" };
+  if (s.startsWith("DELETE") && !s.includes("WHERE")) return { risk: "Destructive", statements: 1, kind: "DELETE" };
+  if (s.startsWith("UPDATE")) return { risk: "Write", statements: 1, kind: "UPDATE" };
+  return { risk: "Write", statements: 1, kind: "unparseable" };
+}
+
+interface Db {
+  read: ReturnType<typeof vi.fn>;
+  write: ReturnType<typeof vi.fn>;
+  destroy: ReturnType<typeof vi.fn>;
+  confirm: ReturnType<typeof vi.fn>;
+  open: ReturnType<typeof vi.fn>;
+}
+
+function setup(options: { me?: Partial<api.Me>; readOnly?: boolean; sql?: string; wrap?: boolean } = {}) {
+  const fake = createFakeServices();
+  const db: Db = {
+    read: vi.fn(() => call(rows(), summary())),
+    write: vi.fn(() => call([], summary({ rowsReturned: null, rowsAffected: 1, statementKind: "UPDATE", risk: "Write" }))),
+    destroy: vi.fn(() => call([], summary({ rowsReturned: null, rowsAffected: 3, statementKind: "DELETE", risk: "Destructive" }))),
+    confirm: vi.fn(async () => ({})),
+    open: vi.fn(async () => ({ sessionId: "s1", readOnly: options.readOnly ?? false })),
+  };
+  const raw = fake.services.client as unknown as Record<string, unknown>;
+  raw["db"] = {
+    connect: vi.fn(async () => ({ connId: "c1", readOnly: options.readOnly ?? false, unencrypted: false })),
+    disconnect: vi.fn(async () => ({})),
+    query: { classify: vi.fn(async ({ sql }: { sql: string }) => classifyOf(sql)), read: db.read, write: db.write, destroy: db.destroy },
+    sessions: { open: db.open, close: vi.fn(async () => ({})) },
+    schema: { schemas: vi.fn(async () => ["public"]), tables: vi.fn(async () => []), columns: vi.fn(async () => []) },
+    export: vi.fn(),
+  };
+  (raw["app"] as Record<string, unknown>)["confirmations"] = { confirm: db.confirm, get: vi.fn() };
+  // The app's client: Destructive procedures wrapped for the shared dialog (streams are left alone).
+  const client = options.wrap ? withConfirmations(fake.services.client, new ConfirmationGate()) : fake.services.client;
+  const me = { ...fake.server.me, ...options.me };
+  const props: TabProps = {
+    tab: { id: "t1", tool: "db", profileId: "01P", title: "Query 1", pinned: false, kind: "db.query", params: { n: 1, sql: options.sql ?? "SELECT id, email FROM public.orders;" } },
+    profile: record(),
+    connId: "c1",
+    client,
+    active: true,
+    useTabActions: () => {},
+    onLive: () => {},
+    note: describeError,
+    openTab: vi.fn(),
+    navigate: vi.fn(),
+  };
+  const wrapIn = (ui: ReactNode) => (
+    <ServicesContext.Provider value={{ ...fake.services, client }}>
+      <AccessProvider value={{ me, admins: null, openMyAccess: () => {} }}>
+        <Toast>{ui}</Toast>
+      </AccessProvider>
+    </ServicesContext.Provider>
+  );
+  return { fake, db, props, client, wrapIn };
+}
+
+const $ = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector);
+const editor = () => monaco.editors.find((e) => e.textarea.isConnected)!;
+
+async function mount(options: Parameters<typeof setup>[0] = {}) {
+  const s = setup(options);
+  await dbTool.connect(s.client as MightyClient, record());
+  const view = render(s.wrapIn(<QueryTab {...s.props} />));
+  await waitFor(() => monaco.editors.some((e) => e.textarea.isConnected), "the editor");
+  await settle(2);
+  return { ...s, container: view.container };
+}
+
+async function badge(risk: api.SqlRisk) {
+  await waitFor(() => $("[data-testid=db-risk]")?.getAttribute("data-risk") === risk, `the ${risk} badge`);
+}
+
+describe("the profile", () => {
+  test("a new connection uses TLS; host, database and user are required; a client certificate needs its key", () => {
+    const d = schema.defaults();
+    expect(d.fields["tls"]).toEqual({ enabled: true });
+    expect(d.fields["engine"]).toBe("postgresql");
+    const rec = { ...record(), fields: { ...d.fields } };
+    expect(Object.keys(schema.validate(rec)).sort()).toEqual(["database", "host", "user"]);
+    const cert = { ...record(), fields: { ...record().fields, tls: { enabled: true, clientCertPem: "-----BEGIN CERTIFICATE-----" } } };
+    expect(schema.validate(cert)["tls.clientKeyPem"]).toBeDefined();
+    expect(schema.validate({ ...cert, storedSecrets: ["clientKeyPem"] })["tls.clientKeyPem"]).toBeUndefined();
+    expect(schema.validate({ ...record(), fields: { ...record().fields, port: 70000 } })["port"]).toBeDefined();
+    expect(dbTool.profileBadges?.({ ...record(), fields: { ...record().fields, tls: { enabled: false } } }).map((b) => b.tone)).toEqual(["warning"]);
+  });
+
+  test("statements that change the schema read the tree again", () => {
+    expect(changesSchema("CREATE TABLE")).toBe(true);
+    expect(changesSchema("DROP INDEX")).toBe(true);
+    expect(changesSchema("UPDATE")).toBe(false);
+  });
+});
+
+describe("the query tab", () => {
+  test("Run takes the statement at the cursor, calls the procedure classify names, and shows the rows as a snapshot", async () => {
+    const { db, container } = await mount({ sql: "SELECT id, email FROM public.orders;\nUPDATE public.orders SET status = 'x' WHERE id = 1;" });
+    editor().cursorAt(3);
+    await badge("Read");
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => db.read.mock.calls.length === 1, "db.query.read");
+    expect(db.read.mock.calls[0]![0]).toMatchObject({ connId: "c1", sessionId: "s1", maxRows: null });
+    expect((db.read.mock.calls[0]![0] as api.DbQueryInput).sql).toMatch(/^SELECT id, email FROM public\.orders;?$/);
+    await waitFor(() => $("[data-testid=db-snapshot]") !== null, "the snapshot");
+    expect($("[data-testid=db-status]")?.textContent).toContain("2 rows in");
+    // Two statements: the one that runs is marked.
+    expect(monaco.decorations).toHaveLength(1);
+    expect(await axeViolations(container)).toEqual([]);
+
+    // The cursor on the UPDATE: Write, and db.query.write; the result has no rows.
+    editor().cursorAt(50);
+    await badge("Write");
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => db.write.mock.calls.length === 1, "db.query.write");
+    await waitFor(() => $("[data-testid=db-written]") !== null, "what the statement did");
+    expect($("[data-testid=db-status]")?.textContent).toContain("UPDATE · 1 row changed");
+    expect(db.open).toHaveBeenCalledTimes(1);
+  });
+
+  test("a Destructive statement: the server's challenge is answered with the typed name, then the same call goes again", async () => {
+    const { db, container } = await mount({ sql: "DELETE FROM billing.invoices_archive;", wrap: true });
+    const challenge = new RpcError("ApprovalRequired", "approval required", { details: { approval_id: "ap-1" } });
+    db.destroy.mockImplementationOnce(() => call([], summary(), challenge));
+    await badge("Destructive");
+    expect($("[data-testid=db-run]")?.textContent).toContain("Run…");
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => $("[data-testid=db-confirm]") !== null, "the confirmation");
+    const first = db.destroy.mock.calls[0]![0] as api.DbDestroyInput;
+    expect(first.connectionName).toBe(NAME);
+    const submit = [...document.querySelectorAll<HTMLButtonElement>("[data-testid=db-confirm] button[type=submit]")][0]!;
+    expect(submit.disabled).toBe(true);
+    await type($<HTMLInputElement>("[data-testid=db-confirm] input")!, "orders-pro");
+    expect(submit.disabled).toBe(true);
+    await type($<HTMLInputElement>("[data-testid=db-confirm] input")!, NAME);
+    expect(submit.disabled).toBe(false);
+    expect(await axeViolations(container.ownerDocument.body)).toEqual([]);
+    await click(submit);
+    await waitFor(() => db.destroy.mock.calls.length === 2, "the call again");
+    expect(db.confirm).toHaveBeenCalledWith({ approvalId: "ap-1", typed: NAME });
+    expect(db.destroy.mock.calls[1]![0]).toEqual(first);
+    await waitFor(() => $("[data-testid=db-written]") !== null, "the rows deleted");
+    expect($("[data-testid=db-status]")?.textContent).toContain("DELETE · 3 rows deleted");
+  });
+
+  test("a refusal names the missing right and offers Copy access request; nothing runs", async () => {
+    const { db } = await mount({ sql: "UPDATE public.orders SET status = 'x' WHERE id = 1;", me: { roles: [{ role: "viewer", scope: null, via: "pinned" }], permissions: everyPermission().filter((g) => g.perm === "db.read") } });
+    db.write.mockImplementationOnce(() => call([], summary(), new RpcError("PermissionDenied", "permission denied", { details: { perm: "db.write", target: { kind: "profile", id: "01P" }, reason: "missing" } })));
+    await badge("Write");
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => $("[data-testid=db-refused]") !== null, "the refusal");
+    expect($("[data-testid=db-refused]")?.getAttribute("data-perm")).toBe("db.write");
+    expect($("[data-testid=db-refused]")?.textContent).toContain("Not allowed: UPDATE changes data");
+    expect($("[data-testid=copy-access-request]")).not.toBeNull();
+  });
+
+  test("read only: the title's badge, the banner, and the status bar's words", async () => {
+    await mount({ readOnly: true, me: { roles: [{ role: "viewer", scope: null, via: "pinned" }], permissions: everyPermission().filter((g) => g.perm === "db.read") } });
+    expect($("[data-testid=db-read-only-badge]")).not.toBeNull();
+    expect($("[data-testid=db-read-only]")?.textContent).toContain("This session cannot change data.");
+    expect(dbTool.statusText?.(record(), "c1")).toBe("payments · app_rw · read only");
+  });
+
+  test("a syntax error is marked in the editor at its position", async () => {
+    const { db } = await mount({ sql: "SELECT id\nFORM t;" });
+    db.read.mockImplementationOnce(() => call([], summary(), new RpcError("InvalidArgument", "syntax error at or near \"FORM\"", { details: { kind: "Syntax", message: 'syntax error at or near "FORM"', position: 11, sqlstate: "42601" } })));
+    await badge("Read");
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => $("[data-testid=db-error]")?.getAttribute("data-kind") === "Syntax", "the syntax error");
+    expect(monaco.markers).toEqual([expect.objectContaining({ startLineNumber: 2, startColumn: 1 })]);
+    expect($("[data-testid=db-error]")?.textContent).toContain("42601");
+  });
+
+  test("Export of a statement that is not Read explains and offers Close only", async () => {
+    await mount({ sql: "UPDATE public.orders SET status = 'x' WHERE id = 1;" });
+    await badge("Write");
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => $("[data-testid=db-written]") !== null, "the result");
+    const exportButton = [...document.querySelectorAll<HTMLButtonElement>("[data-testid=db-result] button")].find((b) => b.textContent?.includes("Export"))!;
+    await click(exportButton);
+    await waitFor(() => $("[data-testid=db-export-not-read]") !== null, "the explanation");
+    expect([...document.querySelectorAll("[data-testid=db-export] button")].map((b) => b.textContent?.trim()).filter(Boolean)).toEqual(["Close"]);
+  });
+});
+
+describe("the query tab in Vietnamese and in the pseudo-language", () => {
+  test("Vietnamese: the bar, the risk and a result", async () => {
+    await useLanguage("vi");
+    const { db, container } = await mount();
+    await badge("Read");
+    expect($("[data-testid=db-risk]")?.textContent).toContain("Đọc");
+    expect($("[data-testid=db-no-result]")?.textContent).toContain("Chưa có kết quả");
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => db.read.mock.calls.length === 1, "the run");
+    await waitFor(() => $("[data-testid=db-snapshot]") !== null, "the snapshot");
+    expect($("[data-testid=db-snapshot]")?.textContent).toContain("Ảnh chụp");
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  test("pseudo-language: no text outside a message", async () => {
+    await useLanguage("pseudo");
+    await mount({ readOnly: true });
+    await badge("Read");
+    expect(leftovers($("[data-testid=db-query]")!, [...DATA, NAME, "orders-prod", "payments", "app_rw", "SELECT", "id", "email", "FROM", "public.orders", "Ctrl"])).toEqual([]);
+  });
+});
+
+describe("the schema tree", () => {
+  test("connect reads the schemas and their tables; a table's columns load when it opens; Enter opens a SELECT of it", async () => {
+    const { App } = await import("@/app/App");
+    const { loadPersisted, StoreProvider } = await import("@/app/store");
+    const s = setup();
+    const raw = s.fake.services.client as unknown as { db: { schema: Record<string, ReturnType<typeof vi.fn>> } };
+    raw.db.schema["tables"]!.mockImplementation(async () => [
+      { schema: "public", name: "orders", kind: "table" },
+      { schema: "public", name: "open_orders", kind: "view" },
+    ]);
+    raw.db.schema["columns"]!.mockImplementation(async () => [{ name: "id", typeName: "bigint", nullable: false }]);
+    await s.fake.storage.putProfile(record());
+    const persisted = await loadPersisted(s.fake.storage, ["db"]);
+    const { container } = render(
+      <ServicesContext.Provider value={s.fake.services}>
+        <StoreProvider persisted={persisted} storage={s.fake.storage} saveDelayMs={0}>
+          <App />
+        </StoreProvider>
+      </ServicesContext.Provider>,
+    );
+    // A row by its own label: the text before its meta.
+    const item = (label: string) => [...document.querySelectorAll<HTMLElement>("[role=treeitem]")].find((el) => [...el.childNodes].some((n) => n.nodeType === Node.ELEMENT_NODE && (n as Element).getAttribute("data-slot") === null && n.textContent === label)) ?? null;
+    await waitFor(() => item(NAME) !== null, "the connection");
+    await click(item(NAME));
+    item(NAME)!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await waitFor(() => document.querySelector("[data-testid=db-schema-refresh]") !== null, "the schema's refresh row");
+    await waitFor(() => item("public") !== null, "the schema");
+    expect(raw.db.schema["tables"]).toHaveBeenCalledWith({ connId: "c1", schema: "public" });
+    // Auto refresh is Off for a new screen (OQ 18).
+    expect(document.querySelector("[data-testid=db-schema-refresh]")?.textContent).toContain("Refresh off");
+    const open = async (label: string) => {
+      await click(item(label));
+      await key("ArrowRight", {}, item(label));
+    };
+    await open("public");
+    await waitFor(() => item("Tables") !== null, "Tables");
+    await open("Tables");
+    await waitFor(() => item("orders") !== null, "the table");
+    expect(item("Views")).not.toBeNull();
+    expect(raw.db.schema["columns"]).not.toHaveBeenCalled();
+    await open("orders");
+    await waitFor(() => raw.db.schema["columns"]!.mock.calls.length > 0, "the columns");
+    expect(raw.db.schema["columns"]).toHaveBeenCalledWith({ connId: "c1", schema: "public", table: "orders" });
+    await waitFor(() => item("id") !== null, "the column");
+    expect(item("id")?.textContent).toContain("bigint");
+    await click(item("orders"));
+    await key("Enter", {}, item("orders"));
+    await waitFor(() => document.querySelector("[data-testid=db-query]") !== null, "the query tab");
+    expect(monaco.editors.find((e) => e.textarea.isConnected)?.textarea.value).toBe('SELECT * FROM "public"."orders" LIMIT 1000;');
+    expect(await axeViolations(container)).toEqual([]);
+  });
+});

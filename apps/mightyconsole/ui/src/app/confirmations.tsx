@@ -80,8 +80,12 @@ export function approvalIdOf(error: unknown): string | null {
 
 type Fn = (...args: unknown[]) => unknown;
 
+/**
+ * A Destructive query or mutation. A stream (`db.query.destroy`) returns its call at once and is
+ * refused through its `result`, so its screen answers the challenge itself (`answerChallenge`).
+ */
 function isDestructive(def: unknown): boolean {
-  return typeof def === "object" && def !== null && (def as { risk?: unknown }).risk === "Destructive";
+  return typeof def === "object" && def !== null && (def as { risk?: unknown }).risk === "Destructive" && (def as { kind?: unknown }).kind !== "stream";
 }
 
 /**

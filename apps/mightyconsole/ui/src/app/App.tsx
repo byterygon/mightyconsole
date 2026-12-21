@@ -1955,6 +1955,16 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
               <span>{connStatusText(ts, activeConn.status)}</span>
             </StatusBarItem>
           ) : null}
+          {activeProfile && activeConn?.status === "connected" && activeConn.connId ? (
+            (() => {
+              const text = toolById(tools, activeProfile.tool)?.statusText?.(activeProfile, activeConn.connId);
+              return text ? (
+                <StatusBarItem>
+                  <span>{text}</span>
+                </StatusBarItem>
+              ) : null;
+            })()
+          ) : null}
           <StatusBarItem live>
             <span>{activeLive ? liveText(activeLive) : ""}</span>
           </StatusBarItem>

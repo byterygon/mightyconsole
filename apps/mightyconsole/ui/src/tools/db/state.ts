@@ -1,0 +1,163 @@
+// What a Databases connection keeps in the page (DOC-33 §2, §3.3): what `db.connect` answered
+// (read only, unencrypted, the default row limit) and the schema tree (schemas, their tables and
+// views, a table's columns when it opens). Loaded once per connection through the shell's
+// `sidebarData`; `refresh` reads it again (the tree's auto refresh, OQ 18, and once after a
+// statement that changes the schema).
+import type { MightyClient } from "@/app/client";
+import { describeError } from "@/app/messages";
+import type { DbColumnInfo, DbConnectOutput, DbTableInfo } from "@/gen/api";
+import type { SidebarData } from "../types";
+
+export interface Loaded<T> {
+  items?: T;
+  loading?: boolean;
+  error?: string;
+}
+
+export interface SchemaTree {
+  schemas?: string[];
+  /** Why the schemas could not be read (the first read; a refresh keeps the old tree). */
+  error?: string;
+  /** Tables and views by schema. */
+  tables: Map<string, Loaded<DbTableInfo[]>>;
+  /** Columns by `schema.table`, read when the table opens. */
+  columns: Map<string, Loaded<DbColumnInfo[]>>;
+  /** When the tree was last read whole. */
+  readAt?: number;
+}
+
+interface Conn {
+  client?: MightyClient;
+  out?: DbConnectOutput;
+  tree: SchemaTree;
+}
+
+const conns = new Map<string, Conn>();
+const handles = new Map<string, string>();
+const listeners = new Set<() => void>();
+let version = 0;
+
+const changed = () => {
+  version += 1;
+  for (const l of listeners) l();
+};
+
+const connOf = (connId: string): Conn => {
+  let c = conns.get(connId);
+  if (!c) {
+    c = { tree: { tables: new Map(), columns: new Map() } };
+    conns.set(connId, c);
+  }
+  return c;
+};
+
+export const columnsKey = (schema: string, table: string) => `${schema}.${table}`;
+
+export function treeOf(connId: string): SchemaTree {
+  return connOf(connId).tree;
+}
+
+/** What `db.connect` answered for the handle, if it is this page's. */
+export function connectOf(connId: string): DbConnectOutput | undefined {
+  return conns.get(connId)?.out;
+}
+
+/** The live handle of a profile. */
+export function handleOf(profileId: string): string | undefined {
+  return handles.get(profileId);
+}
+
+/** Keeps what `db.connect` answered (the shell's `connect`). */
+export function connected(profileId: string, out: DbConnectOutput): void {
+  handles.set(profileId, out.connId);
+  connOf(out.connId).out = out;
+  changed();
+}
+
+/** Forgets a connection (the shell's `disconnect`). */
+export function released(connId: string): void {
+  for (const [profileId, handle] of handles) if (handle === connId) handles.delete(profileId);
+  conns.delete(connId);
+  changed();
+}
+
+/** A session's read-only answer, which can differ from the connection's after a role change (DOC-33 OQ 2). */
+export function sessionReadOnly(connId: string, readOnly: boolean): void {
+  const c = conns.get(connId);
+  if (c?.out && c.out.readOnly !== readOnly) {
+    c.out = { ...c.out, readOnly };
+    changed();
+  }
+}
+
+async function readSchemas(connId: string, client: MightyClient): Promise<{ schemas: string[]; tables: Map<string, Loaded<DbTableInfo[]>> }> {
+  const schemas = await client.db.schema.schemas({ connId });
+  const lists = await Promise.all(schemas.map((schema) => client.db.schema.tables({ connId, schema })));
+  // shortcut: every schema's tables are read with the schemas (the mockup counts them on closed schemas); read them on opening if databases with thousands of schemas come up.
+  return { schemas, tables: new Map(schemas.map((s, i) => [s, { items: lists[i]! }])) };
+}
+
+/**
+ * Reads the tree again: the schemas, their tables, and the columns of the tables already read.
+ * `quiet` (auto refresh): the old tree stays and a failure is thrown; else it is shown in the tree.
+ */
+export async function refresh(connId: string, quiet = false): Promise<void> {
+  const c = conns.get(connId);
+  const client = c?.client;
+  if (!c || !client) return;
+  try {
+    const { schemas, tables } = await readSchemas(connId, client);
+    const open = [...c.tree.columns.keys()].filter((k) => c.tree.columns.get(k)?.items);
+    const columns = new Map(c.tree.columns);
+    await Promise.all(
+      open.map(async (key) => {
+        const dot = key.indexOf(".");
+        try {
+          columns.set(key, { items: await client.db.schema.columns({ connId, schema: key.slice(0, dot), table: key.slice(dot + 1) }) });
+        } catch {
+          // A table dropped since: its columns go.
+          columns.delete(key);
+        }
+      }),
+    );
+    c.tree = { schemas, tables, columns, readAt: Date.now() };
+  } catch (e) {
+    if (quiet) throw e;
+    c.tree = { ...c.tree, error: describeError(e).title };
+  }
+  changed();
+}
+
+/** Reads a table's columns once (the tree calls it when the table opens; Retry again). */
+export function loadColumns(connId: string, schema: string, table: string): void {
+  const c = conns.get(connId);
+  const client = c?.client;
+  const key = columnsKey(schema, table);
+  const now = c?.tree.columns.get(key);
+  if (!c || !client || now?.items || now?.loading) return;
+  c.tree.columns.set(key, { loading: true });
+  changed();
+  client.db.schema.columns({ connId, schema, table }).then(
+    (items) => c.tree.columns.set(key, { items }),
+    (e: unknown) => c.tree.columns.set(key, { error: describeError(e).title }),
+  ).finally(changed);
+}
+
+/** Statement kinds that change what the tree shows: after one, the tree is read again once (OQ 18). */
+export function changesSchema(statementKind: string): boolean {
+  return /^(CREATE|DROP|ALTER)\b/i.test(statementKind.trim());
+}
+
+export const dbTreeData: SidebarData = {
+  load({ connId, client }) {
+    const c = connOf(connId);
+    if (c.client) return;
+    c.client = client;
+    void refresh(connId);
+  },
+  subscribe(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  },
+  version: () => version,
+};

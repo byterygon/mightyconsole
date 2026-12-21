@@ -27,6 +27,7 @@ These are the targets' own nouns, as their docs and CLIs use them.
 - Data: payload, codec, schema, JSON, Avro, Protobuf, MessagePack, CBOR, Hex, Base64, jq
 - Connections: token, secret, fingerprint, host key, route, hop, TLS, SSH, proxy, SSH host, host, passphrase, keepalive, ssh-agent
 - Brands and tool names: Mightyconsole, Echo, Ping, NATS, Kafka, Docker, Temporal, LangGraph
+- Databases (DOC-33 OQ 28): SQL, PostgreSQL, engine, schema, view, index, NULL, SQLSTATE, autocommit, commit, rollback, CSV, TSV, JSON Lines, Hex, Base64
 - The UI's own: tab
 - API client (DOC-30 OQ 48): request, response, endpoint, spec, header, body, params, cookie, scheme, security scheme, definition, OpenAPI, Swagger UI; text from the spec and text people wrote stay as written
 - Access (TSK-168): tenant, IdP (as in "quản trị viên tenant", "nhóm IdP")
@@ -192,3 +193,13 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | timeout | thời gian chờ |
 | retention | thời gian lưu giữ |
 | idle (a worker) | nhàn rỗi |
+| database (DOC-33 OQ 28) | cơ sở dữ liệu |
+| Databases (the tool) | Cơ sở dữ liệu |
+| table | bảng |
+| column | cột |
+| row | hàng |
+| statement | câu lệnh |
+| snapshot | ảnh chụp |
+| read only | chỉ đọc |
+| Read / Write / Destructive (a statement's risk) | Đọc / Ghi / Phá huỷ |
+| row limit | giới hạn hàng |

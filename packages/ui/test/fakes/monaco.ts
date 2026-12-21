@@ -119,10 +119,22 @@ class FakeEditor {
     return this.model;
   }
   /** The decorations shown, as `fake.decorations` (one collection at a time is enough here). */
-  createDecorationsCollection(decorations: unknown[]) {
+  createDecorationsCollection(decorations: unknown[] = []) {
     fake.decorations = decorations;
-    return { clear: () => (fake.decorations = []) };
+    return { clear: () => (fake.decorations = []), set: (next: unknown[]) => (fake.decorations = next) };
   }
+  /** Cursor and selection changes: the textarea's selection after a select, a key or a click. */
+  onDidChangeCursorSelection(listener: (e: { selection: ReturnType<FakeEditor["getSelection"]> }) => void) {
+    const fire = () => listener({ selection: this.getSelection() });
+    for (const type of ["select", "keyup", "click", "input"]) this.textarea.addEventListener(type, fire);
+    return { dispose: () => ["select", "keyup", "click", "input"].forEach((type) => this.textarea.removeEventListener(type, fire)) };
+  }
+  setPosition(position: Position) {
+    const offset = this.model.getOffsetAt(position);
+    this.textarea.setSelectionRange(offset, offset);
+    this.textarea.dispatchEvent(new Event("select"));
+  }
+  revealPositionInCenter(_position: Position) {}
   getDomNode() {
     return this.textarea.parentElement;
   }
@@ -161,6 +173,7 @@ class FakeEditor {
   /** Places the cursor (a 0-based offset) for completion tests. */
   cursorAt(offset: number) {
     this.textarea.setSelectionRange(offset, offset);
+    this.textarea.dispatchEvent(new Event("select"));
   }
   getPosition() {
     return this.model.getPositionAt(this.textarea.selectionStart);

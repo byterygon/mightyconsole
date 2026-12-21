@@ -255,6 +255,8 @@ export function categoryLabel(t: TFunction<"shell">, category: ToolCategory): st
   switch (category) {
     case "Messaging":
       return t(($) => $.nav.category.messaging);
+    case "Databases":
+      return t(($) => $.nav.category.databases);
     case "Infrastructure":
       return t(($) => $.nav.category.infrastructure);
     case "Workflows and agents":

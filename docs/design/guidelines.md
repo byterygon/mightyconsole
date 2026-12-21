@@ -422,6 +422,8 @@ none of them meets is an Open question (§8), not a one-off component. Names are
 | `Accordion`, `Collapsible` | Sections a person opens when needed | Opens by itself when it holds a non-default value (§4.2) |
 | `Separator` | Between groups | Not between every item |
 | `Table` | Many things of one kind | §4.3 |
+| `DataGrid` (`packages/data-grid`) | The rows of a query result: any number, streamed | Row numbers, name and type in the header, NULL in italics; Enter opens the cell's value. Never for a list of things, which is `Table` (DOC-33 OQ 22) |
+| `AutoRefreshControl` (the app's, `ui/src/app/auto-refresh.tsx`) | How often a screen reads its data again | Off for a new screen. In the header, or in a tree's first row (DOC-33 OQ 22) |
 | `Tree` | Things inside things | Finds by typing. A table holds flat data only |
 | `DescriptionList` | Facts of one thing | At most 8; "—" for a missing one |
 | `Stat` | One number that matters | §4.11 |
@@ -547,5 +549,8 @@ decision to. They are now rules, written into the sections named:
    (§7).
 10. The component table (§4.12), the toast, banner or dialog choice (§4.9), the empty-state form
     (§4.10), sentence case everywhere, and the words rules.
+
+11. Two rows of the component table: `DataGrid` and `AutoRefreshControl` (DOC-33 OQ 22, Uy Son,
+    2026-12-20).
 
 A later change to any of these is a change to this file, in a PR that says why.
