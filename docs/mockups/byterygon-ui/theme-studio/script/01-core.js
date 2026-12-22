@@ -86,7 +86,7 @@ const Edit = {
     const next = clone(doc);
     seedsOf(next).colors ??= {};
     const chroma = p.c < 0.004 ? 0 : p.c;
-    next.seeds.colors.brand = { ...tidyColour(p.h, chroma), ...(exact ? { solid: { light: Number(p.l.toFixed(4)), dark: Number(p.l.toFixed(4)) } } : {}) };
+    next.seeds.colors.brand = { ...(exact ? { hue: Number(p.h.toFixed(2)), chroma: Number(chroma.toFixed(4)) } : tidyColour(p.h, chroma)), ...(exact ? { solid: { light: Number(p.l.toFixed(4)), dark: Number(p.l.toFixed(4)) } } : {}) };
     return followSeeds(next);
   },
   tone(doc, id, base) {
@@ -132,6 +132,8 @@ const Read = {
 const PART = [
   [/^color\.(fg\.on-accent|accent\.fg|accent\.compound-fg)$/, "Text on buttons"],
   [/^color\.(border\.focus|ring)/, "Outline of the selected field"],
+  [/^color\.(accent\.(compound|bg)|interactive)/, "Mark on the selected item"],
+  [/^grid\.selection/, "Outline of the selected cell"],
   [/^color\.fg\.default$/, "Main text"],
   [/^color\.fg\.(muted|subtle)$/, "Secondary text"],
   [/^color\.(fg\.link|accent\.subtle-fg)$/, "Links"],
@@ -142,7 +144,9 @@ const PART = [
   [/^chart\./, "Chart lines"],
   [/^color\.border\./, "Outlines"],
 ];
-const partName = (path) => (PART.find(([re]) => re.test(path)) ?? [0, "Other text"])[1];
+const partName = (path) => (PART.find(([re]) => re.test(path)) ?? [0, "Other parts"])[1];
+/** Where the worst case is, when that is not how the part looks at rest. */
+const partState = (m) => (/active/.test(m.bg) ? ", while pressed" : /hover/.test(m.bg) ? ", under the pointer" : /selected/.test(m.bg) ? ", on a selected row" : "");
 function hardToRead(d) {
   const groups = new Map();
   for (const m of d.contrast) {

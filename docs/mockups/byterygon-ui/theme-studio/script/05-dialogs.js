@@ -46,7 +46,7 @@ Object.assign(Studio.prototype, {
     const demo = (dd, g) => { const m = g.worst, under = m.over ? varOf("color.bg.canvas") : "transparent";
       return `<div class="demo" data-t="${dd.id}" data-theme="${g.theme}" data-density="comfortable" style="background:linear-gradient(${varOf(m.bg)},${varOf(m.bg)}),${under === "transparent" ? varOf("color.bg.canvas") : under}">${g.text ? `<span style="color:${varOf(m.fg)}">${g.name === "Text on buttons" ? "Save" : "Late orders"}</span>` : `<span style="width:88px;height:22px;border:2px solid ${varOf(m.fg)};border-radius:4px"></span>`}</div>`; };
     return this.dialog(checkLine(groups), `<div class="chk"><span></span><span class="cap mut">Now</span><span></span><span class="cap mut">After the fix</span>
-      ${groups.map((g) => `<div class="col"><span>${g.name}</span><span class="cap mut">${g.theme === "dark" ? "Dark" : "Light"}</span></div>${demo(d, g)}${ic("chevron-right", "mut")}${demo(f, g)}`).join("")}</div>
+      ${groups.map((g) => `<div class="col"><span>${g.name}</span><span class="cap mut">${g.theme === "dark" ? "Dark" : "Light"}${partState(g.worst)}</span></div>${demo(d, g)}${ic("chevron-right", "mut")}${demo(f, g)}`).join("")}</div>
       ${a !== b ? `<p class="row" style="margin-top:14px;flex-wrap:wrap">The main colour changes from <i class="dot" style="background:${a}"></i><span class="mono">${a}</span> to <i class="dot" style="background:${b}"></i><span class="mono">${b}</span></p>` : ""}`,
       `<button class="btn sec" data-a="dlg" data-v="">Cancel</button><button class="btn pri" data-a="readable" data-k="fix">${t("Make readable")}</button>`, 560);
   },

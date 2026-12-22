@@ -10,7 +10,7 @@ const VI = {
   "Themes": "Chủ đề", "Theme name": "Tên chủ đề", "Kept in this browser": "Đã giữ trong trình duyệt này", "Not kept": "Chưa được giữ",
   "Undo": "Hoàn tác", "Redo": "Làm lại", "Advanced": "Nâng cao", "Use this theme…": "Dùng chủ đề này…",
   "Started from": "Bắt đầu từ", "Reset": "Đặt lại", "Main colour": "Màu chính", "More colours…": "Màu khác…",
-  "Background tone": "Tông nền", "Grey": "Xám", "Cool": "Lạnh", "Warm": "Ấm", "Main colour tone": "Theo màu chính", "As in {name}": "Như {name}",
+  "Background tone": "Tông nền", "Grey": "Xám", "Cool": "Lạnh", "Warm": "Ấm", "Tinted": "Theo màu", "Original": "Ban đầu",
   "Corners": "Góc bo", "Text size": "Cỡ chữ", "Font": "Phông chữ", "System": "Hệ thống", "Code style": "Kiểu mã",
   "Spacing": "Giãn cách", "Comfortable": "Thoải mái", "Compact": "Gọn", "Opens in": "Mở ở chế độ", "Light": "Sáng", "Dark": "Tối",
   "Text is easy to read": "Chữ dễ đọc", "Checked in light and dark": "Đã kiểm tra cả sáng và tối",

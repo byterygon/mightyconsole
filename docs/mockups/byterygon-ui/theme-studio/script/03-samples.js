@@ -31,7 +31,7 @@ const SERVICES = [
 ];
 const badge = (s) => `<span class="bdg ${STATE[s]}">${t(s)}</span>`;
 const serviceTable = (long, rows = SERVICES.length) => `
-  <div class="region grow"><table class="tbl"><colgroup><col><col style="width:14%"><col class="wide" style="width:12%"><col style="width:17%"><col style="width:14%"><col style="width:17%"></colgroup>
+  <div class="region grow"><table class="tbl"><colgroup><col><col class="c1"><col class="c2 wide"><col class="c3"><col class="c4"><col class="c5"></colgroup>
     <thead><tr><th>${t("Name")}</th><th>${t("Status")}</th><th class="wide">${t("Version")}</th><th class="r">${t("Requests/min")}</th><th class="r">${t("Memory")}</th><th>${t("Updated")}</th></tr></thead>
     <tbody>${SERVICES.slice(0, rows).map(([n, s, v, r, m, u], i) => `<tr class="${i === 1 ? "sel" : ""}"><td><span class="lnk" style="text-decoration:none">${long && i % 2 === 0 ? LONG : n}</span></td><td>${badge(s)}</td><td class="wide mono">${v}</td><td class="r">${r}</td><td class="r">${m}</td><td class="mut">${t("{n} min ago", { n: u })}</td></tr>`).join("")}</tbody></table></div>`;
 const tablePage = (long) => `<div class="page">
@@ -43,13 +43,13 @@ const tablePage = (long) => `<div class="page">
 /* Requests by result, one hour, drawn with the theme's chart colours. */
 function lineChart() {
   const series = [["Completed", 1, [62, 66, 64, 71, 75, 73, 80, 84, 82, 88, 86, 91]], ["Retried", 2, [18, 20, 24, 22, 27, 25, 31, 28, 33, 30, 34, 32]], ["Refused", 3, [6, 5, 8, 7, 9, 12, 10, 14, 11, 13, 12, 15]]];
-  const W = 640, H = 170, x = (i) => 36 + (i * (W - 46)) / 11, y = (v) => 146 - (v / 100) * 136;
+  const W = 600, H = 136, x = (i) => (i * W) / 11, y = (v) => H - (v / 100) * H;
   return `<div class="chart region"><div class="row"><span class="strong">Requests per second</span><span class="row sp cap mut" style="gap:14px">${series.map(([n, c]) => `<span class="key"><i style="background:var(--by-chart-cat-${c})"></i>${n}</span>`).join("")}</span></div>
+    <div class="plot"><div class="ys" aria-hidden="true">${[100, 75, 50, 25, 0].map((v) => `<span>${v}</span>`).join("")}</div>
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Requests per second by result over one hour">
-      ${[0, 25, 50, 75, 100].map((v) => `<line x1="36" x2="${W - 10}" y1="${y(v)}" y2="${y(v)}" stroke="var(--by-color-border-muted)"/><text x="30" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join("")}
-      ${["10:00", "10:15", "10:30", "10:45", "11:00"].map((l, i) => `<text x="${36 + (i * (W - 46)) / 4}" y="164" text-anchor="${i === 4 ? "end" : i ? "middle" : "start"}">${l}</text>`).join("")}
+      ${[0, 25, 50, 75, 100].map((v) => `<line x1="0" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--by-color-border-muted)" vector-effect="non-scaling-stroke"/>`).join("")}
       ${series.map(([, c, v]) => `<polyline fill="none" stroke="var(--by-chart-cat-${c})" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" points="${v.map((p, i) => `${x(i).toFixed(1)},${y(p).toFixed(1)}`).join(" ")}"/>`).join("")}
-    </svg></div>`;
+    </svg><div class="xs" aria-hidden="true">${["10:00", "10:15", "10:30", "10:45", "11:00"].map((l) => `<span>${l}</span>`).join("")}</div></div></div>`;
 }
 const S = {
   table: (o) => shell("Services", [t("Services"), t("Orders"), "payments-api"], tablePage(o.long)),
@@ -97,7 +97,6 @@ const S = {
       <div class="fld"><span>Region</span><span class="inp"><span class="grow">eu-west-1</span>${ic("chevron-down")}</span></div>
       <div class="fld"><span>Sign-in</span><span class="row"><i class="rd on"></i>None<i class="rd" style="margin-inline-start:14px"></i>Password<i class="rd" style="margin-inline-start:14px"></i>Certificate</span></div>
       <span class="row"><i class="cb on">${ic("checkmark")}</i>Restart after a failure</span>
-      <div class="fld"><span>Notes</span><textarea class="inp" rows="3" tabindex="-1" readonly>Owned by the billing team</textarea></div>
       <span class="row">${ic("chevron-right")}Security</span><span class="row">${ic("chevron-right")}Timeouts</span></div>
     <footer class="row" style="padding:12px 20px;border-top:1px solid var(--by-color-border-subtle);background:var(--by-color-bg-canvas)"><button class="btn sub" tabindex="-1">Test address</button><button class="btn sec sp" tabindex="-1">Cancel</button><button class="btn pri" tabindex="-1">Save</button></footer></div></div>`,
   delete: (o) => `${S.table({ long: false })}<div class="scrim"><div class="dlg" style="width:460px"><header><span class="sub1">Delete service ${o.long ? "orders-eu-…-long-01" : "mail-sender"}?</span></header><div class="body col" style="gap:12px"><p>${o.long ? `<span style="overflow-wrap:anywhere">${LONG}</span> stops` : "The service stops"} and its 3 saved versions are deleted. This cannot be undone.</p><div class="fld"><span>Type the name to confirm</span><span class="inp focus">mail-sender</span></div></div><footer><button class="btn sec" tabindex="-1">Cancel</button><button class="btn dan" tabindex="-1">Delete service</button></footer></div></div>`,
@@ -120,6 +119,6 @@ const S = {
 /** A sample drawn in a theme: `w` x `h` is its own size, `k` the scale it is shown at. */
 const sample = (id, doc, mode, { w, h, k = 1, long = false, role = "" }) => {
   const d = derive(doc);
-  return `<div class="smp" inert data-role="${role}" data-t="${d.id}" data-theme="${mode}" data-density="${d.seeds.density}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;transform:scale(${k})">${S[id]({ long })}</div>`;
+  return `<div class="smp" ${id === "components" ? "" : "inert"} data-role="${role}" data-t="${d.id}" data-theme="${mode}" data-density="${d.seeds.density}" style="width:${Math.round(w)}px;height:${Math.round(h)}px;transform:scale(${k})">${S[id]({ long })}</div>`;
 };
 </script>

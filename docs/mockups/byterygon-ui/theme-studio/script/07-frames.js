@@ -1,10 +1,10 @@
 <script>
 "use strict";
 /* The frames: a starting state each. All stay live, so any frame can be played with. */
-const GREEN = (doc) => Edit.size(Edit.corners(Edit.main(doc, "#1f8a4c"), 10), 15);
+const GREEN = (doc) => Edit.size(Edit.corners(Edit.main(doc, GREEN_HEX), 10), 15);
 const step = (what, doc) => ({ what, doc, typed: null });
-const greenPast = [step("Main colour", BASES.default), step("Corners", Edit.main(BASES.default, "#1f8a4c")), step("Text size", Edit.corners(Edit.main(BASES.default, "#1f8a4c"), 10))];
-const changed = { name: "Shop green", past: greenPast, typed: "#1f8a4c" };
+const greenPast = [step("Main colour", BASES.default), step("Corners", Edit.main(BASES.default, GREEN_HEX)), step("Text size", Edit.corners(Edit.main(BASES.default, GREEN_HEX), 10))];
+const changed = { name: "Shop green", past: greenPast, typed: GREEN_HEX };
 const FAINT = (doc) => { const next = clone(doc); next.overrides["color.fg.muted"] = { light: "{color.neutral.8}" }; next.overrides["color.fg.link"] = { light: "{color.brand.7}" }; next.overrides["color.status.warning.fg"] = { light: "{color.orange.8}" }; return next; };
 const MINE = [
   { name: "Shop green", base: "default", when: "Changed 5 min ago", doc: GREEN(BASES.default) },

@@ -7,8 +7,11 @@
 .smp .nav.on { background: var(--by-color-interactive-selected); color: var(--by-color-fg-default); font-weight: var(--by-font-weight-semibold); }
 .smp .nav.on::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--by-color-accent-compound); }
 @container (max-width: 820px) {
-  .smp .side { width: 48px; } .smp .side .txt { display: none; } .smp .side .brand { padding: 4px 6px 10px; } .smp .nav { padding: 0 8px; } .smp .wide { display: none; }
+  .smp .side { width: 48px; } .smp .side .txt { display: none; } .smp .side .brand { padding: 4px 6px 10px; } .smp .nav { padding: 0 8px; }
 }
+.smp .c1 { width: 7.4em; } .smp .c2 { width: 6.3em; } .smp .c3 { width: 8.8em; } .smp .c4 { width: 7em; } .smp .c5 { width: 8.4em; }
+@container (min-width: 1200px) { .smp :is(.c1, .c2, .c3, .c4, .c5) { width: 14%; } }
+@container (max-width: 880px) { .smp .wide { display: none; } }
 .smp .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .smp .strip { display: flex; padding: 6px 8px 0; gap: 2px; border-bottom: 1px solid var(--by-color-border-subtle); flex: none; }
 .smp .strip span { display: flex; align-items: center; gap: 8px; padding: 0 12px; height: var(--by-size-control-md); border-radius: var(--by-radius-md) var(--by-radius-md) 0 0; color: var(--by-color-fg-muted); max-width: 200px; min-width: 0; }
@@ -19,8 +22,10 @@
 .smp .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--by-space-gap-md); }
 .smp .stats .card { padding: var(--by-space-inset-xs) var(--by-space-inset-sm); }
 .smp .chart { padding: var(--by-space-inset-sm); display: flex; flex-direction: column; gap: 8px; }
-.smp .chart svg { width: 100%; height: 170px; display: block; overflow: visible; }
-.smp .chart text { fill: var(--by-color-fg-muted); font-size: 11px; font-family: var(--by-font-sans); }
+.smp .plot { display: grid; grid-template-columns: 24px 1fr; gap: 6px 10px; color: var(--by-color-fg-muted); font-size: 11px; line-height: 12px; padding-top: 6px; }
+.smp .plot svg { width: 100%; height: 108px; display: block; overflow: visible; }
+.smp .plot .ys { display: flex; flex-direction: column; justify-content: space-between; text-align: end; margin: -6px 0; }
+.smp .plot .xs { grid-column: 2; display: flex; justify-content: space-between; }
 .smp .key { display: inline-flex; align-items: center; gap: 6px; }
 .smp .key i { width: 12px; height: 3px; border-radius: 3px; }
 .smp .code { font-family: var(--by-font-mono); font-size: var(--by-text-code-size); line-height: 1.5; white-space: pre; background: var(--by-editor-bg); color: var(--by-editor-fg); }

@@ -1,7 +1,9 @@
 <script>
 "use strict";
 /* The proposed Studio: one class per frame, all of them live. */
-const QUICK = ["#2b69e4", "#6d5bd0", "#a13fb0", "#c22f6b", "#c8372d", "#b45309", "#1f8a4c", "#0e7c86"];
+/* Eight ready colours, as the engine shows them, so the code beside the swatch is the colour seen. */
+const QUICK = ["#2b69e4", "#6d5bd0", "#a13fb0", "#c22f6b", "#c8372d", "#b45309", "#1f8a4c", "#0e7c86"].map((c, i) => (i ? Read.main(Edit.main(BASES.default, c)) : c));
+const GREEN_HEX = QUICK[6];
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const MIN_SAMPLE = 760;
 
@@ -17,6 +19,7 @@ class Studio {
     };
     if (init.edit) this.s.doc = init.edit(this.s.doc, BASES[base]);
     this.s.mode ??= Read.opens(this.s.doc);
+    el.tabIndex = -1;
     el.addEventListener("click", (e) => this.click(e));
     el.addEventListener("input", (e) => this.input(e));
     el.addEventListener("change", (e) => this.change(e));
@@ -55,13 +58,17 @@ class Studio {
     LANG = this.s.lang;
     const active = document.activeElement?.closest?.("[data-k]");
     const k = active && this.el.contains(active) ? active.dataset.k : null;
+    const inside = this.el.contains(document.activeElement);
     const tops = [...this.el.querySelectorAll("[data-scroll]")].map((n) => [n.dataset.scroll, n.scrollTop]);
     const { s } = this;
     this.el.innerHTML = `<div class="win ${this.w >= 1600 ? "big" : ""}" data-theme="${s.chrome}" data-density="${s.density ?? "comfortable"}">${s.screen === "start" ? this.start() : s.screen === "mc" ? this.mightyconsole() : this.edit()}${this.overlay()}</div>`;
     for (const [n, top] of tops) { const x = this.el.querySelector(`[data-scroll="${n}"]`); if (x) x.scrollTop = top; }
     if (k) this.el.querySelector(`[data-k="${CSS.escape(k)}"]`)?.focus({ preventScroll: true });
+    /* The control is gone or cannot be used now: the frame keeps the keyboard. */
+    if (inside && !this.el.contains(document.activeElement)) this.el.focus({ preventScroll: true });
     this.paintPlane();
     this.fitThumbs();
+    this.fitStage();
   }
   seg(action, value, options, { label, small = false, full = false } = {}) {
     return `<div class="tg ${small ? "sm" : ""}" role="group" aria-label="${esc(label)}" ${full ? 'style="display:flex"' : ""}>${options.map(([v, l]) => `<button type="button" data-a="${action}" data-v="${v}" data-k="${action}-${v}" aria-pressed="${v === value}">${esc(l)}</button>`).join("")}</div>`;
@@ -81,7 +88,7 @@ class Studio {
       ${mine}<section class="col" style="gap:10px">${mine ? `<span class="strong">${t("Built-in looks")}</span>` : ""}<div class="grid">${Object.keys(BY.PRESET_LABELS).map((id) => card(BASES[id], Read.opens(BASES[id]), lookName(id), t(LOOKS[id]), `<button class="btn sec sm" data-a="use" data-v="${id}" data-k="use-${id}" aria-label="${t("Use this one")}: ${lookName(id)}">${t("Use this one")}</button>`)).join("")}</div></section></div>`;
   }
   noStorage() {
-    return `<div class="alert warn" style="margin:12px 16px 0">${ic("warning-f", "c-warn")}<div class="grow"><b class="strong">This browser cannot keep themes.</b> Download the theme file before closing the page.</div>${this.s.screen === "edit" ? `<button class="btn sec sm" data-a="download" data-v="theme">Download theme file</button>` : ""}</div>`;
+    return `<div class="alert warn" style="margin:12px 16px 0">${ic("warning-f", "c-warn")}<div class="grow"><b class="strong">This browser cannot keep themes.</b> ${this.s.screen === "edit" ? "Download the theme file before closing the page." : "A theme made here is lost when the page closes, unless its file is downloaded."}</div>${this.s.screen === "edit" ? `<button class="btn sec sm" data-a="download" data-v="theme">Download theme file</button>` : ""}</div>`;
   }
   fitThumbs() {
     for (const shot of this.el.querySelectorAll("[data-thumb]")) {
@@ -89,6 +96,18 @@ class Studio {
       smp.style.transform = `scale(${k})`;
       smp.style.height = `${Math.ceil(shot.clientHeight / k)}px`;
     }
+  }
+
+  /** The samples take their size from the box they are in, never from a guess. */
+  fitStage() {
+    let scale = 1;
+    for (const box of this.el.querySelectorAll(".box")) {
+      const smp = box.querySelector(".smp"), w = box.clientWidth, h = box.clientHeight, wide = Math.max(w, MIN_SAMPLE);
+      scale = w / wide;
+      smp.style.cssText = `width:${wide}px;height:${h / scale}px;transform:scale(${scale})`;
+    }
+    const note = this.el.querySelector("[data-scale]");
+    if (note) note.textContent = scale < 0.995 ? t("Shown at {n} %", { n: Math.round(scale * 100) }) : "";
   }
 
   edit() {
@@ -117,7 +136,7 @@ class Studio {
     const hd = (key, label, value = "") => `<div class="hd"><span id="l-${key}">${t(label)}</span>${value !== "" ? `<span class="mut num" data-out="${key}">${value}</span>` : ""}${changed[key] ? `<button class="ib sm sp" data-a="reset1" data-v="${key}" data-k="r-${key}" aria-label="${t("Reset")}: ${t(label)}" title="${t("Reset")}: ${t(label)}">${ic("arrow-counterclockwise")}</button>` : ""}</div>`;
     const range = (key, min, max, value) => `<input class="rng" type="range" min="${min}" max="${max}" step="1" value="${value}" data-r="${key}" data-k="rng-${key}" aria-labelledby="l-${key}" style="--p:${((value - min) / (max - min)) * 100}%">`;
     const swatch = (id) => { const d = derive(id === "own" ? { ...doc, seeds: { ...doc.seeds, colors: { ...doc.seeds.colors, neutral: own } } } : Edit.tone(doc, id, base)); const m = s.mode; return `linear-gradient(90deg, ${tokenHex(d, "color.bg.canvas", m)} 0 34%, ${tokenHex(d, "color.bg.inset", m)} 34% 67%, ${tokenHex(d, "color.neutral.9", m)} 67%)`; };
-    const tones = [...(plain ? [] : [["own", t("As in {name}", { name: this.baseName() })]]), ["grey", t("Grey")], ["cool", t("Cool")], ["warm", t("Warm")], ["main", t("Main colour tone")]];
+    const tones = [...(plain ? [] : [["own", t("Original")]]), ["grey", t("Grey")], ["cool", t("Cool")], ["warm", t("Warm")], ["main", t("Tinted")]];
     return `<div class="scroll" data-scroll="panel">
       <div class="from"><i class="dot" style="background:${Read.main(base)}"></i><div class="col grow"><span class="cap mut">${t("Started from")}</span><span class="strong ell" title="${esc(this.baseName())}">${esc(this.baseName())}</span></div><button class="btn sec sm" data-a="reset" data-k="reset" ${same(doc, base) ? "disabled" : ""}>${t("Reset")}</button></div>
       <div class="ctlx">${hd("main", "Main colour")}<div class="row"><button class="swt" data-a="pop" data-v="colour" data-k="swatch" data-bg style="background:${main}" aria-label="${t("More colours…")}"></button><input class="inp mono" style="width:104px" data-c="hex" data-k="hex" value="${s.typed && s.typed !== main ? s.typed : main}" aria-labelledby="l-main" spellcheck="false"><button class="btn sub sm" data-a="pop" data-v="colour" data-k="more">${t("More colours…")}</button></div>
@@ -127,8 +146,8 @@ class Studio {
       <div class="ctlx">${hd("corners", "Corners", `${Read.corners(doc)} px`)}${range("corners", 0, 16, Read.corners(doc))}</div>
       <div class="ctlx">${hd("size", "Text size", `${Read.size(doc)} px`)}${range("size", 11, 18, Read.size(doc))}</div>
       <div class="ctlx">${hd("font", "Font")}${this.seg("font", font, [["system", t("System")], ["inter", "Inter"], ["code", t("Code style")]], { label: t("Font"), full: true })}</div>
-      <div class="ctlx">${hd("spacing", "Spacing")}${this.seg("spacing", Read.spacing(doc), [["comfortable", t("Comfortable")], ["compact", t("Compact")]], { label: t("Spacing"), full: true })}</div>
-      <div class="ctlx">${hd("opens", "Opens in")}${this.seg("opens", Read.opens(doc), [["light", t("Light")], ["dark", t("Dark")]], { label: t("Opens in"), full: true })}</div>
+      <div class="ctlx inl">${hd("spacing", "Spacing")}${this.seg("spacing", Read.spacing(doc), [["comfortable", t("Comfortable")], ["compact", t("Compact")]], { label: t("Spacing"), full: true })}</div>
+      <div class="ctlx inl">${hd("opens", "Opens in")}${this.seg("opens", Read.opens(doc), [["light", t("Light")], ["dark", t("Dark")]], { label: t("Opens in"), full: true })}</div>
     </div>`;
   }
   /** A colour that was made darker or lighter so that text on it reads. */
@@ -136,35 +155,28 @@ class Studio {
     const { typed, doc } = this.s;
     if (!typed || typed === main || doc.seeds?.colors?.brand?.solid?.dark) return "";
     const near = BY.parseColor(typed), now = BY.parseColor(main);
-    if (Math.abs(near.l - now.l) < 0.012) return "";
+    if (Math.abs(near.l - now.l) < 0.004) return "";
     return `<span class="cap mut row" style="gap:6px"><i class="dot" style="background:${main}"></i>Shown as ${main} so text on it is readable</span>`;
   }
   foot() {
     const { s } = this, groups = hardToRead(derive(s.doc));
     if (groups.length === 0) return `<div class="row" role="status">${ic("checkmark-circle-f", "lg c-ok")}<div class="col"><span class="strong">${checkLine(groups)}</span><span class="cap mut">${t("Checked in light and dark")}</span></div></div>`;
-    return `<div class="row" role="status">${ic("error-circle-f", "lg c-bad")}<span class="strong">${checkLine(groups)}</span></div><div class="row"><button class="btn sec sm" data-a="readable" data-k="readable">${t("Make readable")}</button><button class="btn sub sm" data-a="dlg" data-v="checks" data-k="showchecks">${t("Show")}</button></div>`;
+    const where = new Set(groups.map((g) => g.theme));
+    return `<div class="row" role="status">${ic("error-circle-f", "lg c-bad")}<span class="strong">${checkLine(groups)}</span><span class="cap mut">${t(where.size > 1 ? "Light and dark" : where.has("dark") ? "Dark" : "Light")}</span></div><div class="row"><button class="btn sec sm" data-a="readable" data-k="readable">${t("Make readable")}</button><button class="btn sub sm" data-a="dlg" data-v="checks" data-k="showchecks">${t("Show")}</button></div>`;
   }
 
   /* The preview. */
-  stageSize() {
-    const chrome = 52 + 37 + 44 + (this.s.storage ? 0 : 58);
-    return { w: this.w - (this.s.adv ? 408 : 328) - 32, h: this.h - chrome - 28 };
-  }
   preview() {
     const { s } = this;
     const board = s.sample === "swatches";
     const tabs = `<div class="tabs" role="tablist" aria-label="${t("Sample screens")}">${SAMPLES.map(([id, l]) => `<button class="tab" role="tab" data-a="sample" data-v="${id}" data-k="s-${id}" aria-selected="${s.sample === id}">${t(l)}</button>`).join("")}</div>`;
-    const { w, h } = this.stageSize();
-    const two = s.cmp !== "one" && !board;
-    const pw = two ? (w - 12) / 2 : w, ph = h - (two ? 24 : 0) - 2;
-    const sw = Math.max(pw - 2, MIN_SAMPLE), k = (pw - 2) / sw;
-    const pane = (doc, mode, label, role) => `<div class="pane">${label ? `<span class="cap strong ell">${esc(label)}</span>` : ""}<div class="box">${sample(s.sample, doc, mode, { w: sw, h: ph / k, k, long: s.long, role })}</div></div>`;
+    const pane = (doc, mode, label, role) => `<div class="pane">${label ? `<span class="cap strong ell">${esc(label)}</span>` : ""}<div class="box">${sample(s.sample, doc, mode, { w: MIN_SAMPLE, h: 400, long: s.long, role })}</div></div>`;
     const panes = board ? "" : s.cmp === "schemes" ? pane(s.doc, "light", t("Light"), "now") + pane(s.doc, "dark", t("Dark"), "now")
       : s.cmp === "changes" ? pane(this.base, s.mode, t("Before, {name}", { name: this.baseName() }), "") + pane(s.doc, s.mode, t("After"), "now") : pane(s.doc, s.mode, "", "now");
     return `${tabs}<div class="bar">${this.seg("cmp", s.cmp, [["one", t("One screen")], ["schemes", t("Light and dark")], ["changes", t("Before and after")]], { label: t("Preview"), small: true })}
       ${s.cmp === "schemes" && !board ? "" : this.seg("mode", s.mode, [["light", t("Light")], ["dark", t("Dark")]], { label: t("Light and dark"), small: true })}
-      ${k < 0.995 && !board ? `<span class="cap mut">${t("Shown at {n} %", { n: Math.round(k * 100) })}</span>` : ""}
-      <span class="sp row">${s.adv ? `<button class="btn sub sm" data-a="sample" data-v="swatches" data-k="s-swatches" aria-pressed="${board}">Swatches</button>` : ""}<button class="btn sub sm" data-a="sample" data-v="components" data-k="s-components" aria-pressed="${s.sample === "components"}" ${s.sample === "components" ? 'style="background:var(--by-color-interactive-active)"' : ""}>${t("All components")}</button></span></div>
+      <span class="cap mut" data-scale></span>
+      <span class="sp row">${s.adv ? `<button class="btn sub sm" data-a="sample" data-v="swatches" data-k="s-swatches" aria-pressed="${board}">Swatches</button>` : ""}<button class="btn sub sm" data-a="sample" data-v="components" data-k="s-components" aria-pressed="${s.sample === "components"}">${t("All components")}</button></span></div>
       ${board ? `<div class="stage scrolly" data-scroll="board">${this.swatches()}</div>` : `<div class="stage">${panes}</div>`}`;
   }
 

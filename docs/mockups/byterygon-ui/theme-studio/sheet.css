@@ -22,5 +22,6 @@ figure.screen { margin: 0; display: flex; flex-direction: column; gap: 10px; scr
 .sheet table.map { border-collapse: collapse; width: 100%; max-width: 1240px; background: var(--by-color-bg-surface); }
 .sheet table.map :is(th, td) { border: 1px solid var(--by-color-border-default); padding: 6px 10px; text-align: start; vertical-align: top; }
 .sheet ol.choices { margin: 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 10px; max-width: 100ch; }
+.fr:focus { outline: none; }
 body.solo { overflow: hidden; } body.solo .sheet { display: none; }
 body.solo > .fr { position: fixed; inset: 0; width: 100vw; height: 100vh; }
