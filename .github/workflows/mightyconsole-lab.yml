@@ -137,6 +137,7 @@ jobs:
         env:
           GROUP_LISTS: ${{ matrix.lists }}
           GROUP_ROUTES: ${{ matrix.routes }}
+          GROUP_RABBITMQ: ${{ matrix.id == 'foundation' && (matrix.tools == 'all' || contains(format(' {0} ', matrix.tools), ' rabbitmq ')) && 'rabbitmq' || '' }}
         run: |
           # The checklists CI runs against the lab, this job's share of them (scripts/lab-labels.mjs
           # GROUPS, TSK-234): foundation (every service), LangGraph, the messaging core (TSK-80; the
@@ -176,15 +177,17 @@ jobs:
           # TSK-115: net-route's tests against the routes profile (squid, Dante, internal targets);
           # "all" adds the tools through routes (TSK-117), which need every tool up.
           echo "routes=$GROUP_ROUTES" >> "$GITHUB_OUTPUT"
+          # TSK-347: the RabbitMQ tool has no checklist yet, so its lab tests run as a step below.
+          echo "rabbitmq=$GROUP_RABBITMQ" >> "$GITHUB_OUTPUT"
       - name: Install toolchain from rust-toolchain.toml
-        if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' }}
+        if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' || steps.checklists.outputs.rabbitmq != '' }}
         run: rustup show active-toolchain || rustup toolchain install
       # TSK-148: restore only. The "Lab cache" workflow (lab-cache.yml) builds these targets on main
       # and saves them; this job on main was almost always skipped and never saved. TSK-249: the
       # newest of main's entries (the whole target/, one entry kept), whatever its manifests' hash:
       # cargo rebuilds what differs. The paths and their order are lab-cache.yml's.
       - name: Restore the lab cache
-        if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' }}
+        if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' || steps.checklists.outputs.rabbitmq != '' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -199,7 +202,7 @@ jobs:
       # TSK-249: the files that did not change since the cached build get its old time, so cargo
       # rebuilds only the crates whose sources changed (source-mtimes.mjs); no cache, no change.
       - name: Date the sources the cache was built from
-        if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' }}
+        if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' || steps.checklists.outputs.rabbitmq != '' }}
         run: node apps/mightyconsole/acceptance/source-mtimes.mjs restore
       # TSK-149: the cargo targets of this run's checklists are built in the background while the lab
       # comes up, is checked and seeded (minutes of waiting on containers), under nice so the
@@ -207,14 +210,15 @@ jobs:
       # the workflow's env), so the checklists' cargo calls find everything built. The step
       # "Wait for the prebuild" ends it before the checklists start.
       - name: Prebuild in the background
-        if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' }}
+        if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' || steps.checklists.outputs.rabbitmq != '' }}
         env:
           LISTS: ${{ matrix.lists }}
           ROUTES: ${{ steps.checklists.outputs.routes != '' && 'routes' || '' }}
+          RABBITMQ: ${{ steps.checklists.outputs.rabbitmq }}
         run: |
           log="$RUNNER_TEMP/prebuild.log"
-          nohup sh -c 'log="$0"; nice -n 10 apps/mightyconsole/acceptance/prebuild.sh "$@" > "$log" 2>&1; echo $? > "$log.status"' "$log" $LISTS $ROUTES > /dev/null 2>&1 &
-          echo "prebuild.sh $LISTS $ROUTES started, log in $log"
+          nohup sh -c 'log="$0"; nice -n 10 apps/mightyconsole/acceptance/prebuild.sh "$@" > "$log" 2>&1; echo $? > "$log.status"' "$log" $LISTS $ROUTES $RABBITMQ > /dev/null 2>&1 &
+          echo "prebuild.sh $LISTS $ROUTES $RABBITMQ started, log in $log"
       # The tools as arguments ("all": none, which lab.mts reads as every tool).
       - name: Up
         if: ${{ matrix.tools != '' }}
@@ -249,7 +253,7 @@ jobs:
       # TSK-149: the background build ends here, before the checklists; its result is printed and kept
       # with the evidence. A failed prebuild fails nothing: the checklists build and report as before.
       - name: Wait for the prebuild
-        if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' }}
+        if: ${{ steps.checklists.outputs.lists != '' || steps.checklists.outputs.nats != '' || steps.checklists.outputs.k8s != '' || steps.checklists.outputs.routes != '' || steps.checklists.outputs.rabbitmq != '' }}
         timeout-minutes: 30
         run: |
           log="$RUNNER_TEMP/prebuild.log"
@@ -319,6 +323,10 @@ jobs:
       - name: The API client against the lab's stand-in (TSK-264)
         if: ${{ !cancelled() && steps.lab-ready.conclusion == 'success' && steps.checklists.outputs.routes != '' }}
         run: cargo test -p mightyconsole-server --locked --features lab-tests --test integration api_lab
+      # TSK-347: RabbitMQ 4.4 and 4.2, each tag's user, HTTPS and a path prefix.
+      - name: The RabbitMQ tool against the lab (TSK-347)
+        if: ${{ !cancelled() && steps.lab-ready.conclusion == 'success' && steps.checklists.outputs.rabbitmq != '' }}
+        run: cargo test -p mightyconsole-server --locked --features lab-tests --test integration rabbitmq_lab
       # TSK-117: the tools through routes (Docker on routes-internal over TCP, TLS and SSH, Temporal
       # and LangGraph through squid, routes.test through two jump hosts); needs every tool up.
       - name: The tools through routes (TSK-117)

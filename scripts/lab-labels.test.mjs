@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { GROUPS, SWITCHES, checklistLabs, labDecision, labGroups, labNeeds, labScope } from "./lab-labels.mjs";
 
-const tools = ["nats", "kafka", "k8s", "temporal", "docker", "langgraph", "idp", "routes", "db"];
+const tools = ["nats", "kafka", "k8s", "temporal", "docker", "langgraph", "idp", "routes", "db", "rabbitmq"];
 const needs = labNeeds();
 const scope = (labels, affected, event = "pull_request") => labScope({ event, labels, affected, tools, needs });
 
@@ -103,6 +103,8 @@ test("a scoped run starts only the jobs whose checklists it switches on, each wi
 
 test("a tool with no checklist in CI is still brought up, by the foundation job", () => {
   assert.deepEqual(groups(["docker"]), ["foundation / docker /  / "]);
+  // TSK-347: its lab tests are a step of that job until it has a checklist.
+  assert.deepEqual(groups(["rabbitmq"]), ["foundation / rabbitmq /  / "]);
   // TSK-270: the routes profile holds the API client's stand-in, so its checklist (which needs the idp) runs too.
   assert.deepEqual(groups(["routes"]), ["foundation / idp routes / api / net"]);
   assert.deepEqual(groups(["docker", "langgraph"]), ["foundation / docker /  / ", "temporal / langgraph / langgraph / "]);

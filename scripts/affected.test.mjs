@@ -264,6 +264,8 @@ test("the Mightyconsole lab brings up only the tools whose own files changed", (
   // TSK-315: the driver of the Databases tool brings up its lab profile.
   assert.deepEqual(lab(["crates/db-driver/src/lib.rs"]), ["db"]);
   assert.deepEqual(lab(["apps/mightyconsole/server/src/tools/db/mod.rs", "apps/mightyconsole/lab/db/seed.sql"]), ["db"]);
+  // TSK-347: RabbitMQ's own files, its lab folder included.
+  assert.deepEqual(lab(["apps/mightyconsole/server/src/tools/rabbitmq/client.rs", "apps/mightyconsole/server/tests/rabbitmq_lab.rs", "apps/mightyconsole/lab/rabbitmq/lab.conf"]), ["rabbitmq"]);
   assert.equal(lab(["README.md"]), "none");
   assert.equal(lab([], { event: "schedule" }), "all");
 });
