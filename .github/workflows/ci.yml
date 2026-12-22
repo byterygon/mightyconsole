@@ -7,9 +7,9 @@ on:
   # TSK-150: the merge queue (protect-main requires it). A queued pull request is tested on the
   # queue's commit (main, the pull requests ahead of it and its own change) before it merges, so a
   # pull request no longer has to be rebased and re-run each time another one merges first.
-  # scripts/affected.mjs runs everything for this event, as for a push to main: the queue is the
-  # last check before main. The lab does not run here (not a required check; it ran on the pull
-  # request).
+  # scripts/affected.mjs runs everything for this event, as for a push to main, unless the pull
+  # request already passed CI on the same tree (TSK-325, scripts/queue-pass.mjs): then the test jobs
+  # are skipped. The lab does not run here (not a required check; it ran on the pull request).
   merge_group:
 
 permissions:
@@ -38,17 +38,24 @@ jobs:
   # JS-Rust edges of scripts/affected-rules.mjs). The jobs below switch on from its outputs and
   # scope their work (cargo -p, pnpm --filter). Pushes to main run everything. Every condition is
   # written `!= 'false'` and every argument has a run-everything default, so if this job fails the
-  # others run in full (and "CI result" still fails).
+  # others run in full (and "CI result" still fails). TSK-325: in the merge queue the test jobs are
+  # also off when the pull request passed on this tree.
   affected:
     name: Affected
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      # TSK-325: the queue looks up the pull request, its CI runs and their marker.
+      actions: read
+      pull-requests: read
     outputs:
+      tree: ${{ steps.tree.outputs.tree }}
       all: ${{ steps.affected.outputs.all }}
-      rust: ${{ steps.affected.outputs.rust }}
-      typescript: ${{ steps.affected.outputs.typescript }}
-      dbee_desktop: ${{ steps.affected.outputs.dbee_desktop }}
-      mightyconsole: ${{ steps.affected.outputs.mightyconsole }}
+      rust: ${{ steps.queue.outputs.skip == 'true' && 'false' || steps.affected.outputs.rust }}
+      typescript: ${{ steps.queue.outputs.skip == 'true' && 'false' || steps.affected.outputs.typescript }}
+      dbee_desktop: ${{ steps.queue.outputs.skip == 'true' && 'false' || steps.affected.outputs.dbee_desktop }}
+      mightyconsole: ${{ steps.queue.outputs.skip == 'true' && 'false' || steps.affected.outputs.mightyconsole }}
       cargo_args: ${{ steps.affected.outputs.cargo_args }}
       pnpm_select: ${{ steps.affected.outputs.pnpm_select }}
       pnpm_build_select: ${{ steps.affected.outputs.pnpm_build_select }}
@@ -65,9 +72,21 @@ jobs:
       # uses the runner's stable cargo (no toolchain install here); the pnpm one needs an install
       # and skips.
       - name: Test scripts/affected.mjs
-        run: node --test scripts/affected.test.mjs scripts/pre-pr.test.mjs scripts/lab-labels.test.mjs
+        run: node --test scripts/affected.test.mjs scripts/pre-pr.test.mjs scripts/lab-labels.test.mjs scripts/queue-pass.test.mjs
         env:
           RUSTUP_TOOLCHAIN: stable
+      - name: The tested tree
+        id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      # TSK-325: any doubt or error is a full run (no `skip` output is one too).
+      - name: Did the pull request pass CI on this tree?
+        id: queue
+        if: ${{ github.event_name == 'merge_group' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QUEUE_REF: ${{ github.event.merge_group.head_ref }}
+          TREE: ${{ steps.tree.outputs.tree }}
+        run: node scripts/queue-pass.mjs --ref "$QUEUE_REF" --tree "$TREE" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Affected crates, packages and jobs
         id: affected
         env:
@@ -552,3 +571,19 @@ jobs:
             }
             process.exit(ok ? 0 : 1);
           '
+      # TSK-325: what the merge queue looks for (scripts/queue-pass.mjs). Not for a pull request
+      # stacked on another branch: its affected jobs were chosen against that branch, not main.
+      - name: CI-pass marker
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          TREE: ${{ needs.affected.outputs.tree }}
+        run: echo "run $GITHUB_RUN_ID passed CI on tree $TREE" > "$RUNNER_TEMP/ci-pass.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        # No marker only means a full queue run.
+        continue-on-error: true
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository }}
+        with:
+          name: ci-pass-${{ needs.affected.outputs.tree }}
+          path: ${{ runner.temp }}/ci-pass.txt
+          retention-days: 7
+          overwrite: true
