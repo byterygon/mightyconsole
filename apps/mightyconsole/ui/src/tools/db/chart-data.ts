@@ -307,7 +307,8 @@ export function computeChart({ fields, batches, chart }: ChartInput): ChartResul
     result.data = table.map((p) => row(name(p.x), p.values));
     return result;
   }
-  // Per slice, the rows where a series is lowest or highest, each at its own x.
+  // Per slice, the rows where a series is lowest or highest, each at its own x. Every slice gives as
+  // many rows: the chart spaces them by their place in the list, so fewer would narrow that stretch.
   result.reduced = true;
   for (let c = 0; c < LINE_SLICES; c++) {
     const from = Math.floor((c * table.length) / LINE_SLICES);
@@ -329,7 +330,9 @@ export function computeChart({ fields, batches, chart }: ChartInput): ChartResul
       found[s] = lo >= 0;
       if (lo >= 0) picked.add(lo).add(hi);
     }
-    if (picked.size === 0) picked.add(from);
+    const n = Math.min(2 * width, to - from);
+    for (let k = 0; k < n && picked.size < n; k++) picked.add(from + Math.floor((k * (to - from)) / n));
+    for (let i = from; picked.size < n; i++) picked.add(i);
     for (const i of [...picked].sort((a, b) => a - b)) {
       const values = table[i]!.values.map((v, s) => (!found[s] ? none[s]! : v === null ? NaN : v));
       result.data.push(row(name(table[i]!.x), values));

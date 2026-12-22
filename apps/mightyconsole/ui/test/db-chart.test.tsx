@@ -126,6 +126,19 @@ describe("what is drawn", () => {
     }
   });
 
+  test("a reduced line keeps quiet and busy stretches as wide as they are, and stays bounded", async () => {
+    const n = 200_000;
+    const busy = (s: number) => float(Array.from({ length: n }, (_, i) => (i < n / 2 ? 0 : (i * (s + 7)) % 101)));
+    const table = new A.Table(Object.fromEntries([["i", int64(Array.from({ length: n }, (_, i) => BigInt(i)))], ...Array.from({ length: MAX_SERIES }, (_, s) => [`v${s}`, busy(s)])]));
+    for (const width of [1, 3, MAX_SERIES]) {
+      const r = await chartOf(table, { x: "i", y: Array.from({ length: width }, (_, s) => `v${s}`), agg: "none" });
+      const xs = r.data.map((row) => Number(row["x"]));
+      expect(xs.filter((x) => x < n / 2).length / xs.length, `${width} series`).toBeCloseTo(0.5, 2);
+      expect(xs.length).toBe(LINE_SLICES * 2 * width);
+      expect(xs.every((x, i) => i === 0 || x > xs[i - 1]!)).toBe(true);
+    }
+  });
+
   test("scatter: a time of day is placed, what has no place is counted, a category has one place", async () => {
     const times = new A.Table({ at: A.vectorFromArray([3_600_000_000n, null, 7_200_000_000n], new A.TimeMicrosecond()), v: float([1, 2, 3]) });
     const r = await chartOf(times, { type: "scatter", x: "at", y: ["v"] });
