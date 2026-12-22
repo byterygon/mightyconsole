@@ -5,7 +5,7 @@
 //! The call names a live connection (`connId`), which the authorizer checks as any other. That
 //! says nothing about the two sides, so each is checked here: a live side must be this login
 //! session's and one the caller may read now, a snapshot must be the caller's own and of a
-//! connection they may read now ([`super::snapshots::mine`]).
+//! connection they may read now ([`super::snapshots`]).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

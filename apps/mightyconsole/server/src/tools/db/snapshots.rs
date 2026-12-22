@@ -4,7 +4,7 @@
 //! 50 per person, deleted with the person and with their connection.
 //!
 //! A snapshot is only ever looked up under the caller's own id, and only while they may read the
-//! connection it was taken on ([`mine`]): one they may no longer read is missing from the list and
+//! connection it was taken on (`mine`): one they may no longer read is missing from the list and
 //! not found by its id, though it still counts (`kept`), and shows again with the role.
 //!
 //! No call here is audited beyond an ordinary read's: nothing changes in the database, and the

@@ -4,15 +4,15 @@
 //!
 //! - **Fixed statements.** Each read is one statement of this module on the connection's browser
 //!   session, which is read only whatever the caller's role: the driver runs it inside `BEGIN
-//!   TRANSACTION READ ONLY` … `ROLLBACK`. Names go in as string literals ([`literal`]); the one
-//!   identifier, the schema PostGIS is installed in, is quoted ([`identifier`]).
+//!   TRANSACTION READ ONLY` … `ROLLBACK`. Names go in as string literals (`literal`); the one
+//!   identifier, the schema PostGIS is installed in, is quoted (`identifier`).
 //! - **One statement, one moment.** The schema model is one statement, so a table never comes
 //!   without the columns it had then. Its `search_path` is the schema itself, set for that
 //!   transaction: names of the schema come bare and all others qualified, so the same schema reads
 //!   the same on two connections, whatever their logins' paths.
 //! - **The server is not trusted.** Rows come as one JSON text each and are decoded strictly: an
 //!   answer that does not read is an error, never a partial model. An answer is at most
-//!   [`MAX_ANSWER_BYTES`] and [`DEADLINE_MS`] long.
+//!   [`MAX_ANSWER_BYTES`] and 30 seconds long.
 //! - **What a login may not see.** `pg_catalog` shows every login the definition of every object, as
 //!   in the schema tree, so a table the login may not SELECT from is in the model. A schema it has no
 //!   USAGE on is refused: PostgreSQL leaves such a schema out of the `search_path`, so its model
@@ -653,7 +653,7 @@ struct PgType {
 
 /// The user-defined types this live connection's results had, by OID and modifier (the modifier
 /// holds a geometry's shape and SRID). It belongs to one live handle, so to one login session and
-/// one database, and ends with it. Every [`TYPES_KEPT`] it is emptied whole; a type that was not
+/// one database, and ends with it. Every 5 minutes it is emptied whole; a type that was not
 /// found is not remembered.
 #[derive(Default)]
 pub struct TypeCache {

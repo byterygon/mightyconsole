@@ -3,8 +3,8 @@
 //! tool wrote it, both keyed `<user>\x1f<id>`. Two tables, so the list never reads the models.
 //!
 //! The person leads the keys and every function takes the person: no function reaches another
-//! person's. A person's rows go with their account ([`forget_person_in`]) and a connection's with
-//! the connection ([`forget_connection_in`]), because nobody may read one whose connection is gone.
+//! person's. A person's rows go with their account (`forget_person_in`) and a connection's with
+//! the connection (`forget_connection_in`), because nobody may read one whose connection is gone.
 
 use std::collections::BTreeSet;
 
