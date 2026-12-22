@@ -316,6 +316,8 @@ pub struct Store {
     /// The secret store's keys, once loaded: accounts' TOTP keys are entries of the `secrets`
     /// table (DOC-25 §3.2.6, owner kind `account`).
     vault: std::sync::OnceLock<Arc<crate::secrets::Vault>>,
+    /// The last field, so it is dropped after `db` has unlocked the file: see [`Store::closed`].
+    open: tokio::sync::watch::Sender<()>,
 }
 
 impl fmt::Debug for Store {
@@ -550,6 +552,7 @@ impl Store {
             path: path.to_owned(),
             kept_copy: None,
             vault: std::sync::OnceLock::new(),
+            open: tokio::sync::watch::Sender::new(()),
         })
     }
 
@@ -564,6 +567,13 @@ impl Store {
             }
         }
         Ok(())
+    }
+
+    /// Resolves once the store is closed: its last user is gone and the file is unlocked, so it can
+    /// be opened again. Waiting does not keep the store open.
+    pub fn closed(&self) -> impl Future<Output = ()> + Send + use<> {
+        let mut open = self.open.subscribe();
+        async move { while open.changed().await.is_ok() {} }
     }
 
     /// The copy of the store this open kept before it upgraded the store, if it did.

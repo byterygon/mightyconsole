@@ -71,7 +71,8 @@ async fn direct_reaches_the_target() {
 
 #[tokio::test]
 async fn direct_names_the_target_when_it_is_closed() {
-    let port = closed_port().await.port();
+    let closed = closed_port();
+    let port = closed.addr.port();
     let err = dial_err(&Dialer::direct(), "127.0.0.1", port).await;
     assert_eq!(err.kind, RouteErrorKind::Connect);
     let hop = err.hop.unwrap();
@@ -405,8 +406,8 @@ async fn a_silent_hop_times_out_within_the_budget_and_cancelling_closes_it() {
 
 #[tokio::test]
 async fn the_first_hop_unreachable_names_it() {
-    let closed = closed_port().await;
-    let err = dial_err(&through(vec![socks(closed, Socks5Auth::None)]), "t", 1).await;
+    let closed = closed_port();
+    let err = dial_err(&through(vec![socks(closed.addr, Socks5Auth::None)]), "t", 1).await;
     assert_eq!(err.kind, RouteErrorKind::Connect);
     let hop = err.hop.unwrap();
     assert_eq!((hop.index, hop.kind), (0, "socks5"));

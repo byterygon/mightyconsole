@@ -691,10 +691,11 @@ async fn wire_format_through_a_registry() {
 
 #[tokio::test]
 async fn unreachable_registry_is_a_connect_error_and_decoding_goes_on() {
-    // A port nothing listens on.
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    drop(listener);
+    // A port that refuses connections: bound for the whole test, so no other test is given it, and
+    // never listening.
+    let closed = tokio::net::TcpSocket::new_v4().unwrap();
+    closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let url = format!("http://{}", closed.local_addr().unwrap());
     let registry = RegistryClient::new(&RegistryConfig::new(url)).unwrap();
     let e = registry.subjects().await.unwrap_err();
     assert_eq!(e.kind, message_codecs::ErrorKind::Connect);

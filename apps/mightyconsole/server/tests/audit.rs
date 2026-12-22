@@ -382,9 +382,17 @@ async fn audit_verify_passes_on_a_log_of_many_segments_and_names_each_kind_of_br
     );
     std::fs::write(newest, &whole).unwrap();
 
-    // An edited line: exit 1, naming the file, line and seq.
+    // An edited line: exit 1, naming the file, line and seq. Which record a segment starts with
+    // depends on the sizes of those before it, so the edited line is looked up, not assumed.
     let second = &files[1];
     let original = std::fs::read_to_string(second).unwrap();
+    let (index, line) = original
+        .lines()
+        .enumerate()
+        .find(|(_, l)| l.contains("\"risk\":\"Write\""))
+        .expect("a write in the second segment");
+    let record: serde_json::Value = serde_json::from_str(line).unwrap();
+    let place = format!("line {}, seq {}: edited", index + 1, record["seq"]);
     std::fs::write(
         second,
         original.replacen("\"risk\":\"Write\"", "\"risk\":\"Read\"", 1),
@@ -400,11 +408,7 @@ async fn audit_verify_passes_on_a_log_of_many_segments_and_names_each_kind_of_br
         "{}",
         edited.2
     );
-    assert!(
-        edited.2.contains("line 1") && edited.2.contains("edited"),
-        "{}",
-        edited.2
-    );
+    assert!(edited.2.contains(&place), "{place}: {}", edited.2);
     std::fs::write(second, &original).unwrap();
 
     // A deleted line.
@@ -529,6 +533,26 @@ async fn the_server_rotates_its_log_and_a_new_chain_follows_a_broken_one() {
         .collect();
     assert_eq!(after[0], "server.start");
     assert!(audit_jsonl::check_files(&now).is_ok());
+}
+
+/// A clean stop returns once the store is closed, so the same directory can be started again at
+/// once: work already on a blocking thread (the health check's, here a slow one) cannot be
+/// aborted, and holds the store until it ends.
+#[tokio::test]
+async fn a_stopped_server_has_let_go_of_its_store() {
+    let t = start_durable_configured(StartOptions::default(), |_| {}).await;
+    let dir = t._dir.path().to_path_buf();
+    let store = Arc::clone(t.server.store());
+    let slow = tokio::task::spawn_blocking(move || {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        drop(store);
+    });
+    t.server.shutdown().await.unwrap();
+    let server = Server::start_with(config(&dir, None), StartOptions::default())
+        .await
+        .expect("starts again at once");
+    server.shutdown().await.unwrap();
+    slow.await.unwrap();
 }
 
 /// DOC-25 OQ 37: a last line that a full disk or a power cut left unfinished no longer stops the

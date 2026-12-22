@@ -383,20 +383,21 @@ async fn connect_sends_the_api_key_and_headers_and_maps_auth_and_reach_errors() 
     assert!(!err.message.contains("wrong"));
 
     // Nobody listening: Connect, retryable, naming the address.
-    let closed = std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    let closed = closed_port();
     tab.call(
         5,
         "langgraph.connect",
-        json!({ "profile": { "name": "x", "url": format!("http://{closed}") } }),
+        json!({ "profile": { "name": "x", "url": format!("http://{}", closed.addr) } }),
     )
     .await;
     let err = tab.error(5, Code::Unavailable).await;
     assert_eq!(details(&err)["kind"], "Connect");
     assert_eq!(details(&err)["retryable"], true);
-    assert!(err.message.contains(&closed.to_string()), "{}", err.message);
+    assert!(
+        err.message.contains(&closed.addr.to_string()),
+        "{}",
+        err.message
+    );
 
     // A bad URL names its field.
     tab.call(

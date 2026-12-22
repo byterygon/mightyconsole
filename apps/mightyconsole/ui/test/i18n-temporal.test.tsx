@@ -3,7 +3,7 @@
 // pseudo-language render has every message in ⟦ ⟧: letters left outside that are not fixture data or
 // Temporal's own words are a hard-coded string.
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
 import type { EventCategory, HistoryEvent, WorkflowDetail, WorkflowRelations } from "@/gen/api";
@@ -22,6 +22,13 @@ import { DATA, NOT_YET, leftovers } from "./support/pseudo";
 import { axeViolations, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
 
 afterEach(cleanup);
+// "now" is fixed, so the dates and the relative times shown read the same whatever the day the tests
+// run (an English month outside a message is a leftover). Only Date is faked; timers stay real.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-02T00:00:00Z"));
+});
+afterAll(() => vi.useRealTimers());
 
 const T0 = Date.parse("2026-11-18T01:00:00Z");
 const RUN = "0190aaaa-bbbb-cccc-dddd-000000000001";

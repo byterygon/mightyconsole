@@ -450,9 +450,10 @@ mod tests {
 
     #[tokio::test]
     async fn nothing_listening_is_a_connect_error_with_the_address() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
+        // Bound for the whole test, so no other test is given the port, and never listening.
+        let closed = tokio::net::TcpSocket::new_v4().unwrap();
+        closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let port = closed.local_addr().unwrap().port();
         let mut p = profile();
         p.address = Some(format!("127.0.0.1:{port}"));
         let Err(error) = connect(&p).await else {
