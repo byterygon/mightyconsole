@@ -10,7 +10,7 @@
   "frameLinks": "?solo=<screen id>&theme=light|dark&density=comfortable|compact",
   "fonts": "files",
   "source": "parts written in git; script/00-engine.js (the real token engine, the presets, the first lines of each export) and icons.svg.html are written by generate/generate.mjs; the Studio's own frame uses the live default (Byterygon) tokens until approval, so the sha256 follows them",
-  "sha256": "a0bf0967e2e8dde50c3fef84536005cd5398a7a685790205d53ec703ad115977",
+  "sha256": "7eb0e21dd993710cee657b1ab2501c64765f1d22e89ba1de086f8ff996fbe4ac",
   "parts": [
     "head.html",
     "../../../../packages/design-tokens/generated/default/tokens.css",

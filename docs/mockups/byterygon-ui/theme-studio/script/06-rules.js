@@ -20,7 +20,7 @@ const TOO_RED = 0.065;
 const apart = (a, b) => { const lab = (hex) => { const p = BY.parseColor(hex), h = (p.h * Math.PI) / 180; return [p.l, p.c * Math.cos(h), p.c * Math.sin(h)]; }, x = lab(a), y = lab(b); return Math.hypot(...x.map((v, i) => v - y[i])); };
 const nearRed = (doc) => { const d = derive(doc); return ["light", "dark"].some((m) => apart(tokenHex(d, "color.accent.bg", m), tokenHex(d, "color.status.danger.solid", m)) < TOO_RED); };
 /** The line under Main colour: what it is for, or grey advice when it is nearly the red of Delete. */
-const mainLine = (doc) => (nearRed(doc) ? `<span class="cap row" data-advice style="gap:4px">${ic("info", "mut")}${t(RED_ADVICE)}</span>` : `<span class="cap mut">${t("For the main button, the selected item, links and focus")}</span>`);
+const mainLine = (doc) => (nearRed(doc) ? `<span class="cap mut row" data-advice style="gap:4px">${ic("info")}${t(RED_ADVICE)}</span>` : `<span class="cap mut">${t("For the main button, the selected item, links and focus")}</span>`);
 const ruleTitle = (r) => (LANG === "vi" ? r.viTitle : r.title), ruleText = (r) => (LANG === "vi" ? r.viText : r.text);
 /** From the edge of a mark to the nearest point of its place. */
 const tie = (r, p) => { const cx = r.x + r.w / 2, cy = r.y + r.h / 2, x = Math.min(p.x + p.w, Math.max(p.x, cx)), y = Math.min(p.y + p.h, Math.max(p.y, cy)), d = Math.hypot(x - cx, y - cy) || 1, k = Math.min(1, r.w / 2 / d); return [cx + (x - cx) * k, cy + (y - cy) * k, x, y]; };

@@ -31,7 +31,7 @@ const VI = {
   "buttons": "nút", "selected fields": "trường đang chọn", "selected items": "mục đang chọn", "selected cells": "ô đang chọn", "main text": "chữ chính", "secondary text": "chữ phụ", "links": "liên kết",
   "status labels": "nhãn trạng thái", "code": "mã", "values in tables": "giá trị trong bảng", "terminal text": "chữ trong cửa sổ dòng lệnh", "chart lines": "đường biểu đồ", "outlines": "đường viền", "other parts": "phần khác",
   "while pressed": "khi nhấn", "under the pointer": "khi trỏ chuột", "on a selected row": "trên hàng đang chọn", "in light": "ở nền sáng", "in dark": "ở nền tối",
-  "Show rules": "Hiện quy tắc", "Close to red, so Save and Delete look alike": "Gần màu đỏ, nên nút Lưu và nút Xoá trông giống nhau", "Point at a number or press it to read its rule": "Trỏ vào số hoặc bấm vào số để đọc quy tắc", "Design rule": "Quy tắc thiết kế", "Advice from the UI guidelines, {n}": "Lời khuyên từ hướng dẫn giao diện, {n}",
+  "Show rules": "Hiện quy tắc", "Close to red, so Save and Delete look alike": "Gần màu đỏ, nút Lưu và Xoá trông giống nhau", "Point at a number or press it to read its rule": "Trỏ vào số hoặc bấm vào số để đọc quy tắc", "Design rule": "Quy tắc thiết kế", "Advice from the UI guidelines, {n}": "Lời khuyên từ hướng dẫn giao diện, {n}",
   "For the main button, the selected item, links and focus": "Cho nút chính, mục đang chọn, liên kết và viền chọn",
   "{a} is in use, so this theme is {b}": "Đã có {a}, nên chủ đề này là {b}",
   "24 services in 3 regions": "24 dịch vụ ở 3 khu vực",
