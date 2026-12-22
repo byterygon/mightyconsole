@@ -3,7 +3,7 @@
 // stream exists. Sizes take binary units ("1 GiB", "512 MiB", "1048576"); durations the servers'
 // text ("24h", "2m", "90s"); empty is "no limit" (or the server's default).
 import { formatDurationText, parseDuration } from "@/app/duration";
-import type { NatsCompression, NatsDiscard, NatsRetention, NatsStorage, NatsStreamConfig } from "@/gen/api";
+import type { NatsCompression, NatsDiscard, NatsRetention, NatsStorage, NatsStreamConfig, NatsStreamInfo } from "@/gen/api";
 import { validatePattern } from "./profile";
 import { i18n } from "@/i18n/i18n";
 
@@ -295,13 +295,25 @@ export function deleteMessageReason(c: NatsStreamConfig): string | null {
   return null;
 }
 
-/** The NATS 2.12 and 2.14 switches that are on, by name (the Publishing line of the form and of Info). */
-export function publishingLine(c: Pick<NatsStreamConfig, "allowCounter" | "allowSchedules" | "allowAtomic" | "allowBatched">): string {
+/** The NATS 2.12 and 2.14 switches that are on, by name (the Publishing line of the form and of Configuration); null when none is. */
+export function publishingLine(c: Pick<NatsStreamConfig, "allowCounter" | "allowSchedules" | "allowAtomic" | "allowBatched">): string | null {
   const on = [
     c.allowCounter && i18n.t(($) => $.streamForm.allowCounter, { ns: "nats" }),
     c.allowSchedules && i18n.t(($) => $.streamForm.allowSchedules, { ns: "nats" }),
     c.allowAtomic && i18n.t(($) => $.streamForm.allowAtomic, { ns: "nats" }),
     c.allowBatched && i18n.t(($) => $.streamForm.allowBatched, { ns: "nats" }),
   ].filter(Boolean);
-  return on.length > 0 ? on.join(" · ") : i18n.t(($) => $.value.none, { ns: "nats" });
+  return on.length > 0 ? on.join(" · ") : null;
+}
+
+/** Retention as the NATS CLI writes it. */
+export const retentionName = (retention: string) => (retention === "workQueue" ? i18n.t(($) => $.term.workQueue, { ns: "nats" }) : retention);
+
+/** What Discard does at a limit, in one sentence. */
+export function discardLine(info: NatsStreamInfo): string {
+  const c = info.config;
+  if (c.retention === "workQueue") return i18n.t(($) => $.discardLine.workQueue, { ns: "nats" });
+  if (c.retention === "interest") return i18n.t(($) => $.discardLine.interest, { ns: "nats" });
+  if (c.maxBytes === undefined && c.maxMessages === undefined && c.maxAgeMs === undefined && c.maxMessagesPerSubject === undefined) return i18n.t(($) => $.discardLine.noLimits, { ns: "nats" });
+  return c.discard === "old" ? i18n.t(($) => $.discardLine.old, { ns: "nats" }) : i18n.t(($) => $.discardLine.new, { ns: "nats" });
 }

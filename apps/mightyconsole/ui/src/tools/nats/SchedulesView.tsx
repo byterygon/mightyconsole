@@ -11,7 +11,7 @@ import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 import type { MightyClient } from "@/app/client";
 import { gutterTable } from "@/app/page";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { ErrorState, LoadingRows } from "@/app/states";
 import { columnWidths } from "@/app/table-prefs";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,8 @@ import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { NatsConsumerInfo, NatsSchedule, NatsSchedulesListOutput } from "@/gen/api";
 import { useFormat } from "@/i18n/format";
-import { Add, Code, Copy, DismissCircle, Edit, MoreHorizontal } from "@/lib/icons";
+import { Add, CalendarClock, Code, Copy, DismissCircle, Edit, MoreHorizontal } from "@/lib/icons";
+import { EmptyPart } from "./parts";
 import { cn } from "@/lib/cn";
 import { subjectMatches } from "@/messaging/schemas/model";
 import type { ProfileRecord } from "@/profiles/record";
@@ -146,7 +147,7 @@ export function SchedulesView({ stream, show, ttlAllowed, consumers, active, pro
       ) : null}
       {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
       {data === null && !error ? <LoadingRows label={t(($) => $.schedules.loading)} /> : null}
-      {data !== null && schedules.length === 0 ? <EmptyLine>{t(($) => $.schedules.none, { filter: applied })}</EmptyLine> : null}
+      {data !== null && schedules.length === 0 && !error ? <EmptyPart icon={CalendarClock} title={t(($) => $.schedules.none, { filter: applied })} className="px-inset-lg" /> : null}
       {data?.truncated ? <p className="px-inset-lg text-caption-1 text-warning-fg">{t(($) => $.schedules.truncated)}</p> : null}
       {schedules.length > 0 ? (
         <Table aria-label={t(($) => $.schedules.title)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("nats.schedules")}>

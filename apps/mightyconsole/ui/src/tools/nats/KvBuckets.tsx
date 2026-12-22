@@ -1,5 +1,5 @@
-// `nats.kvs {}`: the account's KV buckets as a table (`nats.kv.buckets.list`: values, bytes, history,
-// TTL, storage), and New bucket (§6.4: history, TTL, max value size, storage, replicas). The tree's
+// `nats.kvs {}`: the account's KV buckets as a table (`nats.kv.buckets.list`: values, bytes, TTL,
+// storage, created; the history is in the bucket's header), and New bucket (§6.4: history, TTL, max value size, storage, replicas). The tree's
 // Key-Value group opens it, as Streams opens the streams (DOC-21 Open question 47).
 import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { useSheetGuard } from "@/app/leave-guard";
@@ -19,17 +19,17 @@ import type { MightyClient } from "@/app/client";
 import { parseDuration } from "@/app/duration";
 import { FormSection, MarkedContext, Required, useFormMarks } from "@/app/form-parts";
 import { LinkButton, NoticeContext, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import type { NatsKvBucketInfo, NatsKvConfig, NatsStorage } from "@/gen/api";
 import { describeError } from "@/messaging/compose-helpers";
-import { Add, ArrowClockwise, Checkmark, LockClosed } from "@/lib/icons";
+import { Add, ArrowClockwise, Braces, Checkmark, LockClosed } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps } from "../types";
 import { formatCount, formatDuration, formatSize } from "./format";
 import { durationText, parseCount, parseSize, sizeText } from "./stream-form";
 import { reloadStreams } from "./tree-data";
 import { PlaceRowButton } from "@/app/place-link";
-import { Ago } from "./parts";
+import { Ago, FirstUse } from "./parts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 
@@ -298,7 +298,6 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
     bucket: (b) => b.bucket,
     values: (b) => b.values,
     bytes: (b) => b.bytes,
-    history: (b) => b.history,
     ttl: (b) => b.ttlMs,
     storage: (b) => `${b.storage} ${b.replicas}`,
     created: (b) => b.createdUs,
@@ -324,6 +323,12 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const bucketPlace = (bucket: string) => ({ kind: "nats.kv", params: { bucket }, title: bucket });
   const open = (bucket: string, event?: LinkEvent) => go(bucketPlace(bucket), event);
+  const firstUse = buckets !== null && buckets.length === 0 && !error;
+  const create = (
+    <Button appearance="primary" onClick={() => setCreating(true)}>
+      <Icon icon={Add} /> {t(($) => $.kvBucketForm.new)}
+    </Button>
+  );
   return (
     <Page>
       <PageHeader
@@ -334,9 +339,8 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>
-            <Button appearance="primary" onClick={() => setCreating(true)}>
-              <Icon icon={Add} /> {t(($) => $.kvBucketForm.new)}
-            </Button>
+            {/* On first use the empty state has it; after a read that failed nothing says what is there. */}
+            {firstUse || (error !== null && buckets === null) ? null : create}
           </>
         }
       />
@@ -347,15 +351,18 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
           </div>
         ) : null}
         {buckets === null && loading ? <LoadingRows label={t(($) => $.kv.loadingBuckets)} /> : null}
-        {buckets !== null && buckets.length === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => setCreating(true)}>{t(($) => $.kvBucketForm.new)}</Button>}>{t(($) => $.kv.noBuckets)}</EmptyLine> : null}
+        {firstUse ? (
+          <FirstUse icon={Braces} title={t(($) => $.kv.noBuckets, { profile: profile.name })}>
+            {create}
+          </FirstUse>
+        ) : null}
         {buckets !== null && buckets.length > 0 ? (
-          <Table aria-label={t(($) => $.term.bucketsTitle)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("nats.kvBuckets")}>
+          <Table aria-label={t(($) => $.term.bucketsTitle)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("nats.kvBuckets.6")}>
             <TableHeader>
               <TableRow>
                 <TableHead {...sort.head("bucket")}>{t(($) => $.term.bucketTitle)}</TableHead>
                 <TableHead align="end" {...sort.head("values")}>{t(($) => $.kv.values)}</TableHead>
                 <TableHead align="end" {...sort.head("bytes")}>{t(($) => $.term.bytesTitle)}</TableHead>
-                <TableHead align="end" {...sort.head("history")}>{t(($) => $.field.history)}</TableHead>
                 <TableHead {...sort.head("ttl")}>TTL</TableHead>
                 <TableHead {...sort.head("storage")}>{t(($) => $.field.storage)}</TableHead>
                 <TableHead {...sort.head("created")}>{t(($) => $.field.created)}</TableHead>
@@ -364,9 +371,10 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
             <TableBody>
               {sort.rows(buckets).map((b) => (
                 <TableRow key={b.bucket}>
-                  <TableCell>
+                  {/* The name takes what the others leave. */}
+                  <TableCell className="w-full max-w-0">
                     <span className="flex items-center gap-inline-xs">
-                      <LinkButton className="font-mono" place={bucketPlace(b.bucket)} onOpen={(e) => open(b.bucket, e)}>
+                      <LinkButton className="font-mono" title={b.bucket} place={bucketPlace(b.bucket)} onOpen={(e) => open(b.bucket, e)}>
                         {b.bucket}
                       </LinkButton>
                       <PlaceRowButton place={bucketPlace(b.bucket)} />
@@ -377,9 +385,6 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
                   </TableCell>
                   <TableCell align="end" className="tabular-nums">
                     {formatSize(b.bytes)}
-                  </TableCell>
-                  <TableCell align="end" className="tabular-nums">
-                    {b.history}
                   </TableCell>
                   <TableCell>{b.ttlMs !== undefined ? formatDuration(b.ttlMs) : t(($) => $.value.none)}</TableCell>
                   <TableCell>

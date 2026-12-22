@@ -42,6 +42,22 @@ export const profileRules = (extras: Record<string, unknown>) => applyPatch(BUIL
 /** A stream's own patch, empty when it has none. */
 export const streamPatch = (extras: Record<string, unknown>, stream: string): RulesPatch => monitorOf(extras).streams?.[stream] ?? {};
 
+/** Where Near a limit turns Warning and Critical, in percent. */
+export interface NearLimit {
+  warning: number;
+  critical: number;
+}
+
+/**
+ * The Near a limit thresholds of a stream, as the server's rule reads them (a stream that discards new
+ * messages is Critical earlier); without a stream, the profile's. Null when the rule is off.
+ */
+export function nearLimitOf(extras: Record<string, unknown>, stream?: { name: string; discard: string }): NearLimit | null {
+  const n = applyPatch(profileRules(extras), stream ? streamPatch(extras, stream.name) : undefined).nearLimit;
+  if (!n.on) return null;
+  return { warning: n.warning, critical: stream?.discard === "new" ? Math.min(n.criticalDiscardNew, n.critical) : n.critical };
+}
+
 /** The patch with one field set; a value equal to the base drops the field (and an empty rule). */
 export function withField<R extends RuleName>(patch: RulesPatch, base: Rules, rule: R, field: keyof Rules[R] & string, value: unknown): RulesPatch {
   const fields: Record<string, unknown> = { ...(patch[rule] as Record<string, unknown> | undefined) };

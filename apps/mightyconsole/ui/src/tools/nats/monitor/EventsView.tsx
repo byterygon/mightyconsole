@@ -7,8 +7,7 @@ import { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { columnWidths } from "@/app/table-prefs";
 import { CopyButton, PageBar, PageRegion, gutterTable, linkHandlers } from "@/app/page";
-import { NewestFirstHead } from "../parts";
-import { EmptyLine } from "@/app/states";
+import { FirstUse, NewestFirstHead, NothingFound } from "../parts";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { SearchInput } from "@/components/ui/search-input";
@@ -17,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableVir
 import { i18n } from "@/i18n/i18n";
 import { focusRing } from "@/lib/control";
 import { cn } from "@/lib/cn";
-import { Add, ArrowCounterclockwise, Delete, DismissCircle, Edit, ErrorCircle, EyeOff, Info, Save, Star, Warning } from "@/lib/icons";
+import { Add, ArrowCounterclockwise, Delete, DismissCircle, Edit, ErrorCircle, EyeOff, History, Info, Save, Star, Warning } from "@/lib/icons";
 import type { LinkEvent, TabPlace } from "../../types";
 import { fmt, formatCount } from "../format";
 import type { MonitorEvent } from "./model";
@@ -205,13 +204,11 @@ export function EventsView({ events, denied, go }: EventsViewProps) {
       </PageBar>
       <PageRegion>
         {rows.length === 0 ? (
-          <div className="px-inset-sm">
-            {events.length === 0 ? (
-              <EmptyLine>{t(($) => $.monitor.events.none)}</EmptyLine>
-            ) : (
-              <EmptyLine action={<Button appearance="secondary" onClick={clear}>{t(($) => $.action.clearFilters)}</Button>}>{t(($) => $.monitor.events.noMatch)}</EmptyLine>
-            )}
-          </div>
+          events.length === 0 ? (
+            <FirstUse icon={History} title={t(($) => $.monitor.events.none)} />
+          ) : (
+            <NothingFound title={t(($) => $.monitor.events.noMatch)} onClear={clear} />
+          )
         ) : (
           <Table {...columnWidths("nats.events")} size="small" aria-label={t(($) => $.monitor.events.title)} className={cn("min-h-0 flex-1", gutterTable)} tableClassName="[&_td]:px-inline-sm [&_th]:px-inline-sm">
             <TableHeader>

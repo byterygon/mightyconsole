@@ -374,7 +374,7 @@ describe("the Monitor tab", () => {
     await waitFor(() => row("ORDERS") !== null, "rows");
     await click(byRole("checkbox", "Problems only"));
     await type(document.querySelector("input[aria-label='Filter streams and consumers']") as HTMLInputElement, "nope");
-    await waitFor(() => byText("No stream or consumer matches the filter.") !== null, "no match");
+    await waitFor(() => byText("No streams or consumers match nope") !== null, "no match");
     await click(byRole("button", "Clear filters"));
     await waitFor(() => row("ORDERS") !== null && row("PAYMENTS") !== null, "every row again");
   });
@@ -515,7 +515,7 @@ describe("the Monitor tab", () => {
     const { client } = fakeClient([{ t: "begin", full: true, header: header({ warnings: 0, criticals: 0 }) }, { t: "end", version: 1 }]);
     const openTab = vi.fn();
     render(<MonitorTab {...props(client, { openTab })} />);
-    await waitFor(() => byText("No streams on edge-nats yet") !== null, "the empty state");
+    await waitFor(() => byText("No streams on edge-nats") !== null, "the empty state");
     expect(byText("Streams and their consumers appear here as soon as one exists.")).not.toBeNull();
     expect(byRole("textbox", "Filter streams and consumers")).toBeNull();
     await click(byRole("button", "New stream"));

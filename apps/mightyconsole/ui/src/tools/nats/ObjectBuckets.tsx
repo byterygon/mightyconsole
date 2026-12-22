@@ -19,17 +19,17 @@ import { linkTo, useCreateRequest } from "@/app/tab-view";
 import { parseDuration } from "@/app/duration";
 import { FormSection, MarkedContext, Required, useFormMarks } from "@/app/form-parts";
 import { LinkButton, NoticeContext, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import type { NatsObjBucketInfo, NatsObjConfig, NatsStorage } from "@/gen/api";
 import { describeError } from "@/messaging/compose-helpers";
-import { Add, ArrowClockwise, Checkmark, LockClosed } from "@/lib/icons";
+import { Add, ArrowClockwise, Checkmark, Cube, LockClosed } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps, LinkEvent } from "../types";
 import { formatDuration, formatSize } from "./format";
 import { durationText, parseCount, parseSize, sizeText } from "./stream-form";
 import { reloadStreams } from "./tree-data";
 import { PlaceRowButton } from "@/app/place-link";
-import { Ago } from "./parts";
+import { Ago, FirstUse } from "./parts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 
@@ -266,6 +266,12 @@ export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const bucketPlace = (bucket: string) => ({ kind: "nats.object", params: { bucket }, title: bucket });
   const open = (bucket: string, event?: LinkEvent) => go(bucketPlace(bucket), event);
+  const firstUse = buckets !== null && buckets.length === 0 && !error;
+  const create = (
+    <Button appearance="primary" onClick={() => setCreating(true)}>
+      <Icon icon={Add} /> {t(($) => $.objectForm.title)}
+    </Button>
+  );
   return (
     <Page>
       <PageHeader
@@ -276,9 +282,8 @@ export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, 
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>
-            <Button appearance="primary" onClick={() => setCreating(true)}>
-              <Icon icon={Add} /> {t(($) => $.objectForm.title)}
-            </Button>
+            {/* On first use the empty state has it; after a read that failed nothing says what is there. */}
+            {firstUse || (error !== null && buckets === null) ? null : create}
           </>
         }
       />
@@ -289,7 +294,11 @@ export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, 
           </div>
         ) : null}
         {buckets === null && loading ? <LoadingRows label={t(($) => $.object.loadingStores)} /> : null}
-        {buckets !== null && buckets.length === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => setCreating(true)}>{t(($) => $.objectForm.title)}</Button>}>{t(($) => $.object.noStores)}</EmptyLine> : null}
+        {firstUse ? (
+          <FirstUse icon={Cube} title={t(($) => $.object.noStores, { profile: profile.name })}>
+            {create}
+          </FirstUse>
+        ) : null}
         {buckets !== null && buckets.length > 0 ? (
           <Table aria-label={t(($) => $.term.objectStores)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("nats.objectStores")}>
             <TableHeader>

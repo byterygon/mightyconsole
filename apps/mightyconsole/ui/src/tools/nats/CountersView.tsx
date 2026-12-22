@@ -10,7 +10,7 @@ import { Gated, deniedItem, type Refusal } from "@/app/access-ui";
 import type { MightyClient } from "@/app/client";
 import { namedByDialog } from "@/app/confirmations";
 import { gutterTable } from "@/app/page";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { ErrorState, LoadingRows } from "@/app/states";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -24,7 +24,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { NatsCounter, NatsCounterAdded, NatsCountersList } from "@/gen/api";
 import { formatLocaleOf, i18n } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
-import { Add, ArrowCounterclockwise, History, Info, MoreHorizontal } from "@/lib/icons";
+import { Add, ArrowCounterclockwise, History, Info, MoreHorizontal, NumberSymbol } from "@/lib/icons";
+import { FirstUse, NothingFound } from "./parts";
 import type { DescribedError } from "../types";
 import { formatCount, formatUs } from "./format";
 import { ConfirmDialog, useAction } from "./JetStreamDialogs";
@@ -64,6 +65,8 @@ export function CountersView({ client, connId, stream, profileName, version, act
   const [filter, setFilter] = useState("");
   const [applied, setApplied] = useState("");
   const [list, setList] = useState<NatsCountersList | null>(null);
+  // The filter `list` was asked for.
+  const [listed, setListed] = useState("");
   const [error, setError] = useState<DescribedError | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [zeroing, setZeroing] = useState<NatsCounter | null>(null);
@@ -80,6 +83,7 @@ export function CountersView({ client, connId, stream, profileName, version, act
       const out = await client.nats.js.counters.list({ connId, stream, subject: applied === "" ? null : applied });
       if (mine !== generation.current) return;
       setList(out);
+      setListed(applied);
       setError(null);
     } catch (e) {
       if (mine === generation.current) setError(note(e));
@@ -91,29 +95,37 @@ export function CountersView({ client, connId, stream, profileName, version, act
   }, [active, load, version]);
 
   const zero = useAction(note);
+  const add = (
+    <Gated refusal={addGate}>
+      <Button appearance="primary" onClick={() => setAdding("")}>
+        <Icon icon={Add} /> {t(($) => $.counters.add)}
+      </Button>
+    </Gated>
+  );
+  const firstUse = list !== null && list.counters.length === 0 && listed === "" && filter.trim() === "" && !error;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-inline-md px-inset-lg py-inset-sm">
-        <Input aria-label={t(($) => $.counters.filterLabel)} value={filter} onValueChange={setFilter} placeholder={t(($) => $.counters.filterPlaceholder)} className="max-w-panel-sm font-mono" spellCheck={false} autoComplete="off" />
-        {list ? <span className="text-body-1 text-fg-muted">{t(($) => $.counters.shown, { shown: formatCount(list.counters.length), total: formatCount(list.total) })}</span> : null}
-        {list?.truncated ? <span className="text-caption-1 text-warning-fg">{t(($) => $.counters.narrow)}</span> : null}
-        <span className="flex-1" />
-        <span className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
-          <Icon icon={Info} size="sm" /> {t(($) => $.counters.note)}
-        </span>
-        <Gated refusal={addGate}>
-          <Button appearance="primary" onClick={() => setAdding("")}>
-            <Icon icon={Add} /> {t(($) => $.counters.add)}
-          </Button>
-        </Gated>
-      </div>
+      {firstUse ? null : (
+        <div className="flex flex-wrap items-center gap-inline-md px-inset-lg py-inset-sm">
+          <Input aria-label={t(($) => $.counters.filterLabel)} value={filter} onValueChange={setFilter} placeholder={t(($) => $.counters.filterPlaceholder)} className="max-w-panel-sm font-mono" spellCheck={false} autoComplete="off" />
+          {list ? <span className="text-body-1 text-fg-muted">{t(($) => $.counters.shown, { shown: formatCount(list.counters.length), total: formatCount(list.total) })}</span> : null}
+          {list?.truncated ? <span className="text-caption-1 text-warning-fg">{t(($) => $.counters.narrow)}</span> : null}
+          <span className="flex-1" />
+          <span className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
+            <Icon icon={Info} size="sm" /> {t(($) => $.counters.note)}
+          </span>
+          {add}
+        </div>
+      )}
       {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
       {!list && !error ? <LoadingRows label={t(($) => $.counters.loading)} /> : null}
-      {list && list.counters.length === 0 ? (
-        applied === "" ? (
-          <EmptyLine>{t(($) => $.counters.empty)}</EmptyLine>
+      {list && list.counters.length === 0 && !error ? (
+        listed === "" ? (
+          <FirstUse icon={NumberSymbol} title={t(($) => $.counters.empty)}>
+            {firstUse ? add : null}
+          </FirstUse>
         ) : (
-          <EmptyLine action={<Button appearance="secondary" onClick={() => setFilter("")}>{t(($) => $.action.clearFilters)}</Button>}>{t(($) => $.counters.emptyFiltered)}</EmptyLine>
+          <NothingFound title={t(($) => $.counters.emptyFiltered, { filter: listed })} onClear={() => setFilter("")} />
         )
       ) : null}
       {list && list.counters.length > 0 ? (

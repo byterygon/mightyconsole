@@ -1,11 +1,13 @@
 // The stream's Consumers view (DOC-21 Open question 138, mockup frames l-consumers, l-tooltip): the
 // same names as the consumer's Info view, a Health column from the Monitor's rules of this stream
-// (every rule that fired in the tooltip), the consumer's own bar, and the numbers with their hints.
+// (every rule that fired in the tooltip), the consumer's own bar, and the numbers with their hints. A
+// narrow table leaves Filter, Redelivered and Pull requests out: the consumer's own Info has them
+// (TSK-345, mockup nats-info-tables k-*).
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { LinkButton, gutterTable } from "@/app/page";
-import { EmptyLine, LoadingRows } from "@/app/states";
+import { LoadingRows } from "@/app/states";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
@@ -17,12 +19,12 @@ import type { MightyClient } from "@/app/client";
 import type { NatsConsumerInfo, NatsRetention } from "@/gen/api";
 import { focusRing } from "@/lib/control";
 import { cn } from "@/lib/cn";
-import { Add, Edit } from "@/lib/icons";
+import { Add, Edit, Person } from "@/lib/icons";
 import type { LinkEvent, TabPlace, TabProps } from "../types";
 import { TONE_ICON, TONE_TEXT, headOf, healthOf } from "./ConsumerOverview";
 import { positionOf } from "./consumer-position";
 import { formatCount } from "./format";
-import { Ago } from "./parts";
+import { Ago, FirstUse, useNarrow } from "./parts";
 import { findingText, ruleName } from "./monitor/MonitorTab";
 import { type ConsumerRow, RANK } from "./monitor/model";
 import { useStreamConsumers } from "./monitor/useConsumerRow";
@@ -109,14 +111,25 @@ function MiniBar({ c, messages, filtered, retention }: { c: NatsConsumerInfo; me
   );
 }
 
+/** Under this width the ten columns leave the names and filters nothing. */
+const WIDE_REM = 80;
+
+/** With `term`, a second line. The hint stands on the shorter line, so it does not widen the column. */
 function Head({ label, term, hint, ...rest }: { label: string; term?: string; hint?: string } & Record<string, unknown>) {
+  const below = term !== undefined && term.length < label.length;
+  const info = hint ? <InfoHint label={label}>{hint}</InfoHint> : null;
   return (
     <TableHead {...rest}>
       <span className="inline-flex items-center gap-inline-xs">
         {label}
-        {hint ? <InfoHint label={label}>{hint}</InfoHint> : null}
+        {below ? null : info}
       </span>
-      {term ? <span className="block font-mono text-caption-2 font-normal text-fg-muted">{term}</span> : null}
+      {term ? (
+        <span className="flex items-center justify-end gap-inline-xs font-mono text-caption-2 font-normal text-fg-muted">
+          {term}
+          {below ? info : null}
+        </span>
+      ) : null}
     </TableHead>
   );
 }
@@ -137,12 +150,24 @@ export function ConsumersView({ tab, navigate, client, connId, stream, active, c
     redelivered: (c) => c.numRedelivered,
     lastDelivery: (c) => c.delivered.lastActiveUs ?? 0,
   });
+  const [listRef, narrow] = useNarrow(WIDE_REM);
+  const widths = `nats.consumers${narrow ? ".narrow" : ""}`;
   const ordered = useMemo(() => sort.rows(consumers ?? []), [consumers, sort.order, rows]);
   if (consumers === null) return <LoadingRows label={t(($) => $.stream.loadingConsumers)} />;
+  const create = (
+    <Button appearance="primary" onClick={onNew} disabled={disabled}>
+      <Icon icon={Add} /> {t(($) => $.stream.newConsumer)}
+    </Button>
+  );
+  if (consumers.length === 0)
+    return (
+      <FirstUse icon={Person} title={t(($) => $.stream.noConsumers, { name: stream })}>
+        {create}
+      </FirstUse>
+    );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-inline-lg px-inset-lg py-inset-sm">
-        <span className="text-body-1 text-fg-muted">{t(($) => $.count.consumers, { count: consumers.length })}</span>
         <span className="flex flex-1 items-center gap-inline-md text-caption-1 text-fg-muted">
           {[
             ["bg-accent-compound", t(($) => $.cx.acked)],
@@ -154,24 +179,20 @@ export function ConsumersView({ tab, navigate, client, connId, stream, active, c
             </span>
           ))}
         </span>
-        <Button appearance="primary" onClick={onNew} disabled={disabled}>
-          <Icon icon={Add} /> {t(($) => $.stream.newConsumer)}
-        </Button>
+        {create}
       </div>
-      {consumers.length === 0 ? (
-        <EmptyLine>{t(($) => $.stream.noConsumers)}</EmptyLine>
-      ) : (
-        <Table aria-label={t(($) => $.term.consumersTitle)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("nats.consumers")}>
+      <div ref={listRef} className="flex min-h-0 flex-1 flex-col">
+        <Table key={widths} aria-label={t(($) => $.term.consumersTitle)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths(widths)}>
           <TableHeader>
             <TableRow>
               <Head label={t(($) => $.field.name)} {...sort.head("name")} />
               <Head label={t(($) => $.cx.list.health)} hint={t(($) => $.cx.list.healthHint)} {...sort.head("health")} />
-              <Head label={t(($) => $.stream.filter)} />
+              {narrow ? null : <Head label={t(($) => $.stream.filter)} />}
               <Head label={t(($) => $.cx.list.where)} hint={t(($) => $.cx.list.whereHint)} />
-              <Head align="end" label={t(($) => $.term.notDeliveredYet)} term={t(($) => $.field.pending)} hint={t(($) => $.cx.hint.todo)} {...sort.head("pending")} />
-              <Head align="end" label={t(($) => $.term.awaitingAck)} term={t(($) => $.cx.list.ackPendingMax)} hint={t(($) => $.cx.hint.wait)} {...sort.head("ackPending")} />
-              <Head align="end" label={t(($) => $.field.redelivered)} hint={t(($) => $.cx.hint.redel)} {...sort.head("redelivered")} />
-              <Head label={t(($) => $.consumer.waitingPulls)} hint={t(($) => $.cx.hint.pulls)} />
+              <Head align="end" label={t(($) => $.term.notDeliveredYet)} term={t(($) => $.field.pending)} {...(narrow ? {} : { hint: t(($) => $.cx.hint.todo) })} {...sort.head("pending")} />
+              <Head align="end" label={t(($) => $.term.awaitingAck)} term={t(($) => $.cx.list.ackPendingMax)} {...(narrow ? {} : { hint: t(($) => $.cx.hint.wait) })} {...sort.head("ackPending")} />
+              {narrow ? null : <Head align="end" label={t(($) => $.field.redelivered)} hint={t(($) => $.cx.hint.redel)} {...sort.head("redelivered")} />}
+              {narrow ? null : <Head label={t(($) => $.consumer.waitingPulls)} hint={t(($) => $.cx.hint.pulls)} />}
               <Head label={t(($) => $.cx.list.lastDelivery)} {...sort.head("lastDelivery")} />
               <TableHead>
                 <span className="sr-only">{t(($) => $.stream.rowActions)}</span>
@@ -187,15 +208,16 @@ export function ConsumersView({ tab, navigate, client, connId, stream, active, c
               const rising = row?.findings.some((f) => f.rule === "backlogGrows") ?? false;
               return (
                 <TableRow key={c.name}>
-                  <TableCell>
-                    <LinkButton className="font-mono" place={consumerPlace(stream, c.name)} onOpen={(e) => onOpen(c.name, e)}>
+                  {/* The name and the filter share what the others leave, and are cut first. */}
+                  <TableCell className="w-3/5 max-w-0">
+                    <LinkButton className="max-w-full truncate font-mono" title={c.name} place={consumerPlace(stream, c.name)} onOpen={(e) => onOpen(c.name, e)}>
                       {c.name}
                     </LinkButton>
                   </TableCell>
                   <TableCell>
                     <Health c={c} row={row} />
                   </TableCell>
-                  <TableCell className="font-mono">{c.config.filterSubjects.join(", ") || t(($) => $.value.all)}</TableCell>
+                  {narrow ? null : <TableCell className="w-2/5 max-w-0 font-mono" title={c.config.filterSubjects.join(", ") || undefined}>{c.config.filterSubjects.join(", ") || t(($) => $.value.all)}</TableCell>}
                   <TableCell>
                     <MiniBar c={c} messages={messages} filtered={filtered.get(c.name)} retention={retention} />
                   </TableCell>
@@ -206,15 +228,19 @@ export function ConsumersView({ tab, navigate, client, connId, stream, active, c
                   <TableCell align="end" className={cn("tabular-nums", full && "text-danger-fg")}>
                     {none ? "—" : max > 0 ? `${formatCount(c.numAckPending)} / ${formatCount(max)}` : formatCount(c.numAckPending)}
                   </TableCell>
-                  <TableCell align="end" className={cn("tabular-nums", c.numRedelivered > 0 && !none && "text-warning-fg")}>
-                    {none ? "—" : formatCount(c.numRedelivered)}
-                  </TableCell>
-                  <TableCell className={cn(c.config.deliverSubject !== undefined && !c.pushBound && "text-warning-fg")}>
-                    {c.config.deliverSubject !== undefined ? (c.pushBound ? t(($) => $.cx.list.pushListens) : t(($) => $.cx.list.pushNone)) : t(($) => $.cx.list.open, { n: formatCount(c.numWaiting) })}
-                  </TableCell>
+                  {narrow ? null : (
+                    <TableCell align="end" className={cn("tabular-nums", c.numRedelivered > 0 && !none && "text-warning-fg")}>
+                      {none ? "—" : formatCount(c.numRedelivered)}
+                    </TableCell>
+                  )}
+                  {narrow ? null : (
+                    <TableCell className={cn(c.config.deliverSubject !== undefined && !c.pushBound && "text-warning-fg")}>
+                      {c.config.deliverSubject !== undefined ? (c.pushBound ? t(($) => $.cx.list.pushListens) : t(($) => $.cx.list.pushNone)) : t(($) => $.cx.list.open, { n: formatCount(c.numWaiting) })}
+                    </TableCell>
+                  )}
                   <TableCell>{c.delivered.stream > 0 && c.delivered.lastActiveUs ? <Ago many us={c.delivered.lastActiveUs} /> : t(($) => $.stream.nothingYet)}</TableCell>
                   <TableCell align="end">
-                    <IconButton appearance="subtle" aria-label={t(($) => $.consumerForm.editTitle, { name: c.name })} onClick={() => onEdit(c)} {...deniedItem(editGate)}>
+                    <IconButton appearance="subtle" size="small" aria-label={t(($) => $.consumerForm.editTitle, { name: c.name })} onClick={() => onEdit(c)} {...deniedItem(editGate)}>
                       <Icon icon={Edit} />
                     </IconButton>
                   </TableCell>
@@ -223,7 +249,7 @@ export function ConsumersView({ tab, navigate, client, connId, stream, active, c
             })}
           </TableBody>
         </Table>
-      )}
+      </div>
     </div>
   );
 }

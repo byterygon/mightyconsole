@@ -1,6 +1,8 @@
 // A counter stream's Counters view (DOC-21 §6.8.3, TSK-276): the totals as strings of any size, Add
 // (its Nats-Msg-Id kept for a retry after a lost answer), Start again from 0 (the subject's purge),
 // the Increment's rule and the dialogs in Vietnamese.
+import { RpcError } from "@byterygon/ambidex";
+import { act, useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
@@ -33,8 +35,9 @@ function fake(list: NatsCountersList = LIST) {
     return { stream: "PAGEVIEWS", sequence: 88414, value: "48137", duplicate: false };
   });
   const purge = vi.fn(async (_input: unknown) => ({ purged: 1 }));
-  const client = { nats: { js: { counters: { list: vi.fn(async () => list), add }, streams: { purge } } } } as unknown as MightyClient;
-  return { client, add, purge };
+  const read = vi.fn(async (_input: { subject: string | null }) => list);
+  const client = { nats: { js: { counters: { list: read, add }, streams: { purge } } } } as unknown as MightyClient;
+  return { client, add, purge, read };
 }
 
 function view(client: MightyClient) {
@@ -116,16 +119,40 @@ describe("Counters", () => {
   });
 
   test("a filter no subject matches offers Clear filters", async () => {
+    const { client, read } = fake();
+    read.mockImplementation(async (i) => (i.subject === null ? LIST : { ...LIST, counters: [] }));
+    view(client);
+    await waitFor(() => byText("pageviews.signup") !== null, "the rows");
+    const input = document.querySelector("input[aria-label='Filter subjects']") as HTMLInputElement;
+    await type(input, "nope.>");
+    await waitFor(() => byText("No subjects match nope.>") !== null, "no match");
+    await click(byRole("button", "Clear filters"));
+    expect(input.value).toBe("");
+    await waitFor(() => byText("pageviews.signup") !== null, "the rows again");
+  });
+
+  test("no counters yet: Add once, in the empty state, and no filter", async () => {
     const { client } = fake({ ...LIST, counters: [], total: 0 });
     view(client);
     await waitFor(() => byText("No counters yet") !== null, "the empty view");
-    expect(byRole("button", "Clear filters")).toBeNull();
-    const input = document.querySelector("input[aria-label='Filter subjects']") as HTMLInputElement;
-    await type(input, "nope.>");
-    await waitFor(() => byText("No subject matches the filter.") !== null, "no match");
-    await click(byRole("button", "Clear filters"));
-    expect(input.value).toBe("");
-    await waitFor(() => byText("No counters yet") !== null, "the empty view again");
+    expect([...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Add…")).toHaveLength(1);
+    expect(document.querySelector("input[aria-label='Filter subjects']")).toBeNull();
+  });
+
+  test("a later read that fails over no counters shows the error without the empty view", async () => {
+    const { client, read } = fake({ ...LIST, counters: [], total: 0 });
+    let move = () => {};
+    function Moving() {
+      const [version, setVersion] = useState("1:0");
+      move = () => setVersion("1:1");
+      return <CountersView client={client} connId="c1" stream="PAGEVIEWS" profileName="edge-nats" version={version} active addGate={null} zeroGate={null} zeroBlocked={null} note={describeError} onMessages={() => {}} onChanged={() => {}} />;
+    }
+    render(<Moving />);
+    await waitFor(() => byText("No counters yet") !== null, "the empty view");
+    read.mockRejectedValue(new RpcError("Unavailable", "nats: timeout"));
+    act(() => move());
+    await waitFor(() => byRole("button", "Retry") !== null, "the error");
+    expect(byText("No counters yet")).toBeNull();
   });
 
   test("in Vietnamese", async () => {

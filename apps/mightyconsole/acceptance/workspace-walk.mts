@@ -372,13 +372,20 @@ async function main(server: string, evidence: string): Promise<number> {
     await run(carol, `${sendButton}.parentElement.click()`);
     check(await until(carol, `__mc.has("A workspace admin of ${WORKSPACE} can grant it.") && __mc.has("Copy access request")`, 10_000), `pressing Send says who grants it, with Copy access request`);
     await shot(carol, "carol-refused");
-    // A stream's Purge, the TSK-168 finding: off too.
+    // A stream's Purge, the TSK-168 finding: off too. It sits in the header's ⋯ menu (TSK-343).
     await carol.navigate(`${ORIGIN}/nats/${PROD}/streams/ORDERS/info`);
-    const purge = `[...document.querySelectorAll("button")].find((b) => b.checkVisibility() && (b.textContent || "").trim().startsWith("Purge"))`;
-    must(await until(carol, `${purge}?.dataset.denied`, 30_000), `${PROD}: the ORDERS stream with Purge off`);
-    const purged = await denied(carol, purge);
-    check(purged?.perm === "nats.destroy" && purged.disabled, `viewer on ${PROD}: Purge is off for nats.destroy (${JSON.stringify(purged)})`);
+    const more = `document.querySelector('button[aria-label="More for ORDERS"]:not(:disabled)')`;
+    must(await until(carol, more, 30_000), `${PROD}: the ORDERS stream's ⋯ menu`);
+    await run(carol, `${more}.click()`);
+    const purge = `[...document.querySelectorAll("[role=menuitem]")].find((m) => m.checkVisibility() && (m.textContent || "").trim().startsWith("Purge"))`;
+    // A menu item says why it is off in its title, which names the permission.
+    const why = `Your role in ${WORKSPACE}, viewer, does not include nats.destroy`;
+    must(await until(carol, `${purge}?.title.includes(${JSON.stringify(why)})`, 30_000), `${PROD}: the ORDERS stream with Purge off`);
+    const purged = await run<{ disabled: boolean; why: string }>(carol, `((m) => ({ disabled: m.getAttribute("aria-disabled") === "true", why: m.title }))(${purge})`);
+    check(purged.disabled, `viewer on ${PROD}: Purge is off for nats.destroy (${JSON.stringify(purged)})`);
     await shot(carol, "carol-purge-off");
+    await run(carol, `document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    must(await until(carol, `!${purge}`, 10_000), "the ⋯ menu closes");
 
     must(await natsPane(dan), "Dan's NATS pane");
     await cdp.sleep(1_000);

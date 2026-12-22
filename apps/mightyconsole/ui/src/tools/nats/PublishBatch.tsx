@@ -18,10 +18,10 @@ import { KeyValueEditor } from "@/components/ui/key-value-editor";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { deniedItem, useGateFor } from "@/app/access-ui";
-import { EmptyLine } from "@/app/states";
 import { headerInputs } from "@/messaging/Composer";
 import { describeError } from "@/messaging/compose-helpers";
 import { ArrowDown, ArrowImport, ArrowUp, Copy, Delete, Edit, Send } from "@/lib/icons";
+import { EmptyPart } from "./parts";
 import type * as api from "@/gen/api";
 import { useTranslation } from "react-i18next";
 import type { TabProps } from "../types";
@@ -158,7 +158,7 @@ export function PublishBatch({ client, connId, profile }: Pick<TabProps, "client
               <AlertDescription>{t(($) => $.publish.batch.tooMany, { max: formatCount(MAX_BATCH) })}</AlertDescription>
             </Alert>
           ) : null}
-          {rows.length === 0 ? <EmptyLine>{t(($) => $.publish.batch.none)}</EmptyLine> : null}
+          {rows.length === 0 ? <EmptyPart icon={Send} title={t(($) => $.publish.batch.none)} className="px-0" /> : null}
           <ol className="flex max-h-panel-lg flex-col gap-stack-xs overflow-auto">
             {rows.map((r, i) => {
               const problem = problems.get(i);
@@ -257,7 +257,7 @@ export function PublishBatch({ client, connId, profile }: Pick<TabProps, "client
             </AlertDescription>
           </Alert>
         ) : (
-          <EmptyLine>{t(($) => $.publish.batch.noAck)}</EmptyLine>
+          <EmptyPart icon={Send} title={t(($) => $.publish.batch.noAck)} className="px-0" />
         )}
       </aside>
       <Dialog open={pasting} onOpenChange={setPasting} size="lg">

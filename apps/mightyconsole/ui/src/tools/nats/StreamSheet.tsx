@@ -143,7 +143,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
   // The server gives every stream a duplicate window: its 2 minutes say nothing.
   const duplicates = parseDuration(d.duplicateWindow);
   const publishingValues = line(
-    (d.allowCounter || d.allowSchedules || d.allowAtomic || d.allowBatched) && publishingLine(d),
+    publishingLine(d) ?? false,
     d.allowRollup && t(($) => $.streamForm.line.rollup, { state: t(($) => $.value.on) }),
     duplicates !== null && duplicates !== DEFAULT_WINDOW_MS && t(($) => $.streamForm.line.window, { window: d.duplicateWindow }),
   );

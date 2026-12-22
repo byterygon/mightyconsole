@@ -1,13 +1,15 @@
-// `nats.object { bucket }` (§6.3 "Object Store", §6.4): the object store's header with Refresh,
-// Watch, Edit, Upload and a ⋯ menu (add a link, seal, delete), the object list (name, size, chunks, modified, digest,
-// description; a filter on the name) and the selected object's pane: Info (every field the
+// `nats.object { bucket }` (§6.3 "Object Store", §6.4; TSK-345, mockup nats-info-tables w-*): the
+// object store's header with Refresh, Edit, Upload and a ⋯ menu (add a link, seal, delete), then two
+// views as a KV bucket has. Objects: the list (name, size, chunks, modified, digest, description; a
+// filter on the name) and the selected object's pane: Info (every field the
 // metadata holds: chunks and their size, digest, nuid, headers, metadata, a link) with Download
 // (progress, cancel) and Delete. Upload is a Sheet with a dropzone: the file goes in parts of
-// 4 MiB with the progress per part and Cancel, which purges what was written (objects-io.ts).
+// 4 MiB with the progress per part and Cancel, which purges what was written (objects-io.ts). Watch:
+// ObjectWatch, mounted while the store is open, so a run goes on in the other view.
 import { describeError as describe } from "@/app/messages";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
-import { linkTo } from "@/app/tab-view";
+import { linkTo, useTabView } from "@/app/tab-view";
 import { useSheetGuard } from "@/app/leave-guard";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -24,12 +26,15 @@ import { Progress } from "@/components/ui/progress";
 import { SearchInput } from "@/components/ui/search-input";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { MightyClient } from "@/app/client";
 import { CopyButton, NoticeContext, Page, PageBar, PageHeader, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import type * as api from "@/gen/api";
 import { describeError } from "@/messaging/compose-helpers";
-import { ArrowClockwise, ArrowDownload, ArrowUpload, Delete, Dismiss, Edit, Eye, Link, LockClosed, MoreHorizontal } from "@/lib/icons";
+import { cn } from "@/lib/cn";
+import { focusRing } from "@/lib/control";
+import { ArrowClockwise, ArrowDownload, ArrowUpload, Cube, Delete, Dismiss, Edit, Link, List, LockClosed, MoreHorizontal } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { DescribedError, TabProps } from "../types";
 import { ConfirmDialog, useAction } from "./JetStreamDialogs";
@@ -41,11 +46,14 @@ import { formatCount, formatDuration, formatSize, formatUs } from "./format";
 import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { MAX_OBJECT_BYTES, downloadObject, fileNameOf, saveBlob, uploadObject, type UploadProgress } from "./objects-io";
-import { Ago, Fact, Gone, isMissing, useReloadWhenShown } from "./parts";
+import { Ago, EmptyPart, Fact, FirstUse, Gone, NothingFound, isMissing, useNarrow, useReloadWhenShown } from "./parts";
 import { reloadStreams } from "./tree-data";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
+
+/** The object store's views, the last word of its URL (DOC-21 §3.7). */
+export const OBJECT_VIEWS = ["objects", "watch"] as const;
 
 export function objectTitle(params: Record<string, unknown>): string {
   return text(params["bucket"]) || i18n.t(($) => $.term.objectStore, { ns: "nats" });
@@ -282,7 +290,7 @@ function ObjectPane({ bucket, object, profile, connId, client, note, sealed, onD
       <section aria-label={t(($) => $.field.headers)} className="flex flex-col gap-stack-xs">
         <h4 className="text-body-1-strong text-fg">{t(($) => $.field.headers)}</h4>
         {object.headers.length === 0 ? (
-          <p className="text-body-1 text-fg-muted">{t(($) => $.object.noHeaders)}</p>
+          <EmptyPart icon={List} title={t(($) => $.object.noHeaders)} className="px-0" />
         ) : (
           <Table aria-label={t(($) => $.object.headersTable)} size="small">
             <TableBody>
@@ -360,7 +368,9 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
   const [uploading, setUploading] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [watching, setWatching] = useState(false);
+  const [section, setSection] = useTabView({ tab, navigate }, OBJECT_VIEWS, "objects");
+  const live = useRef<{ primary?: () => void; stop?: () => void; pause?: () => void }>({});
+  const [listRef, narrow] = useNarrow();
   const [sealing, setSealing] = useState(false);
   const [linking, setLinking] = useState<{ target: string | null } | null>(null);
   const [typed, setTyped] = useState("");
@@ -421,11 +431,36 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
       if (!quiet && mine === generation.current) setLoading(false);
     }
   }, [client, connId, bucket, note, markGone]);
+  // A step to another bucket keeps this component: what was read, picked and asked of the last one
+  // goes with it. An effect, not a reset while rendering: the new Watch has to mount first, which
+  // takes the last one's live status off the shell.
+  useEffect(() => {
+    setInfo(null);
+    setList(null);
+    setFilter("");
+    setSelected(null);
+    setUploading(false);
+    setDeleting(false);
+    setEditing(false);
+    setSealing(false);
+    setLinking(null);
+    action.clear();
+    // `action` is new on every render: only a step to another bucket runs this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bucket]);
   useEffect(() => {
     void load();
   }, [load]);
   useReloadWhenShown(gone, active, load);
-  useTabActions({ refresh: () => void load(), primary: () => setUploading(true) });
+  useTabActions({
+    refresh: () => void load(),
+    primary: () => {
+      if (section === "watch") live.current.primary?.();
+      else if (info && !info.sealed) setUploading(true);
+    },
+    stop: () => live.current.stop?.(),
+    pause: () => live.current.pause?.(),
+  });
   const auto = useAutoRefresh({ kind: tab.kind, defaultMs: 0, active, enabled: connId !== null && !loading && list !== null, data: list, run: () => load(true), note });
   const objects = useMemo(() => {
     const f = filter.trim().toLowerCase();
@@ -438,6 +473,15 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
     ? [profile.name, list ? t(($) => $.object.count, { objects: t(($) => $.count.objects, { count: list.objects.length }), size: formatSize(total) }) : null, info.ttlMs !== undefined ? t(($) => $.value.ttl, { ttl: formatDuration(info.ttlMs) }) : t(($) => $.value.noTtl), t(($) => $.value.storageReplicas, { storage: info.storage, replicas: t(($) => $.count.replicas, { count: info.replicas }) }), t(($) => $.object.bytesStored, { size: formatSize(info.bytes) })].filter(Boolean).join(" · ")
     : profile.name;
   const current = list?.objects.find((o) => o.name === selected) ?? null;
+  const firstUse = info !== null && list !== null && list.objects.length === 0 && !error;
+  const upload = (
+    <Button appearance="primary" onClick={() => setUploading(true)} disabled={!info || info.sealed}>
+      <Icon icon={ArrowUpload} /> {t(($) => $.upload.action)}
+    </Button>
+  );
+  // Beside the pane there may be no room for the digest and the description, which the pane shows.
+  const wide = !narrow || current === null;
+  const widths = `nats.objects${wide ? "" : ".narrow"}`;
   return (
     <Page>
       <PageHeader
@@ -462,17 +506,13 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>
-            <Button appearance={watching ? "secondary" : "subtle"} aria-pressed={watching} onClick={() => setWatching((w) => !w)} disabled={!info}>
-              <Icon icon={Eye} /> {t(($) => $.term.watchTitle)}
-            </Button>
             <Gated refusal={editBucketGate}>
               <Button appearance="secondary" onClick={() => setEditing(true)} disabled={!info || info.sealed} title={info?.sealed ? t(($) => $.object.sealedTitle, { bucket }) : undefined}>
                 <Icon icon={Edit} /> {t(($) => $.object.editStore)}
               </Button>
             </Gated>
-            <Button appearance="primary" onClick={() => setUploading(true)} disabled={!info || info.sealed || watching}>
-              <Icon icon={ArrowUpload} /> {t(($) => $.upload.action)}
-            </Button>
+            {/* On first use the empty state has it. */}
+            {firstUse && section === "objects" ? null : upload}
             <DropdownMenu>
               <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.more, { name: bucket })} disabled={!info} />}>
                 <Icon icon={MoreHorizontal} />
@@ -505,6 +545,7 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
           <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} />
         </div>
       ) : null}
+      {!info && loading && !error ? <LoadingRows label={t(($) => $.object.loading)} /> : null}
       {info && info.description ? <p className="px-inset-lg text-body-1 text-fg-muted">{info.description}</p> : null}
       {info?.sealed ? (
         <div className="px-inset-lg">
@@ -513,86 +554,110 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
           </Alert>
         </div>
       ) : null}
-      {info && watching ? (
-        <div className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
-          <ObjectWatchView active={active} bucket={bucket} decoding={decoding} connId={connId} client={client} note={note} onLive={onLive} />
-        </div>
-      ) : null}
-      {info && !watching ? (
-        <div className="flex min-h-0 flex-1 flex-col">
-          <PageBar aria-label={t(($) => $.object.filterBar)}>
-            <SearchInput aria-label={t(($) => $.object.filter)} value={filter} onValueChange={setFilter} placeholder={t(($) => $.object.filterPlaceholder)} className="max-w-panel-md flex-1 font-mono" />
-          </PageBar>
-          {list?.truncated ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.object.truncated, { n: formatCount(list.objects.length) })}{sort.active ? ` ${t(($) => $.table.sortedLoadedOnly, { ns: "common" })}` : ""}</p> : null}
-          <div className="mt-stack-sm flex min-h-0 flex-1 border-t border-border-subtle">
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-              {list === null && !error ? <LoadingRows label={t(($) => $.object.loading)} /> : null}
-              {list !== null && objects.length === 0 ? (
-                <EmptyLine action={filter.trim() ? <Button appearance="secondary" onClick={() => setFilter("")}>{t(($) => $.action.clearFilters)}</Button> : <Button appearance="secondary" onClick={() => setUploading(true)}>{t(($) => $.upload.action)}</Button>}>{filter.trim() ? t(($) => $.object.noMatch, { filter: filter.trim() }) : t(($) => $.object.none)}</EmptyLine>
-              ) : null}
-              {objects.length > 0 ? (
-                <Table aria-label={t(($) => $.term.objectsTitle)} size="small" className={gutterTable} {...columnWidths("nats.objects")}>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead {...sort.head("name")}>{t(($) => $.field.name)}</TableHead>
-                      <TableHead align="end" {...sort.head("size")}>{t(($) => $.field.size)}</TableHead>
-                      <TableHead align="end" {...sort.head("chunks")}>{t(($) => $.term.chunksTitle)}</TableHead>
-                      <TableHead {...sort.head("modified")}>{t(($) => $.field.modified)}</TableHead>
-                      <TableHead {...sort.head("digest")}>{t(($) => $.term.digest)}</TableHead>
-                      <TableHead {...sort.head("description")}>{t(($) => $.field.description)}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {sort.rows(objects).map((o) => (
-                      <TableRow key={o.name} selected={o.name === selected}>
-                        <TableCell>
-                          <button type="button" onClick={() => setSelected(o.name)} className="cursor-pointer rounded-sm text-start font-mono text-fg-link hover:underline">
-                            {o.name}
-                          </button>
-                          {o.link ? (
-                            <Badge appearance="tint" variant="info" className="ms-inline-xs">
-                              {t(($) => $.object.link)}
-                            </Badge>
-                          ) : null}
-                        </TableCell>
-                        <TableCell align="end" className="tabular-nums">
-                          {formatSize(o.size)}
-                        </TableCell>
-                        <TableCell align="end" className="tabular-nums">
-                          {formatCount(o.chunks)}
-                        </TableCell>
-                        <TableCell><Ago many us={o.modifiedUs} /></TableCell>
-                        <TableCell className="font-mono text-fg-muted">{shortDigest(o.digest)}</TableCell>
-                        <TableCell className="max-w-panel-xs truncate text-fg-muted">{o.description ?? ""}</TableCell>
+      {info ? (
+        <Tabs value={section} onValueChange={(v) => setSection(v as (typeof OBJECT_VIEWS)[number])} className="mt-stack-md flex min-h-0 flex-1 flex-col">
+          <TabsList aria-label={t(($) => $.object.storeViews)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
+            <TabsTrigger value="objects" {...(list ? { count: list.objects.length, countLabel: [t(($) => $.term.objectNoun, { count: 1 }), t(($) => $.term.objectNoun, { count: 2 })] as [string, string], showZero: true } : {})}>
+              {t(($) => $.term.objectsTitle)}
+            </TabsTrigger>
+            <TabsTrigger value="watch">{t(($) => $.term.watchTitle)}</TabsTrigger>
+          </TabsList>
+          <TabsContent value="objects" className="flex min-h-0 flex-1 flex-col">
+            {firstUse ? null : (
+              <PageBar aria-label={t(($) => $.object.filterBar)}>
+                <SearchInput aria-label={t(($) => $.object.filter)} value={filter} onValueChange={setFilter} placeholder={t(($) => $.object.filterPlaceholder)} className="max-w-panel-md flex-1 font-mono" />
+              </PageBar>
+            )}
+            {list?.truncated ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.object.truncated, { n: formatCount(list.objects.length) })}{sort.active ? ` ${t(($) => $.table.sortedLoadedOnly, { ns: "common" })}` : ""}</p> : null}
+            <div className={cn("flex min-h-0 flex-1", !firstUse && "mt-stack-sm border-t border-border-subtle")}>
+              <div ref={listRef} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+                {firstUse ? (
+                  <FirstUse icon={Cube} title={t(($) => $.object.none, { bucket })}>
+                    {upload}
+                  </FirstUse>
+                ) : list !== null && objects.length === 0 && filter.trim() !== "" && !error ? (
+                  <NothingFound title={t(($) => $.object.noMatch, { filter: filter.trim() })} onClear={() => setFilter("")} />
+                ) : null}
+                {objects.length > 0 ? (
+                  <Table key={widths} aria-label={t(($) => $.term.objectsTitle)} size="small" className={gutterTable} {...columnWidths(widths)}>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead {...sort.head("name")}>{t(($) => $.field.name)}</TableHead>
+                        <TableHead align="end" {...sort.head("size")}>{t(($) => $.field.size)}</TableHead>
+                        <TableHead align="end" {...sort.head("chunks")}>{t(($) => $.term.chunksTitle)}</TableHead>
+                        <TableHead {...sort.head("modified")}>{t(($) => $.field.modified)}</TableHead>
+                        {wide ? <TableHead {...sort.head("digest")}>{t(($) => $.term.digest)}</TableHead> : null}
+                        {wide ? <TableHead {...sort.head("description")}>{t(($) => $.field.description)}</TableHead> : null}
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHeader>
+                    <TableBody>
+                      {sort.rows(objects).map((o) => (
+                        <TableRow key={o.name} selected={o.name === selected}>
+                          <TableCell title={o.name}>
+                            <button type="button" onClick={() => setSelected(o.name)} className={cn("max-w-full cursor-pointer truncate rounded-sm text-start font-mono text-fg-link hover:underline", focusRing)}>
+                              {o.name}
+                            </button>
+                            {o.link ? (
+                              <Badge appearance="tint" variant="info" className="ms-inline-xs">
+                                {t(($) => $.object.link)}
+                              </Badge>
+                            ) : null}
+                          </TableCell>
+                          <TableCell align="end" className="tabular-nums">
+                            {formatSize(o.size)}
+                          </TableCell>
+                          <TableCell align="end" className="tabular-nums">
+                            {formatCount(o.chunks)}
+                          </TableCell>
+                          <TableCell><Ago many us={o.modifiedUs} /></TableCell>
+                          {wide ? <TableCell className="font-mono text-fg-muted">{shortDigest(o.digest)}</TableCell> : null}
+                          {wide ? <TableCell className="max-w-panel-xs truncate text-fg-muted">{o.description ?? ""}</TableCell> : null}
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                ) : null}
+              </div>
+              {current ? (
+                <ObjectPane
+                  key={`${current.name}:${current.nuid}`}
+                  sealed={info.sealed}
+                  onEdited={(o) => {
+                    setSelected(o.name);
+                    void load();
+                  }}
+                  onLink={() => setLinking({ target: current.name })}
+                  bucket={bucket}
+                  object={current}
+                  profile={profile}
+                  connId={connId}
+                  client={client}
+                  note={note}
+                  onDeleted={() => {
+                    setSelected(null);
+                    void load();
+                  }}
+                />
               ) : null}
             </div>
-            {current ? (
-              <ObjectPane
-                key={`${current.name}:${current.nuid}`}
-                sealed={info.sealed}
-                onEdited={(o) => {
-                  setSelected(o.name);
-                  void load();
-                }}
-                onLink={() => setLinking({ target: current.name })}
-                bucket={bucket}
-                object={current}
-                profile={profile}
-                connId={connId}
-                client={client}
-                note={note}
-                onDeleted={() => {
-                  setSelected(null);
-                  void load();
-                }}
-              />
-            ) : null}
-          </div>
-        </div>
+          </TabsContent>
+          <TabsContent value="watch" keepMounted className="flex min-h-0 flex-1 flex-col">
+            {/* Keyed: a run of another bucket is cancelled with its view. */}
+            <ObjectWatchView
+              key={bucket}
+              active={active && section === "watch"}
+              bucket={bucket}
+              decoding={decoding}
+              connId={connId}
+              client={client}
+              note={note}
+              onLive={onLive}
+              registerActions={(a) => {
+                live.current = a;
+              }}
+            />
+          </TabsContent>
+        </Tabs>
       ) : null}
       <UploadSheet
         open={uploading}

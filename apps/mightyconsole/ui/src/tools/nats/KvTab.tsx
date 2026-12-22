@@ -23,11 +23,11 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { Switch } from "@/components/ui/switch";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableVirtualBody } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { liveTimeout, useServices, type MightyClient } from "@/app/client";
 import { CopyButton, NoticeContext, Page, PageBar, PageHeader, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { useStore } from "@/app/store";
 import { linkTo, useTabView, viewOf } from "@/app/tab-view";
 import * as api from "@/gen/api";
@@ -35,8 +35,9 @@ import { CodecMenu } from "@/messaging/schemas/CodecMenu";
 import { FilterBar } from "@/messaging/FilterBar";
 import { MessageViewer, RunButton } from "@/messaging/MessageViewer";
 import { useLiveTail } from "@/messaging/useLiveTail";
-import { Add, ArrowClockwise, ArrowCounterclockwise, Delete, Edit, MoreHorizontal } from "@/lib/icons";
+import { Add, ArrowClockwise, ArrowCounterclockwise, Delete, Edit, Key, MoreHorizontal } from "@/lib/icons";
 import { cn } from "@/lib/cn";
+import { focusRing } from "@/lib/control";
 import type { ProfileRecord } from "@/profiles/record";
 import type { DescribedError, LiveState, TabProps } from "../types";
 import { ConfirmDialog, useAction } from "./JetStreamDialogs";
@@ -44,7 +45,7 @@ import { KvPutSheet } from "./KvPutSheet";
 import { BucketSheet } from "./KvBuckets";
 import { diffLines } from "@/lib/diff";
 import { formatCount, formatDuration, formatSize } from "./format";
-import { Ago, Gone, isMissing, useReloadWhenShown } from "./parts";
+import { Ago, FirstUse, Gone, NothingFound, isMissing, useReloadWhenShown } from "./parts";
 import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { validatePattern } from "./profile";
@@ -318,11 +319,16 @@ function KeyPane({ bucket, keyName, expiresUs, profile, connId, client, note, on
   );
 }
 
-function KeysView({ bucket, ttl, profile, connId, client, note, refreshKey, onPut, place }: { place: SortTab; bucket: string; ttl: boolean; profile: ProfileRecord; connId: string; client: MightyClient; note(e: unknown): DescribedError; refreshKey: number; onPut(key?: string, revision?: number): void }) {
+/** Rows past which the list renders only the rows in view: a bucket lists up to 10,000 keys. */
+const VIRTUAL_FROM = 200;
+
+function KeysView({ bucket, ttl, stored, profile, connId, client, note, refreshKey, onPut, onFirstUse, place }: { place: SortTab; /** Whether the bucket holds nothing yet: the empty state then has the only Put key. */ onFirstUse(first: boolean): void; bucket: string; ttl: boolean; /** The bucket holds entries, if only delete markers. */ stored: boolean; profile: ProfileRecord; connId: string; client: MightyClient; note(e: unknown): DescribedError; refreshKey: number; onPut(key?: string, revision?: number): void }) {
   const { t } = useTranslation("nats");
   const [filter, setFilter] = useState("");
   const [showDeleted, setShowDeleted] = useState(false);
   const [keys, setKeys] = useState<api.NatsKvKeysOutput | null>(null);
+  // What `keys` was asked for: the fields may already hold something else.
+  const [listed, setListed] = useState("");
   const [error, setError] = useState<DescribedError | null>(null);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
@@ -346,6 +352,7 @@ function KeysView({ bucket, ttl, profile, connId, client, note, refreshKey, onPu
       const out = await client.nats.kv.keys({ connId, bucket, filter: filter.trim() || null, includeDeleted: showDeleted });
       if (mine !== generation.current) return;
       setKeys(out);
+      setListed(filter.trim());
       setSelected((s) => s ?? out.keys.find((k) => k.operation === "put")?.key ?? null);
     } catch (e) {
       if (mine === generation.current) setError(note(e));
@@ -357,37 +364,81 @@ function KeysView({ bucket, ttl, profile, connId, client, note, refreshKey, onPu
     const timer = setTimeout(() => void load(), 250);
     return () => clearTimeout(timer);
   }, [load, refreshKey, version]);
+  const rows = useMemo(() => sort.rows(keys?.keys ?? []), [keys, sort.order]); // eslint-disable-line react-hooks/exhaustive-deps
+  const virtual = rows.length > VIRTUAL_FROM;
+  // Only the rows in view size the columns: without a width of its own Key would jump when a longer key scrolls in.
+  const longest = useMemo(() => (virtual ? rows.reduce((n, k) => Math.max(n, k.key.length), 0) : 0), [rows, virtual]);
+  const keyWidth = !virtual ? "" : longest > 26 ? "min-w-panel-sm" : "min-w-panel-xs";
+  const none = keys !== null && keys.keys.length === 0 && !error;
+  const firstUse = none && listed === "" && filter.trim() === "";
+  // No filter over nothing: only while deleted keys may be there does the bar stay with its switch.
+  const bare = (firstUse && !stored && !showDeleted) || (error !== null && keys === null);
+  useEffect(() => {
+    onFirstUse(firstUse);
+    return () => onFirstUse(false);
+  }, [firstUse, onFirstUse]);
+  const row = (k: (typeof rows)[number]) => (
+    <TableRow key={k.key} selected={k.key === selected}>
+      <TableCell>
+        <button type="button" onClick={() => setSelected(k.key)} title={k.key} className={cn("max-w-full cursor-pointer truncate rounded-sm text-start font-mono text-fg-link hover:underline", focusRing, k.operation !== "put" && "text-fg-muted line-through")}>
+          {k.key}
+        </button>
+      </TableCell>
+      <TableCell align="end" className="tabular-nums">
+        {k.revision}
+      </TableCell>
+      <TableCell>
+        <Badge appearance="tint" variant={k.operation === "put" ? "neutral" : "danger"}>
+          {k.operation}
+        </Badge>
+      </TableCell>
+      <TableCell>
+        <Ago many us={k.createdUs} />
+      </TableCell>
+      {ttl ? <TableCell>{k.expiresUs !== undefined && isPast(k.expiresUs) ? t(($) => $.time.expired) : <Ago many future us={k.expiresUs} />}</TableCell> : null}
+      <TableCell className="max-w-panel-sm truncate font-mono text-fg-muted">{k.preview ?? (k.operation === "put" ? `(${formatSize(k.size)})` : "")}</TableCell>
+    </TableRow>
+  );
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <PageBar aria-label={t(($) => $.kv.keysFilter)}>
-        <SearchInput aria-label={t(($) => $.kv.filterKeys)} value={filter} onValueChange={setFilter} placeholder={t(($) => $.kv.filterPlaceholder)} className="max-w-panel-md flex-1 font-mono" />
-        {filterProblem ? <span className="text-caption-1 text-danger-fg">{filterProblem}</span> : null}
-        <label className="flex items-center gap-inline-sm text-body-1 text-fg">
-          <Switch checked={showDeleted} onCheckedChange={setShowDeleted} /> {t(($) => $.kv.showDeleted)}
-        </label>
-        {loading ? <span className="text-caption-1 text-fg-muted">{t(($) => $.value.loading)}</span> : null}
-      </PageBar>
+      {bare ? null : (
+        <PageBar aria-label={t(($) => $.kv.keysFilter)}>
+          <SearchInput aria-label={t(($) => $.kv.filterKeys)} value={filter} onValueChange={setFilter} placeholder={t(($) => $.kv.filterPlaceholder)} className="max-w-panel-md flex-1 font-mono" />
+          {filterProblem ? <span className="text-caption-1 text-danger-fg">{filterProblem}</span> : null}
+          <label className="flex items-center gap-inline-sm text-body-1 text-fg">
+            <Switch checked={showDeleted} onCheckedChange={setShowDeleted} /> {t(($) => $.kv.showDeleted)}
+          </label>
+          {loading ? <span className="text-caption-1 text-fg-muted">{t(($) => $.value.loading)}</span> : null}
+        </PageBar>
+      )}
       {error ? (
         <div className="px-inset-lg py-inset-sm">
           <ErrorState error={error} onRetry={() => void load()} />
         </div>
       ) : null}
       {keys?.truncated ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.kv.truncated, { n: formatCount(keys.keys.length) })}{sort.active ? ` ${t(($) => $.table.sortedLoadedOnly, { ns: "common" })}` : ""}</p> : null}
-      <div className="mt-stack-sm flex min-h-0 flex-1 border-t border-border-subtle">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+      <div className={cn("flex min-h-0 flex-1", !bare && "mt-stack-sm border-t border-border-subtle")}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {keys === null && !error ? <LoadingRows label={t(($) => $.kv.loadingKeys)} /> : null}
-          {keys !== null && keys.keys.length === 0 ? (
-            filter.trim() ? (
-              <EmptyLine action={<Button appearance="secondary" onClick={() => setFilter("")}>{t(($) => $.action.clearFilters)}</Button>}>{t(($) => $.kv.noMatch, { filter: filter.trim() })}</EmptyLine>
+          {none ? (
+            listed ? (
+              <NothingFound title={t(($) => $.kv.noMatch, { filter: listed })} onClear={() => setFilter("")} />
             ) : (
-              <EmptyLine action={<Button appearance="secondary" onClick={() => onPut()}>{t(($) => $.kv.putKey)}</Button>}>{t(($) => $.kv.noKeys)}</EmptyLine>
+              <FirstUse icon={Key} title={t(($) => $.kv.noKeys, { bucket })}>
+                {/* With text in the filter the header has it. */}
+                {filter.trim() === "" ? (
+                  <Button appearance="primary" onClick={() => onPut()}>
+                    <Icon icon={Add} /> {t(($) => $.kv.putKey)}
+                  </Button>
+                ) : null}
+              </FirstUse>
             )
           ) : null}
-          {keys !== null && keys.keys.length > 0 ? (
-            <Table aria-label={t(($) => $.term.keysTitle)} size="small" className={gutterTable} {...columnWidths("nats.keys")}>
+          {rows.length > 0 ? (
+            <Table aria-label={t(($) => $.term.keysTitle)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("nats.keys")}>
               <TableHeader>
                 <TableRow>
-                  <TableHead {...sort.head("key")}>{t(($) => $.term.keyTitle)}</TableHead>
+                  <TableHead {...sort.head("key")} className={keyWidth}>{t(($) => $.term.keyTitle)}</TableHead>
                   <TableHead align="end" {...sort.head("revision")}>{t(($) => $.term.revisionTitle)}</TableHead>
                   <TableHead {...sort.head("op")}>{t(($) => $.term.op)}</TableHead>
                   <TableHead {...sort.head("updated")}>{t(($) => $.field.updated)}</TableHead>
@@ -395,28 +446,7 @@ function KeysView({ bucket, ttl, profile, connId, client, note, refreshKey, onPu
                   <TableHead {...sort.head("value")}>{t(($) => $.field.value)}</TableHead>
                 </TableRow>
               </TableHeader>
-              <TableBody>
-                {sort.rows(keys.keys).map((k) => (
-                  <TableRow key={k.key} selected={k.key === selected}>
-                    <TableCell>
-                      <button type="button" onClick={() => setSelected(k.key)} className={cn("cursor-pointer rounded-sm text-start font-mono text-fg-link hover:underline", k.operation !== "put" && "text-fg-muted line-through")}>
-                        {k.key}
-                      </button>
-                    </TableCell>
-                    <TableCell align="end" className="tabular-nums">
-                      {k.revision}
-                    </TableCell>
-                    <TableCell>
-                      <Badge appearance="tint" variant={k.operation === "put" ? "neutral" : "danger"}>
-                        {k.operation}
-                      </Badge>
-                    </TableCell>
-                    <TableCell><Ago many us={k.createdUs} /></TableCell>
-                    {ttl ? <TableCell>{k.expiresUs !== undefined && isPast(k.expiresUs) ? t(($) => $.time.expired) : <Ago many future us={k.expiresUs} />}</TableCell> : null}
-                    <TableCell className="max-w-panel-sm truncate font-mono text-fg-muted">{k.preview ?? (k.operation === "put" ? `(${formatSize(k.size)})` : "")}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
+              {virtual ? <TableVirtualBody count={rows.length} renderRow={(i) => row(rows[i]!)} /> : <TableBody>{rows.map(row)}</TableBody>}
             </Table>
           ) : null}
         </div>
@@ -506,6 +536,7 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
   const [loading, setLoading] = useState(false);
   // Tabs saved before the routes kept the view as `section`.
   const [section, setSection] = useTabView({ tab, navigate }, KV_VIEWS, viewOf({ view: tab.params["section"] }, KV_VIEWS, "keys"));
+  const [firstUse, setFirstUse] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const [put, setPut] = useState<{ key?: string; revision?: number } | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -542,6 +573,18 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
       if (mine === generation.current) setLoading(false);
     }
   }, [client, connId, bucket, note, markGone]);
+  // A step to another bucket keeps this component: what was read and asked of the last one goes with
+  // it. An effect, not a reset while rendering: the new Watch has to mount first, which takes the
+  // last one's live status off the shell.
+  useEffect(() => {
+    setInfo(null);
+    setPut(null);
+    setDeleting(false);
+    setEditing(false);
+    action.clear();
+    // `action` is new on every render: only a step to another bucket runs this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bucket]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -583,9 +626,12 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
                 <Icon icon={Edit} /> {t(($) => $.kv.editBucket)}
               </Button>
             </Gated>
-            <Button appearance="primary" onClick={() => setPut({})} disabled={!info}>
-              <Icon icon={Add} /> {t(($) => $.kv.putKey)}
-            </Button>
+            {/* On first use the empty state has it. */}
+            {firstUse ? null : (
+              <Button appearance="primary" onClick={() => setPut({})} disabled={!info}>
+                <Icon icon={Add} /> {t(($) => $.kv.putKey)}
+              </Button>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.more, { name: bucket })} disabled={!info} />}>
                 <Icon icon={MoreHorizontal} />
@@ -618,11 +664,13 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
             <TabsTrigger value="keys">{t(($) => $.term.keysTitle)}</TabsTrigger>
             <TabsTrigger value="watch">{t(($) => $.term.watchTitle)}</TabsTrigger>
           </TabsList>
-          <TabsContent value="keys" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
-            <KeysView place={{ tab, navigate }} bucket={bucket} ttl={info.allowTtl} profile={profile} connId={connId} client={client} note={note} refreshKey={refreshKey} onPut={(key, revision) => setPut({ ...(key !== undefined ? { key } : {}), ...(revision !== undefined ? { revision } : {}) })} />
+          <TabsContent value="keys" className="flex min-h-0 flex-1 flex-col">
+            <KeysView key={bucket} place={{ tab, navigate }} bucket={bucket} ttl={info.allowTtl} stored={info.values > 0} onFirstUse={setFirstUse} profile={profile} connId={connId} client={client} note={note} refreshKey={refreshKey} onPut={(key, revision) => setPut({ ...(key !== undefined ? { key } : {}), ...(revision !== undefined ? { revision } : {}) })} />
           </TabsContent>
-          <TabsContent value="watch" keepMounted className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+          <TabsContent value="watch" keepMounted className="flex min-h-0 flex-1 flex-col">
+            {/* Keyed: a run of another bucket is cancelled with its view. */}
             <WatchView
+              key={bucket}
               active={active && section === "watch"}
               bucket={bucket}
               decoding={decoding}
