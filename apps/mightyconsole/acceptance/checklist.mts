@@ -24,12 +24,13 @@ export interface BrowserContext {
 
 export type Check =
   /** `cargo test -p mightyconsole-server --tests -- <filter>`: passes when at least one test ran and none failed. */
-  | { kind: "cargo"; filter: string; features?: string[]; label?: string }
+  | { kind: "cargo"; filter: string; features?: string[]; env?: Record<string, string>; label?: string }
   /** One UI test file, or the tests in it whose name contains `name`. */
   | { kind: "vitest"; file: string; name?: string; label?: string }
   /** Any program, from the repository root unless `cwd`; `{evidence}`, `{repo}`, `{server}` and `{ui}`
    * are replaced. Skipped (not failed) when one of `requires` is not on PATH. */
-  | { kind: "command"; argv: string[]; label: string; cwd?: string; env?: Record<string, string>; requires?: string[]; again?: boolean }
+  /** `notes`: the output's `acceptance note: …` lines are added to the verdict's detail. */
+  | { kind: "command"; argv: string[]; label: string; cwd?: string; env?: Record<string, string>; requires?: string[]; again?: boolean; notes?: boolean }
   /** Starts the server with `args` (and a fresh `--data`), waits for its startup lines, matches them. */
   | { kind: "server"; args: string[]; expect: RegExp[]; label: string }
   /** Drives the UI on the running server in a headless browser. */
@@ -65,7 +66,7 @@ export interface Checklist {
   items: Item[];
 }
 
-export const cargo = (filter: string, options: { features?: string[]; label?: string } = {}): Check => ({ kind: "cargo", filter, ...options });
+export const cargo = (filter: string, options: { features?: string[]; env?: Record<string, string>; label?: string } = {}): Check => ({ kind: "cargo", filter, ...options });
 export const vitest = (file: string, name?: string): Check => ({ kind: "vitest", file, ...(name ? { name } : {}) });
 export const command = (label: string, argv: string[], options: { cwd?: string; env?: Record<string, string>; requires?: string[]; again?: boolean } = {}): Check => ({ kind: "command", label, argv, ...options });
 export const server = (label: string, args: string[], expect: RegExp[]): Check => ({ kind: "server", label, args, expect });

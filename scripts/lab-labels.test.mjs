@@ -9,7 +9,7 @@ import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import { GROUPS, SWITCHES, checklistLabs, labDecision, labGroups, labNeeds, labScope } from "./lab-labels.mjs";
 
-const tools = ["nats", "kafka", "k8s", "temporal", "docker", "langgraph", "idp", "routes"];
+const tools = ["nats", "kafka", "k8s", "temporal", "docker", "langgraph", "idp", "routes", "db"];
 const needs = labNeeds();
 const scope = (labels, affected, event = "pull_request") => labScope({ event, labels, affected, tools, needs });
 
@@ -83,7 +83,7 @@ const groups = (tools) => labGroups(tools).map(({ id, tools, lists, routes }) =>
 
 test("a full run is three jobs: foundation brings up every tool and runs the routes tests (TSK-234)", () => {
   assert.deepEqual(groups("all"), [
-    "foundation / all / foundation security api / all",
+    "foundation / all / foundation security api db / all",
     "messaging / k8s kafka nats / nats messaging kafka k8s / ",
     "temporal / langgraph temporal / temporal temporal-more temporal-detail langgraph / ",
   ]);

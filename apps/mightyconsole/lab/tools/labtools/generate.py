@@ -503,6 +503,7 @@ def ensure_db():
     with open(path) as f:
         credentials = json.load(f)
     if "db" in credentials and os.path.exists(os.path.join(OUT, "db/postgres-password")):
+        ensure_db_tls(credentials)
         return
     superuser = secrets.token_urlsafe(18)
     write("db/postgres-password", superuser + "\n")
@@ -517,6 +518,22 @@ def ensure_db():
     }
     write("credentials.json", json.dumps(credentials, indent=2) + "\n")
     print("generate: added the PostgreSQL logins")
+    ensure_db_tls(credentials)
+
+
+def ensure_db_tls(credentials):
+    """TLS for the lab's PostgreSQL (TSK-61): a CA of its own and a certificate for the names a
+    Databases connection uses, directly and behind the jump hosts. Plain connections still work."""
+    if "caFile" in credentials["db"]:
+        return
+    ca_key, ca_cert = ca()
+    write("db/ca.pem", ca_cert.public_bytes(serialization.Encoding.PEM))
+    key, cert = leaf(ca_key, ca_cert, "db", ["localhost", "db.routes.internal"], ["127.0.0.1"])
+    write("db/server.pem", cert.public_bytes(serialization.Encoding.PEM))
+    write("db/server-key.pem", pem_key(key), 0o600)
+    credentials["db"]["caFile"] = "db/ca.pem"
+    write("credentials.json", json.dumps(credentials, indent=2) + "\n")
+    print("generate: added TLS for PostgreSQL")
 
 
 def main(argv):

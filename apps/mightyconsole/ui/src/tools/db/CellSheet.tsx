@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CodeBlock } from "@/components/ui/code-block";
 import { EmptyState, EmptyStateDescription, EmptyStateTitle } from "@/components/ui/empty-state";
-import { FieldLabel } from "@/components/ui/field";
 import { HexView } from "@/components/ui/hex-view";
 import { Icon } from "@/components/ui/icon";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -97,9 +96,9 @@ export function CellSheet({ open, onOpenChange, name, format, row, value }: Cell
           ) : (
             <>
               <div className="flex items-center gap-inline-sm">
-                <FieldLabel className="flex items-center gap-inline-sm">
+                <label className="flex items-center gap-inline-sm text-body-1">
                   <Checkbox checked={wrap} onCheckedChange={(on) => setWrap(on === true)} /> {t(($) => $.cell.wrap)}
-                </FieldLabel>
+                </label>
                 {copyButton(value)}
               </div>
               {value === "" ? <p className="text-body-1 text-fg-muted">{t(($) => $.cell.empty)}</p> : <CodeBlock code={value} appearance="inset" wrap={wrap} aria-label={t(($) => $.cell.value)} className="min-h-0 flex-1" />}

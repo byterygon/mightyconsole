@@ -66,6 +66,8 @@ describe("acceptance checklists", () => {
       ["security", "TSK-141", 35],
       // DOC-30 section 8 (TSK-270): the API client's sixteen items, with the lab walk.
       ["api", "TSK-270", 16],
+      // TSK-61: DOC-18 §14 re-worded for Mightyconsole (DOC-33 §9).
+      ["db", "TSK-61", 18],
     ]);
   });
 
@@ -93,6 +95,14 @@ describe("acceptance checklists", () => {
         }
       }
     }
+  });
+
+  test("a db check whose server test needs PostgreSQL cannot pass without it", () => {
+    const tests = readFileSync(join(APP, "server/tests/db.rs"), "utf8").split("#[tokio::test]").slice(1);
+    const needing = tests.filter((t) => t.includes("cluster()")).map((t) => /fn (\w+)/.exec(t)![1]!);
+    const checks = lists.find((l) => l.id === "db")!.items.flatMap((i) => i.checks).flatMap((c) => (c.kind === "cargo" && needing.includes(c.filter) ? [c] : []));
+    expect(checks.length).toBeGreaterThanOrEqual(6);
+    for (const check of checks) expect(check.env, check.filter).toEqual({ BYTERYGON_REQUIRE_POSTGRES: "1" });
   });
 
   test("validate refuses duplicates, bad ids and lab items without a lab", () => {

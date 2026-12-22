@@ -6,9 +6,12 @@ const MAC = process.platform === "darwin";
 const CTRL = 2;
 const META = 4;
 
+/** The code and SQL editors' roots. */
+const EDITOR = "[data-slot=code-editor], [data-slot=sql-editor]";
+
 /** The text area of the Monaco editor named `label` that is drawn (another tab may hold one of the same name). */
 export const editorArea = (label: string) =>
-  `[...document.querySelectorAll("[data-slot=code-editor]")].filter((e) => e.getClientRects().length > 0).map((e) => e.querySelector(".monaco-editor [role=textbox], .monaco-editor textarea")).find((t) => t && (t.getAttribute("aria-label") === ${JSON.stringify(label)} || document.getElementById(t.getAttribute("aria-labelledby") ?? "")?.textContent?.trim() === ${JSON.stringify(label)}))`;
+  `[...document.querySelectorAll("${EDITOR}")].filter((e) => e.getClientRects().length > 0).map((e) => e.querySelector(".monaco-editor [role=textbox], .monaco-editor textarea")).find((t) => t && (t.getAttribute("aria-label") === ${JSON.stringify(label)} || document.getElementById(t.getAttribute("aria-labelledby") ?? "")?.textContent?.trim() === ${JSON.stringify(label)}))`;
 
 async function key(ctx: Pick<BrowserContext, "page">, key: string, code: string, keyCode: number, modifiers: number): Promise<void> {
   for (const type of ["rawKeyDown", "keyUp"]) await ctx.page.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers });
@@ -23,7 +26,7 @@ async function clickInto(ctx: Pick<BrowserContext, "page" | "run" | "until">, la
   await ctx.until(`Boolean(${editorArea(label)})`, `the ${label} editor`);
   const focused = `(${editorArea(label)})?.closest(".monaco-editor")?.classList.contains("focused") === true`;
   for (let attempt = 0; attempt < 4; attempt++) {
-    const box = await ctx.run<{ x: number; y: number }>(`(() => { const root = ${editorArea(label)}.closest("[data-slot=code-editor]"); root.scrollIntoView({ block: "center" }); const r = root.getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 120), y: r.top + Math.min(r.height / 2, 16) }; })()`);
+    const box = await ctx.run<{ x: number; y: number }>(`(() => { const root = ${editorArea(label)}.closest("${EDITOR}"); root.scrollIntoView({ block: "center" }); const r = root.getBoundingClientRect(); return { x: r.left + Math.min(r.width / 2, 120), y: r.top + Math.min(r.height / 2, 16) }; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await ctx.page.send("Input.dispatchMouseEvent", { type, x: box.x, y: box.y, button: "left", clickCount: 1 });
     const done = await ctx.run<boolean>(`new Promise((resolve) => { const start = Date.now(); const tick = () => (${focused} ? resolve(true) : Date.now() - start > 2000 ? resolve(false) : setTimeout(tick, 100)); tick(); })`);
     if (done) return;
@@ -50,7 +53,7 @@ export async function pasteInEditor(ctx: Pick<BrowserContext, "page" | "run" | "
   for (const type of ["rawKeyDown", "keyUp"]) await ctx.page.send("Input.dispatchKeyEvent", { type, key: "a", code: "KeyA", windowsVirtualKeyCode: 65, nativeVirtualKeyCode: 65, modifiers: MAC ? META : CTRL, ...(type === "rawKeyDown" ? { commands: ["selectAll"] } : {}) });
   await ctx.run(`(() => { const dt = new DataTransfer(); dt.setData("text/plain", ${JSON.stringify(text)}); ${editorArea(label)}.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true })); return true; })()`);
   // The view follows the cursor to the end of the pasted text.
-  await ctx.until(`${editorArea(label)}.closest("[data-slot=code-editor]").querySelector(".view-lines").textContent.replace(/\\s+/g, "").includes(${JSON.stringify(text.slice(-60).replace(/\s+/g, ""))})`, `the text pasted into the ${label} editor`);
+  await ctx.until(`${editorArea(label)}.closest("${EDITOR}").querySelector(".view-lines").textContent.replace(/\\s+/g, "").includes(${JSON.stringify(text.slice(-60).replace(/\s+/g, ""))})`, `the text pasted into the ${label} editor`);
 }
 
 /** The visible suggest widget (Monaco's, in an editor's overflow layer). */

@@ -1187,6 +1187,33 @@ async fn export_large_rows_and_a_role_change() {
     );
 }
 
+#[tokio::test]
+async fn a_query_sends_rows_only_on_credit() {
+    let Some(c) = cluster() else { return };
+    let t = start_with(None, StartOptions::default()).await;
+    let mut a = t.tab(&t.browser_as(&admin_id(&t), &[]).await).await;
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "db", "name": "credit", "owner": { "kind": "shared" },
+                "fields": fields(c, false), "secrets": { "password": APP.1 } }),
+    )
+    .await;
+    let shared = a.result(1).await["id"].as_str().unwrap().to_owned();
+    let (ac, asn, _) = session_on(&mut a, &shared).await;
+    // About 40 MB: many more chunks than the initial window of 4.
+    let sql = "SELECT repeat('x', 1000000) FROM generate_series(1, 40)";
+    a.call(10, "db.query.write", query(&ac, &asn, sql)).await;
+    for _ in 0..4 {
+        a.chunk(10).await;
+    }
+    assert!(a.quiet(10, Duration::from_millis(500)).await);
+    a.credit(10, 1).await;
+    a.chunk(10).await;
+    assert!(a.quiet(10, Duration::from_millis(500)).await);
+    a.cancel(10).await;
+}
+
 /// DOC-33 OQ 37: a row over the driver's row limit (the default Mightyconsole passes) is refused
 /// in the grid and in an export with the limit named, and the session runs the next statement;
 /// a row under the limit passes.

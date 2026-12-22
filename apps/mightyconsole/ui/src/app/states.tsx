@@ -76,6 +76,19 @@ export function EmptyLine({ children, action }: { children: ReactNode; action?: 
   );
 }
 
+/** Details: the error's code and the correlation id the server's log and audit carry. */
+export function ErrorReference({ error }: { error: DescribedError }) {
+  const { t: te } = useTranslation("errors");
+  if (!error.correlationId) return null;
+  return (
+    <details>
+      <summary>{te(($) => $.details)}</summary>
+      {error.code ? <span>{error.code} · </span> : null}
+      <Trans t={te} i18nKey={($) => $.correlationId} values={{ id: error.correlationId }} components={{ code: <Code /> }} />
+    </details>
+  );
+}
+
 /** The ToolError in place of the content, with its remote code, Details and remedy (spec §2.6). */
 export function ErrorState({
   error,
@@ -120,13 +133,7 @@ export function ErrorState({
             <Trans t={te} i18nKey={($) => $.remoteCode} values={{ code: error.remoteCode }} components={{ code: <Code /> }} />{" "}
           </span>
         ) : null}
-        {error.correlationId ? (
-          <details>
-            <summary>{te(($) => $.details)}</summary>
-            {error.code ? <span>{error.code} · </span> : null}
-            <Trans t={te} i18nKey={($) => $.correlationId} values={{ id: error.correlationId }} components={{ code: <Code /> }} />
-          </details>
-        ) : null}
+        <ErrorReference error={error} />
       </AlertDescription>
       <AlertActions>
         {remedy === "retry" && onRetry ? (
