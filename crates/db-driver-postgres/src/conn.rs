@@ -116,11 +116,17 @@ impl Session {
             let mut buf = BytesMut::new();
             frontend::query("ROLLBACK", &mut buf).map_err(|_| DbError::Internal)?;
             self.send(&buf, 1).await?;
-            while self.pending > 0 {
-                if let Frame::Message(message) = self.frame().await? {
-                    self.absorb(message).await?;
+            let drain = async {
+                while self.pending > 0 {
+                    if let Frame::Message(message) = self.frame().await? {
+                        self.absorb(message).await?;
+                    }
                 }
-            }
+                Ok::<_, DbError>(())
+            };
+            tokio::time::timeout(SETTLE_LIMIT, drain)
+                .await
+                .map_err(|_| DbError::ConnectionLost)??;
             self.in_flight = false;
         }
         Ok(())

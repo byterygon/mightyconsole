@@ -176,7 +176,13 @@ impl PgStream {
                         .count()
                         .map_err(|_| DbError::ConnectionLost)?;
                 }
-                Message::RowDescription(body) => columns = Some(Columns::describe(&body)?),
+                Message::RowDescription(body) => match Columns::describe(&body) {
+                    Ok(c) => columns = Some(c),
+                    Err(e) => {
+                        self.session()?.mark_broken();
+                        return Err(e.into());
+                    }
+                },
                 Message::NoData => columns = Some(Columns::none()),
                 other => self.absorb(other).await?,
             }

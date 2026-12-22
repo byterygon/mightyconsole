@@ -29,17 +29,48 @@ fn data_row(value: &[u8]) -> Vec<u8> {
     msg(b'D', &body)
 }
 
-/// One text column named `v`.
-fn row_description() -> Vec<u8> {
-    let mut body = 1i16.to_be_bytes().to_vec();
-    body.extend_from_slice(b"v\0");
-    body.extend_from_slice(&0i32.to_be_bytes()); // table
-    body.extend_from_slice(&0i16.to_be_bytes()); // attribute
-    body.extend_from_slice(&25i32.to_be_bytes()); // text
-    body.extend_from_slice(&(-1i16).to_be_bytes());
-    body.extend_from_slice(&(-1i32).to_be_bytes());
-    body.extend_from_slice(&0i16.to_be_bytes());
+/// `n` text columns named `v`.
+fn row_description(n: i16) -> Vec<u8> {
+    let mut body = n.to_be_bytes().to_vec();
+    for _ in 0..n {
+        body.extend_from_slice(b"v\0");
+        body.extend_from_slice(&0i32.to_be_bytes()); // table
+        body.extend_from_slice(&0i16.to_be_bytes()); // attribute
+        body.extend_from_slice(&25i32.to_be_bytes()); // text
+        body.extend_from_slice(&(-1i16).to_be_bytes());
+        body.extend_from_slice(&(-1i32).to_be_bytes());
+        body.extend_from_slice(&0i16.to_be_bytes());
+    }
     msg(b'T', &body)
+}
+
+/// A notice (`N`) or error (`E`) with this primary message.
+fn diagnostic(tag: u8, message: &str) -> Vec<u8> {
+    let severity = if tag == b'E' { "ERROR" } else { "NOTICE" };
+    let code = if tag == b'E' { "P0001" } else { "00000" };
+    let mut body = Vec::new();
+    for (field, value) in [
+        (b'S', severity),
+        (b'V', severity),
+        (b'C', code),
+        (b'M', message),
+    ] {
+        body.push(field);
+        body.extend_from_slice(value.as_bytes());
+        body.push(0);
+    }
+    body.push(0);
+    msg(tag, &body)
+}
+
+fn describe(columns: i16) -> Vec<u8> {
+    [
+        msg(b'1', b""),
+        msg(b't', &0i16.to_be_bytes()),
+        row_description(columns),
+        ready(),
+    ]
+    .concat()
 }
 
 fn ready() -> Vec<u8> {
@@ -48,20 +79,13 @@ fn ready() -> Vec<u8> {
 
 /// The answers to `Parse`/`Describe`/`Sync`, then to `Bind`/`Execute`/`Sync`, for these rows.
 fn statement(rows: &[Vec<u8>]) -> [Vec<u8>; 2] {
-    let describe = [
-        msg(b'1', b""),
-        msg(b't', &0i16.to_be_bytes()),
-        row_description(),
-        ready(),
-    ]
-    .concat();
     let mut run = msg(b'2', b"");
     for row in rows {
         run.extend_from_slice(row);
     }
     run.extend(msg(b'C', format!("SELECT {}\0", rows.len()).as_bytes()));
     run.extend(ready());
-    [describe, run]
+    [describe(1), run]
 }
 
 /// The server's side: each `Sync` the driver sends releases the next scripted answer.
@@ -167,8 +191,11 @@ impl SettingsSource for Settings {
     }
 }
 
-/// Runs `sql` to its end: the bytes of the chunks, or the error.
-async fn run(conn: &dyn Connection, id: &str) -> Result<usize, DbError> {
+/// Runs `sql` to its end: the bytes of the chunks and the notices, or the error.
+async fn run_with_notices(
+    conn: &dyn Connection,
+    id: &str,
+) -> Result<(usize, Vec<String>), DbError> {
     let id = OperationId(id.into());
     let mut stream = conn
         .execute(&id, "SELECT v", ExecuteOptions::default())
@@ -177,10 +204,28 @@ async fn run(conn: &dyn Connection, id: &str) -> Result<usize, DbError> {
     while let Some(item) = stream.next().await? {
         match item {
             NextItem::Chunk(c) => bytes += c.len(),
-            NextItem::Finished(_) => return Ok(bytes),
+            NextItem::Finished(summary) => return Ok((bytes, summary.notices)),
         }
     }
     Err(DbError::Internal)
+}
+
+async fn run(conn: &dyn Connection, id: &str) -> Result<usize, DbError> {
+    run_with_notices(conn, id).await.map(|(bytes, _)| bytes)
+}
+
+/// A connection to a server that answers with `answers`, one per `Sync`.
+async fn connect(answers: Vec<Vec<u8>>) -> (Arc<Server>, Box<dyn Connection>) {
+    let server = Arc::new(Server {
+        out: Mutex::default(),
+        answers: Mutex::new(answers.into()),
+        started: Mutex::new(false),
+        ready: Notify::new(),
+    });
+    let broker = Arc::new(Broker(server.clone()));
+    let driver = PostgresDriver::new(broker.clone(), Arc::new(Settings));
+    let conn = driver.connect(&*broker, "t", None).await.unwrap();
+    (server, conn)
 }
 
 #[tokio::test]
@@ -192,15 +237,7 @@ async fn a_row_over_the_limit_is_refused_and_the_next_statement_runs() {
         statement(&[data_row(&under)]),
     ]
     .concat();
-    let server = Arc::new(Server {
-        out: Mutex::default(),
-        answers: Mutex::new(answers.into()),
-        started: Mutex::new(false),
-        ready: Notify::new(),
-    });
-    let broker = Arc::new(Broker(server.clone()));
-    let driver = PostgresDriver::new(broker.clone(), Arc::new(Settings));
-    let conn = driver.connect(&*broker, "t", None).await.unwrap();
+    let (server, conn) = connect(answers).await;
 
     match run(&*conn, "op-1").await {
         Err(DbError::DatabaseError(q)) => {
@@ -214,4 +251,46 @@ async fn a_row_over_the_limit_is_refused_and_the_next_statement_runs() {
     assert!(bytes > under.len(), "{bytes}");
     assert!(server.answers.lock().unwrap().is_empty());
     assert!(server.out.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn more_columns_than_postgresql_allows_are_refused() {
+    let (_, conn) = connect(vec![describe(1665)]).await;
+    assert_eq!(
+        run(&*conn, "op-1").await.err(),
+        Some(DbError::ConnectionLost)
+    );
+    // A server that breaks the protocol does not get the session back.
+    assert_eq!(
+        run(&*conn, "op-2").await.err(),
+        Some(DbError::ConnectionLost)
+    );
+}
+
+#[tokio::test]
+async fn notice_and_error_texts_are_clipped() {
+    let long = "é".repeat(20_000);
+    let mut ok = msg(b'2', b"");
+    ok.extend(diagnostic(b'N', &long));
+    ok.extend(msg(b'C', b"SELECT 0\0"));
+    ok.extend(ready());
+    let mut failed = msg(b'2', b"");
+    failed.extend(diagnostic(b'E', &long));
+    failed.extend(ready());
+    let (_, conn) = connect(vec![describe(1), ok, describe(1), failed]).await;
+
+    let (_, notices) = run_with_notices(&*conn, "op-1").await.unwrap();
+    assert_eq!(notices.len(), 1);
+    assert!(
+        notices[0].len() <= 8 * 1024 + "NOTICE: ".len(),
+        "{}",
+        notices[0].len()
+    );
+    assert!(notices[0].ends_with('é'));
+    match run(&*conn, "op-2").await {
+        Err(DbError::DatabaseError(q)) => {
+            assert!(q.message.len() <= 8 * 1024 && q.message.ends_with('é'));
+        }
+        other => panic!("{other:?}"),
+    }
 }
