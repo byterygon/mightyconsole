@@ -16472,6 +16472,7 @@
           ]
         },
         "maxAckPending": {
+          "description": "-1: no limit. Absent: the server's default (1,000, or the stream's consumer limit).",
           "format": "int64",
           "type": [
             "integer",
@@ -19759,7 +19760,7 @@
           ]
         },
         "consumerMaxAckPending": {
-          "description": "The most max ack pending a consumer of this stream may ask, and its default.",
+          "description": "The most max ack pending a consumer of this stream may ask, and its default. -1: no\nlimit. Absent: the server's default.",
           "format": "int64",
           "type": [
             "integer",

@@ -1445,6 +1445,100 @@ async fn publish_to_a_stream_shows_its_ack() {
     .await;
 }
 
+/// TSK-361: a max ack pending of -1 (no limit) stays through an edit of something else; the
+/// server reads the 0 sent before as its default of 1,000.
+#[tokio::test]
+async fn an_edit_keeps_an_unlimited_max_ack_pending() {
+    use async_nats::jetstream::{consumer::pull, stream};
+    let (_t, mut tab) = setup().await;
+    let out = connect(&mut tab, 2, lab_profile()).await;
+    let conn = s(&out["connId"]).to_owned();
+    let (name, prefix) = scratch("unlimited");
+    let js = crate::nats_dead_letters_lab::raw_jetstream().await;
+    // Made outside the tool: an unlimited consumer of a stream with no consumer limit, where the
+    // server reads 0 as its default. (Under a stream limit of -1 it reads 0 as -1.)
+    let raw = js
+        .create_stream(stream::Config {
+            name: name.clone(),
+            subjects: vec![format!("{prefix}.>")],
+            ..stream::Config::default()
+        })
+        .await
+        .unwrap();
+    raw.create_consumer(pull::Config {
+        durable_name: Some("open".into()),
+        max_ack_pending: -1,
+        ..pull::Config::default()
+    })
+    .await
+    .unwrap();
+    let mut config = info_config(&mut tab, 3, &conn, &name).await;
+    config["description"] = json!("edited");
+    let after = call(
+        &mut tab,
+        4,
+        "nats.js.consumers.update",
+        json!({ "connId": conn, "stream": name, "config": config }),
+    )
+    .await;
+    let kept = raw.get_consumer::<pull::Config>("open").await.unwrap();
+    assert_eq!(kept.cached_info().config.max_ack_pending, -1, "{after}");
+    assert_eq!(after["config"]["maxAckPending"], -1, "{after}");
+
+    // The default, a number and no limit can each be chosen.
+    config.as_object_mut().unwrap().remove("maxAckPending");
+    for (id, sent, got) in [(5, None, 1_000), (6, Some(20), 20), (7, Some(-1), -1)] {
+        if let Some(n) = sent {
+            config["maxAckPending"] = json!(n);
+        }
+        let after = call(
+            &mut tab,
+            id,
+            "nats.js.consumers.update",
+            json!({ "connId": conn, "stream": name, "config": config }),
+        )
+        .await;
+        assert_eq!(after["config"]["maxAckPending"], got, "{after}");
+    }
+
+    // The same for the stream's consumer limit.
+    let (other, prefix) = scratch("unlimitedlimit");
+    js.create_stream(stream::Config {
+        name: other.clone(),
+        subjects: vec![format!("{prefix}.>")],
+        consumer_limits: Some(stream::ConsumerLimits {
+            inactive_threshold: std::time::Duration::ZERO,
+            max_ack_pending: -1,
+        }),
+        ..stream::Config::default()
+    })
+    .await
+    .unwrap();
+    let input = json!({ "connId": conn, "stream": other });
+    let info = call(&mut tab, 8, "nats.js.streams.info", input).await;
+    let mut config = info["config"].clone();
+    config["description"] = json!("edited");
+    let after = call(
+        &mut tab,
+        9,
+        "nats.js.streams.update",
+        json!({ "connId": conn, "config": config }),
+    )
+    .await;
+    let kept = js.get_stream(&other).await.unwrap();
+    let limits = kept.cached_info().config.consumer_limits.as_ref();
+    assert_eq!(limits.map(|l| l.max_ack_pending), Some(-1), "{after}");
+    assert_eq!(after["config"]["consumerMaxAckPending"], -1, "{after}");
+
+    js.delete_stream(&name).await.unwrap();
+    js.delete_stream(&other).await.unwrap();
+}
+
+async fn info_config(tab: &mut Tab, id: u32, conn: &str, stream: &str) -> Value {
+    let input = json!({ "connId": conn, "stream": stream, "consumer": "open" });
+    call(tab, id, "nats.js.consumers.info", input).await["config"].clone()
+}
+
 #[tokio::test]
 async fn an_edited_consumer_keeps_its_place_its_pause_and_what_the_form_lacks() {
     use async_nats::jetstream::consumer::pull;

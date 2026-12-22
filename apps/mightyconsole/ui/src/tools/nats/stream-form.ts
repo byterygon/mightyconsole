@@ -2,6 +2,7 @@
 // fields as typed, the configuration it makes, and the fields the server cannot change once the
 // stream exists. Sizes take binary units ("1 GiB", "512 MiB", "1048576"); durations the servers'
 // text ("24h", "2m", "90s"); empty is "no limit" (or the server's default).
+import { ackPendingOf, ackPendingText, wrongAckPending } from "./ack-pending";
 import { formatDurationText, parseDuration } from "@/app/duration";
 import type { NatsCompression, NatsDiscard, NatsRetention, NatsStorage, NatsStreamConfig, NatsStreamInfo } from "@/gen/api";
 import { validatePattern } from "./profile";
@@ -173,7 +174,7 @@ export function draftOf(c: NatsStreamConfig): StreamDraft {
     placementCluster: c.placement?.cluster ?? "",
     placementTags: [...(c.placement?.tags ?? [])],
     consumerInactiveThreshold: durationText(c.consumerInactiveThresholdMs),
-    consumerMaxAckPending: count(c.consumerMaxAckPending),
+    consumerMaxAckPending: ackPendingText(c.consumerMaxAckPending),
     firstSequence: count(c.firstSequence),
   };
 }
@@ -190,10 +191,11 @@ export function streamErrors(d: StreamDraft): Partial<Record<StreamField, string
     const bad = d.subjects.map((s) => [s, validatePattern(s)] as const).find(([, p]) => p);
     if (bad) out.subjects = `${bad[0]}: ${bad[1]}`;
   }
-  for (const f of ["maxMessages", "maxMessagesPerSubject", "maxConsumers", "consumerMaxAckPending", "firstSequence"] as const) {
+  for (const f of ["maxMessages", "maxMessagesPerSubject", "maxConsumers", "firstSequence"] as const) {
     const n = parseCount(d[f]);
     if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = i18n.t(($) => $.invalid.countOrNoLimit, { ns: "nats" });
   }
+  if (wrongAckPending(d.consumerMaxAckPending)) out.consumerMaxAckPending = i18n.t(($) => $.invalid.countOrDefault, { ns: "nats" });
   for (const f of ["maxBytes", "maxMessageSize"] as const) {
     const n = parseSize(d[f]);
     if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = i18n.t(($) => $.invalid.sizeOrNoLimit, { ns: "nats" });
@@ -266,7 +268,7 @@ export function configOf(d: StreamDraft, base?: NatsStreamConfig): NatsStreamCon
   const cluster = d.placementCluster.trim();
   set("placement", cluster || d.placementTags.length > 0 ? { ...(cluster ? { cluster } : {}), tags: d.placementTags } : undefined);
   set("consumerInactiveThresholdMs", ms(d.consumerInactiveThreshold));
-  set("consumerMaxAckPending", n(parseCount(d.consumerMaxAckPending)));
+  set("consumerMaxAckPending", ackPendingOf(d.consumerMaxAckPending));
   set("firstSequence", n(parseCount(d.firstSequence)));
   set("mirror", base?.mirror);
   return out;

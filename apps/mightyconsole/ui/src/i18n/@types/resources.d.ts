@@ -4487,6 +4487,7 @@ export default interface Resources {
         "headersOnly": "headers only",
         "maxAckPending": "max ack pending {{max}}",
         "maxDeliver": "max deliver {{max}}",
+        "noAckPendingLimit": "no max ack pending limit",
         "policy": "ack {{policy}}",
         "wait": "wait {{wait}}"
       },
