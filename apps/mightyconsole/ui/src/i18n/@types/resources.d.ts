@@ -5120,6 +5120,7 @@ export default interface Resources {
       "when": "When"
     },
     "kvBucketForm": {
+      "changedTitle": "The bucket changed meanwhile",
       "create": "Create bucket",
       "editTitle": "Edit bucket {{bucket}}",
       "historyDescription": "Revisions kept per key, 1 to 64.",
@@ -5437,6 +5438,7 @@ export default interface Resources {
       "wholeStore": "the whole object store {{bucket}}"
     },
     "objectForm": {
+      "changedTitle": "The object store changed meanwhile",
       "create": "Create object store",
       "editTitle": "Edit object store {{bucket}}",
       "lockLine": "NATS cannot change the fields with a lock on an existing object store.",

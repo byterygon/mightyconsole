@@ -617,6 +617,7 @@
     "when": "Thời điểm"
   },
   "kvBucketForm": {
+    "changedTitle": "Bucket đã bị thay đổi trong lúc đó",
     "create": "Tạo bucket",
     "editTitle": "Sửa bucket {{bucket}}",
     "historyDescription": "Số revision giữ cho mỗi key, từ 1 đến 64.",
@@ -940,6 +941,7 @@
     "wholeStore": "cả object store {{bucket}}"
   },
   "objectForm": {
+    "changedTitle": "Object store đã bị thay đổi trong lúc đó",
     "create": "Tạo object store",
     "editTitle": "Sửa object store {{bucket}}",
     "lockLine": "NATS không đổi được các trường có khoá của object store đã có.",

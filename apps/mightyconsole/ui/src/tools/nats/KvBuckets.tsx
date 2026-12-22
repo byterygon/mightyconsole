@@ -29,7 +29,8 @@ import { formatCount, formatDuration, formatSize } from "./format";
 import { durationText, parseCount, parseSize, sizeText } from "./stream-form";
 import { reloadStreams } from "./tree-data";
 import { PlaceRowButton } from "@/app/place-link";
-import { Ago, FirstUse } from "./parts";
+import { useLiveConfig } from "./live-config";
+import { Ago, ChangedMeanwhile, FirstUse } from "./parts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 
@@ -125,14 +126,18 @@ export function BucketSheet({ open, onOpenChange, profileName, connId, client, o
   const [opened, setOpened] = useState(0);
   const [busy, setBusy] = useState(false);
   const [server, setServer] = useState<{ title: string; field: string | null } | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    const taken = edit ? bucketDraftOf(edit) : EMPTY_BUCKET;
+  const { live, changed, take: takeLive, news } = useLiveConfig(edit, (b) => JSON.stringify(bucketConfigOf(bucketDraftOf(b))));
+  const take = (value: typeof edit) => {
+    const taken = value ? bucketDraftOf(value) : EMPTY_BUCKET;
+    takeLive(value);
     setD(taken);
     setStart(taken);
     setOpened((n) => n + 1);
     marks.clear();
     setServer(null);
+  };
+  useEffect(() => {
+    if (open) take(edit);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the draft is taken when the sheet opens
   }, [open]);
   const set = (patch: Partial<BucketDraft>) => {
@@ -154,6 +159,11 @@ export function BucketSheet({ open, onOpenChange, profileName, connId, client, o
     }
     setBusy(true);
     try {
+      // The save sends the whole configuration: it must not undo a change nobody has seen here.
+      if (edit && news(await client.nats.kv.buckets.info({ connId, bucket: edit.bucket }))) {
+        setServer(null);
+        return;
+      }
       const info = edit ? await client.nats.kv.buckets.update({ connId, config }) : await client.nats.kv.buckets.create({ connId, config });
       releaseGuard();
       onCreated(info);
@@ -196,6 +206,7 @@ export function BucketSheet({ open, onOpenChange, profileName, connId, client, o
           <SheetTitle>{edit ? t(($) => $.kvBucketForm.editTitle, { bucket: edit.bucket }) : t(($) => $.kvBucketForm.title)}</SheetTitle>
           <SheetDescription>{profileName}</SheetDescription>
         </SheetHeader>
+        {changed ? <ChangedMeanwhile title={t(($) => $.kvBucketForm.changedTitle)} onReload={() => take(live)} /> : null}
         <SheetBody>
           <form
             key={opened}
