@@ -25,10 +25,11 @@ import { describeError } from "@/messaging/compose-helpers";
 import { Add, ArrowClockwise, Checkmark, LockClosed } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps } from "../types";
-import { formatAgo, formatCount, formatDuration, formatSize } from "./format";
+import { formatCount, formatDuration, formatSize } from "./format";
 import { durationText, parseCount, parseSize, sizeText } from "./stream-form";
 import { reloadStreams } from "./tree-data";
 import { PlaceRowButton } from "@/app/place-link";
+import { Ago } from "./parts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 
@@ -183,7 +184,7 @@ export function BucketSheet({ open, onOpenChange, profileName, connId, client, o
                 <Icon icon={LockClosed} size="sm" aria-hidden /> {t(($) => $.kvBucketForm.lockLine)}
               </p>
             ) : null}
-            {text("bucket", t(($) => $.term.bucketTitle), "config", undefined, true, edit !== null)}
+            {text("bucket", t(($) => $.term.bucketTitle), "", undefined, true, edit !== null)}
             <Field>
               <FieldLabel>{t(($) => $.field.description)}</FieldLabel>
               <Input value={d.description} onValueChange={(description) => set({ description })} autoComplete="off" />
@@ -233,7 +234,7 @@ export function BucketSheet({ open, onOpenChange, profileName, connId, client, o
         <SheetFooter>
           <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
           <Button appearance="primary" type="submit" form="bucket-form" loading={busy}>
-            <Icon icon={edit ? Checkmark : Add} /> {edit ? t(($) => $.kvBucketForm.save) : t(($) => $.kvBucketForm.create)}
+            <Icon icon={edit ? Checkmark : Add} /> {edit ? t(($) => $.action.save) : t(($) => $.kvBucketForm.create)}
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -343,7 +344,7 @@ export function KvBucketsTab({ tab, profile, connId, client, useTabActions, note
                   <TableCell>
                     {t(($) => $.value.storageReplicas, { storage: b.storage, replicas: t(($) => $.count.replicas, { count: b.replicas }) })}
                   </TableCell>
-                  <TableCell>{formatAgo(b.createdUs)}</TableCell>
+                  <TableCell><Ago us={b.createdUs} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>

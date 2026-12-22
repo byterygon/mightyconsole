@@ -57,6 +57,14 @@ function props(client: unknown, kind: string, params: Record<string, unknown> = 
   };
 }
 
+/** Opens the header's ⋯ menu of `name` and returns the item once it shows. */
+async function menuItem(name: string, item: string | RegExp): Promise<HTMLElement> {
+  await waitFor(() => (byRole("button", `More for ${name}`) as HTMLButtonElement | null)?.disabled === false, "the ⋯ button");
+  await click(byRole("button", `More for ${name}`));
+  await waitFor(() => byRole("menuitem", item) !== null, "the menu");
+  return byRole("menuitem", item) as HTMLElement;
+}
+
 async function mountWithStore(ui: React.ReactNode) {
   const storage = new MemoryStorage();
   const persisted = await loadPersisted(storage, ["nats"]);
@@ -207,6 +215,30 @@ describe("Streams (spec §6.5 nats.js.streams.list, create)", () => {
     { name: "KV_config", subjects: ["$KV.config.>"], messages: 7, bytes: 546, consumers: 0, createdUs: Date.now() * 1000, storage: "file", retention: "limits", sealed: false, allowMessageTtl: false, allowCounter: false, allowSchedules: false, allowAtomic: false, allowBatched: false },
     { name: "ORDERS", subjects: ["orders.>"], messages: 1051, bytes: 1_700_000, consumers: 1, createdUs: Date.now() * 1000, storage: "file", retention: "limits", sealed: false, allowMessageTtl: false, allowCounter: false, allowSchedules: false, allowAtomic: false, allowBatched: false },
   ];
+
+  test("a subject no stream takes offers Clear filters, not New stream", async () => {
+    const streamsList = vi.fn(async (i: { subject: string | null }) => (i.subject ? [] : list));
+    render(<StreamsTab {...props({ nats: { js: { streams: { list: streamsList } } } }, "nats.streams")} />);
+    await waitFor(() => byRole("button", "ORDERS") !== null, "the list");
+    await type(document.querySelector("input[aria-label='Streams that take a subject']") as HTMLInputElement, "nothing.here");
+    await waitFor(() => byText("No stream takes nothing.here.") !== null, "no match");
+    // The header's own New stream is the only one left.
+    expect([...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "New stream")).toHaveLength(1);
+    await click(byRole("button", "Clear filters"));
+    await waitFor(() => byRole("button", "ORDERS") !== null, "the list again");
+    // Created is relative, with the absolute time in its tooltip (§4.3).
+    expect(document.querySelector("tbody time[data-tooltip]")?.getAttribute("dateTime")).toMatch(/^\d{4}-/);
+  });
+
+  test("a stream deleted elsewhere shows the way back too", async () => {
+    const gone = vi.fn(async () => {
+      throw new RpcError("NotFound", "stream not found", { details: { kind: "NotFound", system: "nats", message: "stream not found", retryable: false } });
+    });
+    const c = { nats: { monitor, js: { streams: { info: gone, list: vi.fn(async () => []) }, consumers: { list: gone } } } };
+    await mountWithStore(<StreamTab {...props(c, "nats.stream", { stream: "ORDERS" })} />);
+    await waitFor(() => byText("ORDERS no longer exists") !== null, "the gone state");
+    expect(byRole("button", "Back to the list")).not.toBeNull();
+  });
 
   test("the streams behind KV buckets and object stores are listed apart", async () => {
     expect(isBackingStream(list[0]!)).toBe(true);
@@ -370,8 +402,8 @@ describe("Stream (spec §6.3)", () => {
     const c = client();
     const p = props(c, "nats.stream", { stream: "ORDERS" });
     await mountWithStore(<StreamTab {...p} />);
-    await waitFor(() => byRole("button", "Purge…") !== null && !(byRole("button", "Purge…") as HTMLButtonElement).disabled, "the header");
-    await click(byRole("button", "Purge…"));
+    expect(byRole("button", "Purge…")).toBeNull();
+    await click(await menuItem("ORDERS", "Purge…"));
     await waitFor(() => byRole("alertdialog") !== null, "the dialog");
     expect(byText("Purge messages from ORDERS on edge-nats?")).not.toBeNull();
     const purgeAll = () => byRole("button", "Purge 1,284,507 messages") as HTMLButtonElement;
@@ -389,10 +421,10 @@ describe("Stream (spec §6.3)", () => {
 
   test("Delete stream asks for the name; a mirror cannot be edited or purged", async () => {
     const c = client();
-    await mountWithStore(<StreamTab {...props(c, "nats.stream", { stream: "ORDERS" })} />);
+    const p = props(c, "nats.stream", { stream: "ORDERS" });
+    await mountWithStore(<StreamTab {...p} />);
     await waitFor(() => byText("1,284,507") !== null, "the stream");
-    await click(byRole("button", /More: Delete stream/));
-    await click(byRole("menuitem", /Delete stream/));
+    await click(await menuItem("ORDERS", /Delete stream/));
     await waitFor(() => byRole("alertdialog") !== null, "the dialog");
     expect(byText(/2 consumers are deleted from every replica/)).not.toBeNull();
     const del = () => byRole("button", "Delete stream") as HTMLButtonElement;
@@ -400,12 +432,20 @@ describe("Stream (spec §6.3)", () => {
     await type(byRole("textbox", "Type ORDERS to confirm") as HTMLInputElement, "ORDERS");
     await click(del());
     await waitFor(() => c.nats.js.streams.delete.mock.calls.length === 1, "the delete");
+    // The Gone state (§4.10): what happened and the way back, none of the stream's own views.
+    await waitFor(() => byText("ORDERS no longer exists") !== null, "the gone state");
+    expect(byRole("tab")).toBeNull();
+    expect((byRole("button", "More for ORDERS") as HTMLButtonElement).disabled).toBe(true);
+    await click(byRole("button", "Back to the list"));
+    expect(p.openTab).toHaveBeenCalledWith({ kind: "nats.streams", params: {}, title: "Streams" });
     cleanup();
     const mirror = client({ info: vi.fn(async () => info({ mirror: { name: "ORIGIN", lag: 3 } }, { mirror: { name: "ORIGIN" } })) });
     await mountWithStore(<StreamTab {...props(mirror, "nats.stream", { stream: "ORDERS" })} />);
     await waitFor(() => byText(/mirror of ORIGIN/) !== null, "the mirror");
     expect((byRole("button", "Edit") as HTMLButtonElement).disabled).toBe(true);
-    expect((byRole("button", "Purge…") as HTMLButtonElement).disabled).toBe(true);
+    const purge = await menuItem("ORDERS", "Purge…");
+    expect(purge.getAttribute("aria-disabled")).toBe("true");
+    expect(purge.title).not.toBe("");
     expect(byText(/whose settings follow the origin/)).not.toBeNull();
   });
 
@@ -459,10 +499,13 @@ describe("Consumer (spec §6.3)", () => {
     expect(byRole("button", "Resume auto refresh")).not.toBeNull();
     expect(CONSUMER_REFRESH_MS).toBe(2000);
     expect(await axeViolations(container)).toEqual([]);
-    await click(byRole("button", "Delete…"));
+    await click(await menuItem("billing", "Delete consumer…"));
     await waitFor(() => byText("Delete consumer billing of ORDERS on edge-nats?") !== null, "the confirmation");
     await click(byRole("button", "Delete consumer"));
-    await waitFor(() => byText("billing was deleted.") !== null, "the deleted state");
+    await waitFor(() => byText("billing no longer exists") !== null, "the gone state");
+    expect(byText("4,812")).toBeNull();
+    await click(byRole("button", "Back to the list"));
+    expect(p.openTab).toHaveBeenCalledWith({ kind: "nats.stream", params: { stream: "ORDERS", view: "consumers" }, title: "ORDERS" });
   });
 
   test("the health line's Health rules link opens the stream's rules sheet", async () => {
@@ -492,8 +535,8 @@ describe("Consumer (spec §6.3)", () => {
     await waitFor(() => (byRole("button", "Pause…") as HTMLButtonElement | null)?.disabled === false, "the button");
     const before = Date.now() * 1000;
     await click(byRole("button", "Pause…"));
-    await waitFor(() => dialogWith("While it is paused") !== null, "the dialog");
-    expect(byText(/A reader's fetch ends with 408/)).not.toBeNull();
+    await waitFor(() => dialogWith("Pause billing") !== null, "the dialog");
+    expect(byText(/they need to fetch again/)).not.toBeNull();
     await click(byRole("button", /^Pause until/));
     await waitFor(() => pause.mock.calls.length === 1, "the call");
     const sent = pause.mock.calls[0]![0] as { connId: string; stream: string; consumer: string; untilUs: number };
@@ -606,18 +649,18 @@ describe("editing a consumer (TSK-253, DOC-21 Open question 141)", () => {
     expect((byRole("textbox", /^Name\*?$/, sheet) as HTMLInputElement).readOnly).toBe(true);
     expect(sheet.querySelectorAll('[aria-label="Fixed on an existing consumer"]').length).toBeGreaterThan(4);
     expect((byRole("textbox", "Max deliver", sheet) as HTMLInputElement).readOnly).toBe(false);
-    expect((byRole("button", /^Save changes/, sheet) as HTMLButtonElement).disabled).toBe(true);
+    expect((byRole("button", "Save", sheet) as HTMLButtonElement).disabled).toBe(true);
     expect(sheet.textContent).toContain("0 changes");
     // Max deliver 2 is not above the two waits: the field says so and nothing is sent.
     await type(byRole("textbox", "Max deliver", sheet) as HTMLInputElement, "2");
-    await click(byRole("button", /^Save changes/, sheet));
+    await click(byRole("button", "Save", sheet));
     await waitFor(() => sheet.textContent!.includes("more than the 2 waits"), "the check");
     expect(update).not.toHaveBeenCalled();
     await type(byRole("textbox", "Max deliver", sheet) as HTMLInputElement, "8");
     await click(byRole("button", /^Add a wait/, sheet));
     // Max deliver and the backoff changed.
     expect(sheet.textContent).toContain("2 changes");
-    await click(byRole("button", /^Save changes/, sheet));
+    await click(byRole("button", "Save", sheet));
     await waitFor(() => update.mock.calls.length === 1, "the update");
     const sent = (update.mock.calls[0]![0] as { connId: string; stream: string; config: NatsConsumerInfo["config"] });
     expect(sent).toMatchObject({ connId: "conn-1", stream: "ORDERS" });
@@ -637,7 +680,7 @@ describe("editing a consumer (TSK-253, DOC-21 Open question 141)", () => {
     await waitFor(() => byRole("dialog", /Edit consumer billing/) !== null, "the sheet");
     const sheet = byRole("dialog", /Edit consumer billing/)!;
     await type(byRole("textbox", "Description", sheet) as HTMLInputElement, "billing reads this");
-    await click(byRole("button", /^Save changes/, sheet));
+    await click(byRole("button", "Save", sheet));
     await waitFor(() => update.mock.calls.length === 1, "the update");
     await waitFor(() => sheet.textContent!.includes("max deliver is required to be > length of backoff values"), "the server's words");
     expect(byRole("dialog", /Edit consumer billing/)).not.toBeNull();
@@ -768,13 +811,18 @@ describe("resetting a consumer's position (TSK-279, DOC-21 §6.8.7 and Open ques
     const c = { nats: { monitor, server, js: { consumers: { info: vi.fn(async () => current), reset }, streams: { info: vi.fn(async () => info()) } } } };
     return render(<ConsumerTab {...props(c, "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
   };
+  // The version arrives after the consumer: the item is off until then.
+  const openReset = async () => {
+    const item = await menuItem("billing", "Reset position…");
+    await waitFor(() => item.getAttribute("aria-disabled") !== "true", "the version");
+    await click(item);
+  };
   const out = (reset: Partial<NatsConsumerInfo> = {}) => ({ consumer: consumer(reset), resetSeq: 2_281_771 });
 
   test("the default goes back to the ack floor, with the messages it delivers again", async () => {
     const reset = vi.fn(async () => out({ numAckPending: 0 }));
     mount(consumer(), reset);
-    await waitFor(() => (byRole("button", "Reset position…") as HTMLButtonElement | null)?.disabled === false, "the button");
-    await click(byRole("button", "Reset position…"));
+    await openReset();
     await waitFor(() => dialogWith("Reset the position of billing of ORDERS on edge-nats?") !== null, "the dialog");
     expect(byText("37 messages are delivered again")).not.toBeNull();
     expect(byText(/Back to the ack floor. The next message delivered is 2,281,771/)).not.toBeNull();
@@ -787,8 +835,7 @@ describe("resetting a consumer's position (TSK-279, DOC-21 §6.8.7 and Open ques
   test("Skip to the end says how many messages billing never delivers", async () => {
     const reset = vi.fn(async () => out());
     mount(consumer(), reset);
-    await waitFor(() => (byRole("button", "Reset position…") as HTMLButtonElement | null)?.disabled === false, "the button");
-    await click(byRole("button", "Reset position…"));
+    await openReset();
     await waitFor(() => dialogWith("Reset the position of billing") !== null, "the dialog");
     await click(document.querySelectorAll("[role=radio]")[2] ?? null);
     await waitFor(() => byText("4,849 messages are skipped, and billing never delivers them") !== null, "the count");
@@ -802,8 +849,7 @@ describe("resetting a consumer's position (TSK-279, DOC-21 §6.8.7 and Open ques
       throw new RpcError("InvalidArgument", "invalid reset: not allowed");
     });
     mount(consumer({ config: { ...consumer().config, deliver: "byStartSequence", startSequence: 2_000_000 } }), reset);
-    await waitFor(() => (byRole("button", "Reset position…") as HTMLButtonElement | null)?.disabled === false, "the button");
-    await click(byRole("button", "Reset position…"));
+    await openReset();
     await waitFor(() => dialogWith("Reset the position of billing") !== null, "the dialog");
     await click(document.querySelectorAll("[role=radio]")[1] ?? null);
     const input = byRole("textbox", "Sequence") as HTMLInputElement;
@@ -820,8 +866,7 @@ describe("resetting a consumer's position (TSK-279, DOC-21 §6.8.7 and Open ques
 
   test("a consumer that delivers new takes no sequence: the options are off with the reason", async () => {
     mount(consumer({ config: { ...consumer().config, deliver: "new" } }), vi.fn());
-    await waitFor(() => (byRole("button", "Reset position…") as HTMLButtonElement | null)?.disabled === false, "the button");
-    await click(byRole("button", "Reset position…"));
+    await openReset();
     await waitFor(() => dialogWith("Reset the position of billing") !== null, "the dialog");
     const radios = [...document.querySelectorAll("[role=radio]")];
     expect(radios.map((r) => r.getAttribute("aria-disabled") === "true" || r.hasAttribute("data-disabled"))).toEqual([false, true, true]);
@@ -831,8 +876,11 @@ describe("resetting a consumer's position (TSK-279, DOC-21 §6.8.7 and Open ques
   test("on NATS 2.12 Reset is off with the version and nothing is sent", async () => {
     const reset = vi.fn();
     mount(consumer(), reset, 3);
-    await waitFor(() => (byRole("button", "Reset position…") as HTMLButtonElement | null)?.title === "Needs NATS 2.14. edge-nats runs 2.12.15.", "the reason");
-    expect((byRole("button", "Reset position…") as HTMLButtonElement).disabled).toBe(true);
+    const item = await menuItem("billing", "Reset position…");
+    await waitFor(() => item.title === "Needs NATS 2.14. edge-nats runs 2.12.15.", "the reason");
+    expect(item.getAttribute("aria-disabled")).toBe("true");
+    await click(item);
+    expect(dialogWith("Reset the position")).toBeNull();
     expect(reset).not.toHaveBeenCalled();
   });
 });

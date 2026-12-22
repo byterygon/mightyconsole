@@ -97,12 +97,26 @@ describe("Counters", () => {
     const { client, purge } = fake();
     view(client);
     await waitFor(() => byText("pageviews.signup") !== null, "the rows");
-    await click(byRole("button", "Start pageviews.signup again from 0…"));
+    await click(byRole("button", "More for pageviews.signup"));
+    await click(byRole("menuitem", "Start again from 0…"));
     const dialog = dialogWith("Start pageviews.signup again from 0 in PAGEVIEWS on edge-nats?")!;
     expect(dialog.textContent).toContain("its total of 1,002 is lost");
     await click(byRole("button", "Start again from 0", dialog));
     await settle();
     expect(purge).toHaveBeenCalledWith({ connId: "c1", stream: "PAGEVIEWS", subject: "pageviews.signup" });
+  });
+
+  test("a filter no subject matches offers Clear filters", async () => {
+    const { client } = fake({ ...LIST, counters: [], total: 0 });
+    view(client);
+    await waitFor(() => byText("No counters yet") !== null, "the empty view");
+    expect(byRole("button", "Clear filters")).toBeNull();
+    const input = document.querySelector("input[aria-label='Filter subjects']") as HTMLInputElement;
+    await type(input, "nope.>");
+    await waitFor(() => byText("No subject matches the filter.") !== null, "no match");
+    await click(byRole("button", "Clear filters"));
+    expect(input.value).toBe("");
+    await waitFor(() => byText("No counters yet") !== null, "the empty view again");
   });
 
   test("in Vietnamese", async () => {

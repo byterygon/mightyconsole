@@ -14,6 +14,7 @@ import { TimePicker } from "@/components/ui/time-picker";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { MightyClient } from "@/app/client";
 import type { Refusal } from "@/app/access-ui";
+import { HintLabel } from "@/app/form-parts";
 import type * as api from "@/gen/api";
 import { useFormat } from "@/i18n/format";
 import { Composer, type ComposerDraft, EMPTY_DRAFT, headerInputs } from "@/messaging/Composer";
@@ -101,13 +102,13 @@ export function ScheduleSheet({ open, onOpenChange, stream, ttlAllowed, needs214
                 <section aria-label={t(($) => $.schedules.where)} className="flex flex-wrap gap-inline-md">
                   <Field className="min-w-0 flex-1" invalid={errors["subject"] !== undefined}>
                     <FieldLabel>{t(($) => $.schedules.subject)}</FieldLabel>
-                    <Input value={d.subject} onValueChange={(subject) => set({ subject })} placeholder="reminders.sched.trial-c2210" className="font-mono" spellCheck={false} autoComplete="off" />
+                    <Input value={d.subject} onValueChange={(subject) => set({ subject })} className="font-mono" spellCheck={false} autoComplete="off" />
                     <FieldDescription>{t(($) => $.schedules.subjectHint)}</FieldDescription>
                     {fieldError("subject")}
                   </Field>
                   <Field className="min-w-0 flex-1" invalid={errors["target"] !== undefined}>
                     <FieldLabel>{t(($) => $.schedules.sendsTo)}</FieldLabel>
-                    <Input value={d.target} onValueChange={(v) => set({ target: v })} placeholder="reminders.due.trial" className="font-mono" spellCheck={false} autoComplete="off" />
+                    <Input value={d.target} onValueChange={(v) => set({ target: v })} className="font-mono" spellCheck={false} autoComplete="off" />
                     <FieldDescription>{t(($) => $.schedules.targetHint, { stream })}</FieldDescription>
                     {fieldError("target")}
                   </Field>
@@ -147,7 +148,7 @@ export function ScheduleSheet({ open, onOpenChange, stream, ttlAllowed, needs214
                   {d.kind === "every" ? (
                     <Field className="w-auto">
                       <FieldLabel>{t(($) => $.schedules.every)}</FieldLabel>
-                      <Input value={d.every} onValueChange={(every) => set({ every })} placeholder="30s" className="w-field font-mono" />
+                      <Input value={d.every} onValueChange={(every) => set({ every })} className="w-field font-mono" />
                       <FieldDescription>{t(($) => $.schedules.everyHint)}</FieldDescription>
                     </Field>
                   ) : null}
@@ -156,7 +157,7 @@ export function ScheduleSheet({ open, onOpenChange, stream, ttlAllowed, needs214
                       <div className="flex flex-wrap gap-inline-md">
                         <Field className="min-w-0 flex-1" invalid={errors["when"] !== undefined}>
                           <FieldLabel>{t(($) => $.schedules.cron)}</FieldLabel>
-                          <Input value={d.cron} onValueChange={(cron) => set({ cron })} placeholder="0 0 9 * * *" className="font-mono" spellCheck={false} />
+                          <Input value={d.cron} onValueChange={(cron) => set({ cron })} className="font-mono" spellCheck={false} />
                           <FieldDescription>{d.cron.trim() ? repeatWords({ pattern: d.cron.trim() }) : t(($) => $.schedules.cronHint)}</FieldDescription>
                           {fieldError("when")}
                         </Field>
@@ -176,7 +177,7 @@ export function ScheduleSheet({ open, onOpenChange, stream, ttlAllowed, needs214
                   {d.kind !== "at" ? (
                     <Field invalid={errors["source"] !== undefined}>
                       <FieldLabel>{t(($) => $.schedules.source)}</FieldLabel>
-                      <Input value={d.source} onValueChange={(source) => set({ source })} placeholder="reports.daily.summary" className="font-mono" spellCheck={false} />
+                      <Input value={d.source} onValueChange={(source) => set({ source })} className="font-mono" spellCheck={false} />
                       <FieldDescription>{t(($) => $.schedules.sourceHint)}</FieldDescription>
                       {fieldError("source")}
                     </Field>
@@ -184,8 +185,8 @@ export function ScheduleSheet({ open, onOpenChange, stream, ttlAllowed, needs214
                 </section>
                 {ttlAllowed ? (
                   <Field className="w-auto" invalid={errors["ttlMs"] !== undefined}>
-                    <FieldLabel>{t(($) => $.schedules.ttl)}</FieldLabel>
-                    <Input value={d.ttl} onValueChange={(ttl) => set({ ttl })} placeholder="1h" className="w-field font-mono" />
+                    <HintLabel hint={t(($) => $.duration.invalid, { ns: "common" })}>{t(($) => $.schedules.ttl)}</HintLabel>
+                    <Input value={d.ttl} onValueChange={(ttl) => set({ ttl })} placeholder={t(($) => $.value.optional)} className="w-field font-mono" />
                     {fieldError("ttlMs")}
                   </Field>
                 ) : (

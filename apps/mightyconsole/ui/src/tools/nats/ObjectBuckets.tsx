@@ -25,10 +25,11 @@ import { describeError } from "@/messaging/compose-helpers";
 import { Add, ArrowClockwise, Checkmark, LockClosed } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps, LinkEvent } from "../types";
-import { formatAgo, formatDuration, formatSize } from "./format";
+import { formatDuration, formatSize } from "./format";
 import { durationText, parseCount, parseSize, sizeText } from "./stream-form";
 import { reloadStreams } from "./tree-data";
 import { PlaceRowButton } from "@/app/place-link";
+import { Ago } from "./parts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 
@@ -46,14 +47,14 @@ export const EMPTY_OBJECT_STORE: ObjectStoreDraft = { bucket: "", description: "
 
 const BUCKET = /^[A-Za-z0-9_-]+$/;
 
-/** The form's text for an existing object store (Edit bucket). */
+/** The form's text for an existing object store (Edit object store). */
 export function objectStoreDraftOf(b: NatsObjBucketInfo): ObjectStoreDraft {
   return { bucket: b.bucket, description: b.description ?? "", ttl: durationText(b.ttlMs), maxBytes: sizeText(b.maxBytes), storage: b.storage, replicas: String(b.replicas), compression: b.compression };
 }
 
 export function objectStoreErrors(d: ObjectStoreDraft): Partial<Record<keyof ObjectStoreDraft, string>> {
   const out: Partial<Record<keyof ObjectStoreDraft, string>> = {};
-  if (d.bucket.trim() === "") out.bucket = i18n.t(($) => $.invalid.bucketRequired, { ns: "nats" });
+  if (d.bucket.trim() === "") out.bucket = i18n.t(($) => $.invalid.objectNameRequired, { ns: "nats" });
   else if (!BUCKET.test(d.bucket.trim())) out.bucket = i18n.t(($) => $.invalid.bucketCharacters, { ns: "nats" });
   const ttl = parseDuration(d.ttl);
   if (ttl === "invalid" || ttl === 0) out.ttl = i18n.t(($) => $.invalid.ttl, { ns: "nats" });
@@ -150,7 +151,7 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
                 <Icon icon={LockClosed} size="sm" aria-hidden /> {t(($) => $.objectForm.lockLine)}
               </p>
             ) : null}
-            {text("bucket", t(($) => $.term.bucketTitle), "files", undefined, true, edit !== null)}
+            {text("bucket", t(($) => $.field.name), "", undefined, true, edit !== null)}
             <Field>
               <FieldLabel>{t(($) => $.field.description)}</FieldLabel>
               <Input value={d.description} onValueChange={(description) => set({ description })} autoComplete="off" />
@@ -186,7 +187,7 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
         <SheetFooter>
           <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
           <Button appearance="primary" type="submit" form="object-store-form" loading={busy}>
-            <Icon icon={edit ? Checkmark : Add} /> {edit ? t(($) => $.objectForm.save) : t(($) => $.objectForm.create)}
+            <Icon icon={edit ? Checkmark : Add} /> {edit ? t(($) => $.action.save) : t(($) => $.objectForm.create)}
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -237,7 +238,7 @@ export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, 
     <Page>
       <PageHeader
         title={t(($) => $.term.objectStore)}
-        subtitle={[profile.name, buckets ? t(($) => $.count.buckets, { count: buckets.length }) : null].filter(Boolean).join(" · ")}
+        subtitle={[profile.name, buckets ? t(($) => $.count.objectStores, { count: buckets.length }) : null].filter(Boolean).join(" · ")}
         actions={
           <>
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
@@ -261,7 +262,7 @@ export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, 
           <Table aria-label={t(($) => $.term.objectStores)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("nats.objectStores")}>
             <TableHeader>
               <TableRow>
-                <TableHead {...sort.head("bucket")}>{t(($) => $.term.bucketTitle)}</TableHead>
+                <TableHead {...sort.head("bucket")}>{t(($) => $.field.name)}</TableHead>
                 <TableHead {...sort.head("description")}>{t(($) => $.field.description)}</TableHead>
                 <TableHead align="end" {...sort.head("bytes")}>{t(($) => $.term.bytesTitle)}</TableHead>
                 <TableHead {...sort.head("ttl")}>TTL</TableHead>
@@ -293,7 +294,7 @@ export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, 
                   <TableCell>
                     {t(($) => $.value.storageReplicas, { storage: b.storage, replicas: t(($) => $.count.replicas, { count: b.replicas }) })}
                   </TableCell>
-                  <TableCell>{formatAgo(b.createdUs)}</TableCell>
+                  <TableCell><Ago us={b.createdUs} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -307,7 +308,7 @@ export function ObjectBucketsTab({ tab, profile, connId, client, useTabActions, 
         connId={connId}
         client={client}
         onCreated={(info) => {
-          notify({ title: t(($) => $.object.createdStore, { bucket: info.bucket }), type: "success", action: { label: t(($) => $.action.openBucket), onClick: () => open(info.bucket) } });
+          notify({ title: t(($) => $.object.createdStore, { bucket: info.bucket }), type: "success", action: { label: t(($) => $.object.openStore), onClick: () => open(info.bucket) } });
           void load();
           void reloadStreams(connId, client);
         }}

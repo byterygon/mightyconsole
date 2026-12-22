@@ -158,7 +158,7 @@ describe("Object Store buckets (spec §6.5 nats.obj.buckets)", () => {
     expect(await axeViolations(container)).toEqual([]);
     await click(byRole("button", "New object store"));
     await waitFor(() => document.querySelector("form[aria-label='New object store']") !== null, "the sheet");
-    await type(byRole("textbox", /^Bucket\*?$/) as HTMLInputElement, "backups");
+    await type(byRole("textbox", /^Name\*?$/) as HTMLInputElement, "backups");
     await type(byRole("textbox", "TTL") as HTMLInputElement, "30d");
     await click(byRole("button", "Create object store"));
     await waitFor(() => create.mock.calls.length === 1, "the create");
@@ -201,6 +201,10 @@ describe("an object store (spec §6.3)", () => {
     expect(c.nats.obj.get).toHaveBeenCalledWith({ connId: "conn-1", bucket: "files", name: "readme.txt" }, expect.objectContaining({ timeoutMs: 3_600_000 }));
     await type(document.querySelector("input[aria-label='Filter objects']") as HTMLInputElement, "blob");
     await waitFor(() => byRole("button", "readme.txt") === null, "filtered");
+    await type(document.querySelector("input[aria-label='Filter objects']") as HTMLInputElement, "nope");
+    await waitFor(() => byText("No objects match nope") !== null, "no match");
+    await click(byRole("button", "Clear filters"));
+    await waitFor(() => byRole("button", "readme.txt") !== null, "every object again");
     expect(await axeViolations(container)).toEqual([]);
   });
 
@@ -245,14 +249,18 @@ describe("an object store (spec §6.3)", () => {
     await click(byRole("button", "Delete object"));
     await waitFor(() => c.nats.obj.delete.mock.calls.length === 1, "deleted");
     expect(c.nats.obj.delete).toHaveBeenCalledWith({ connId: "conn-1", bucket: "files", name: "blob-5MiB.bin" });
-    await click(byRole("button", "More: Delete bucket"));
-    await click(byRole("menuitem", /Delete bucket/));
+    await click(byRole("button", "More for files"));
+    await click(byRole("menuitem", /Delete object store/));
     await waitFor(() => byText("Delete object store files on edge-nats?") !== null, "the bucket delete");
-    const del = () => byRole("button", "Delete bucket") as HTMLButtonElement;
+    const del = () => byRole("button", "Delete object store") as HTMLButtonElement;
     expect(del().disabled).toBe(true);
     await type(byRole("textbox", "Type files to confirm") as HTMLInputElement, "files");
     await click(del());
     await waitFor(() => c.nats.obj.buckets.delete.mock.calls.length === 1, "the bucket deleted");
+    expect(p.openTab).toHaveBeenCalledWith({ kind: "nats.objects", params: {}, title: "Object Store" });
+    await waitFor(() => byText("files no longer exists") !== null, "the gone state");
+    vi.mocked(p.openTab).mockClear();
+    await click(byRole("button", "Back to the list"));
     expect(p.openTab).toHaveBeenCalledWith({ kind: "nats.objects", params: {}, title: "Object Store" });
   });
 });
@@ -279,11 +287,11 @@ describe("edit a bucket, seal, metadata and links (TSK-261)", () => {
     const c = client();
     render(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
     await waitFor(() => byRole("button", "blob-5MiB.bin") !== null, "the objects");
-    await click(byRole("button", "Edit bucket…"));
+    await click(byRole("button", "Edit object store…"));
     await waitFor(() => byRole("textbox", "TTL") !== null, "the sheet");
-    expect((byRole("textbox", /^Bucket\*?$/) as HTMLInputElement).disabled).toBe(true);
+    expect((byRole("textbox", /^Name\*?$/) as HTMLInputElement).disabled).toBe(true);
     await type(byRole("textbox", "TTL") as HTMLInputElement, "7d");
-    await click(byRole("button", "Save changes"));
+    await click(byRole("button", "Save"));
     await waitFor(() => c.nats.obj.buckets.update.mock.calls.length === 1, "updated");
     expect(c.nats.obj.buckets.update.mock.calls[0]?.[0]).toMatchObject({ connId: "conn-1", config: { bucket: "files", ttlMs: 604_800_000, storage: "file" } });
   });
@@ -292,7 +300,7 @@ describe("edit a bucket, seal, metadata and links (TSK-261)", () => {
     const c = client();
     render(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
     await waitFor(() => byRole("button", "blob-5MiB.bin") !== null, "the objects");
-    await click(byRole("button", "More: Delete bucket"));
+    await click(byRole("button", "More for files"));
     await click(byRole("menuitem", /Seal object store/));
     await waitFor(() => byText("Seal object store files on edge-nats?") !== null, "the dialog");
     expect(byText(/cannot be undone/)).not.toBeNull();
@@ -309,7 +317,7 @@ describe("edit a bucket, seal, metadata and links (TSK-261)", () => {
     c.nats.obj.buckets.info.mockResolvedValue({ ...FILES, sealed: true });
     render(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
     await waitFor(() => byText(/Sealed. Objects can be read/) !== null, "the note");
-    expect((byRole("button", "Edit bucket…") as HTMLButtonElement).disabled).toBe(true);
+    expect((byRole("button", "Edit object store…") as HTMLButtonElement).disabled).toBe(true);
     expect((byRole("button", "Edit metadata") as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -321,7 +329,7 @@ describe("edit a bucket, seal, metadata and links (TSK-261)", () => {
     await waitFor(() => byRole("textbox", "Name") !== null, "the sheet");
     const name = byRole("textbox", "Name") as HTMLInputElement;
     await type(name, "renamed.bin");
-    await click(byRole("button", "Save metadata"));
+    await click(byRole("button", "Save"));
     await waitFor(() => c.nats.obj.updateMetadata.mock.calls.length === 1, "saved");
     expect(c.nats.obj.updateMetadata.mock.calls[0]?.[0]).toMatchObject({ bucket: "files", name: "blob-5MiB.bin", newName: "renamed.bin", headers: [{ name: "Content-Type", value: "application/octet-stream" }] });
     await waitFor(() => byRole("button", "Add a link to it…") !== null, "the pane again");

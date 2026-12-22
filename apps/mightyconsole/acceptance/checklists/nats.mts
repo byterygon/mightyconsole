@@ -55,6 +55,8 @@ const vbutton = (label: string) => `[...document.querySelectorAll("button, a[dat
 const vfield = (label: string) => `(() => { const l = [...document.querySelectorAll("label")].find((x) => ${TEXT}(x) === ${JSON.stringify(label)} && x.getClientRects().length > 0); return l && (l.control || document.getElementById(l.htmlFor)); })()`;
 /** A radio of the open dialog by its label's text. */
 const radio = (label: string) => `[...document.querySelectorAll("[role=alertdialog] label")].find((l) => ${TEXT}(l).startsWith(${JSON.stringify(label)})).querySelector("[role=radio]")`;
+/** An item of the open ⋯ menu by its words. */
+const menuItem = (label: string) => `[...document.querySelectorAll("[role=menuitem]")].find((m) => ${TEXT}(m) === ${JSON.stringify(label)} && m.getClientRects().length > 0)`;
 /** Presses an element as a pointer does (the data grid selects on pointerdown). */
 const press = (el: string) => `((el) => { for (const [T, type] of [[PointerEvent, "pointerdown"], [MouseEvent, "mousedown"], [PointerEvent, "pointerup"], [MouseEvent, "mouseup"], [MouseEvent, "click"]]) el.dispatchEvent(new T(type, { bubbles: true, cancelable: true, button: 0, pointerId: 1, isPrimary: true })); return true; })(${el})`;
 /** The lab's Protobuf schema, as the walk uploads it. */
@@ -251,7 +253,7 @@ export default {
           await until(`__mc.has(${JSON.stringify(`Edit stream ${name}`)})`, "the edit form");
           await run(`__mc.type(${vfield("Max messages")}, "500")`);
           await shot("edit stream with fields fixed after creation");
-          await run(`__mc.click(${vbutton("Update stream")})`);
+          await run(`__mc.click(${vbutton("Save")})`);
           await until(`__mc.has(${JSON.stringify(`Updated stream ${name}`)})`, "the updated stream");
           // Three messages through Publish, then purge all but the newest, then the rest.
           // Its own tab, as the walk comes back to the one before (a click would be a step in it, DOC-21 §3.2.1).
@@ -266,7 +268,9 @@ export default {
           await run(`__mc.click(${tab(name)})`);
           await run(`__mc.click(${vbutton("Refresh")})`);
           await until(`__mc.has("3 messages")`, "the three messages");
-          await run(`__mc.click(${vbutton("Purge…")})`);
+          await run(`__mc.click(${vbutton(`More for ${name}`)})`);
+          await until(menuItem("Purge…"), "the menu");
+          await run(`__mc.click(${menuItem("Purge…")})`);
           await until(`document.querySelector("[role=alertdialog]")`, "the purge dialog");
           await run(`__mc.click(${radio("Keep the newest n")})`);
           await until(vfield("Keep"), "the keep field");
@@ -276,8 +280,10 @@ export default {
           await run(`__mc.click(${vbutton("Purge 2 messages")})`);
           await confirmDestroy({ run, until }, "the purge");
           await until(`__mc.has("Purged 2 messages")`, "the purge");
-          await until(`!document.querySelector("[role=alertdialog]") && ${vbutton("Purge…")} && !${vbutton("Purge…")}.disabled`, "the refreshed stream");
-          await run(`__mc.click(${vbutton("Purge…")})`);
+          await until(`!document.querySelector("[role=alertdialog]") && __mc.has("1 message")`, "the refreshed stream");
+          await run(`__mc.click(${vbutton(`More for ${name}`)})`);
+          await until(menuItem("Purge…"), "the menu");
+          await run(`__mc.click(${menuItem("Purge…")})`);
           await until(vfield(`Type ${name} to purge all`), "the typed name");
           await run(`__mc.type(${vfield(`Type ${name} to purge all`)}, ${JSON.stringify(name)})`);
           await shot("purge all with the typed name");
@@ -285,9 +291,9 @@ export default {
           await confirmDestroy({ run, until }, "the purge of all");
           await until(`__mc.has("Purged 1 message")`, "the purge of all");
           await until(`!document.querySelector("[role=alertdialog]")`, "the dialog closed");
-          await run(`__mc.click(${vbutton("More: Delete stream, Copy config as JSON")})`);
-          await until(`[...document.querySelectorAll("[role=menuitem]")].find((m) => (m.textContent || "").includes("Delete stream"))`, "the menu");
-          await run(`__mc.click([...document.querySelectorAll("[role=menuitem]")].find((m) => (m.textContent || "").includes("Delete stream")))`);
+          await run(`__mc.click(${vbutton(`More for ${name}`)})`);
+          await until(menuItem("Delete stream…"), "the menu");
+          await run(`__mc.click(${menuItem("Delete stream…")})`);
           await until(vfield(`Type ${name} to confirm`), "the delete dialog");
           await run(`__mc.type(${vfield(`Type ${name} to confirm`)}, ${JSON.stringify(name)})`);
           await shot("delete stream with the typed name");
@@ -557,16 +563,18 @@ export default {
           await run(`__mc.click(${vbutton("Create consumer")})`);
           await until(`__mc.has(${JSON.stringify(`Created consumer ${name}`)})`, "the created consumer");
           await run(`__mc.click(${vbutton("Open consumer")})`);
-          await until(`__mc.has("Awaiting ack") && ${vbutton("Delete…")}`, "the new consumer");
+          await until(`__mc.has("Awaiting ack") && ${vbutton(`More for ${name}`)}`, "the new consumer");
           // The second filtered consumer of ORDERS takes its own third, nothing of billing's.
           await until(`__mc.has("All 334 messages its filter takes") || __mc.has("All 333 messages its filter takes")`, "its messages");
           await shot("a second filtered consumer of ORDERS");
-          await run(`__mc.click(${vbutton("Delete…")})`);
+          await run(`__mc.click(${vbutton(`More for ${name}`)})`);
+          await until(menuItem("Delete consumer…"), "the menu");
+          await run(`__mc.click(${menuItem("Delete consumer…")})`);
           await until(`__mc.has(${JSON.stringify(`Delete consumer ${name} of ORDERS`)})`, "the confirmation");
           await shot("delete consumer");
           await run(`__mc.click(${vbutton("Delete consumer")})`);
           await confirmDestroy({ run, until }, "the consumer deletion");
-          await until(`__mc.has(${JSON.stringify(`${name} was deleted.`)})`, "the deleted consumer");
+          await until(`__mc.has(${JSON.stringify(`${name} no longer exists`)})`, "the deleted consumer");
         }),
       ],
     },
@@ -642,9 +650,9 @@ export default {
           await shot("watch started");
           await until(`/(^|\\D)3 entries shown/.test(document.body.innerText)`, "the watch with history");
           await shot("watch with history");
-          await run(`__mc.click(${vbutton("More: Delete bucket")})`);
-          await until(`[...document.querySelectorAll("[role=menuitem]")].find((m) => (m.textContent || "").includes("Delete bucket"))`, "the menu");
-          await run(`__mc.click([...document.querySelectorAll("[role=menuitem]")].find((m) => (m.textContent || "").includes("Delete bucket")))`);
+          await run(`__mc.click(${vbutton(`More for ${bucket}`)})`);
+          await until(menuItem("Delete bucket…"), "the menu");
+          await run(`__mc.click(${menuItem("Delete bucket…")})`);
           await until(vfield(`Type ${bucket} to confirm`), "the delete dialog");
           await run(`__mc.type(${vfield(`Type ${bucket} to confirm`)}, ${JSON.stringify(bucket)})`);
           await run(`__mc.click(${vbutton("Delete bucket")})`);
@@ -680,11 +688,11 @@ export default {
           await until(vbutton("New object store"), "the object store list");
           await shot("object stores");
           await run(`__mc.click(${vbutton("New object store")})`);
-          await until(vfield("Bucket*"), "the object store form");
-          await run(`__mc.type(${vfield("Bucket*")}, ${JSON.stringify(bucket)})`);
+          await until(vfield("Name*"), "the object store form");
+          await run(`__mc.type(${vfield("Name*")}, ${JSON.stringify(bucket)})`);
           await run(`__mc.click(${vbutton("Create object store")})`);
           await until(`__mc.has(${JSON.stringify(`Created object store ${bucket}`)})`, "the created object store");
-          await run(`__mc.click(${vbutton("Open bucket")})`);
+          await run(`__mc.click(${vbutton("Open object store")})`);
           await until(`${vbutton("Upload")} && !${vbutton("Upload")}.disabled`, "the bucket");
           await run(`__mc.click(${vbutton("Upload")})`);
           await until(`document.querySelector("form[aria-label='Upload an object'] input[type=file]")`, "the upload sheet");
@@ -711,13 +719,13 @@ export default {
           await shot("delete an object");
           await run(`__mc.click(${vbutton("Delete object")})`);
           await confirmDestroy({ run, until }, "the object deletion");
-          await until(`__mc.has("No objects in this bucket.")`, "the object deleted");
-          await run(`__mc.click(${vbutton("More: Delete bucket")})`);
-          await until(`[...document.querySelectorAll("[role=menuitem]")].find((m) => (m.textContent || "").includes("Delete bucket"))`, "the menu");
-          await run(`__mc.click([...document.querySelectorAll("[role=menuitem]")].find((m) => (m.textContent || "").includes("Delete bucket")))`);
+          await until(`__mc.has("No objects in this object store.")`, "the object deleted");
+          await run(`__mc.click(${vbutton(`More for ${bucket}`)})`);
+          await until(menuItem("Delete object store…"), "the menu");
+          await run(`__mc.click(${menuItem("Delete object store…")})`);
           await until(vfield(`Type ${bucket} to confirm`), "the delete dialog");
           await run(`__mc.type(${vfield(`Type ${bucket} to confirm`)}, ${JSON.stringify(bucket)})`);
-          await run(`__mc.click(${vbutton("Delete bucket")})`);
+          await run(`__mc.click(${vbutton("Delete object store")})`);
           await confirmDestroy({ run, until }, "the bucket deletion");
           await until(`__mc.has(${JSON.stringify(`Deleted object store ${bucket}`)})`, "the deleted object store");
         }),

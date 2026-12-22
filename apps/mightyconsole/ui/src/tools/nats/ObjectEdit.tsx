@@ -119,7 +119,7 @@ export function MetadataSheet({ open, onOpenChange, bucket, object, profileName,
         <SheetFooter>
           <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
           <Button appearance="primary" type="submit" form="object-metadata-form" loading={busy} disabled={nameProblem !== null}>
-            <Icon icon={Checkmark} /> {t(($) => $.metadata.save)}
+            <Icon icon={Checkmark} /> {t(($) => $.action.save)}
           </Button>
         </SheetFooter>
       </SheetContent>
@@ -169,18 +169,18 @@ export function LinkDialog({ open, onOpenChange, bucket, target, connId, client,
     >
       <Field>
         <FieldLabel>{t(($) => $.link.name)}</FieldLabel>
-        <Input value={name} onValueChange={setName} className="font-mono" autoComplete="off" spellCheck={false} placeholder="latest.pdf" />
+        <Input value={name} onValueChange={setName} className="font-mono" autoComplete="off" spellCheck={false} />
       </Field>
       <Field>
         <FieldLabel>{t(($) => $.link.pointsTo)}</FieldLabel>
         <ToggleGroup aria-label={t(($) => $.link.pointsTo)} value={[kind]} onValueChange={(v) => v[0] && setKind(v[0] as "object" | "bucket")}>
           <ToggleGroupItem value="object">{t(($) => $.link.anObject)}</ToggleGroupItem>
-          <ToggleGroupItem value="bucket">{t(($) => $.link.wholeBucket)}</ToggleGroupItem>
+          <ToggleGroupItem value="bucket">{t(($) => $.link.wholeStore)}</ToggleGroupItem>
         </ToggleGroup>
       </Field>
       <div className="grid grid-cols-2 gap-inline-md">
         <Field>
-          <FieldLabel>{t(($) => $.term.bucketTitle)}</FieldLabel>
+          <FieldLabel>{t(($) => $.term.objectStoreNoun)}</FieldLabel>
           <Input value={targetBucket} onValueChange={setTargetBucket} className="font-mono" autoComplete="off" spellCheck={false} />
         </Field>
         {kind === "object" ? (

@@ -4,7 +4,7 @@
 // and the chart are the Monitor's (`ConsumerRow`); before its first samples, or where the watch is
 // refused, the health line reads only the one `consumers.info` the screen already has.
 import type { ReactNode } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { Chart } from "@/components/ui/chart";
 import { Icon } from "@/components/ui/icon";
 import { InfoHint } from "@/components/ui/info-hint";
@@ -14,7 +14,8 @@ import { CheckmarkCircle, ErrorCircle, Pause, Warning } from "@/lib/icons";
 import type { NatsConsumerInfo, NatsRetention, NatsStreamState } from "@/gen/api";
 import { findingText, ruleName } from "./monitor/MonitorTab";
 import { type ConsumerRow, type Finding, type Level, RANK } from "./monitor/model";
-import { fixed, formatAgo, formatCount, formatDuration, fmt } from "./format";
+import { fixed, formatCount, formatDuration, fmt } from "./format";
+import { Ago } from "./parts";
 import { positionOf } from "./consumer-position";
 
 export type Tone = Level | "neutral";
@@ -200,7 +201,7 @@ export function ConsumerOverview({ info, state, retention, filtered, row, onRule
               </span>
             )}
             <span>
-              {t(($) => $.cx.lastDelivered, { ago: info.delivered.lastActiveUs ? formatAgo(info.delivered.lastActiveUs) : "—", sequence: String(info.delivered.stream) })}{" "}
+              <Trans t={t} i18nKey={($) => $.cx.lastDelivered} values={{ sequence: String(info.delivered.stream) }} components={{ ago: info.delivered.lastActiveUs ? <Ago us={info.delivered.lastActiveUs} /> : <span>—</span> }} />{" "}
               <InfoHint label={t(($) => $.field.lastDelivered)}>{t(($) => $.cx.hint.delivered)}</InfoHint>
             </span>
             <span>

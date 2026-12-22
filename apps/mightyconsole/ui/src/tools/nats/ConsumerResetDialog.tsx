@@ -93,7 +93,7 @@ export function ConsumerResetDialog({ open, onOpenChange, info, state, retention
       {choice === "sequence" ? (
         <Field invalid={problem !== null && typed !== ""}>
           <FieldLabel>{t(($) => $.term.sequenceTitle)}</FieldLabel>
-          <Input value={typed} onValueChange={setTyped} inputMode="numeric" className="font-mono" autoComplete="off" placeholder={formatCount(state.firstSequence)} />
+          <Input value={typed} onValueChange={setTyped} inputMode="numeric" className="font-mono" autoComplete="off" />
           <FieldDescription>{t(($) => $.reset.sequenceDescription, { last: formatCount(state.lastSequence) })}</FieldDescription>
           {problem && typed !== "" ? <FieldError match>{problem}</FieldError> : null}
         </Field>

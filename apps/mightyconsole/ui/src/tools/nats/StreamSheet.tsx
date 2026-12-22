@@ -205,7 +205,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                     <Required />
                   </FieldLabel>
                   <div className="flex items-center gap-inline-sm">
-                    <Input value={d.name} onValueChange={(name) => set({ name })} readOnly={fixed("name")} autoComplete="off" spellCheck={false} className="font-mono" placeholder="ORDERS" />
+                    <Input value={d.name} onValueChange={(name) => set({ name })} readOnly={fixed("name")} autoComplete="off" spellCheck={false} className="font-mono" />
                     <Locked on={fixed("name")} />
                   </div>
                   {fixed("name") ? <FieldDescription>{t(($) => $.streamForm.fixedDescription)}</FieldDescription> : null}
@@ -216,7 +216,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                   <Input value={d.description} onValueChange={(description) => set({ description })} autoComplete="off" />
                 </Field>
                 <div className="col-span-2 flex flex-col gap-stack-xs">
-                  <SubjectsInput label={t(($) => $.term.subjectsTitle)} value={d.subjects} onChange={(subjects) => set({ subjects })} placeholder="orders.>" />
+                  <SubjectsInput label={t(($) => $.term.subjectsTitle)} value={d.subjects} onChange={(subjects) => set({ subjects })} />
                   {errorOf("subjects") ? (
                     <p role="alert" className="text-caption-1 text-danger-fg">
                       {errorOf("subjects")}
@@ -402,7 +402,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
           <span className="flex-1" />
           <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
           <Button appearance="primary" type="submit" form="stream-form" loading={busy} disabled={asJson}>
-            <Icon icon={Save} /> {editing ? t(($) => $.streamForm.update) : t(($) => $.streamForm.create)}
+            <Icon icon={Save} /> {editing ? t(($) => $.action.save) : t(($) => $.streamForm.create)}
           </Button>
         </SheetFooter>
       </SheetContent>

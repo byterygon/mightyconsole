@@ -102,7 +102,7 @@ export function KvPutSheet({ open, onOpenChange, bucket, initial, profile, connI
               <>
                 <Field className="min-w-0 flex-1" invalid={fieldError?.field === "key"}>
                   <FieldLabel>{t(($) => $.term.keyTitle)}</FieldLabel>
-                  <Input value={key} onValueChange={setKey} placeholder="feature.checkout" className="font-mono" spellCheck={false} autoComplete="off" />
+                  <Input value={key} onValueChange={setKey} className="font-mono" spellCheck={false} autoComplete="off" />
                   {fieldError?.field === "key" ? <FieldError match>{fieldError.message}</FieldError> : null}
                 </Field>
                 <Field className="w-auto" invalid={fieldError?.field === "expectRevision"}>

@@ -1,12 +1,17 @@
 // Small parts the NATS screens share: a fact of a DescriptionList and a usage bar against a limit
-// (the Server's JetStream account, a stream's limits), the time head of a newest-first table.
+// (the Server's JetStream account, a stream's limits), the time head of a newest-first table, a
+// JetStream time as a relative one, and what a tab shows when its object no longer exists.
 import type { ReactNode } from "react";
+import { Button } from "@/components/ui/button";
 import { DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
+import { EmptyState, EmptyStateActions, EmptyStateTitle } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { Progress } from "@/components/ui/progress";
+import { RelativeTime } from "@/components/ui/relative-time";
 import { TableHead } from "@/components/ui/table";
 import { ArrowSortDown } from "@/lib/icons";
 import { useTranslation } from "react-i18next";
+import { formatUs } from "./format";
 
 /** The time column of a table whose rows only come newest first: the arrow without a sort button. */
 export function NewestFirstHead({ className, children }: { className: string; children: ReactNode }) {
@@ -26,6 +31,36 @@ export function Fact({ term, children }: { term: string; children: ReactNode }) 
       <DescriptionListTerm>{term}</DescriptionListTerm>
       <DescriptionListDetails>{children}</DescriptionListDetails>
     </DescriptionListItem>
+  );
+}
+
+/**
+ * "3 days ago" for a JetStream time (microseconds since the epoch), the absolute time in its tooltip;
+ * nothing without one. `many` is for a list that can hold thousands of rows: a tooltip and a timer
+ * per row make those ten times slower to draw, so the absolute time is the browser's own title.
+ */
+export function Ago({ us, many = false }: { us: number | undefined; many?: boolean }) {
+  if (us === undefined || us <= 0) return null;
+  if (!many) return <RelativeTime date={us / 1000} />;
+  return (
+    <span title={formatUs(us)}>
+      <RelativeTime date={us / 1000} now={Date.now()} tooltip={false} />
+    </span>
+  );
+}
+
+/** The object of a tab was deleted, here or elsewhere (guidelines §4.10, "Gone"): its name and the way back. */
+export function Gone({ name, onBack }: { name: string; onBack(): void }) {
+  const { t } = useTranslation("nats");
+  return (
+    <EmptyState className="m-auto" role="status">
+      <EmptyStateTitle render={<p />}>{t(($) => $.gone.title, { name })}</EmptyStateTitle>
+      <EmptyStateActions>
+        <Button appearance="primary" onClick={onBack}>
+          {t(($) => $.gone.back)}
+        </Button>
+      </EmptyStateActions>
+    </EmptyState>
   );
 }
 

@@ -19,7 +19,7 @@ import { profile as schema } from "@/tools/nats/profile";
 import { resetTreeData } from "@/tools/nats/tree-data";
 import type { TabProps } from "@/tools/types";
 import { DATA, NOT_YET, leftovers } from "./support/pseudo";
-import { act, axeViolations, byRole, byText, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
+import { act, axeViolations, byRole, byText, cleanup, click, render, settle, useLanguage, type, waitFor } from "./support/render";
 
 afterEach(async () => {
   cleanup();
@@ -368,12 +368,25 @@ describe("the Monitor tab", () => {
     await waitFor(() => note() !== null, "the note");
   });
 
+  test("filters that match nothing are cleared from the empty grid", async () => {
+    const { client } = fakeClient();
+    render(<MonitorTab {...props(client)} />);
+    await waitFor(() => row("ORDERS") !== null, "rows");
+    await click(byRole("checkbox", "Problems only"));
+    await type(document.querySelector("input[aria-label='Filter streams and consumers']") as HTMLInputElement, "nope");
+    await waitFor(() => byText("No stream or consumer matches the filter.") !== null, "no match");
+    await click(byRole("button", "Clear filters"));
+    await waitFor(() => row("ORDERS") !== null && row("PAYMENTS") !== null, "every row again");
+  });
+
   test("the footer says what was left out beyond the limits", async () => {
     const { client, watches } = fakeClient();
     render(<MonitorTab {...props(client)} />);
     await waitFor(() => row("ORDERS") !== null, "rows");
     watches[0]!.push(FULL.map((l) => (l.t === "begin" ? { ...l, header: header({ leftOut: { streams: 3, consumers: 12 } }) } : l)));
     await waitFor(() => byText(/left out beyond the limits: 3 streams, 12 consumers/) !== null, "the footer");
+    watches[0]!.push(FULL.map((l) => (l.t === "begin" ? { ...l, header: header({ version: 3, leftOut: { streams: 1, consumers: 1 } }) } : l)));
+    await waitFor(() => byText(/left out beyond the limits: 1 stream, 1 consumer$/) !== null, "the singular");
   });
 
   test("expanding a stream, the interval and a hidden tab reach the server with control, after the first update", async () => {

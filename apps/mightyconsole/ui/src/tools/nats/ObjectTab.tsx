@@ -1,11 +1,12 @@
 // `nats.object { bucket }` (§6.3 "Object Store", §6.4): the object store's header with Refresh,
-// Upload and More (Delete bucket), the object list (name, size, chunks, modified, digest,
+// Watch, Edit, Upload and a ⋯ menu (add a link, seal, delete), the object list (name, size, chunks, modified, digest,
 // description; a filter on the name) and the selected object's pane: Info (every field the
 // metadata holds: chunks and their size, digest, nuid, headers, metadata, a link) with Download
 // (progress, cancel) and Delete. Upload is a Sheet with a dropzone: the file goes in parts of
 // 4 MiB with the progress per part and Cancel, which purges what was written (objects-io.ts).
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
+import { linkTo } from "@/app/tab-view";
 import { useSheetGuard } from "@/app/leave-guard";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -35,11 +36,11 @@ import { LinkDialog, MetadataSheet, validateObjectName } from "./ObjectEdit";
 import { ObjectStoreSheet } from "./ObjectBuckets";
 import { ObjectWatchView } from "./ObjectWatch";
 import { bucketPlace, useViewDecoding } from "./SchemasTab";
-import { formatAgo, formatCount, formatDuration, formatSize, formatUs } from "./format";
-import { useTranslation } from "react-i18next";
+import { formatCount, formatDuration, formatSize, formatUs } from "./format";
+import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { MAX_OBJECT_BYTES, downloadObject, fileNameOf, saveBlob, uploadObject, type UploadProgress } from "./objects-io";
-import { Fact } from "./parts";
+import { Ago, Fact, Gone } from "./parts";
 import { reloadStreams } from "./tree-data";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 
@@ -152,7 +153,6 @@ function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, exis
                   setNameTouched(true);
                 }}
                 disabled={busy}
-                placeholder="reports/2026-q3.pdf"
                 className="font-mono"
                 autoComplete="off"
                 spellCheck={false}
@@ -233,7 +233,7 @@ function ObjectPane({ bucket, object, profile, connId, client, note, sealed, onD
         <CopyButton value={object.name} what={t(($) => $.copy.objectName)} />
       </div>
       <p className="text-caption-1 text-fg-muted">
-        {t(($) => $.object.summary, { size: formatSize(object.size), chunks: t(($) => $.count.chunks, { count: object.chunks }), ago: formatAgo(object.modifiedUs) })}
+        <Trans t={t} i18nKey={($) => $.object.summary} values={{ size: formatSize(object.size), chunks: t(($) => $.count.chunks, { count: object.chunks }) }} components={{ ago: <Ago us={object.modifiedUs} /> }} />
       </p>
       <div className="flex flex-wrap gap-inline-sm">
         {received === null ? (
@@ -276,7 +276,7 @@ function ObjectPane({ bucket, object, profile, connId, client, note, sealed, onD
         <Fact term="NUID">
           <span className="font-mono">{object.nuid}</span>
         </Fact>
-        {link ? <Fact term={t(($) => $.object.linkTitle)}>{link.name ? `${link.bucket} / ${link.name}` : t(($) => $.object.wholeBucket, { bucket: link.bucket })}</Fact> : null}
+        {link ? <Fact term={t(($) => $.object.linkTitle)}>{link.name ? `${link.bucket} / ${link.name}` : t(($) => $.object.wholeStore, { bucket: link.bucket })}</Fact> : null}
       </DescriptionList>
       <section aria-label={t(($) => $.field.headers)} className="flex flex-col gap-stack-xs">
         <h4 className="text-body-1-strong text-fg">{t(($) => $.field.headers)}</h4>
@@ -340,10 +340,10 @@ function ObjectPane({ bucket, object, profile, connId, client, note, sealed, onD
   );
 }
 
-export function ObjectTab({ tab, navigate, profile, connId, client, active, useTabActions, onLive, note, openTab, updateProfile }: TabProps) {
+export function ObjectTab({ tab, navigate, profile, connId, client, active, useTabActions, onLive, note, openTab, go: goProp, updateProfile }: TabProps) {
   const { t } = useTranslation("nats");
-  const deleteBucketGate = useGateFor("nats.obj.buckets.delete", t(($) => $.refusal.deleteBucket), profile);
-  const editBucketGate = useGateFor("nats.obj.buckets.update", t(($) => $.refusal.editBucket), profile);
+  const deleteBucketGate = useGateFor("nats.obj.buckets.delete", t(($) => $.refusal.deleteObjectStore), profile);
+  const editBucketGate = useGateFor("nats.obj.buckets.update", t(($) => $.refusal.editObjectStore), profile);
   const sealGate = useGateFor("nats.obj.buckets.seal", t(($) => $.refusal.sealBucket), profile);
   const linkGate = useGateFor("nats.obj.addLink", t(($) => $.refusal.addLink), profile);
   const bucket = text(tab.params["bucket"]);
@@ -390,7 +390,10 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
     } catch (e) {
       if (mine !== generation.current) return;
       if (quiet) throw e;
-      setError(note(e));
+      const described = note(e);
+      // Deleted elsewhere: the old view goes, as after Delete object store here.
+      if (described.kind === "NotFound") setInfo(null);
+      setError(described);
     } finally {
       if (!quiet && mine === generation.current) setLoading(false);
     }
@@ -417,7 +420,7 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
         title={bucket}
         adornment={
           <>
-            <CopyButton value={bucket} what={t(($) => $.copy.bucketName)} />
+            <CopyButton value={bucket} what={t(($) => $.copy.objectStoreName)} />
             <Badge appearance="tint" variant="neutral">
               {t(($) => $.term.objectStore)}
             </Badge>
@@ -435,19 +438,19 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>
-            <Button appearance="primary" onClick={() => setUploading(true)} disabled={!info || info.sealed || watching}>
-              <Icon icon={ArrowUpload} /> {t(($) => $.upload.action)}
-            </Button>
             <Button appearance={watching ? "secondary" : "subtle"} aria-pressed={watching} onClick={() => setWatching((w) => !w)} disabled={!info}>
               <Icon icon={Eye} /> {t(($) => $.term.watchTitle)}
             </Button>
             <Gated refusal={editBucketGate}>
               <Button appearance="secondary" onClick={() => setEditing(true)} disabled={!info || info.sealed} title={info?.sealed ? t(($) => $.object.sealedTitle, { bucket }) : undefined}>
-                <Icon icon={Edit} /> {t(($) => $.kv.editBucket)}
+                <Icon icon={Edit} /> {t(($) => $.object.editStore)}
               </Button>
             </Gated>
+            <Button appearance="primary" onClick={() => setUploading(true)} disabled={!info || info.sealed || watching}>
+              <Icon icon={ArrowUpload} /> {t(($) => $.upload.action)}
+            </Button>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.moreDeleteBucket)} disabled={!info} />}>
+              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.more, { name: bucket })} disabled={!info} />}>
                 <Icon icon={MoreHorizontal} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -464,14 +467,16 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
                     setDeleting(true);
                   }}
                 >
-                  <Icon icon={Delete} /> {t(($) => $.action.deleteBucket)}
+                  <Icon icon={Delete} /> {t(($) => $.object.deleteStoreAction)}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </>
         }
       />
-      {error ? (
+      {error?.kind === "NotFound" ? (
+        <Gone name={bucket} onBack={() => linkTo({ openTab, ...(goProp ? { go: goProp } : {}) })({ kind: "nats.objects", params: {}, title: t(($) => $.term.objectStore) })} />
+      ) : error ? (
         <div className="px-inset-lg py-inset-md">
           <ErrorState error={error} onRetry={() => void load()} />
         </div>
@@ -499,7 +504,7 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
               {list === null && !error ? <LoadingRows label={t(($) => $.object.loading)} /> : null}
               {list !== null && objects.length === 0 ? (
-                <EmptyLine action={filter.trim() ? undefined : <Button appearance="secondary" onClick={() => setUploading(true)}>{t(($) => $.upload.action)}</Button>}>{filter.trim() ? t(($) => $.object.noMatch, { filter: filter.trim() }) : t(($) => $.object.none)}</EmptyLine>
+                <EmptyLine action={filter.trim() ? <Button appearance="secondary" onClick={() => setFilter("")}>{t(($) => $.action.clearFilters)}</Button> : <Button appearance="secondary" onClick={() => setUploading(true)}>{t(($) => $.upload.action)}</Button>}>{filter.trim() ? t(($) => $.object.noMatch, { filter: filter.trim() }) : t(($) => $.object.none)}</EmptyLine>
               ) : null}
               {objects.length > 0 ? (
                 <Table aria-label={t(($) => $.term.objectsTitle)} size="small" className={gutterTable} {...columnWidths("nats.objects")}>
@@ -532,7 +537,7 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
                         <TableCell align="end" className="tabular-nums">
                           {formatCount(o.chunks)}
                         </TableCell>
-                        <TableCell>{formatAgo(o.modifiedUs)}</TableCell>
+                        <TableCell><Ago many us={o.modifiedUs} /></TableCell>
                         <TableCell className="font-mono text-fg-muted">{shortDigest(o.digest)}</TableCell>
                         <TableCell className="max-w-panel-xs truncate text-fg-muted">{o.description ?? ""}</TableCell>
                       </TableRow>
@@ -649,7 +654,7 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
         }}
         title={t(($) => $.object.deleteStoreTitle, { bucket, profile: profile.name })}
         description={t(($) => $.object.deleteStoreDescription, { bucket })}
-        confirm={t(($) => $.action.deleteBucketConfirm)}
+        confirm={t(($) => $.object.deleteStoreConfirm)}
         disabled={typed !== bucket}
         busy={action.busy}
         error={action.error}
@@ -663,7 +668,7 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
               setDeleting(false);
               setInfo(null);
               setList(null);
-              setError({ title: t(($) => $.toast.wasDeleted, { name: bucket }), kind: "NotFound" });
+              setError({ title: t(($) => $.gone.title, { name: bucket }), kind: "NotFound" });
               void reloadStreams(connId, client);
               openTab({ kind: "nats.objects", params: {}, title: t(($) => $.term.objectStore) });
             },

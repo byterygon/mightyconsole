@@ -697,7 +697,7 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
                 <RadioGroupItem value="other" /> {t(($) => $.deadLetters.anotherSubject)}
               </label>
             </RadioGroup>
-            <Input value={subject} onValueChange={setSubject} disabled={mode !== "other"} placeholder={t(($) => $.deadLetters.subjectPlaceholder)} aria-label={t(($) => $.deadLetters.anotherSubject)} className="ms-inset-lg max-w-panel-sm font-mono" />
+            <Input value={subject} onValueChange={setSubject} disabled={mode !== "other"} aria-label={t(($) => $.deadLetters.anotherSubject)} className="ms-inset-lg max-w-panel-sm font-mono" />
             {mode === "other" && subjectProblem && subject !== "" ? <FieldError>{subjectProblem}</FieldError> : null}
           </Field>
           {others.length > 0 ? (

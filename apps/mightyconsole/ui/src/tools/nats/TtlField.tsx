@@ -1,6 +1,7 @@
 // "Delete after (TTL)": a time or Never. Shown by Publish to stream on a stream that allows
 // per-message TTL, and by Key-Value Put on a bucket that allows a TTL per key (mockup frames
 // p-ttl, k-put-ttl); elsewhere `TtlOff` says why there is none (k-put-nottl).
+import { HintLabel } from "@/app/form-parts";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
@@ -14,9 +15,9 @@ export function TtlField({ value, onChange, description }: { value: TtlDraft; on
   const problem = ttlProblem(value);
   return (
     <Field className="w-auto" invalid={problem !== null}>
-      <FieldLabel>{t(($) => $.ttl.label)}</FieldLabel>
+      <HintLabel hint={t(($) => $.duration.invalid, { ns: "common" })}>{t(($) => $.ttl.label)}</HintLabel>
       <div className="flex items-center gap-inline-sm">
-        <Input value={value.text} onValueChange={(text) => onChange({ ...value, text })} disabled={value.mode === "never"} placeholder="30m" inputMode="text" className="w-field font-mono" spellCheck={false} autoComplete="off" aria-label={t(($) => $.ttl.label)} />
+        <Input value={value.text} onValueChange={(text) => onChange({ ...value, text })} disabled={value.mode === "never"} placeholder={t(($) => $.value.optional)} inputMode="text" className="w-field font-mono" spellCheck={false} autoComplete="off" aria-label={t(($) => $.ttl.label)} />
         <ToggleGroup aria-label={t(($) => $.ttl.mode)} value={[value.mode]} onValueChange={(v) => v[0] && onChange({ ...value, mode: v[0] as TtlDraft["mode"] })}>
           <ToggleGroupItem value="after">{t(($) => $.ttl.aTime)}</ToggleGroupItem>
           <ToggleGroupItem value="never">{t(($) => $.ttl.never)}</ToggleGroupItem>

@@ -200,6 +200,13 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
   // With its date once the ticks since are another day's.
   const goodAt = good && (good.toDateString() === new Date(h!.tMs).toDateString() ? fmt().time(good) : fmt().dateTime(good));
   const backingCount = [...state.streams.values()].filter((s) => s.backing).length;
+  const clearFilters = () => {
+    setText("");
+    setProblemsOnly(false);
+    setLevel(null);
+    // With only KV and Object Store streams, the switch is what hides every row.
+    if (backingCount === state.streams.size) setBacking(true);
+  };
 
   return (
     <Page>
@@ -309,7 +316,7 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
                 </EmptyState>
               ) : rows.length === 0 ? (
                 <div className="px-inset-sm">
-                  <EmptyLine>{t(($) => $.monitor.noMatch)}</EmptyLine>
+                  <EmptyLine action={<Button appearance="secondary" onClick={clearFilters}>{t(($) => $.action.clearFilters)}</Button>}>{t(($) => $.monitor.noMatch)}</EmptyLine>
                 </div>
               ) : (
                 <div ref={gridRef} className="@container flex min-h-0 flex-1 flex-col">
@@ -321,9 +328,9 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
               <span>
                 {problemsOnly
                   ? t(($) => $.monitor.problemRows, { rows: formatCount(h.warnings + h.criticals), total: formatCount(state.streams.size + state.consumers.size) })
-                  : t(($) => $.monitor.footer, { streams: formatCount(state.streams.size - (backing ? 0 : backingCount)), consumers: formatCount(state.consumers.size) })}
+                  : [t(($) => $.count.streams, { count: state.streams.size - (backing ? 0 : backingCount) }), t(($) => $.count.consumers, { count: state.consumers.size })].join(" · ")}
                 {!problemsOnly && !backing && backingCount > 0 ? ` · ${t(($) => $.monitor.backingHidden, { count: backingCount })}` : ""}
-                {h.leftOut.streams + h.leftOut.consumers > 0 ? ` · ${t(($) => $.monitor.leftOut, { streams: formatCount(h.leftOut.streams), consumers: formatCount(h.leftOut.consumers) })}` : ""}
+                {h.leftOut.streams + h.leftOut.consumers > 0 ? ` · ${t(($) => $.monitor.leftOut, { streams: t(($) => $.count.streams, { count: h.leftOut.streams }), consumers: t(($) => $.count.consumers, { count: h.leftOut.consumers }) })}` : ""}
               </span>
               <span className="ms-auto">{t(($) => $.monitor.order)}</span>
             </footer>

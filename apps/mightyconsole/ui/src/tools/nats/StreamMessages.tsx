@@ -188,7 +188,7 @@ export function StreamMessages({ stream, retention, lastSequence, connId, client
         {draft.from === "sequence" ? (
           <Field className="w-auto">
             <FieldLabel>{t(($) => $.term.sequenceTitle)}</FieldLabel>
-            <Input size="small" className="font-mono" value={draft.sequence} onValueChange={(sequence) => set({ sequence })} inputMode="numeric" placeholder="1" disabled={running} />
+            <Input size="small" className="font-mono" value={draft.sequence} onValueChange={(sequence) => set({ sequence })} inputMode="numeric" disabled={running} />
           </Field>
         ) : null}
         {draft.from === "time" ? (
@@ -199,7 +199,7 @@ export function StreamMessages({ stream, retention, lastSequence, connId, client
         ) : null}
         <Field className="w-auto" invalid={subjectProblem !== null}>
           <FieldLabel>{t(($) => $.browse.subjectFilter)}</FieldLabel>
-          <Input size="small" className="font-mono" value={draft.subject} onValueChange={(subject) => set({ subject })} placeholder={t(($) => $.browse.subjectExample)} autoComplete="off" spellCheck={false} disabled={running} />
+          <Input size="small" className="font-mono" value={draft.subject} onValueChange={(subject) => set({ subject })} placeholder={t(($) => $.value.all)} autoComplete="off" spellCheck={false} disabled={running} />
         </Field>
         <Field className="h-control-sm w-auto justify-center">
           <FieldLabel>

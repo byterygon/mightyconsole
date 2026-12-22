@@ -157,7 +157,7 @@ describe("Key-Value bucket (spec §6.3)", () => {
     await waitFor(() => document.querySelector("form[aria-label='Edit bucket config']") !== null, "Edit bucket");
     expect((byRole("textbox", /^Bucket\*?$/) as HTMLInputElement).disabled).toBe(true);
     await type(byRole("textbox", "History") as HTMLInputElement, "9");
-    await click(byRole("button", "Save changes"));
+    await click(byRole("button", "Save"));
     await waitFor(() => update.mock.calls.length === 1, "the update");
     expect(update.mock.calls[0]?.[0]).toMatchObject({ connId: "conn-1", config: { bucket: "config", history: 9, storage: CONFIG.storage } });
   });
@@ -218,7 +218,7 @@ describe("Key-Value bucket (spec §6.3)", () => {
     await waitFor(() => byText("Purge feature.checkout from config on edge-nats?") !== null, "the purge");
     await click(byRole("button", "Purge key"));
     await waitFor(() => c.nats.kv.purge.mock.calls.length === 1, "purged");
-    await click(byRole("button", "More: Delete bucket"));
+    await click(byRole("button", "More for config"));
     await click(byRole("menuitem", /Delete bucket/));
     await waitFor(() => byText("Delete bucket config on edge-nats?") !== null, "the bucket delete");
     const del = () => byRole("button", "Delete bucket") as HTMLButtonElement;
@@ -227,6 +227,27 @@ describe("Key-Value bucket (spec §6.3)", () => {
     await click(del());
     await waitFor(() => c.nats.kv.buckets.delete.mock.calls.length === 1, "the bucket deleted");
     expect(p.openTab).toHaveBeenCalledWith({ kind: "nats.kvs", params: {}, title: "Key-Value" });
+    // Back in this tab: what happened and the way to the list.
+    await waitFor(() => byText("config no longer exists") !== null, "the gone state");
+    vi.mocked(p.openTab).mockClear();
+    await click(byRole("button", "Back to the list"));
+    expect(p.openTab).toHaveBeenCalledWith({ kind: "nats.kvs", params: {}, title: "Key-Value" });
+  });
+
+  test("a filter no key matches offers Clear filters; Put key is the header's last button before the menu", async () => {
+    const c = client();
+    await mountWithStore(<KvTab {...props(c, "nats.kv", { bucket: "config" })} />);
+    await waitFor(() => byRole("button", "feature.checkout") !== null, "the keys");
+    const words = [...document.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+    expect(words.indexOf("Put key")).toBe(words.indexOf("Edit bucket…") + 1);
+    const all = await c.nats.kv.keys();
+    c.nats.kv.keys.mockResolvedValue({ ...all, keys: [] });
+    await type(document.querySelector("input[aria-label='Filter keys']") as HTMLInputElement, "nope.>");
+    await waitFor(() => byText("No keys match nope.>") !== null, "no match");
+    c.nats.kv.keys.mockResolvedValue(all);
+    await click(byRole("button", "Clear filters"));
+    await waitFor(() => byRole("button", "feature.checkout") !== null, "the keys again");
+    expect((document.querySelector("input[aria-label='Filter keys']") as HTMLInputElement).value).toBe("");
   });
 
   test("Put key: the Composer without headers, with the expected revision", async () => {

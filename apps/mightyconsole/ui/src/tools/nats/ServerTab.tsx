@@ -92,7 +92,7 @@ export function ServerTab({ profile, connId, client, active, useTabActions, note
         {s && info ? (
           <div className="flex flex-wrap gap-inline-xl">
             <section aria-label={t(($) => $.server.title)} className="flex min-w-panel-sm flex-1 flex-col gap-stack-sm">
-              <h3 className="text-subtitle-2 text-fg">{t(($) => $.server.title)}</h3>
+              <h3 className="text-body-1-strong text-fg">{t(($) => $.server.title)}</h3>
               <DescriptionList>
                 <Fact term={t(($) => $.server.id)}>
                   <span className="break-all font-mono">{s.serverId}</span>
@@ -114,7 +114,7 @@ export function ServerTab({ profile, connId, client, active, useTabActions, note
               </DescriptionList>
             </section>
             <section aria-label={t(($) => $.server.thisConnection)} className="flex min-w-panel-sm flex-1 flex-col gap-stack-sm">
-              <h3 className="text-subtitle-2 text-fg">{t(($) => $.server.thisConnection)}</h3>
+              <h3 className="text-body-1-strong text-fg">{t(($) => $.server.thisConnection)}</h3>
               <DescriptionList>
                 <Fact term={t(($) => $.field.name)}>
                   <span className="font-mono">{info.connection.name}</span> · id {s.clientId}
@@ -134,7 +134,7 @@ export function ServerTab({ profile, connId, client, active, useTabActions, note
               </DescriptionList>
             </section>
             <section aria-label={t(($) => $.server.account)} className="flex min-w-panel-sm basis-full flex-col gap-stack-sm">
-              <h3 className="text-subtitle-2 text-fg">{t(($) => $.server.account)}</h3>
+              <h3 className="text-body-1-strong text-fg">{t(($) => $.server.account)}</h3>
               {js ? (
                 <>
                   <Usage label={t(($) => $.field.storage)} used={js.storage} limit={js.limits.maxStorage} format={formatSize} />

@@ -48,18 +48,3 @@ export function formatUs(us: number | undefined): string {
   if (us === undefined || us <= 0) return "";
   return fmt().dateTime(new Date(us / 1000));
 }
-
-/** "in 29 min", or "expired" when the time has passed: when an entry with a TTL goes. */
-export function formatIn(us: number | undefined, now = Date.now()): string {
-  if (us === undefined || us <= 0) return "";
-  const ms = us / 1000 - now;
-  return ms <= 0 ? i18n.t(($) => $.time.expired, { ns: "nats" }) : i18n.t(($) => $.time.in, { ns: "nats", duration: formatDuration(ms) });
-}
-
-/** "3 days ago", "2 min ago", "just now". */
-export function formatAgo(us: number | undefined, now = Date.now()): string {
-  if (us === undefined || us <= 0) return "";
-  const ms = Math.max(0, now - us / 1000);
-  if (ms < 5000) return i18n.t(($) => $.time.justNow, { ns: "nats" });
-  return i18n.t(($) => $.time.ago, { ns: "nats", duration: formatDuration(ms) });
-}
