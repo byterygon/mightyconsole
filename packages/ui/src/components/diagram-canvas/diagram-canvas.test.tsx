@@ -86,7 +86,7 @@ describe("DiagramCanvas", () => {
     act(() => node("c").focus());
     const v = transform();
     expect(v.x + 250 * v.k).toBeCloseTo(75);
-    expect(v.y + 420 * v.k).toBeCloseTo(50);
+    expect(v.y + 420 * v.k).toBeCloseTo((DIAGRAM.underTools + 100) / 2);
   });
 
   test("fits on first draw; zoom keys and buttons; browser shortcuts are left alone", () => {
@@ -103,6 +103,37 @@ describe("DiagramCanvas", () => {
     expect(slot("zoom").textContent).toBe("42 %");
     keydown(node("a"), "0");
     expect(slot("zoom").textContent).toBe("50 %");
+  });
+
+  test("nothing is fitted or revealed under the floating tools", () => {
+    viewportOf(1000, 300);
+    vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockReturnValue(12);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(44);
+    const under = 56 + DIAGRAM.underTools;
+    render(<DiagramCanvas nodes={NODES} edges={EDGES} renderNode={body} />);
+    const fitted = transform();
+    expect(fitted.k).toBeCloseTo((300 - under) / (440 + DIAGRAM.margin));
+    expect(fitted.y).toBeCloseTo(under);
+    // Panned until the first node is under the tools, but in the viewport.
+    act(() => void slot("viewport").dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 30 })));
+    vi.spyOn(HTMLElement.prototype, "matches").mockReturnValue(true);
+    act(() => node("a").focus());
+    expect(transform().y).toBeGreaterThanOrEqual(under);
+  });
+
+  test("a new fitKey fits a moved view again", () => {
+    viewportOf(500, 500);
+    let turn: (key: string) => void = () => {};
+    function Turning() {
+      const [fitKey, set] = useState("LR");
+      turn = set;
+      return <DiagramCanvas nodes={NODES} renderNode={body} fitKey={fitKey} />;
+    }
+    render(<Turning />);
+    const before = transform();
+    keydown(node("a"), "+");
+    act(() => turn("TB"));
+    expect(transform()).toEqual(before);
   });
 
   test("a view the person moved stays when the diagram changes; one they did not is fitted again", () => {

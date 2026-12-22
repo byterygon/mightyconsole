@@ -88,6 +88,13 @@ describe("the model", () => {
     expect(m.tables.find((t) => t.name === "parts")!.columns[3]!.references).toEqual(["geo.regions.id"]);
   });
 
+  test("a key is one-to-one when a unique key is within its columns, not when it is within a unique key", () => {
+    const one = (constraints: DbConstraintModel[]) => buildEr(relations([table("a", ["x", "y"], [fk("k", ["x", "y"], "b", ["x", "y"]), ...constraints]), table("b", ["x", "y"])])).relations[0]!.one;
+    expect(one([pk("x")])).toBe(true);
+    expect(one([])).toBe(false);
+    expect(buildEr(SHOP).relations.find((r) => r.source === id("lines"))!.one).toBe(false);
+  });
+
   test("views and partitions are left out; names with dots and quotes stay apart", () => {
     const m = buildEr(
       relations(
@@ -279,6 +286,18 @@ describe("the tab", () => {
     expect(props.openTab).toHaveBeenCalledWith(diagramPlace({ schema: "public", table: "orders", depth: 1 }));
   });
 
+  test("an edge ends in many at the referencing table, in one at the referenced table", async () => {
+    const { ui } = setup(relations([table("a", ["b_id"], [fk("k", ["b_id"], "b")]), table("b", ["id"], [pk("id")])]));
+    render(ui());
+    await drawn("a");
+    const edge = document.querySelector('[data-slot="diagram-canvas-edge"]')!;
+    // The path starts at the referencing table.
+    const start = Number(/^M\s*(-?[\d.]+)/.exec(edge.getAttribute("d")!)![1]);
+    expect(start).toBe(parseFloat(node("a")!.style.left));
+    expect(edge.getAttribute("marker-start")).toMatch(/-many\)$/);
+    expect(edge.getAttribute("marker-end")).toMatch(/-one\)$/);
+  });
+
   test("keyboard: arrows follow a key, Enter opens the table's query, Escape closes the pane", async () => {
     const { ui, props } = setup(SHOP);
     render(ui());
@@ -365,10 +384,89 @@ describe("the tab", () => {
     await settle();
     act(() => FakeWorker.all.at(-1)!.answer());
     expect(node("regions", "geo")).not.toBeNull();
-    answers["public"]!(relations([table("late", ["id"])]));
-    await settle();
-    expect(node("late")).toBeNull();
+    act(() => FakeWorker.all[0]!.answer());
     expect(node("regions", "geo")).not.toBeNull();
+  });
+
+  test("a schema's answer that comes after the next schema's changes nothing", async () => {
+    const asked: Record<string, { resolve(r: DbRelations): void; reject(e: Error): void }> = {};
+    const s = setup(SHOP);
+    s.read.mockImplementation(((input: { schema: string }) => new Promise<DbRelations>((resolve, reject) => (asked[input.schema] = { resolve, reject }))) as never);
+    let show: (schema: string) => void = () => {};
+    function Moving() {
+      const [schema, set] = useState("public");
+      show = set;
+      return s.ui({ tab: { ...s.props.tab, params: { schema } } });
+    }
+    render(<Moving />);
+    await settle();
+    act(() => show("geo"));
+    await settle();
+    asked["geo"]!.resolve({ schema: "geo", tables: [table("regions", ["id"])], referencedBy: [] });
+    await waitFor(() => node("regions", "geo") !== null, "the new schema");
+    // Asked first, answered last.
+    asked["public"]!.resolve(SHOP);
+    await settle();
+    expect(node("orders")).toBeNull();
+    expect(node("regions", "geo")).not.toBeNull();
+    expect(document.querySelector("[data-testid=db-diagram-loading]")).toBeNull();
+  });
+
+  test("a new layout keeps the focus and a moved view; another direction is fitted again", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(3000);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(3000);
+    const s = setup(SHOP);
+    render(s.ui());
+    await drawn("orders");
+    const zoom = () => document.querySelector('[data-slot="diagram-canvas-zoom"]')!.textContent;
+    const choose = async (now: string, next: string) => {
+      await click(button(now));
+      await click(button(next));
+    };
+    await key("+", {}, node("orders"));
+    expect(zoom()).toBe("120 %");
+    const card = node("orders")!;
+    FakeWorker.auto = false;
+    await choose("All columns", "Keys only");
+    // Until the Worker answers, the old drawing stays; then the same card has the new columns.
+    expect(node("orders")).toBe(card);
+    expect(card.querySelector('[data-column="placed_at"]')).not.toBeNull();
+    act(() => card.focus());
+    act(() => FakeWorker.all.at(-1)!.answer());
+    expect(card.querySelector('[data-column="placed_at"]')).toBeNull();
+    expect(document.activeElement).toBe(card);
+    expect(zoom()).toBe("120 %");
+
+    // A refresh that finds another table.
+    s.read.mockResolvedValueOnce({ ...SHOP, tables: [...SHOP.tables, table("new", ["id"])] });
+    await click(button("Refresh"));
+    act(() => card.focus());
+    act(() => FakeWorker.all.at(-1)!.answer());
+    expect(node("new")).not.toBeNull();
+    expect(document.activeElement).toBe(card);
+    expect(zoom()).toBe("120 %");
+
+    await choose("Left to right", "Top to bottom");
+    expect(zoom()).toBe("120 %");
+    act(() => FakeWorker.all.at(-1)!.answer());
+    expect(zoom()).toBe("100 %");
+  });
+
+  test("the tables to pick from come while the dialog is open, also when nothing had read the tree", async () => {
+    const s = setup(SHOP, { schema: "public", tables: ["orders"] });
+    let list: (tables: unknown[]) => void = () => {};
+    const schema = { schemas: async () => ["public"], tables: () => new Promise((resolve) => (list = resolve)), columns: async () => [] };
+    Object.assign((s.props.client as unknown as { db: object }).db, { schema });
+    render(s.ui({ connId: "c-pick" }));
+    await drawn("orders");
+    await click(document.querySelector('[aria-label="Diagram actions"]'));
+    await click(button("Pick tables…"));
+    await click(document.querySelector("[role=dialog] [role=combobox]"));
+    const options = () => [...document.querySelectorAll("[role=option]")].map((o) => o.textContent);
+    expect(options()).toEqual(["orders"]);
+    list([{ schema: "public", name: "customers", kind: "table" }, { schema: "public", name: "orders", kind: "table" }, { schema: "public", name: "v", kind: "view" }]);
+    await waitFor(() => options().length === 2, "the schema's tables");
+    expect(options()).toEqual(["customers", "orders"]);
   });
 
   test("a refresh with the same answer does not lay out again; a failed one keeps the diagram", async () => {
@@ -386,7 +484,7 @@ describe("the tab", () => {
   });
 
   test("a lock not had in time can be tried again; a schema the login may not use cannot", async () => {
-    const refusal = (message: string, code: string, retryable: boolean) => new RpcError("Internal", message, { retryable, details: { kind: "Remote", system: "db", message, retryable, remote: { code } } });
+    const refusal = (message: string, code: string, retryable: boolean) => new RpcError("Unavailable", message, { retryable, details: { kind: "Remote", system: "db", message, retryable, remote: { code } } });
     const s = setup(SHOP);
     s.read.mockRejectedValueOnce(refusal("another session has locked a table this reads: try again when it is done", "55P03", true));
     render(s.ui());

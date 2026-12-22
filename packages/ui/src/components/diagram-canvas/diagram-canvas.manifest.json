@@ -53,6 +53,11 @@
       "description": "The app's controls, after fit and zoom."
     },
     {
+      "name": "fitKey",
+      "type": "string",
+      "description": "When it changes, the diagram is fitted in view again, also when the person moved it."
+    },
+    {
       "name": "onViewChange",
       "type": "(view: { x: number; y: number; width: number; height: number }) => void",
       "description": "The part of the diagram in view, each time it changes."

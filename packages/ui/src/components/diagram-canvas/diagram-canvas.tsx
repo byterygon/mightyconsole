@@ -56,6 +56,8 @@ export interface DiagramCanvasProps<N extends DiagramCanvasNode = DiagramCanvasN
   minimap?: boolean;
   /** More controls after the zoom buttons. */
   tools?: ReactNode;
+  /** A view the person moved stays when the nodes change; when this changes, the diagram is fitted in view again. */
+  fitKey?: string;
   /** The part of the diagram in view, each time it changes (px at zoom 1). */
   onViewChange?: (view: PanZoomBox) => void;
   /** The diagram's accessible name. */
@@ -66,7 +68,7 @@ export interface DiagramCanvasProps<N extends DiagramCanvasNode = DiagramCanvasN
 }
 
 /** Exported for tests. */
-export const DIAGRAM = { margin: 24, minZoom: 0.05, maxZoom: 2, mapWidth: 168, mapHeight: 104 } as const;
+export const DIAGRAM = { margin: 24, underTools: 8, minZoom: 0.05, maxZoom: 2, mapWidth: 168, mapHeight: 104 } as const;
 
 const classes = {
   root: "relative isolate min-h-panel-xs w-full overflow-clip bg-canvas font-sans text-body-1 text-fg select-none",
@@ -116,14 +118,16 @@ export function nodeTowards(nodes: readonly DiagramCanvasNode[], edges: readonly
 }
 
 /** Placed nodes joined by edges, with pan, zoom, a minimap and keyboard navigation between the nodes. */
-export function DiagramCanvas<N extends DiagramCanvasNode = DiagramCanvasNode>({ nodes = NONE, edges = NONE, renderNode = labelOf, selectedId = null, onNodeSelect, onNodeOpen, minimap = false, tools, onViewChange, "aria-label": ariaLabelProp, className, ref }: DiagramCanvasProps<N>) {
+export function DiagramCanvas<N extends DiagramCanvasNode = DiagramCanvasNode>({ nodes = NONE, edges = NONE, renderNode = labelOf, selectedId = null, onNodeSelect, onNodeOpen, minimap = false, tools, fitKey, onViewChange, "aria-label": ariaLabelProp, className, ref }: DiagramCanvasProps<N>) {
   const { s } = useUiStrings();
   const ariaLabel = ariaLabelProp ?? s.diagram;
   const markerId = useId().replace(/:/g, "");
   const nodeRefs = useRef(new Map<string, HTMLButtonElement>());
   const width = Math.max(0, ...nodes.map((n) => n.x + n.width)) + DIAGRAM.margin;
   const height = Math.max(0, ...nodes.map((n) => n.y + n.height)) + DIAGRAM.margin;
-  const { viewportRef, view, size, panning, fit, zoomBy, centreOn, reveal, drag } = usePanZoom({ width, height, minZoom: DIAGRAM.minZoom, maxZoom: DIAGRAM.maxZoom, drawing: nodes, keepMoved: true });
+  const toolsRef = useRef<HTMLDivElement>(null);
+  const coveredTop = () => (toolsRef.current ? toolsRef.current.offsetTop + toolsRef.current.offsetHeight + DIAGRAM.underTools : 0);
+  const { viewportRef, view, size, panning, fit, zoomBy, centreOn, reveal, drag } = usePanZoom({ width, height, minZoom: DIAGRAM.minZoom, maxZoom: DIAGRAM.maxZoom, drawing: nodes, keepMoved: true, fitKey, coveredTop });
 
   const inView = useMemo<PanZoomBox>(() => ({ x: -view.x / view.k, y: -view.y / view.k, width: size.width / view.k, height: size.height / view.k }), [view, size]);
   const latest = useRef({ onViewChange, onNodeSelect, onNodeOpen });
@@ -224,7 +228,7 @@ export function DiagramCanvas<N extends DiagramCanvasNode = DiagramCanvasNode>({
   return (
     <div ref={ref} data-slot="diagram-canvas" className={cn(classes.root, className)} role="group" aria-roledescription={s.diagramRole} aria-label={ariaLabel}>
       {/* Before the nodes, so that Tab reaches the tools first. */}
-      <div data-slot="diagram-canvas-tools" role="group" aria-label={s.diagramTools} className={cn(classes.tools, "z-10")}>
+      <div ref={toolsRef} data-slot="diagram-canvas-tools" role="group" aria-label={s.diagramTools} className={cn(classes.tools, "z-10")}>
         <IconButton aria-label={s.fit} title={`${s.fit} · 0`} size="small" onClick={fit}>
           <Icon icon={ArrowReset} />
         </IconButton>

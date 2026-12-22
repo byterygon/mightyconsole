@@ -179,8 +179,6 @@ export interface DescribedError {
   kind?: string;
   /** For `NotFound`: what is missing (`stream`, `bucket`, …; `connection` when the handle is closed). */
   resource?: string;
-  /** The server says the same call may work later (a lock not had in time). */
-  retryable?: true;
   remoteCode?: string;
   /** For `HostKey`: the key the host presented (spec §10.2), for the trust dialog. */
   hostKey?: HostKeyDetails;

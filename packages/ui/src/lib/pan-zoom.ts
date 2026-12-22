@@ -27,30 +27,44 @@ export interface PanZoomOptions {
   drawing: unknown;
   /** A view the person moved stays when the drawing or the viewport changes, until they fit it. */
   keepMoved?: boolean;
+  /** When it changes, the drawing is fitted again, also over a view the person moved. */
+  fitKey?: unknown;
+  /** How much of the viewport's top is covered (a floating toolbar), in px: nothing is fitted or revealed under it. */
+  coveredTop?: () => number;
 }
 
-export function usePanZoom({ width, height, minZoom, maxZoom, drawing, keepMoved = false }: PanZoomOptions) {
+const NOTHING = () => 0;
+
+export function usePanZoom({ width, height, minZoom, maxZoom, drawing, keepMoved = false, fitKey, coveredTop = NOTHING }: PanZoomOptions) {
   const [el, viewportRef] = useState<HTMLDivElement | null>(null);
   const [view, setView] = useState<PanZoomView>({ x: 0, y: 0, k: 1 });
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [panning, setPanning] = useState(false);
   const pan = useRef<{ x: number; y: number; vx: number; vy: number; id: number } | null>(null);
   const moved = useRef(false);
+  const fitted = useRef(fitKey);
+  const covered = useRef(coveredTop);
+  covered.current = coveredTop;
 
   const fit = useCallback(() => {
     moved.current = false;
     const w = el?.clientWidth ?? 0;
     const h = el?.clientHeight ?? 0;
     if (w === 0 || h === 0 || width === 0) return setView({ x: 0, y: 0, k: 1 });
-    const k = Math.min(maxZoom, Math.max(minZoom, Math.min(1, w / width, h / height)));
-    setView({ x: (w - width * k) / 2, y: (h - height * k) / 2, k });
+    const top = covered.current();
+    const k = Math.min(maxZoom, Math.max(minZoom, Math.min(1, w / width, (h - top) / height)));
+    setView({ x: (w - width * k) / 2, y: top + (h - top - height * k) / 2, k });
   }, [el, width, height, minZoom, maxZoom]);
 
   // Fit when the drawing changes and when the viewport gets its size.
   const refit = useCallback(() => {
     if (!keepMoved || !moved.current) fit();
   }, [fit, keepMoved]);
-  useLayoutEffect(() => refit(), [refit, drawing]);
+  useLayoutEffect(() => {
+    if (fitted.current !== fitKey) moved.current = false;
+    fitted.current = fitKey;
+    refit();
+  }, [refit, drawing, fitKey]);
   useEffect(() => {
     if (!el || typeof ResizeObserver === "undefined") return undefined;
     const observer = new ResizeObserver(() => {
@@ -101,17 +115,18 @@ export function usePanZoom({ width, height, minZoom, maxZoom, drawing, keepMoved
     [el],
   );
 
-  /** Centres `box` when part of it is out of view. */
+  /** Centres `box` when part of it is out of view or covered. */
   const reveal = useCallback(
     (box: PanZoomBox) => {
       const w = el?.clientWidth ?? 0;
       const h = el?.clientHeight ?? 0;
       if (w === 0) return;
+      const covers = covered.current();
       setView((v) => {
         const left = v.x + box.x * v.k;
         const top = v.y + box.y * v.k;
-        if (left >= 0 && top >= 0 && left + box.width * v.k <= w && top + box.height * v.k <= h) return v;
-        return { ...v, x: w / 2 - (box.x + box.width / 2) * v.k, y: h / 2 - (box.y + box.height / 2) * v.k };
+        if (left >= 0 && top >= covers && left + box.width * v.k <= w && top + box.height * v.k <= h) return v;
+        return { ...v, x: w / 2 - (box.x + box.width / 2) * v.k, y: (covers + h) / 2 - (box.y + box.height / 2) * v.k };
       });
     },
     [el],

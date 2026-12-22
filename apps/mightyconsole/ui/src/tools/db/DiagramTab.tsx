@@ -2,7 +2,7 @@
 // databases-v02, d-er and the frames after it): `db.relations` read on opening and by the auto
 // refresh (Off by default), laid out in a Worker (er-worker.ts), drawn on DiagramCanvas. The
 // selected table's details are in a pane on the right; List is the text alternative.
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { gutterTable, LinkButton, Page, PageBar, PageHeader, PageRegion } from "@/app/page";
@@ -34,31 +34,44 @@ import type { DescribedError, LinkEvent, TabProps } from "../types";
 import { pngOf } from "./chart-image";
 import { diagramPlace, type DiagramParams, MAX_TABLES, readParams } from "./diagram-place";
 import { download } from "./download";
-import { buildEr, cardOf, type ErModel, type ErPart, type ErTable, partOf, rowY, tableId, tableLabel } from "./er";
+import { buildEr, cardOf, type ErCard, type ErModel, type ErPart, type ErTable, partOf, rowY, tableId, tableLabel } from "./er";
 import { type ErNode, erSvg } from "./er-image";
 import type { LayoutInput, LayoutResult } from "./er-layout";
-import { treeOf } from "./state";
+import { dbTreeData, treeOf } from "./state";
 import { openTable } from "./tree";
 
-type Laid = { input: LayoutInput; result: LayoutResult } | { input: LayoutInput; error: string };
+/** PostgreSQL's insufficient_privilege: asking again cannot help. */
+const REFUSED = "42501";
 
-/** The Worker's layout of `input`; `null` until it answers. A new input ends the Worker of the old one. */
-function useLayout(input: LayoutInput | null): Laid | null {
+/** A diagram to lay out; `place` says of what: another place is another diagram. */
+interface Drawing {
+  place: string;
+  part: ErPart;
+  cards: Map<string, ErCard>;
+  input: LayoutInput;
+}
+type Laid = { drawing: Drawing; result: LayoutResult } | { drawing: Drawing; error: string };
+
+/**
+ * The Worker's layout of `drawing`; until it answers, the last one of the same place (the canvas
+ * keeps its focus and zoom), else `null`. A new drawing ends the Worker of the old one.
+ */
+function useLayout(drawing: Drawing | null): Laid | null {
   const [laid, setLaid] = useState<Laid | null>(null);
   useEffect(() => {
-    if (!input) return undefined;
+    if (!drawing) return undefined;
     let live = true;
     const done = (next: Laid) => live && setLaid(next);
     const worker = new Worker(new URL("./er-worker.ts", import.meta.url), { type: "module" });
-    worker.onmessage = (e: MessageEvent<{ result?: LayoutResult; error?: string }>) => done(e.data.result ? { input, result: e.data.result } : { input, error: e.data.error ?? "" });
-    worker.onerror = (e) => done({ input, error: e.message });
-    worker.postMessage(input);
+    worker.onmessage = (e: MessageEvent<{ result?: LayoutResult; error?: string }>) => done(e.data.result ? { drawing, result: e.data.result } : { drawing, error: e.data.error ?? "" });
+    worker.onerror = (e) => done({ drawing, error: e.message });
+    worker.postMessage(drawing.input);
     return () => {
       live = false;
       worker.terminate();
     };
-  }, [input]);
-  return laid?.input === input ? laid : null;
+  }, [drawing]);
+  return laid && laid.drawing.place === drawing?.place ? laid : null;
 }
 
 /** A table on the canvas: its name, then a row per column with its key, type and NULL. */
@@ -222,7 +235,7 @@ function TableList({ model, tables, selected, onOpen }: { model: ErModel; tables
 }
 
 /** Picks the tables of the diagram, or the one it starts from. */
-function PickDialog({ kind, names, chosen, onClose, onPick }: { kind: "tables" | "start"; names: readonly string[]; chosen: readonly string[]; onClose(): void; onPick(names: string[]): void }) {
+function PickDialog({ kind, names, emptyMessage, chosen, onClose, onPick }: { kind: "tables" | "start"; names: readonly string[]; emptyMessage: string; chosen: readonly string[]; onClose(): void; onPick(names: string[]): void }) {
   const { t } = useTranslation("db");
   const [picked, setPicked] = useState<string[]>([...chosen]);
   const tooMany = picked.length > MAX_TABLES;
@@ -242,11 +255,11 @@ function PickDialog({ kind, names, chosen, onClose, onPick }: { kind: "tables" |
           <Field invalid={tooMany}>
             <FieldLabel>{label}</FieldLabel>
             {kind === "tables" ? (
-              <MultiSelect<string> items={names} limit={200} value={picked} onValueChange={setPicked} emptyMessage={t(($) => $.diagram.noSuchTable)}>
+              <MultiSelect<string> items={names} limit={200} value={picked} onValueChange={setPicked} emptyMessage={emptyMessage}>
                 {item}
               </MultiSelect>
             ) : (
-              <Combobox<string> items={names} limit={200} value={picked[0] ?? null} onValueChange={(v) => setPicked(v ? [v] : [])} emptyMessage={t(($) => $.diagram.noSuchTable)}>
+              <Combobox<string> items={names} limit={200} value={picked[0] ?? null} onValueChange={(v) => setPicked(v ? [v] : [])} emptyMessage={emptyMessage}>
                 {item}
               </Combobox>
             )}
@@ -389,7 +402,8 @@ export function DiagramTab({ tab, profile, connId, client, active, note, openTab
   const part = useMemo<ErPart | null>(() => (model ? partOf(model, { table, depth, tables: picks }) : null), [model, table, depth, picksKey]);
   const own = part?.tables.filter((x) => !x.outside) ?? [];
   const tooMany = own.length > MAX_TABLES;
-  const drawing = useMemo(() => {
+  const place = JSON.stringify([source, table, depth]);
+  const drawing = useMemo<Drawing | null>(() => {
     if (!part || tooMany || part.tables.length === 0) return null;
     const cards = new Map(part.tables.map((x) => [x.id, cardOf(x, schema, columns)]));
     const input: LayoutInput = {
@@ -397,19 +411,20 @@ export function DiagramTab({ tab, profile, connId, client, active, note, openTab
       nodes: [...cards].map(([id, c]) => ({ id, width: c.width, height: c.height })),
       edges: part.relations.map((r) => ({ id: r.id, source: r.source, target: r.target, sourceY: rowY(cards.get(r.source)!, r.columns[0]), targetY: rowY(cards.get(r.target)!, r.toColumns[0]) })),
     };
-    return { cards, input };
-  }, [part, tooMany, schema, columns, direction]);
-  const laid = useLayout(drawing?.input ?? null);
+    return { place, part, cards, input };
+  }, [place, part, tooMany, schema, columns, direction]);
+  const laid = useLayout(drawing);
 
   const drawn = useMemo(() => {
-    if (!drawing || !part || !laid || !("result" in laid)) return null;
+    if (!laid || !("result" in laid)) return null;
+    const { cards, part: laidPart, input } = laid.drawing;
     const nodes = laid.result.nodes.map(({ id, x, y }): ErNode => {
-      const card = drawing.cards.get(id)!;
+      const card = cards.get(id)!;
       return { id, x, y, width: card.width, height: card.height, card, dashed: card.table.outside, label: card.table.outside ? t(($) => $.diagram.outside, { name: card.title }) : t(($) => $.diagram.node, { name: card.title, count: card.table.columns.length }) };
     });
     const points = new Map(laid.result.edges.map((e) => [e.id, e.points]));
-    const edges = part.relations.map((r): DiagramCanvasEdge => {
-      const [from, to] = [drawing.cards.get(r.source)!, drawing.cards.get(r.target)!];
+    const edges = laidPart.relations.map((r): DiagramCanvasEdge => {
+      const [from, to] = [cards.get(r.source)!, cards.get(r.target)!];
       return {
         id: r.id,
         source: r.source,
@@ -420,12 +435,17 @@ export function DiagramTab({ tab, profile, connId, client, active, note, openTab
         label: t(($) => $.diagram.relation, { from: `${from.title}.${r.columns.join(", ")}`, to: `${to.title}.${r.toColumns.join(", ")}` }),
       };
     });
-    return { nodes, edges };
-  }, [drawing, part, laid, t]);
+    return { nodes, edges, direction: input.direction };
+  }, [laid, t]);
 
   const [selectedId, setSelected] = useState<string | null>(null);
   const selected = part?.tables.find((x) => x.id === selectedId) ?? null;
   const [dialog, setDialog] = useState<"tables" | "start" | "export" | null>(null);
+  // A subset's other tables are in the tree, which nothing has read yet while the sidebar is hidden.
+  useSyncExternalStore(dbTreeData.subscribe, dbTreeData.version);
+  useEffect(() => {
+    if (dialog && picks && connId !== null) dbTreeData.load({ profile, connId, client });
+  }, [dialog, picks, profile, connId, client]);
   const inView = useRef<PanZoomBox | null>(null);
   const canvas = useRef<HTMLDivElement>(null);
 
@@ -445,7 +465,10 @@ export function DiagramTab({ tab, profile, connId, client, active, note, openTab
   };
 
   // The names to pick from: the schema as read, or the tree's when the whole schema was not.
-  const names = (model && !picks ? model.tables.filter((x) => !x.outside).map((x) => x.name) : (treeOf(connId).tables.get(schema)?.items ?? []).filter((x) => x.kind === "table" || x.kind === "partitioned table").map((x) => x.name)).sort();
+  const tree = treeOf(connId);
+  const listed = tree.tables.get(schema)?.items;
+  const whole = model !== null && !picks;
+  const names = (model && !picks ? model.tables.filter((x) => !x.outside).map((x) => x.name) : listed ? listed.filter((x) => x.kind === "table" || x.kind === "partitioned table").map((x) => x.name) : [...(picks ?? [])]).sort();
 
   const views = (
     <ToggleGroup aria-label={t(($) => $.diagram.view)} size="small" value={[view]} onValueChange={(v) => v[0] && set({ view: v[0] as "diagram" | "list" })}>
@@ -520,8 +543,9 @@ export function DiagramTab({ tab, profile, connId, client, active, note, openTab
     body = (
       <div className="flex min-h-0 flex-1">
         <DiagramCanvas
-          // Another schema, table or direction is another diagram: it is fitted in view again.
-          key={JSON.stringify([source, table, depth, direction])}
+          // Another place is another diagram; in the same one, the focus and a moved view stay.
+          key={place}
+          fitKey={drawn.direction}
           ref={canvas}
           aria-label={t(($) => $.diagram.title, { name: table ?? schema })}
           nodes={drawn.nodes}
@@ -587,7 +611,7 @@ export function DiagramTab({ tab, profile, connId, client, active, note, openTab
       />
       {bare ? <PageBar aria-label={t(($) => $.diagram.view)}>{views}</PageBar> : null}
       <PageRegion>
-        {error ? <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} /> : null}
+        {error ? <ErrorState error={error} {...(error.remoteCode === REFUSED ? {} : { onRetry: () => void load() })} onRefresh={() => void load()} /> : null}
         {body}
       </PageRegion>
       {dialog === "export" ? <ExportDiagram onClose={() => setDialog(null)} onExport={save} /> : null}
@@ -595,6 +619,7 @@ export function DiagramTab({ tab, profile, connId, client, active, note, openTab
         <PickDialog
           kind={dialog}
           names={names}
+          emptyMessage={whole || listed ? t(($) => $.diagram.noSuchTable) : (tree.error ?? t(($) => $.diagram.loading))}
           chosen={dialog === "tables" ? (picks ?? []) : table !== undefined ? [table] : []}
           onClose={() => setDialog(null)}
           onPick={(chosenNames) => {
