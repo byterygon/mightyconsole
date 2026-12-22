@@ -229,7 +229,6 @@ export default defineConfig({
       "nats:services.instanceLabel",
       "nats:stream.purge",
       "nats:stream.publishMessage",
-      "nats:stream.seq",
       "nats:streamForm.allowAtomic",
       "nats:streamForm.allowCounter",
       "nats:streamForm.line.denyDelete",

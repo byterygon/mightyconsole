@@ -119,7 +119,7 @@ export function CountersView({ client, connId, stream, profileName, version, act
       )}
       {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
       {!list && !error ? <LoadingRows label={t(($) => $.counters.loading)} /> : null}
-      {list && list.counters.length === 0 ? (
+      {list && list.counters.length === 0 && !error ? (
         listed === "" ? (
           <FirstUse icon={NumberSymbol} title={t(($) => $.counters.empty)}>
             {firstUse ? add : null}

@@ -147,7 +147,7 @@ export function SchedulesView({ stream, show, ttlAllowed, consumers, active, pro
       ) : null}
       {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
       {data === null && !error ? <LoadingRows label={t(($) => $.schedules.loading)} /> : null}
-      {data !== null && schedules.length === 0 ? <EmptyPart icon={CalendarClock} title={t(($) => $.schedules.none, { filter: applied })} className="px-inset-lg" /> : null}
+      {data !== null && schedules.length === 0 && !error ? <EmptyPart icon={CalendarClock} title={t(($) => $.schedules.none, { filter: applied })} className="px-inset-lg" /> : null}
       {data?.truncated ? <p className="px-inset-lg text-caption-1 text-warning-fg">{t(($) => $.schedules.truncated)}</p> : null}
       {schedules.length > 0 ? (
         <Table aria-label={t(($) => $.schedules.title)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("nats.schedules")}>

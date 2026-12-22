@@ -5614,7 +5614,6 @@ export default interface Resources {
       "purge": "Purge…",
       "purged": "Purged {{messages}} from {{name}}",
       "rowActions": "Actions",
-      "seq": "seq {{sequence}}",
       "singleServer": "A single server",
       "subjects": "subjects {{subjects}}",
       "summary": "Summary",

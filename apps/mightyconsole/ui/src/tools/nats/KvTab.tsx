@@ -425,9 +425,12 @@ function KeysView({ bucket, ttl, stored, profile, connId, client, note, refreshK
               <NothingFound title={t(($) => $.kv.noMatch, { filter: listed })} onClear={() => setFilter("")} />
             ) : (
               <FirstUse icon={Key} title={t(($) => $.kv.noKeys, { bucket })}>
-                <Button appearance="primary" onClick={() => onPut()}>
-                  <Icon icon={Add} /> {t(($) => $.kv.putKey)}
-                </Button>
+                {/* With text in the filter the header has it. */}
+                {filter.trim() === "" ? (
+                  <Button appearance="primary" onClick={() => onPut()}>
+                    <Icon icon={Add} /> {t(($) => $.kv.putKey)}
+                  </Button>
+                ) : null}
               </FirstUse>
             )
           ) : null}
@@ -570,6 +573,18 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
       if (mine === generation.current) setLoading(false);
     }
   }, [client, connId, bucket, note, markGone]);
+  // A step to another bucket keeps this component: what was read and asked of the last one goes with
+  // it. An effect, not a reset while rendering: the new Watch has to mount first, which takes the
+  // last one's live status off the shell.
+  useEffect(() => {
+    setInfo(null);
+    setPut(null);
+    setDeleting(false);
+    setEditing(false);
+    action.clear();
+    // `action` is new on every render: only a step to another bucket runs this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bucket]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -650,10 +665,12 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
             <TabsTrigger value="watch">{t(($) => $.term.watchTitle)}</TabsTrigger>
           </TabsList>
           <TabsContent value="keys" className="flex min-h-0 flex-1 flex-col">
-            <KeysView place={{ tab, navigate }} bucket={bucket} ttl={info.allowTtl} stored={info.values > 0} onFirstUse={setFirstUse} profile={profile} connId={connId} client={client} note={note} refreshKey={refreshKey} onPut={(key, revision) => setPut({ ...(key !== undefined ? { key } : {}), ...(revision !== undefined ? { revision } : {}) })} />
+            <KeysView key={bucket} place={{ tab, navigate }} bucket={bucket} ttl={info.allowTtl} stored={info.values > 0} onFirstUse={setFirstUse} profile={profile} connId={connId} client={client} note={note} refreshKey={refreshKey} onPut={(key, revision) => setPut({ ...(key !== undefined ? { key } : {}), ...(revision !== undefined ? { revision } : {}) })} />
           </TabsContent>
           <TabsContent value="watch" keepMounted className="flex min-h-0 flex-1 flex-col">
+            {/* Keyed: a run of another bucket is cancelled with its view. */}
             <WatchView
+              key={bucket}
               active={active && section === "watch"}
               bucket={bucket}
               decoding={decoding}

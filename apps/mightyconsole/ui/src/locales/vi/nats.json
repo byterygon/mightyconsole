@@ -1340,7 +1340,6 @@
     "purge": "Purge…",
     "purged": "Đã purge {{messages}} khỏi {{name}}",
     "rowActions": "Thao tác",
-    "seq": "seq {{sequence}}",
     "singleServer": "Một máy chủ đơn",
     "subjects": "subject {{subjects}}",
     "summary": "Tóm tắt",

@@ -431,6 +431,23 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
       if (!quiet && mine === generation.current) setLoading(false);
     }
   }, [client, connId, bucket, note, markGone]);
+  // A step to another bucket keeps this component: what was read, picked and asked of the last one
+  // goes with it. An effect, not a reset while rendering: the new Watch has to mount first, which
+  // takes the last one's live status off the shell.
+  useEffect(() => {
+    setInfo(null);
+    setList(null);
+    setFilter("");
+    setSelected(null);
+    setUploading(false);
+    setDeleting(false);
+    setEditing(false);
+    setSealing(false);
+    setLinking(null);
+    action.clear();
+    // `action` is new on every render: only a step to another bucket runs this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bucket]);
   useEffect(() => {
     void load();
   }, [load]);
@@ -528,6 +545,7 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
           <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} />
         </div>
       ) : null}
+      {!info && loading && !error ? <LoadingRows label={t(($) => $.object.loading)} /> : null}
       {info && info.description ? <p className="px-inset-lg text-body-1 text-fg-muted">{info.description}</p> : null}
       {info?.sealed ? (
         <div className="px-inset-lg">
@@ -553,12 +571,11 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
             {list?.truncated ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.object.truncated, { n: formatCount(list.objects.length) })}{sort.active ? ` ${t(($) => $.table.sortedLoadedOnly, { ns: "common" })}` : ""}</p> : null}
             <div className={cn("flex min-h-0 flex-1", !firstUse && "mt-stack-sm border-t border-border-subtle")}>
               <div ref={listRef} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-                {list === null && !error ? <LoadingRows label={t(($) => $.object.loading)} /> : null}
                 {firstUse ? (
                   <FirstUse icon={Cube} title={t(($) => $.object.none, { bucket })}>
                     {upload}
                   </FirstUse>
-                ) : list !== null && objects.length === 0 ? (
+                ) : list !== null && objects.length === 0 && filter.trim() !== "" && !error ? (
                   <NothingFound title={t(($) => $.object.noMatch, { filter: filter.trim() })} onClear={() => setFilter("")} />
                 ) : null}
                 {objects.length > 0 ? (
@@ -625,7 +642,9 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
             </div>
           </TabsContent>
           <TabsContent value="watch" keepMounted className="flex min-h-0 flex-1 flex-col">
+            {/* Keyed: a run of another bucket is cancelled with its view. */}
             <ObjectWatchView
+              key={bucket}
               active={active && section === "watch"}
               bucket={bucket}
               decoding={decoding}

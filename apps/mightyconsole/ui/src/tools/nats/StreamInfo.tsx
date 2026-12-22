@@ -86,9 +86,9 @@ export function InfoView({ info, near, onSubject, onView, onPublish, cluster }: 
           <Card label={t(($) => $.term.bytesTitle)} value={formatSize(s.bytes)} full={formatSize(s.bytes)} />
           <Card label={t(($) => $.term.subjectsTitle)} value={formatLongCount(s.subjects)} full={formatCount(s.subjects)} />
           <Card label={t(($) => $.term.consumersTitle)} value={formatLongCount(s.consumers)} full={formatCount(s.consumers)} open={{ title: t(($) => $.stream.openView, { view: t(($) => $.term.consumersTitle) }), run: () => onView("consumers") }} />
-          <Card label={t(($) => $.stream.firstMessage)} value={has && s.firstUs ? <Ago us={s.firstUs} /> : "—"} caption={has ? t(($) => $.stream.seq, { sequence: String(s.firstSequence) }) : undefined} />
+          <Card label={t(($) => $.stream.firstMessage)} value={has && s.firstUs ? <Ago us={s.firstUs} /> : "—"} caption={has ? t(($) => $.value.seq, { sequence: String(s.firstSequence) }) : undefined} />
           {/* A purged stream still says where its sequence stopped. */}
-          <Card label={t(($) => $.stream.lastMessage)} value={s.lastSequence > 0 && s.lastUs ? <Ago us={s.lastUs} /> : "—"} caption={s.lastSequence > 0 ? t(($) => $.stream.seq, { sequence: String(s.lastSequence) }) : undefined} />
+          <Card label={t(($) => $.stream.lastMessage)} value={s.lastSequence > 0 && s.lastUs ? <Ago us={s.lastUs} /> : "—"} caption={s.lastSequence > 0 ? t(($) => $.value.seq, { sequence: String(s.lastSequence) }) : undefined} />
         </div>
         <Section title={t(($) => $.field.limits)} note={discardLine(info)}>
           <div className="grid grid-cols-1 gap-inline-xl @xl:grid-cols-3">

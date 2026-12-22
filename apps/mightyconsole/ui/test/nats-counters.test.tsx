@@ -1,6 +1,8 @@
 // A counter stream's Counters view (DOC-21 §6.8.3, TSK-276): the totals as strings of any size, Add
 // (its Nats-Msg-Id kept for a retry after a lost answer), Start again from 0 (the subject's purge),
 // the Increment's rule and the dialogs in Vietnamese.
+import { RpcError } from "@byterygon/ambidex";
+import { act, useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
@@ -135,6 +137,22 @@ describe("Counters", () => {
     await waitFor(() => byText("No counters yet") !== null, "the empty view");
     expect([...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Add…")).toHaveLength(1);
     expect(document.querySelector("input[aria-label='Filter subjects']")).toBeNull();
+  });
+
+  test("a later read that fails over no counters shows the error without the empty view", async () => {
+    const { client, read } = fake({ ...LIST, counters: [], total: 0 });
+    let move = () => {};
+    function Moving() {
+      const [version, setVersion] = useState("1:0");
+      move = () => setVersion("1:1");
+      return <CountersView client={client} connId="c1" stream="PAGEVIEWS" profileName="edge-nats" version={version} active addGate={null} zeroGate={null} zeroBlocked={null} note={describeError} onMessages={() => {}} onChanged={() => {}} />;
+    }
+    render(<Moving />);
+    await waitFor(() => byText("No counters yet") !== null, "the empty view");
+    read.mockRejectedValue(new RpcError("Unavailable", "nats: timeout"));
+    act(() => move());
+    await waitFor(() => byRole("button", "Retry") !== null, "the error");
+    expect(byText("No counters yet")).toBeNull();
   });
 
   test("in Vietnamese", async () => {

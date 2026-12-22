@@ -3,7 +3,7 @@
 // a run that a change of view neither loses nor doubles, the empty states with one primary, and a key
 // list of 10,000 that renders a screenful, against stub clients.
 import { inThreadArrowDecoder } from "@byterygon/ambidex/arrow-decoder";
-import { useState, type ReactNode } from "react";
+import { act, useState, type ReactNode } from "react";
 import { RpcError } from "@byterygon/ambidex";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ServicesContext, type MightyClient } from "@/app/client";
@@ -488,5 +488,53 @@ describe("a bucket of 10,000 keys", () => {
     box.dispatchEvent(new Event("scroll"));
     await waitFor(() => !rows().some((r) => r.textContent?.includes("user.00000")), "other rows");
     expect(rows().length).toBeLessThan(60);
+  });
+});
+
+describe("a step to another bucket in the same tab", () => {
+  test.each([
+    ["a bucket", "nats.kv", "Keys", (watch: unknown) => kvClient({ watch }), (p: TabProps) => <KvTab {...p} />, (client: ReturnType<typeof kvClient> | ReturnType<typeof objClient>) => "kv" in client.nats && client.nats.kv.buckets.info.mockImplementation(async () => ({ ...BUCKET, bucket: "BBB" }))],
+    ["an object store", "nats.object", "Objects", (watch: unknown) => objClient({ watch }), (p: TabProps) => <ObjectTab {...p} />, (client: ReturnType<typeof kvClient> | ReturnType<typeof objClient>) => "obj" in client.nats && client.nats.obj.buckets.info.mockImplementation(async () => ({ ...STORE, bucket: "BBB" }))],
+  ])("%s: the run is cancelled and nothing of the last one shows", async (_name, kind, _list, clientOf, of, answerBbb) => {
+    const calls: ReturnType<typeof messageCall>[] = [];
+    const watch = vi.fn(() => {
+      const built = messageCall(messageTable([{ subject: "from.aaa", value: "1" }]), { scanned: 1, matched: 1, dropped: 0, decodeErrors: 0, endReason: "cancelled", lastPositions: [] }, { endless: true });
+      calls.push(built);
+      return built.call;
+    });
+    const client = clientOf(watch);
+    const onLive = vi.fn();
+    const first = { ...props(client, kind, { bucket: "AAA", view: "watch" }), onLive };
+    let step = () => {};
+    function Shell() {
+      const [tab, setTab] = useState(first.tab);
+      step = () => setTab((t) => ({ ...t, params: { bucket: "BBB", view: "watch" } }));
+      return of({ ...first, tab });
+    }
+    await mount(<Shell />);
+    const run = () => document.querySelector<HTMLButtonElement>("[data-slot=message-viewer-run]");
+    await waitFor(() => run() !== null, "the watch");
+    await click(run()!);
+    await waitFor(() => document.body.textContent!.includes("from.aaa"), "an entry of AAA");
+    answerBbb(client);
+    act(() => step());
+    await waitFor(() => calls[0]!.state.cancelled, "the run was cancelled");
+    await waitFor(() => run() !== null && !run()!.disabled, "BBB's watch, not running");
+    expect(document.body.textContent).not.toContain("from.aaa");
+    expect(onLive).toHaveBeenLastCalledWith(null);
+    expect(watch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a failed read is not an empty one", () => {
+  test("an object store: a Refresh that fails over no objects says no filter missed", async () => {
+    const objects = vi.fn(async () => ({ objects: [], truncated: false }));
+    await mount(<ObjectTab {...props(objClient({ list: objects }), "nats.object", { bucket: "files" })} />);
+    await waitFor(() => byText("No objects in files") !== null, "the empty state");
+    objects.mockImplementation(failure);
+    await click(byRole("button", "Refresh"));
+    await waitFor(() => byRole("button", "Retry") !== null, "the error");
+    expect(document.body.textContent).not.toContain("No objects match");
+    expect(byText("No objects in files")).toBeNull();
   });
 });
