@@ -4,6 +4,7 @@ real secret, but nothing is committed either (the gitleaks scan)."""
 
 import base64
 import datetime
+import hashlib
 import ipaddress
 import json
 import os
@@ -536,6 +537,62 @@ def ensure_db_tls(credentials):
     print("generate: added TLS for PostgreSQL")
 
 
+# One user per RabbitMQ tag, and one without a tag, which the HTTP API refuses.
+RABBITMQ_TAGS = ["administrator", "monitoring", "policymaker", "management", "none"]
+
+
+def rabbitmq_hash(password):
+    """RabbitMQ's password hash (rabbit_password_hashing_sha256): a 4-byte salt, then the SHA-256
+    of salt and password."""
+    salt = os.urandom(4)
+    return base64.b64encode(salt + hashlib.sha256(salt + password.encode()).digest()).decode()
+
+
+def ensure_rabbitmq():
+    """RabbitMQ (DOC-36, TSK-347): the users both nodes load at start, and TLS from a CA of its own
+    for the names a connection uses. Added to an existing credentials.json without touching the rest."""
+    path = os.path.join(OUT, "credentials.json")
+    with open(path) as f:
+        credentials = json.load(f)
+    if "rabbitmq" in credentials and os.path.exists(os.path.join(OUT, "rabbitmq/definitions.json")):
+        return
+    ca_key, ca_cert = ca()
+    write("rabbitmq/ca.pem", ca_cert.public_bytes(serialization.Encoding.PEM))
+    key, cert = leaf(ca_key, ca_cert, "rabbitmq", ["localhost", "rabbitmq"], ["127.0.0.1"])
+    write("rabbitmq/server.pem", cert.public_bytes(serialization.Encoding.PEM))
+    # Read by the container's own user, as the NATS and Kafka keys are.
+    write("rabbitmq/server-key.pem", pem_key(key))
+    users = {tag: {"user": f"lab-{tag}", "password": secrets.token_urlsafe(18)} for tag in RABBITMQ_TAGS}
+    definitions = {
+        "users": [
+            {
+                "name": u["user"],
+                "password_hash": rabbitmq_hash(u["password"]),
+                "hashing_algorithm": "rabbit_password_hashing_sha256",
+                "tags": [] if tag == "none" else [tag],
+            }
+            for tag, u in users.items()
+        ],
+        "vhosts": [{"name": "/"}],
+        "permissions": [{"user": u["user"], "vhost": "/", "configure": ".*", "write": ".*", "read": ".*"} for u in users.values()],
+    }
+    write("rabbitmq/definitions.json", json.dumps(definitions, indent=2) + "\n")
+    credentials["rabbitmq"] = {
+        "managementUrl": "http://127.0.0.1:15672",
+        "managementTlsUrl": "https://localhost:15671",
+        "amqp": "127.0.0.1:5672",
+        "amqpTls": "localhost:5671",
+        "caFile": "rabbitmq/ca.pem",
+        "internalManagementUrl": "http://rabbitmq:15672",
+        # The oldest supported version, its HTTP API under a path prefix; the same users.
+        "v42": {"managementUrl": "http://127.0.0.1:15682/broker", "amqp": "127.0.0.1:5682", "internalManagementUrl": "http://rabbitmq-42:15672/broker"},
+        "vhost": "/",
+        "users": users,
+    }
+    write("credentials.json", json.dumps(credentials, indent=2) + "\n")
+    print("generate: added the RabbitMQ users and TLS")
+
+
 def main(argv):
     force = "--force" in argv
     if all(os.path.exists(os.path.join(OUT, f)) for f in REQUIRED) and not force:
@@ -548,6 +605,7 @@ def main(argv):
         ensure_routes_tls()
         ensure_docker_tcp()
         ensure_db()
+        ensure_rabbitmq()
         print("generate: lab/.generated is already there (use --force for new credentials)")
         return 0
     ca_key, ca_cert = ca()
@@ -630,6 +688,7 @@ def main(argv):
     ensure_routes_tls()
     ensure_docker_tcp()
     ensure_db()
+    ensure_rabbitmq()
     print(f"generate: wrote {OUT}")
     return 0
 

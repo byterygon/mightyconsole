@@ -12,7 +12,8 @@
 //
 // Tools: nats, kafka (with the Schema Registry), k8s, temporal, docker, langgraph, and idp (Dex, the
 // identity provider for sign-in, TSK-136), and routes (squid, Dante and targets on an internal
-// network, for net-route: TSK-115), and db (PostgreSQL with PostGIS, DOC-33); none means all.
+// network, for net-route: TSK-115), db (PostgreSQL with PostGIS, DOC-33), and rabbitmq (4.4 and 4.2,
+// DOC-36); none means all.
 // Through pnpm: `pnpm --filter @byterygon/mightyconsole lab up nats`. Needs Docker with compose.
 import { type SpawnSyncOptions, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -21,7 +22,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const LAB = dirname(fileURLToPath(import.meta.url));
-export const TOOLS = ["nats", "kafka", "k8s", "temporal", "docker", "langgraph", "idp", "routes", "db"] as const;
+export const TOOLS = ["nats", "kafka", "k8s", "temporal", "docker", "langgraph", "idp", "routes", "db", "rabbitmq"] as const;
 type Tool = (typeof TOOLS)[number];
 
 const UV = "ghcr.io/astral-sh/uv:0.9-python3.12-bookworm-slim@sha256:e5b65587bce7de595f299855d7385fe7fca39b8a74baa261ba1b7147afa78e58";
@@ -71,7 +72,7 @@ async function seed(tools: readonly Tool[]): Promise<void> {
   // Temporal: the worker starts its samples and the long histories (TSK-109); the seed waits for
   // them, minutes on CI. So the Python seeds run in the background while k3s and the Docker host
   // are seeded here (TSK-242).
-  const python = tools.filter((t) => t === "nats" || t === "kafka" || t === "temporal" || t === "langgraph");
+  const python = tools.filter((t) => t === "nats" || t === "kafka" || t === "temporal" || t === "langgraph" || t === "rabbitmq");
   const pythonSeeds = python.length > 0 ? composeInBackground(["run", "--rm", "--no-deps", "tools", "seed", ...python]) : Promise.resolve();
   // Its failure is reported after the seeds below, not left unhandled while they run.
   pythonSeeds.catch(() => {});
@@ -154,7 +155,7 @@ async function check(tools: readonly Tool[]): Promise<number> {
   for (const row of rows) {
     for (const p of row.Publishers ?? []) if (p.PublishedPort > 0 && p.URL !== "127.0.0.1") failures.push(`${row.Service} publishes port ${p.PublishedPort} on ${p.URL}`);
   }
-  const python = tools.filter((t) => t === "nats" || t === "kafka" || t === "temporal" || t === "langgraph" || t === "idp");
+  const python = tools.filter((t) => t === "nats" || t === "kafka" || t === "temporal" || t === "langgraph" || t === "idp" || t === "rabbitmq");
   if (python.length > 0) {
     try {
       compose(["run", "--rm", "--no-deps", "tools", "check", ...python]);
@@ -214,6 +215,16 @@ async function check(tools: readonly Tool[]): Promise<number> {
         compose(["exec", "-T", service, "sh", "-c", `nc -z -w 3 ${target}`], { stdio: ["ignore", "pipe", "pipe"] });
       } catch {
         failures.push(`routes: ${service} does not reach ${target.replace(" ", ":")}`);
+      }
+    }
+  }
+  if (tools.includes("rabbitmq")) {
+    // The HTTP API and AMQP, plain and with TLS, and the 4.2 node's two ports.
+    for (const port of [15672, 15671, 5672, 5671, 15682, 5682]) {
+      try {
+        await tcpOpen(port);
+      } catch (e) {
+        failures.push(`rabbitmq: 127.0.0.1:${port}: ${(e as Error).message}`);
       }
     }
   }

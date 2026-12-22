@@ -11,7 +11,7 @@ import time
 from decimal import Decimal
 
 from . import protos
-from .common import credentials, log, wait_for
+from .common import RABBITMQ_POLICY, RABBITMQ_QUEUES, credentials, log, rabbitmq_nodes, wait_for
 
 NATS_URL = "nats://nats:4222"
 KAFKA_BOOTSTRAP = "kafka:19092"
@@ -333,7 +333,19 @@ def seed_langgraph_heavy(base):
         log(f"langgraph: thread {heavy} with checkpoints of up to 6 MiB")
 
 
-SEEDS = {"nats": lambda: asyncio.run(seed_nats()), "kafka": seed_kafka, "temporal": lambda: asyncio.run(wait_temporal_long()), "langgraph": seed_langgraph}
+def seed_rabbitmq():
+    """TSK-347: queues and a policy, declared again as they are (idempotent)."""
+    import requests
+
+    for name, _, base, login in rabbitmq_nodes():
+        wait_for(lambda: requests.get(f"{base}/api/whoami", auth=login, timeout=2).ok, name, 60)
+        for queue, arguments in RABBITMQ_QUEUES.items():
+            requests.put(f"{base}/api/queues/%2F/{queue}", auth=login, json={"durable": True, "arguments": arguments}, timeout=10).raise_for_status()
+        requests.put(f"{base}/api/policies/%2F/orders-limit", auth=login, json=RABBITMQ_POLICY, timeout=10).raise_for_status()
+        log(f"{name}: {len(RABBITMQ_QUEUES)} queues and policy orders-limit")
+
+
+SEEDS = {"nats": lambda: asyncio.run(seed_nats()), "kafka": seed_kafka, "temporal": lambda: asyncio.run(wait_temporal_long()), "langgraph": seed_langgraph, "rabbitmq": seed_rabbitmq}
 
 
 def main(argv):
