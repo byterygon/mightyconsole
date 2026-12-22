@@ -513,6 +513,7 @@ pub fn login((user, password): (&str, &str)) -> PgSettings {
         access: AccessMode::ReadWrite,
         application_name: "dbee-test".into(),
         connect_timeout: Duration::from_secs(10),
+        max_row_bytes: db_driver_postgres::DEFAULT_MAX_ROW_BYTES,
     }
 }
 

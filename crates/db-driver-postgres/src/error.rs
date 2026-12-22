@@ -4,6 +4,10 @@ use db_driver::{DbError, QueryError};
 use fallible_iterator::FallibleIterator;
 use postgres_protocol::message::backend::ErrorFields;
 
+/// Longest field text kept from an error or notice; a notice can be as long as the row limit,
+/// and a statement keeps up to 64 of them.
+const MAX_FIELD_BYTES: usize = 8 * 1024;
+
 /// SQLSTATE `query_canceled`: a cancel request or `statement_timeout` stopped the statement.
 pub(crate) const QUERY_CANCELED: &str = "57014";
 
@@ -23,12 +27,15 @@ impl Diagnostic {
         let mut d = Diagnostic::default();
         let mut localized_severity = String::new();
         while let Ok(Some(field)) = fields.next() {
-            let value = String::from_utf8_lossy(field.value_bytes());
+            // Cut before decoding, so invalid UTF-8 is not copied whole either.
+            let bytes = field.value_bytes();
+            let value = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_FIELD_BYTES)]);
+            let value = &value[..value.floor_char_boundary(MAX_FIELD_BYTES)];
             match field.type_() {
-                b'V' => d.severity = value.into_owned(),
-                b'S' => localized_severity = value.into_owned(),
-                b'C' => d.sqlstate = value.into_owned(),
-                b'M' => d.message = value.into_owned(),
+                b'V' => d.severity = value.to_owned(),
+                b'S' => localized_severity = value.to_owned(),
+                b'C' => d.sqlstate = value.to_owned(),
+                b'M' => d.message = value.to_owned(),
                 // `p` (internal position) refers to an internal query, not the caller's SQL.
                 b'P' => d.position = value.parse().ok().filter(|p| *p > 0),
                 // Detail, hint, context and constraint fields can quote row data; not reported.

@@ -34,6 +34,8 @@ const PG_EPOCH_MICROS: i64 = 946_684_800_000_000;
 pub(crate) const MAX_BATCH_BYTES: usize = 8 << 20;
 /// Rows per batch when the caller gives no hint.
 pub(crate) const DEFAULT_BATCH_ROWS: usize = 4096;
+/// Most columns a PostgreSQL result can have (`MaxTupleAttributeNumber`).
+const MAX_COLUMNS: usize = 1664;
 
 /// Format codes in `Bind`.
 const TEXT: i16 = 0;
@@ -148,6 +150,11 @@ impl Columns {
         let mut fields = Vec::new();
         let mut it = body.fields();
         while let Some(f) = it.next().map_err(|_| DbError::ConnectionLost)? {
+            // Each column costs a field and a builder: a server that declares more columns
+            // than PostgreSQL allows is refused before they are allocated.
+            if kinds.len() == MAX_COLUMNS {
+                return Err(DbError::ConnectionLost);
+            }
             let kind = Kind::of(f.type_oid());
             let mut metadata =
                 HashMap::from([(TYPE_OID_METADATA.to_owned(), f.type_oid().to_string())]);
