@@ -215,17 +215,17 @@ export default {
           await run(`__mc.type(document.querySelector('input[placeholder="Failed today"]'), ${JSON.stringify(name)})`);
           await shot("Save query");
           await run(`__mc.click([...document.querySelectorAll("button[type=submit]")].find((b) => b.textContent.trim() === "Save"))`);
-          await until(`__mc.item(${JSON.stringify(name)})`, "the saved query under Workflows");
+          await until(`__mc.itemIn("lab", ${JSON.stringify(name)})`, "the saved query under Workflows");
           await shot("the saved query in the tree");
-          await run(`(() => { const el = __mc.item(${JSON.stringify(name)}); el.click(); el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 120, clientY: 300 })); return true; })()`);
+          await run(`(() => { const el = __mc.itemIn("lab", ${JSON.stringify(name)}); el.click(); el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 120, clientY: 300 })); return true; })()`);
           await until(menuItem("Rename saved query…"), "Rename in the node's menu");
           await shot("the saved query's menu");
           await run(press(menuItem("Rename saved query…")));
           await until(`${dialog} && ${dialog}.querySelector("input")`, "the rename dialog");
           await run(`__mc.type(${dialog}.querySelector("input"), ${JSON.stringify(renamed)})`);
           await run(`__mc.click([...${dialog}.querySelectorAll("button, a[data-place]")].find((b) => b.textContent.trim() === "Rename"))`);
-          await until(`__mc.item(${JSON.stringify(renamed)})`, "the renamed node");
-          await run(`(() => { const el = __mc.item(${JSON.stringify(renamed)}); el.click(); el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 120, clientY: 300 })); return true; })()`);
+          await until(`__mc.itemIn("lab", ${JSON.stringify(renamed)})`, "the renamed node");
+          await run(`(() => { const el = __mc.itemIn("lab", ${JSON.stringify(renamed)}); el.click(); el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 120, clientY: 300 })); return true; })()`);
           await until(menuItem("Delete saved query"), "Delete in the node's menu");
           await run(press(menuItem("Delete saved query")));
           await until(`${dialog} && ${dialog}.textContent.includes("Delete the saved query")`, "the confirmation");
@@ -263,21 +263,21 @@ export default {
             await until(nameField, "the name field");
             await run(`__mc.type(${nameField}, ${JSON.stringify(name)})`);
             await run(`__mc.click([...document.querySelectorAll("button[type=submit]")].find((b) => b.textContent.trim() === "Save"))`);
-            await until(`__mc.item(${JSON.stringify(name)}) && !${nameField}`, "the saved query under Workflows");
+            await until(`__mc.itemIn("lab", ${JSON.stringify(name)}) && !${nameField}`, "the saved query under Workflows");
           };
           await connectLab(ctx);
           await run(`__mc.dblclick(__mc.itemIn("lab", "Workflows"))`);
           await until(`__mc.has("scheduled-")`, "the workflow list");
           await save("Failed", failed);
           await save("Running", running);
-          await run(`__mc.click(__mc.item(${JSON.stringify(failed)}))`);
+          await run(`__mc.click(__mc.itemIn("lab", ${JSON.stringify(failed)}))`);
           await until(shows("Failed", "failed-1", "retrying-1"), "the first saved query applied");
-          await run(`__mc.click(__mc.item(${JSON.stringify(running)}))`);
+          await run(`__mc.click(__mc.itemIn("lab", ${JSON.stringify(running)}))`);
           await until(shows("Running", "retrying-1", "failed-1"), "the second saved query applied");
           await shot("the second saved query applied");
           await pickStatus(ctx, "Failed");
           await until(shows("Failed", "failed-1", "retrying-1"), "the query changed by the Status menu");
-          await run(`__mc.click(__mc.item(${JSON.stringify(running)}))`);
+          await run(`__mc.click(__mc.itemIn("lab", ${JSON.stringify(running)}))`);
           await until(shows("Running", "retrying-1", "failed-1"), "the same saved query applied again");
           // TSK-338: the same saved query is under Workflows of every namespace, and opens in the one it is under.
           const chevron = `__mc.item("default").querySelector("[data-slot=tree-chevron]")`;
@@ -288,7 +288,7 @@ export default {
           await shot("a saved query under another namespace");
           await run(`__mc.click(${chevron})`);
           for (const name of [failed, running]) {
-            await run(`(() => { const el = __mc.item(${JSON.stringify(name)}); el.click(); el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 120, clientY: 300 })); return true; })()`);
+            await run(`(() => { const el = __mc.itemIn("lab", ${JSON.stringify(name)}); el.click(); el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 120, clientY: 300 })); return true; })()`);
             await until(menuItem("Delete saved query"), "Delete in the node's menu");
             await run(press(menuItem("Delete saved query")));
             const confirm = `[...document.querySelectorAll("[role=dialog] button, [role=alertdialog] button")].find((b) => b.offsetParent !== null && b.textContent.trim() === "Delete")`;
