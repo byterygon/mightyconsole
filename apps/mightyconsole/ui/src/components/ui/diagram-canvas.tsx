@@ -66,7 +66,7 @@ export interface DiagramCanvasProps<N extends DiagramCanvasNode = DiagramCanvasN
 }
 
 /** Exported for tests. */
-export const DIAGRAM = { margin: 24, minZoom: 0.1, maxZoom: 2, mapWidth: 168, mapHeight: 104 } as const;
+export const DIAGRAM = { margin: 24, minZoom: 0.05, maxZoom: 2, mapWidth: 168, mapHeight: 104 } as const;
 
 const classes = {
   root: "relative isolate min-h-panel-xs w-full overflow-clip bg-canvas font-sans text-body-1 text-fg select-none",

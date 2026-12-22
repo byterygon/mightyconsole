@@ -36,6 +36,9 @@ export interface LayoutResult {
   edges: { id: string; points: Point[] }[];
 }
 
+/** A group whose ranks are this many times longer than all of them are deep is folded. */
+const LONG = 1.5;
+
 const GAP = { margin: 24, node: 28, rank: 88, group: 48, stub: 22 } as const;
 
 interface Group {
@@ -43,6 +46,66 @@ interface Group {
   bends: Map<string, Point[]>;
   width: number;
   height: number;
+}
+
+/**
+ * Every table that references a hub is on one rank, an endless column (or row) in a large schema.
+ * Such a group keeps dagre's ranks and their order, but a long rank is broken into several; its
+ * edges then run straight, behind the cards between.
+ */
+function fold(g: Group, size: ReadonlyMap<string, LayoutNode>, direction: LayoutInput["direction"]): Group {
+  const down = direction === "LR";
+  if ((down ? g.height / g.width : g.width / g.height) <= LONG) return g;
+  // `along`: in a rank's direction; `deep`: from rank to rank.
+  const cards = g.nodes.map(({ id, x, y }) => {
+    const { width, height } = size.get(id)!;
+    return down ? { id, along: height, deep: width, rank: Math.round(x + width / 2), at: y } : { id, along: width, deep: height, rank: Math.round(y + height / 2), at: x };
+  });
+  cards.sort((a, b) => a.rank - b.rank || a.at - b.at);
+  const area = cards.reduce((sum, c) => sum + (c.along + GAP.node) * (c.deep + GAP.rank), 0);
+  const most = Math.max(Math.sqrt(down ? area / LONG : area * LONG), ...cards.map((c) => c.along));
+  const lines: { cards: typeof cards; along: number; deep: number }[] = [];
+  for (const c of cards) {
+    const line = lines.at(-1);
+    if (line && line.cards[0]!.rank === c.rank && line.along + GAP.node + c.along <= most) {
+      line.cards.push(c);
+      line.along += GAP.node + c.along;
+      line.deep = Math.max(line.deep, c.deep);
+    } else lines.push({ cards: [c], along: c.along, deep: c.deep });
+  }
+  const longest = Math.max(...lines.map((l) => l.along));
+  let deep = 0;
+  const nodes = lines.flatMap((l) => {
+    let along = (longest - l.along) / 2;
+    const placed = l.cards.map((c) => {
+      const p = { id: c.id, x: down ? deep : along, y: down ? along : deep };
+      along += c.along + GAP.node;
+      return p;
+    });
+    deep += l.deep + GAP.rank;
+    return placed;
+  });
+  deep -= GAP.rank;
+  return { nodes, bends: new Map(), width: down ? deep : longest, height: down ? longest : deep };
+}
+
+function layGroup(ids: readonly string[], own: readonly LayoutEdge[], size: ReadonlyMap<string, LayoutNode>, direction: LayoutInput["direction"]): Group {
+  const g = new dagre.graphlib.Graph({ multigraph: true });
+  g.setGraph({ rankdir: direction, nodesep: GAP.node, ranksep: GAP.rank, edgesep: 12 });
+  for (const id of ids) g.setNode(id, { width: size.get(id)!.width, height: size.get(id)!.height });
+  for (const e of own) g.setEdge(e.target, e.source, {}, e.id);
+  dagre.layout(g);
+  const placed = ids.map((id) => {
+    const v = g.node(id) as { x: number; y: number };
+    const n = size.get(id)!;
+    return { id, x: v.x - n.width / 2, y: v.y - n.height / 2 };
+  });
+  placed.sort((a, b) => a.x - b.x || a.y - b.y);
+  const graph = g.graph() as { width?: number; height?: number };
+  // dagre's first and last points are on the cards' borders and the next to them where two
+  // neighbouring ranks meet; only an edge past a rank has others, which lead it around the cards.
+  const bends = new Map(own.map((e) => [e.id, (((g.edge(e.target, e.source, e.id) as { points?: Point[] }).points ?? []).slice(1, -1) as Point[]).reverse()]));
+  return { nodes: placed, bends, width: graph.width ?? 0, height: graph.height ?? 0 };
 }
 
 export function layoutEr({ nodes, edges, direction }: LayoutInput): LayoutResult {
@@ -58,24 +121,8 @@ export function layoutEr({ nodes, edges, direction }: LayoutInput): LayoutResult
       const n = size.get(ids[0]!)!;
       return { nodes: [{ id: n.id, x: 0, y: 0 }], bends: new Map(), width: n.width, height: n.height };
     }
-    const g = new dagre.graphlib.Graph({ multigraph: true });
-    g.setGraph({ rankdir: direction, nodesep: GAP.node, ranksep: GAP.rank, edgesep: 12 });
-    for (const id of ids) g.setNode(id, { width: size.get(id)!.width, height: size.get(id)!.height });
     const inside = new Set(ids);
-    const own = placing.filter((e) => inside.has(e.source));
-    for (const e of own) g.setEdge(e.target, e.source, {}, e.id);
-    dagre.layout(g);
-    const placed = ids.map((id) => {
-      const v = g.node(id) as { x: number; y: number };
-      const n = size.get(id)!;
-      return { id, x: v.x - n.width / 2, y: v.y - n.height / 2 };
-    });
-    placed.sort((a, b) => a.x - b.x || a.y - b.y);
-    const graph = g.graph() as { width?: number; height?: number };
-    // dagre's first and last points are on the cards' borders and the next to them where two
-    // neighbouring ranks meet; only an edge past a rank has others, which lead it around the cards.
-    const bends = new Map(own.map((e) => [e.id, (((g.edge(e.target, e.source, e.id) as { points?: Point[] }).points ?? []).slice(1, -1) as Point[]).reverse()]));
-    return { nodes: placed, bends, width: graph.width ?? 0, height: graph.height ?? 0 };
+    return fold(layGroup(ids, placing.filter((e) => inside.has(e.source)), size, direction), size, direction);
   });
 
   const alone = (g: Group) => (g.nodes.length === 1 ? 1 : 0);

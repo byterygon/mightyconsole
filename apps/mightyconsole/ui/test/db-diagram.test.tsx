@@ -168,6 +168,21 @@ describe("the layout", () => {
     expect(result.edges.every((e) => e.points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)))).toBe(true);
   });
 
+  test("149 tables that reference one are folded into columns after it, not one endless column", () => {
+    for (const direction of ["LR", "TB"] as const) {
+      const input = inputOf(relations([table("hub", ["id"], [pk("id")]), ...Array.from({ length: 149 }, (_, i) => table(`t${i}`, ["id", "hub_id"], [fk("k", ["hub_id"], "hub")]))]), direction);
+      const result = layoutEr(input);
+      noOverlap(input, result);
+      const span = (axis: "x" | "y") => Math.max(...result.nodes.map((n) => n[axis]));
+      expect(span("x") / span("y")).toBeGreaterThan(0.6);
+      expect(span("x") / span("y")).toBeLessThan(4);
+      const hub = result.nodes.find((n) => n.id === id("hub"))!;
+      const axis = direction === "LR" ? "x" : "y";
+      expect(result.nodes.every((n) => n === hub || n[axis] > hub[axis])).toBe(true);
+      expect(result.edges).toHaveLength(149);
+    }
+  });
+
   test("150 tables without relations fill rows, not one column", () => {
     const input = inputOf(relations(Array.from({ length: 150 }, (_, i) => table(`t${i}`, ["id", "a", "b"]))));
     const result = layoutEr(input);

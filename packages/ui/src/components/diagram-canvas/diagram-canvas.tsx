@@ -66,7 +66,7 @@ export interface DiagramCanvasProps<N extends DiagramCanvasNode = DiagramCanvasN
 }
 
 /** Exported for tests. */
-export const DIAGRAM = { margin: 24, minZoom: 0.1, maxZoom: 2, mapWidth: 168, mapHeight: 104 } as const;
+export const DIAGRAM = { margin: 24, minZoom: 0.05, maxZoom: 2, mapWidth: 168, mapHeight: 104 } as const;
 
 const classes = {
   root: "relative isolate min-h-panel-xs w-full overflow-clip bg-canvas font-sans text-body-1 text-fg select-none",
@@ -128,7 +128,9 @@ export function DiagramCanvas<N extends DiagramCanvasNode = DiagramCanvasNode>({
   const inView = useMemo<PanZoomBox>(() => ({ x: -view.x / view.k, y: -view.y / view.k, width: size.width / view.k, height: size.height / view.k }), [view, size]);
   const latest = useRef({ onViewChange, onNodeSelect, onNodeOpen });
   latest.current = { onViewChange, onNodeSelect, onNodeOpen };
-  useEffect(() => latest.current.onViewChange?.(inView), [inView]);
+  useEffect(() => {
+    latest.current.onViewChange?.(inView);
+  }, [inView]);
 
   const pressable = onNodeSelect !== undefined;
   // Panning and zooming only move the canvas: hundreds of nodes are not rendered again for it.
