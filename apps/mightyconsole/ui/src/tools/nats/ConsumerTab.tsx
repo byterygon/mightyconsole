@@ -11,6 +11,7 @@ import { DescriptionList } from "@/components/ui/description-list";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
+import { describeError } from "@/app/messages";
 import { CopyButton, NoticeContext, Page, PageHeader, PageRegion } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
@@ -29,7 +30,7 @@ import { consumerKind } from "./StreamTab";
 import { formatCount, formatDuration, formatUs } from "./format";
 import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
-import { Ago, Fact, Gone } from "./parts";
+import { Ago, Fact, Gone, isMissing, useReloadWhenShown } from "./parts";
 import { ConsumerOverview } from "./ConsumerOverview";
 import { HealthRulesSheet } from "./monitor/HealthRulesSheet";
 import { useConsumerRow } from "./monitor/useConsumerRow";
@@ -68,7 +69,8 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const [deadCount, setDeadCount] = useState<number | null>(null);
   const [reloads, setReloads] = useState(0);
   const [error, setError] = useState<DescribedError | null>(null);
-  const gone = error?.kind === "NotFound";
+  // Without its stream a consumer is gone too.
+  const gone = isMissing(error, "consumer", "stream");
   const [deleting, setDeleting] = useState(false);
   const action = useAction(note);
   const pauseAction = useAction(note);
@@ -110,6 +112,18 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
     };
   }, [client, connId, stream, wantsCount, filterKey, reloads]);
 
+  // The consumer no longer exists: its figures and dialogs go, and an answer still on its way is dropped.
+  const markGone = useCallback((described: DescribedError) => {
+    generation.current += 1;
+    setDeleting(false);
+    setPausing(false);
+    setUnpinning(null);
+    setSteppingDown(false);
+    setResetting(false);
+    setEditing(false);
+    setInfo(null);
+    setError(described);
+  }, []);
   // `quiet`: the auto refresh (the figures stay on failure, which is thrown).
   const load = useCallback(async (quiet = false) => {
     if (connId === null || stream === "" || name === "") return;
@@ -123,16 +137,18 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
       setError(null);
     } catch (e) {
       if (mine !== generation.current) return;
-      if (quiet) throw e;
+      // Deleted elsewhere, found by a refresh or by the auto refresh.
+      const missing = isMissing(describeError(e), "consumer", "stream");
+      if (quiet && !missing) throw e;
       const described = note(e);
-      // Deleted elsewhere: the old figures go, as after Delete consumer here.
-      if (described.kind === "NotFound") setInfo(null);
-      setError(described);
+      if (missing) markGone(described);
+      else setError(described);
     }
-  }, [client, connId, stream, name, note]);
+  }, [client, connId, stream, name, note, markGone]);
   useEffect(() => {
     void load();
   }, [load]);
+  useReloadWhenShown(gone, active, load);
   // Polled every 2 s before the shared control: that stays the default (TSK-107, TSK-224).
   const auto = useAutoRefresh({ kind: tab.kind, defaultMs: CONSUMER_REFRESH_MS, active, enabled: !gone && info !== null, data: info, run: () => load(true), note });
   useTabActions({
@@ -275,7 +291,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
         </TabsList>
         <TabsContent value="info" className="flex min-h-0 flex-1 flex-col">
           <PageRegion className="gap-stack-lg overflow-auto px-inset-lg py-inset-md">
-            {gone ? <Gone name={name} onBack={() => go({ kind: "nats.stream", params: { stream, view: "consumers" }, title: stream })} /> : error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
+            {gone ? <Gone name={name} onBack={() => go(isMissing(error, "stream") ? { kind: "nats.streams", params: {}, title: t(($) => $.term.streamsTitle) } : { kind: "nats.stream", params: { stream, view: "consumers" }, title: stream })} /> : error ? <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} /> : null}
             {!info && !error ? <LoadingRows label={t(($) => $.consumer.loading)} /> : null}
             {info && state && streamConfig && c ? (
               <>
@@ -413,9 +429,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
               notify({ title: t(($) => $.consumer.deleted, { name, stream }), type: "success" });
             },
             () => {
-              setDeleting(false);
-              setInfo(null);
-              setError({ title: t(($) => $.gone.title, { name }), kind: "NotFound" });
+              markGone({ title: t(($) => $.gone.title, { name }), kind: "NotFound", resource: "consumer" });
               void reloadStreams(connId, client);
             },
           )

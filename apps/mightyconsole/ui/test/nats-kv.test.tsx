@@ -234,6 +234,19 @@ describe("Key-Value bucket (spec §6.3)", () => {
     expect(p.openTab).toHaveBeenCalledWith({ kind: "nats.kvs", params: {}, title: "Key-Value" });
   });
 
+  test("a closed connection is NotFound too, and does not say the bucket is gone", async () => {
+    const c = client();
+    const missing = (resource: string) => vi.fn(async () => Promise.reject(new RpcError("NotFound", `${resource} not found`, { details: { kind: "NotFound", system: "nats", message: `${resource} not found`, resource, retryable: false } })));
+    c.nats.kv.buckets.info = missing("connection") as never;
+    await mountWithStore(<KvTab {...props(c, "nats.kv", { bucket: "config" })} />);
+    await waitFor(() => byText("connection not found") !== null, "the error");
+    expect(byText("config no longer exists")).toBeNull();
+    cleanup();
+    c.nats.kv.buckets.info = missing("bucket") as never;
+    await mountWithStore(<KvTab {...props(c, "nats.kv", { bucket: "config" })} />);
+    await waitFor(() => byText("config no longer exists") !== null, "the gone state");
+  });
+
   test("a filter no key matches offers Clear filters; Put key is the header's last button before the menu", async () => {
     const c = client();
     await mountWithStore(<KvTab {...props(c, "nats.kv", { bucket: "config" })} />);

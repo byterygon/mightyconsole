@@ -5,6 +5,7 @@
 // stub clients.
 import { inThreadArrowDecoder } from "@byterygon/ambidex/arrow-decoder";
 import { RpcError } from "@byterygon/ambidex";
+import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { ServicesContext, type MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
@@ -22,13 +23,14 @@ import { EMPTY_CONSUMER, consumerConfigOf, consumerDraftOf, consumerErrors } fro
 import { DeleteMessageDialog, pauseUntilUs, purgeCount } from "@/tools/nats/JetStreamDialogs";
 import { browseStart, consumerlessNote, DEFAULT_BROWSE } from "@/tools/nats/StreamMessages";
 import { StreamTab, consumerKind, discardLine } from "@/tools/nats/StreamTab";
+import { Ago } from "@/tools/nats/parts";
 import { StreamsTab } from "@/tools/nats/StreamsTab";
 import { profile as schema } from "@/tools/nats/profile";
 import { EMPTY_STREAM, FIXED_AFTER_CREATE, configOf, deleteMessageReason, draftOf, exactSize, parseCount, parseSize, readOnlyReason, streamErrors } from "@/tools/nats/stream-form";
 import { isBackingStream, natsTreeData, resetTreeData } from "@/tools/nats/tree-data";
 import type { TabProps } from "@/tools/types";
 import { messageCall, messageTable } from "./support/messages";
-import { axeViolations, byRole, byText, cleanup, click, dialogWith, render, type, waitFor } from "./support/render";
+import { act, axeViolations, byRole, byText, cleanup, click, dialogWith, render, type, waitFor } from "./support/render";
 
 afterEach(() => {
   cleanup();
@@ -63,6 +65,20 @@ async function menuItem(name: string, item: string | RegExp): Promise<HTMLElemen
   await click(byRole("button", `More for ${name}`));
   await waitFor(() => byRole("menuitem", item) !== null, "the menu");
   return byRole("menuitem", item) as HTMLElement;
+}
+
+/** The server's NotFound: `resource` says what is missing (server/src/core/error.rs). */
+const notFound = (resource: string) => new RpcError("NotFound", `${resource} not found`, { details: { kind: "NotFound", system: "nats", message: `${resource} not found`, resource, retryable: false } });
+
+/** A tab the test hides and shows again, as the shell does with a mounted tab. */
+function hideable(Tab: (p: TabProps) => React.ReactNode, p: TabProps) {
+  let set: (active: boolean) => void = () => undefined;
+  function Shell() {
+    const [active, setActive] = useState(true);
+    set = setActive;
+    return <Tab {...p} active={active} />;
+  }
+  return { ui: <Shell />, show: (active: boolean) => act(async () => set(active)) };
 }
 
 async function mountWithStore(ui: React.ReactNode) {
@@ -227,17 +243,27 @@ describe("Streams (spec §6.5 nats.js.streams.list, create)", () => {
     await click(byRole("button", "Clear filters"));
     await waitFor(() => byRole("button", "ORDERS") !== null, "the list again");
     // Created is relative, with the absolute time in its tooltip (§4.3).
-    expect(document.querySelector("tbody time[data-tooltip]")?.getAttribute("dateTime")).toMatch(/^\d{4}-/);
+    expect(document.querySelector("tbody time")?.closest("[title]")?.getAttribute("title")).toMatch(/\d{4}/);
   });
 
   test("a stream deleted elsewhere shows the way back too", async () => {
     const gone = vi.fn(async () => {
-      throw new RpcError("NotFound", "stream not found", { details: { kind: "NotFound", system: "nats", message: "stream not found", retryable: false } });
+      throw notFound("stream");
     });
     const c = { nats: { monitor, js: { streams: { info: gone, list: vi.fn(async () => []) }, consumers: { list: gone } } } };
     await mountWithStore(<StreamTab {...props(c, "nats.stream", { stream: "ORDERS" })} />);
     await waitFor(() => byText("ORDERS no longer exists") !== null, "the gone state");
     expect(byRole("button", "Back to the list")).not.toBeNull();
+  });
+
+  test("a closed connection is NotFound too: the ordinary error, never that the stream is gone", async () => {
+    const closed = vi.fn(async () => {
+      throw notFound("connection");
+    });
+    const c = { nats: { monitor, js: { streams: { info: closed, list: vi.fn(async () => []) }, consumers: { list: closed } } } };
+    await mountWithStore(<StreamTab {...props(c, "nats.stream", { stream: "ORDERS" })} />);
+    await waitFor(() => byText("connection not found") !== null, "the error");
+    expect(byText("ORDERS no longer exists")).toBeNull();
   });
 
   test("the streams behind KV buckets and object stores are listed apart", async () => {
@@ -446,6 +472,10 @@ describe("Stream (spec §6.3)", () => {
     const purge = await menuItem("ORDERS", "Purge…");
     expect(purge.getAttribute("aria-disabled")).toBe("true");
     expect(purge.title).not.toBe("");
+    // The pointer reaches the item, so its title shows; a click still does nothing.
+    expect(purge.className).toContain("data-disabled:pointer-events-auto");
+    await click(purge);
+    expect(byRole("alertdialog")).toBeNull();
     expect(byText(/whose settings follow the origin/)).not.toBeNull();
   });
 
@@ -507,6 +537,59 @@ describe("Consumer (spec §6.3)", () => {
     await click(byRole("button", "Back to the list"));
     expect(p.openTab).toHaveBeenCalledWith({ kind: "nats.stream", params: { stream: "ORDERS", view: "consumers" }, title: "ORDERS" });
   });
+
+  const consumerClient = (consumersInfo: () => Promise<NatsConsumerInfo>) => ({ nats: { monitor, server: SERVER_214, js: { consumers: { info: consumersInfo, delete: vi.fn(async () => ({})) }, streams: { info: vi.fn(async () => info()) } } } });
+
+  test("the poll finds the consumer deleted elsewhere; shown again after it is created again, the tab reads it", async () => {
+    let exists = true;
+    const consumersInfo = vi.fn(async () => {
+      if (!exists) throw notFound("consumer");
+      return consumer();
+    });
+    const shell = hideable(ConsumerTab, props(consumerClient(consumersInfo), "nats.consumer", { stream: "ORDERS", consumer: "billing" }));
+    render(shell.ui);
+    await waitFor(() => byText("4,812") !== null, "the state");
+    exists = false;
+    await waitFor(() => byText("billing no longer exists") !== null, "the gone state", 5000);
+    expect(byText("4,812")).toBeNull();
+    expect((byRole("button", "More for billing") as HTMLButtonElement).disabled).toBe(true);
+    expect(byText(/Unable to update/)).toBeNull();
+    await shell.show(false);
+    exists = true;
+    await shell.show(true);
+    await waitFor(() => byText("4,812") !== null, "the consumer again");
+    expect(byText("billing no longer exists")).toBeNull();
+  }, 10_000);
+
+  test("the poll meeting a closed connection keeps the figures", async () => {
+    let open = true;
+    const consumersInfo = vi.fn(async () => {
+      if (!open) throw notFound("connection");
+      return consumer();
+    });
+    render(<ConsumerTab {...props(consumerClient(consumersInfo), "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
+    await waitFor(() => byText("4,812") !== null, "the state");
+    open = false;
+    await waitFor(() => byText(/Unable to update/) !== null, "the failed refresh", 5000);
+    expect(byText("4,812")).not.toBeNull();
+    expect(byText("billing no longer exists")).toBeNull();
+  }, 10_000);
+
+  test("a poll answered after the delete does not bring the figures back", async () => {
+    let answer: ((c: NatsConsumerInfo) => void) | undefined;
+    const consumersInfo = vi.fn(async () => consumer());
+    render(<ConsumerTab {...props(consumerClient(consumersInfo), "nats.consumer", { stream: "ORDERS", consumer: "billing" })} />);
+    await waitFor(() => byText("4,812") !== null, "the state");
+    consumersInfo.mockImplementation(() => new Promise<NatsConsumerInfo>((resolve) => (answer = resolve)));
+    await waitFor(() => answer !== undefined, "the poll in flight", 5000);
+    await click(await menuItem("billing", "Delete consumer…"));
+    await waitFor(() => byRole("button", "Delete consumer") !== null, "the confirmation");
+    await click(byRole("button", "Delete consumer"));
+    await waitFor(() => byText("billing no longer exists") !== null, "the gone state");
+    await act(async () => answer!(consumer()));
+    expect(byText("billing no longer exists")).not.toBeNull();
+    expect(byText("4,812")).toBeNull();
+  }, 10_000);
 
   test("the health line's Health rules link opens the stream's rules sheet", async () => {
     const c = { nats: { monitor, server: SERVER_214, js: { consumers: { info: vi.fn(async () => consumer()) }, streams: { info: vi.fn(async () => info()) } } } };
@@ -909,5 +992,20 @@ describe("the tree (spec §6.2)", () => {
     natsTreeData.load({ profile: record(), connId: "c-off", client: client as never });
     await waitFor(() => (natsTool.sidebarTree({ profile: record(), connId: "c-off" })[3]!.children ?? []).length === 1, "the reason");
     expect(natsTool.sidebarTree({ profile: record(), connId: "c-off" })[3]!.children![0]!.label).toMatch(/not enabled/);
+  });
+});
+
+describe("Ago (guidelines §4.3)", () => {
+  test("a past time is now, not ahead, when the server's clock is; an expiry may be ahead", () => {
+    const ahead = (Date.now() + 90_000) * 1000;
+    const text = (ui: React.ReactNode) => {
+      const { container, unmount } = render(ui);
+      const out = container.querySelector("time")?.firstChild?.textContent;
+      unmount();
+      return out;
+    };
+    expect(text(<Ago us={ahead} />)).toBe("now");
+    expect(text(<Ago many us={ahead} />)).toBe("now");
+    expect(text(<Ago future us={ahead} />)).toMatch(/^in /);
   });
 });

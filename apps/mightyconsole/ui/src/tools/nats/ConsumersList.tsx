@@ -212,7 +212,7 @@ export function ConsumersView({ tab, navigate, client, connId, stream, active, c
                   <TableCell className={cn(c.config.deliverSubject !== undefined && !c.pushBound && "text-warning-fg")}>
                     {c.config.deliverSubject !== undefined ? (c.pushBound ? t(($) => $.cx.list.pushListens) : t(($) => $.cx.list.pushNone)) : t(($) => $.cx.list.open, { n: formatCount(c.numWaiting) })}
                   </TableCell>
-                  <TableCell>{c.delivered.stream > 0 && c.delivered.lastActiveUs ? <Ago us={c.delivered.lastActiveUs} /> : t(($) => $.stream.nothingYet)}</TableCell>
+                  <TableCell>{c.delivered.stream > 0 && c.delivered.lastActiveUs ? <Ago many us={c.delivered.lastActiveUs} /> : t(($) => $.stream.nothingYet)}</TableCell>
                   <TableCell align="end">
                     <IconButton appearance="subtle" aria-label={t(($) => $.consumerForm.editTitle, { name: c.name })} onClick={() => onEdit(c)} {...deniedItem(editGate)}>
                       <Icon icon={Edit} />

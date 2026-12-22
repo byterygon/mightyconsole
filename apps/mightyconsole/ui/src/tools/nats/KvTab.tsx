@@ -44,7 +44,7 @@ import { KvPutSheet } from "./KvPutSheet";
 import { BucketSheet } from "./KvBuckets";
 import { diffLines } from "@/lib/diff";
 import { formatCount, formatDuration, formatSize } from "./format";
-import { Ago, Gone } from "./parts";
+import { Ago, Gone, isMissing, useReloadWhenShown } from "./parts";
 import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { validatePattern } from "./profile";
@@ -150,7 +150,7 @@ function KeyPane({ bucket, keyName, expiresUs, profile, connId, client, note, on
           {expiresUs !== undefined ? (
             <>
               {" · "}
-              {isPast(expiresUs) ? t(($) => $.time.expired) : <Trans t={t} i18nKey={($) => $.kv.goes} components={{ when: <Ago us={expiresUs} /> }} />}
+              {isPast(expiresUs) ? t(($) => $.time.expired) : <Trans t={t} i18nKey={($) => $.kv.goes} components={{ when: <Ago future us={expiresUs} /> }} />}
             </>
           ) : null}
         </p>
@@ -412,7 +412,7 @@ function KeysView({ bucket, ttl, profile, connId, client, note, refreshKey, onPu
                       </Badge>
                     </TableCell>
                     <TableCell><Ago many us={k.createdUs} /></TableCell>
-                    {ttl ? <TableCell>{k.expiresUs !== undefined && isPast(k.expiresUs) ? t(($) => $.time.expired) : <Ago many us={k.expiresUs} />}</TableCell> : null}
+                    {ttl ? <TableCell>{k.expiresUs !== undefined && isPast(k.expiresUs) ? t(($) => $.time.expired) : <Ago many future us={k.expiresUs} />}</TableCell> : null}
                     <TableCell className="max-w-panel-sm truncate font-mono text-fg-muted">{k.preview ?? (k.operation === "put" ? `(${formatSize(k.size)})` : "")}</TableCell>
                   </TableRow>
                 ))}
@@ -514,6 +514,17 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
   const action = useAction(note);
   const live = useRef<{ primary?: () => void; stop?: () => void; pause?: () => void }>({});
   const generation = useRef(0);
+  // The bucket no longer exists: its view and dialogs go, and an answer still on its way is dropped.
+  const gone = isMissing(error, "bucket");
+  const markGone = useCallback((described: DescribedError) => {
+    generation.current += 1;
+    setLoading(false);
+    setDeleting(false);
+    setEditing(false);
+    setPut(null);
+    setInfo(null);
+    setError(described);
+  }, []);
   const load = useCallback(async () => {
     if (connId === null || bucket === "") return;
     const mine = ++generation.current;
@@ -525,16 +536,16 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
     } catch (e) {
       if (mine !== generation.current) return;
       const described = note(e);
-      // Deleted elsewhere: the old view goes, as after Delete bucket here.
-      if (described.kind === "NotFound") setInfo(null);
-      setError(described);
+      if (isMissing(described, "bucket")) markGone(described);
+      else setError(described);
     } finally {
       if (mine === generation.current) setLoading(false);
     }
-  }, [client, connId, bucket, note]);
+  }, [client, connId, bucket, note, markGone]);
   useEffect(() => {
     void load();
   }, [load]);
+  useReloadWhenShown(gone, active, load);
   const refresh = () => {
     void load();
     setRefreshKey((k) => k + 1);
@@ -594,11 +605,11 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
           </>
         }
       />
-      {error?.kind === "NotFound" ? (
+      {gone ? (
         <Gone name={bucket} onBack={() => linkTo({ openTab, ...(goProp ? { go: goProp } : {}) })({ kind: "nats.kvs", params: {}, title: t(($) => $.term.keyValue) })} />
       ) : error ? (
         <div className="px-inset-lg py-inset-md">
-          <ErrorState error={error} onRetry={() => void load()} />
+          <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} />
         </div>
       ) : null}
       {info ? (
@@ -677,9 +688,7 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
               notify({ title: t(($) => $.toast.deletedBucket, { bucket }), type: "success" });
             },
             () => {
-              setDeleting(false);
-              setInfo(null);
-              setError({ title: t(($) => $.gone.title, { name: bucket }), kind: "NotFound" });
+              markGone({ title: t(($) => $.gone.title, { name: bucket }), kind: "NotFound", resource: "bucket" });
               void reloadStreams(connId, client);
               openTab({ kind: "nats.kvs", params: {}, title: t(($) => $.term.keyValue) });
             },

@@ -263,6 +263,27 @@ describe("an object store (spec §6.3)", () => {
     await click(byRole("button", "Back to the list"));
     expect(p.openTab).toHaveBeenCalledWith({ kind: "nats.objects", params: {}, title: "Object Store" });
   });
+
+  test("only the store's info says it is gone, not its list and not a closed connection", async () => {
+    const missing = (resource: string) => new RpcError("NotFound", `${resource} not found`, { details: { kind: "NotFound", system: "nats", message: `${resource} not found`, resource, retryable: false } });
+    // The list answers NotFound/bucket for any failure to open the store, a timeout included.
+    const slow = client();
+    slow.nats.obj.list = vi.fn(async () => Promise.reject(missing("bucket")));
+    render(<ObjectTab {...props(slow, "nats.object", { bucket: "files" })} />);
+    await waitFor(() => byText("bucket not found") !== null, "the list's error");
+    expect(byText("files no longer exists")).toBeNull();
+    cleanup();
+    const closed = client();
+    closed.nats.obj.buckets.info = vi.fn(async () => Promise.reject(missing("connection")));
+    render(<ObjectTab {...props(closed, "nats.object", { bucket: "files" })} />);
+    await waitFor(() => byText("connection not found") !== null, "the connection's error");
+    expect(byText("files no longer exists")).toBeNull();
+    cleanup();
+    const gone = client();
+    gone.nats.obj.buckets.info = vi.fn(async () => Promise.reject(missing("bucket")));
+    render(<ObjectTab {...props(gone, "nats.object", { bucket: "files" })} />);
+    await waitFor(() => byText("files no longer exists") !== null, "the gone state");
+  });
 });
 
 describe("edit a bucket, seal, metadata and links (TSK-261)", () => {

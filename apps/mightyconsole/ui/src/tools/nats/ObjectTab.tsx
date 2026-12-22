@@ -4,6 +4,7 @@
 // metadata holds: chunks and their size, digest, nuid, headers, metadata, a link) with Download
 // (progress, cancel) and Delete. Upload is a Sheet with a dropzone: the file goes in parts of
 // 4 MiB with the progress per part and Cancel, which purges what was written (objects-io.ts).
+import { describeError as describe } from "@/app/messages";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { linkTo } from "@/app/tab-view";
@@ -40,7 +41,7 @@ import { formatCount, formatDuration, formatSize, formatUs } from "./format";
 import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { MAX_OBJECT_BYTES, downloadObject, fileNameOf, saveBlob, uploadObject, type UploadProgress } from "./objects-io";
-import { Ago, Fact, Gone } from "./parts";
+import { Ago, Fact, Gone, isMissing, useReloadWhenShown } from "./parts";
 import { reloadStreams } from "./tree-data";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 
@@ -373,6 +374,21 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
     digest: (o) => o.digest,
     description: (o) => o.description,
   });
+  // The store no longer exists: its view and dialogs go, and an answer still on its way is dropped.
+  const [gone, setGone] = useState(false);
+  const markGone = useCallback((described: DescribedError) => {
+    generation.current += 1;
+    setLoading(false);
+    setUploading(false);
+    setDeleting(false);
+    setEditing(false);
+    setSealing(false);
+    setLinking(null);
+    setInfo(null);
+    setList(null);
+    setError(described);
+    setGone(true);
+  }, []);
   // `quiet`: the auto refresh (no skeleton, the objects and the selection stay, a failure is thrown).
   const load = useCallback(async (quiet = false) => {
     if (connId === null || bucket === "") return;
@@ -380,27 +396,35 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
     if (!quiet) {
       setLoading(true);
       setError(null);
+      setGone(false);
     }
+    // Only the store's info says that it is gone: the list answers NotFound for any failure to open it.
+    let exists = false;
     try {
-      const [i, l] = await Promise.all([client.nats.obj.buckets.info({ connId, bucket }), client.nats.obj.list({ connId, bucket })]);
+      const listing = client.nats.obj.list({ connId, bucket });
+      listing.catch(() => undefined);
+      const i = await client.nats.obj.buckets.info({ connId, bucket });
+      exists = true;
+      const l = await listing;
       if (mine !== generation.current) return;
       setInfo(i);
       setList(l);
       setSelected((s) => (s !== null && l.objects.some((o) => o.name === s) ? s : (l.objects[0]?.name ?? null)));
     } catch (e) {
       if (mine !== generation.current) return;
-      if (quiet) throw e;
+      const missing = !exists && isMissing(describe(e), "bucket");
+      if (quiet && !missing) throw e;
       const described = note(e);
-      // Deleted elsewhere: the old view goes, as after Delete object store here.
-      if (described.kind === "NotFound") setInfo(null);
-      setError(described);
+      if (missing) markGone(described);
+      else setError(described);
     } finally {
       if (!quiet && mine === generation.current) setLoading(false);
     }
-  }, [client, connId, bucket, note]);
+  }, [client, connId, bucket, note, markGone]);
   useEffect(() => {
     void load();
   }, [load]);
+  useReloadWhenShown(gone, active, load);
   useTabActions({ refresh: () => void load(), primary: () => setUploading(true) });
   const auto = useAutoRefresh({ kind: tab.kind, defaultMs: 0, active, enabled: connId !== null && !loading && list !== null, data: list, run: () => load(true), note });
   const objects = useMemo(() => {
@@ -454,10 +478,10 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
                 <Icon icon={MoreHorizontal} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem {...deniedItem(linkGate)} disabled={info?.sealed ?? false} onClick={() => setLinking({ target: null })}>
+                <DropdownMenuItem disabled={info?.sealed ?? false} title={info?.sealed ? t(($) => $.object.sealedTitle, { bucket }) : undefined} {...deniedItem(linkGate)} onClick={() => setLinking({ target: null })}>
                   <Icon icon={Link} /> {t(($) => $.link.addMenu)}
                 </DropdownMenuItem>
-                <DropdownMenuItem {...deniedItem(sealGate)} disabled={info?.sealed ?? false} onClick={() => { setTyped(""); setSealing(true); }}>
+                <DropdownMenuItem disabled={info?.sealed ?? false} title={info?.sealed ? t(($) => $.object.sealedTitle, { bucket }) : undefined} {...deniedItem(sealGate)} onClick={() => { setTyped(""); setSealing(true); }}>
                   <Icon icon={LockClosed} /> {t(($) => $.object.sealMenu)}
                 </DropdownMenuItem>
                 <DropdownMenuItem
@@ -474,11 +498,11 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
           </>
         }
       />
-      {error?.kind === "NotFound" ? (
+      {gone ? (
         <Gone name={bucket} onBack={() => linkTo({ openTab, ...(goProp ? { go: goProp } : {}) })({ kind: "nats.objects", params: {}, title: t(($) => $.term.objectStore) })} />
       ) : error ? (
         <div className="px-inset-lg py-inset-md">
-          <ErrorState error={error} onRetry={() => void load()} />
+          <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} />
         </div>
       ) : null}
       {info && info.description ? <p className="px-inset-lg text-body-1 text-fg-muted">{info.description}</p> : null}
@@ -665,10 +689,7 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
               notify({ title: t(($) => $.object.deletedStore, { bucket }), type: "success" });
             },
             () => {
-              setDeleting(false);
-              setInfo(null);
-              setList(null);
-              setError({ title: t(($) => $.gone.title, { name: bucket }), kind: "NotFound" });
+              markGone({ title: t(($) => $.gone.title, { name: bucket }), kind: "NotFound", resource: "bucket" });
               void reloadStreams(connId, client);
               openTab({ kind: "nats.objects", params: {}, title: t(($) => $.term.objectStore) });
             },

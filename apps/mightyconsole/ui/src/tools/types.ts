@@ -175,6 +175,8 @@ export interface DescribedError {
   code?: string;
   correlationId?: string;
   kind?: string;
+  /** For `NotFound`: what is missing (`stream`, `bucket`, …; `connection` when the handle is closed). */
+  resource?: string;
   remoteCode?: string;
   /** For `HostKey`: the key the host presented (spec §10.2), for the trust dialog. */
   hostKey?: HostKeyDetails;

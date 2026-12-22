@@ -172,7 +172,7 @@ export function StreamsTab({ tab, profile, connId, client, active, useTabActions
                   <TableCell align="end" className="tabular-nums">
                     {formatCount(s.consumers)}
                   </TableCell>
-                  <TableCell><Ago us={s.createdUs} /></TableCell>
+                  <TableCell><Ago many us={s.createdUs} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>

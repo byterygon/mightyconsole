@@ -5429,6 +5429,7 @@ export default interface Resources {
       "pauseStays": "A pause stays. The audit entry keeps the old position, so another reset can go back to it while the stream holds those messages.",
       "sequenceDescription": "The stream's last sequence is {{last}}.",
       "sequenceFrom": "A sequence of {{start}} or later.",
+      "sequenceRange": "The stream holds sequences {{first}} to {{last}}.",
       "skipped": "{{count, number}} message is skipped, and {{name}} never delivers it" | "{{count, number}} messages are skipped, and {{name}} never delivers them",
       "skippedBody": "{{pending}} not delivered yet and {{acks}} awaiting ack. They stay in {{stream}}, and other consumers are not affected. {{name}} next delivers the next one published, {{next}}.",
       "skippedSequenceBody": "They stay in {{stream}}, and other consumers are not affected. {{name}} delivers the named sequence next.",

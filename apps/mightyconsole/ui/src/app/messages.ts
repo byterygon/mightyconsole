@@ -11,6 +11,7 @@ export function describeError(error: unknown): DescribedError {
     const out: DescribedError = { title: error.message || error.code, code: error.code };
     if (error.correlation_id) out.correlationId = error.correlation_id;
     if (details?.kind) out.kind = details.kind;
+    if (details?.resource) out.resource = details.resource;
     if (details?.remote?.code) out.remoteCode = details.remote.code;
     if (details?.hostKey) out.hostKey = details.hostKey;
     if (details?.hop) out.hop = details.hop;
@@ -59,6 +60,7 @@ export function formatCount(n: number): string {
 /** A ToolError as it arrives inside another answer (a route Test's line): as `describeError` reads one. */
 export function describeToolError(e: ToolError): DescribedError {
   const out: DescribedError = { title: e.message, kind: e.kind };
+  if (e.resource) out.resource = e.resource;
   if (e.remote?.code) out.remoteCode = e.remote.code;
   if (e.hostKey) out.hostKey = e.hostKey;
   if (e.hop) out.hop = e.hop;
