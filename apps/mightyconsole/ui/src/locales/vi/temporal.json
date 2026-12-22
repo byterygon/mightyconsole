@@ -390,7 +390,8 @@
     "external": "External Storage trên S3",
     "externalHint": "Nơi S3 storage driver của worker lưu payload từ 256 KiB trở lên. Mightyconsole đọc chúng bằng thông tin đăng nhập này, và lưu input lớn nếu có quyền ghi.",
     "namespace": "Namespace",
-    "namespaceHint": "Namespace được mở đầu tiên. Các namespace khác của cluster có trong tab Workflow.",
+    "namespaceHint": "Để trống: cây hiện mọi namespace của cluster. Nhập một tên để mở namespace đó trước, hoặc khi máy chủ không liệt kê namespace.",
+    "namespaceOptional": "Tuỳ chọn",
     "none": "Không có",
     "origins": "Origin được phép",
     "originsHint": "Địa chỉ của Web UI. Trang khác bị từ chối. CLI không gửi origin và được chấp nhận.",
@@ -887,7 +888,7 @@
   "saved": {
     "delete": "Xoá",
     "deleteAction": "Xoá truy vấn đã lưu…",
-    "deleteDetail": "Truy vấn rời khỏi cây và gợi ý. Các tab đang hiện kết quả của nó vẫn mở.",
+    "deleteDetail": "Truy vấn rời khỏi cây, ở mọi namespace, và khỏi gợi ý. Các tab đang hiện kết quả của nó vẫn mở.",
     "deleteTitle": "Xoá truy vấn đã lưu \"{{name}}\"?",
     "name": "Tên",
     "nameRequired": "Cần có tên.",
@@ -903,7 +904,7 @@
     "savedAs": "Đã lưu với tên {{name}}",
     "saveQuery": "Lưu truy vấn",
     "saveThis": "Lưu truy vấn này",
-    "shows": "Hiện dưới Workflow trong cây và trong gợi ý."
+    "shows": "Hiện dưới Workflow ở mọi namespace, và trong gợi ý."
   },
   "schedule": {
     "alsoKept": "Cũng giữ nguyên như đã lưu:",
@@ -1340,7 +1341,6 @@
     "codecUrl": "Một URL https://, ví dụ https://codec.internal:8888.",
     "hostPort": "Dùng dạng host:port, ví dụ 127.0.0.1:7233.",
     "keyNeedsCert": "Khoá của client cần chứng chỉ đi kèm.",
-    "namespace": "Cần tên namespace.",
     "origins": "Origin có dạng scheme://host[:port], ví dụ http://localhost:8233.",
     "pageSize": "Một số nguyên từ 1 đến 1000.",
     "port": "Cổng từ 1 đến 65535.",

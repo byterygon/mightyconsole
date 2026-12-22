@@ -44,7 +44,9 @@ export function NamespacesTab({ tab, navigate, profile, connId, client, active, 
   const { t } = useTranslation("temporal");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
-  const [selected, setSelected] = useState(namespaceOf(profile));
+  const [picked, setPicked] = useState<string | null>(null);
+  // The row picked, else the profile's namespace, else the first: always one the cluster has.
+  const selected = [picked, namespaceOf(profile)].find((name) => rows.some((n) => n.name === name)) ?? rows[0]?.name;
   // The server version for the subtitle ("server 1.28.1"); nothing when the call fails.
   const [server, setServer] = useState<string | null>(null);
   useEffect(() => {
@@ -134,7 +136,7 @@ export function NamespacesTab({ tab, navigate, profile, connId, client, active, 
                     <TableRow key={n.name} selected={n.name === selected} className="group">
                       <TableCell>
                         <span className="flex items-center gap-inline-xs">
-                          <LinkButton aria-pressed={n.name === selected} onClick={() => setSelected(n.name)}>
+                          <LinkButton aria-pressed={n.name === selected} onClick={() => setPicked(n.name)}>
                             {n.name}
                           </LinkButton>
                           {n.isDefault ? <Badge appearance="tint" variant="neutral">{t(($) => $.namespaces.profileBadge)}</Badge> : null}
@@ -154,7 +156,7 @@ export function NamespacesTab({ tab, navigate, profile, connId, client, active, 
             </ResizablePanel>
             <ResizableHandle />
             <ResizablePanel defaultSize={47.3} minSize={25} className="flex min-h-0 flex-col">
-              <NamespacePane key={selected} namespace={selected} connId={connId} client={client} note={note} go={go} />
+              <NamespacePane key={selected} namespace={selected ?? ""} connId={connId} client={client} note={note} go={go} />
             </ResizablePanel>
           </Resizable>
         ) : null}

@@ -29,7 +29,7 @@ import { Add, ArrowClockwise, Copy, Filter, Folder, Play, Window } from "@/lib/i
 import type { DescribedError, LinkEvent, TabProps } from "../types";
 import { linkTo } from "@/app/tab-view";
 import { formatCount, formatDuration, formatShortTime, formatTime, statusLabel } from "./format";
-import { namespaceOf, pageSizeOf, savedQueriesOf } from "./profile";
+import { pageSizeOf, savedQueriesOf } from "./profile";
 import { STATUS_CHIPS, statusOf, withStatus } from "./query";
 import { useSheetRequest } from "./sheet-parts";
 import { ColumnsButton, SaveQueryButton, WORKFLOW_COLUMNS, shownColumns, useColumnChoice, useListPlace, withSaved, type WorkflowColumn } from "./list-parts";
@@ -79,7 +79,7 @@ export function WorkflowsTab(props: TabProps) {
   const [choice, setChoice] = useColumnChoice("temporal.workflows");
   const [menuRow, setMenuRow] = useState<WorkflowRow | null>(null);
   const links = usePlaceLinks();
-  const { namespace, query, draft, setDraft, show } = useListPlace(props, (ns, q) => `${(ns === namespaceOf(profile) ? savedQueriesOf(profile.extras).find((s) => s.query === q)?.name : undefined) ?? i18n.t(($) => $.list.title, { ns: "temporal" })} · ${ns}`);
+  const { namespace, query, draft, setDraft, show } = useListPlace(props, (ns, q) => `${savedQueriesOf(profile.extras).find((s) => s.query === q)?.name ?? i18n.t(($) => $.list.title, { ns: "temporal" })} · ${ns}`);
   const [namespaces, setNamespaces] = useState<NamespaceSummary[]>([]);
   const [attributes, setAttributes] = useState<readonly SearchAttribute[]>([]);
   // Values of the rows loaded so far in this tab, per attribute, for the query's suggestions.

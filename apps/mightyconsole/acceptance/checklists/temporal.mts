@@ -71,14 +71,14 @@ async function connectLab({ page, origin, until, run, shot }: Ctx, withShot = fa
     `new Promise((resolve) => { const start = Date.now(); const tick = () => (__mc.item("Workflows") ? resolve(true) : Date.now() - start > 4000 ? resolve(false) : setTimeout(tick, 100)); tick(); })`,
   );
   if (!auto) await run(`__mc.dblclick(__mc.item("lab-temporal"))`);
-  await until(`__mc.item("Workflows")`, "temporal.connect and the resource tree");
+  await until(`__mc.itemIn("lab", "Workflows")`, "temporal.connect and the resource tree");
 }
 
 /** The workflow list of the lab, narrowed to the running workflows (the seeded long-running ones). */
 async function runningWorkflows(ctx: Ctx): Promise<void> {
   const { run, until } = ctx;
   await connectLab(ctx);
-  await run(`__mc.dblclick(__mc.item("Workflows"))`);
+  await run(`__mc.dblclick(__mc.itemIn("lab", "Workflows"))`);
   await until(`[...document.querySelectorAll("[role=tabpanel]:not([hidden]) [role=combobox]")].some((b) => b.getAttribute("aria-label") === "Status")`, "the Status menu");
   await pickStatus(ctx, "Running");
   await until(`__mc.has("fulfilment-long-running") && __mc.has("retrying-1")`, "the running seeded workflows");
@@ -128,7 +128,7 @@ export default {
         browser("add a Temporal profile for the lab, list the workflows, filter by status", async (ctx) => {
           const { until, run, shot } = ctx;
           await connectLab(ctx, true);
-          await run(`__mc.dblclick(__mc.item("Workflows"))`);
+          await run(`__mc.dblclick(__mc.itemIn("lab", "Workflows"))`);
           await until(`__mc.has(" workflows") && __mc.has("scheduled-")`, "the workflow list with its count");
           await shot("the workflow list");
           await pickStatus(ctx, "Failed");
@@ -175,7 +175,7 @@ export default {
         browser("the query's suggestions: built-in then custom attributes, over the table (TSK-94)", async (ctx) => {
           const { until, run, shot } = ctx;
           await connectLab(ctx);
-          await run(`__mc.dblclick(__mc.item("Workflows"))`);
+          await run(`__mc.dblclick(__mc.itemIn("lab", "Workflows"))`);
           await until(`__mc.has(" workflows") && __mc.has("fulfilment-long-running")`, "the workflow list");
           await typeInEditor(ctx, "Visibility query", "Or");
           await openSuggestions(ctx);
@@ -201,7 +201,7 @@ export default {
           const renamed = `${name} renamed`;
           const dialog = `[...document.querySelectorAll("[role=dialog], [role=alertdialog]")].find((d) => d.offsetParent !== null)`;
           await connectLab(ctx);
-          await run(`__mc.dblclick(__mc.item("Workflows"))`);
+          await run(`__mc.dblclick(__mc.itemIn("lab", "Workflows"))`);
           await until(`__mc.has(" workflows") && __mc.has("scheduled-")`, "the workflow list");
           for (const [theme, density] of APPEARANCES) {
             await appearance(ctx, theme, density);
@@ -266,7 +266,7 @@ export default {
             await until(`__mc.item(${JSON.stringify(name)}) && !${nameField}`, "the saved query under Workflows");
           };
           await connectLab(ctx);
-          await run(`__mc.dblclick(__mc.item("Workflows"))`);
+          await run(`__mc.dblclick(__mc.itemIn("lab", "Workflows"))`);
           await until(`__mc.has("scheduled-")`, "the workflow list");
           await save("Failed", failed);
           await save("Running", running);
@@ -279,6 +279,14 @@ export default {
           await until(shows("Failed", "failed-1", "retrying-1"), "the query changed by the Status menu");
           await run(`__mc.click(__mc.item(${JSON.stringify(running)}))`);
           await until(shows("Running", "retrying-1", "failed-1"), "the same saved query applied again");
+          // TSK-338: the same saved query is under Workflows of every namespace, and opens in the one it is under.
+          const chevron = `__mc.item("default").querySelector("[data-slot=tree-chevron]")`;
+          if (!(await run<boolean>(`__mc.item("default").getAttribute("aria-expanded") === "true"`))) await run(`__mc.click(${chevron})`);
+          await until(`__mc.itemIn("default", ${JSON.stringify(failed)}) && __mc.itemIn("default", ${JSON.stringify(failed)}) !== __mc.itemIn("lab", ${JSON.stringify(failed)})`, "the saved query under default too");
+          await run(`__mc.click(__mc.itemIn("default", ${JSON.stringify(failed)}))`);
+          await until(`location.pathname === "/temporal/lab-temporal/default/workflows" && location.search.includes("Failed")`, "the saved query opened in default");
+          await shot("a saved query under another namespace");
+          await run(`__mc.click(${chevron})`);
           for (const name of [failed, running]) {
             await run(`(() => { const el = __mc.item(${JSON.stringify(name)}); el.click(); el.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: 120, clientY: 300 })); return true; })()`);
             await until(menuItem("Delete saved query"), "Delete in the node's menu");
@@ -480,7 +488,7 @@ export default {
         browser("the schedule list, one schedule, and the pollers of the lab task queue", async (ctx) => {
           const { run, until, shot } = ctx;
           await connectLab(ctx);
-          await run(`__mc.dblclick(__mc.item("Schedules"))`);
+          await run(`__mc.dblclick(__mc.itemIn("lab", "Schedules"))`);
           await until(`__mc.has("every-minute") && __mc.has("Every 1 minute")`, "the seeded schedule");
           const restore = await sortAndResize({ run, until }, "Schedules", "Schedule ID");
           await shot("schedules");
@@ -490,7 +498,7 @@ export default {
           // whose load stays above its 4 CPUs a third of the time, Temporal among the busiest).
           await until(`__mc.has("Computed by the server") && __mc.has("TemporalScheduledById")`, "the schedule's detail", 45_000);
           await shot("schedule detail");
-          await run(`__mc.dblclick(__mc.item("Task queues"))`);
+          await run(`__mc.dblclick(__mc.itemIn("lab", "Task queues"))`);
           await until(`__mc.field("Task queue")`, "the task queue form");
           await run(`__mc.type(__mc.field("Task queue"), "lab")`);
           await run(click("Look up"));

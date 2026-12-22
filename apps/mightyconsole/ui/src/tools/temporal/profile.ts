@@ -176,7 +176,7 @@ export function validateAddress(address: string): string | null {
 export const profile: ProfileSchema = {
   version: 1,
   defaults: () => ({
-    fields: { address: DEFAULT_ADDRESS, namespace: DEFAULT_NAMESPACE, tls: { enabled: false }, pageSize: DEFAULT_PAGE_SIZE },
+    fields: { address: DEFAULT_ADDRESS, namespace: "", tls: { enabled: false }, pageSize: DEFAULT_PAGE_SIZE },
     secrets: {},
     extras: { savedQueries: [], schemas: [], mappings: [] },
   }),
@@ -185,7 +185,6 @@ export const profile: ProfileSchema = {
     const address = text(record.fields["address"]).trim();
     const addressError = validateAddress(address === "" ? DEFAULT_ADDRESS : address);
     if (addressError) errors["address"] = addressError;
-    if (record.fields["namespace"] !== undefined && text(record.fields["namespace"]).trim() === "") errors["namespace"] = i18n.t(($) => $.validate.namespace, { ns: "temporal" });
     const pageSize = record.fields["pageSize"];
     if (pageSize !== undefined && (typeof pageSize !== "number" || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 1000)) errors["pageSize"] = i18n.t(($) => $.validate.pageSize, { ns: "temporal" });
     const tls = tlsOf(record.fields);
@@ -234,9 +233,14 @@ export function pageSizeOf(record: ProfileRecord): number {
   return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 1000 ? value : DEFAULT_PAGE_SIZE;
 }
 
-/** The namespace a profile opens first. */
+/** The namespace the profile names, or "" (it is optional: the tree lists the cluster's). */
+export function namedNamespaceOf(record: ProfileRecord): string {
+  return text(record.fields["namespace"]).trim();
+}
+
+/** The namespace of a call or a place that names none, as the server reads the profile. */
 export function namespaceOf(record: ProfileRecord): string {
-  return text(record.fields["namespace"]).trim() || DEFAULT_NAMESPACE;
+  return namedNamespaceOf(record) || DEFAULT_NAMESPACE;
 }
 
 /** The frontend's `host:port` (the CLI commands name it). */

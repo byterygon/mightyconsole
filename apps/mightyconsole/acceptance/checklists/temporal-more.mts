@@ -58,7 +58,7 @@ export async function connectLab({ page, origin, until, run }: Ctx): Promise<voi
     `new Promise((resolve) => { const start = Date.now(); const tick = () => (__mc.item("Workers") ? resolve(true) : Date.now() - start > 4000 ? resolve(false) : setTimeout(tick, 100)); tick(); })`,
   );
   if (!auto) await run(`__mc.dblclick(__mc.item("lab-temporal"))`);
-  await until(`__mc.item("Workers")`, "temporal.connect and the resource tree");
+  await until(`__mc.itemIn("lab", "Workers")`, "temporal.connect and the resource tree");
 }
 
 /** The lab's Temporal image: its `temporal` CLI calls the codec endpoint as a person would. */
@@ -128,7 +128,7 @@ export default {
         browser("the Workers tab lists the lab worker", async (ctx) => {
           const { run, until, shot } = ctx;
           await connectLab(ctx);
-          await run(`__mc.dblclick(__mc.item("Workers"))`);
+          await run(`__mc.dblclick(__mc.itemIn("lab", "Workers"))`);
           await until(`__mc.has("Workflow, activity") && __mc.has("polling")`, "the lab worker on its queue");
           await shot("workers");
         }),
@@ -143,7 +143,7 @@ export default {
         browser("the Workers tab updates itself every 5 s; Pause stops it, Resume and Off behave", async (ctx) => {
           const { run, until, shot } = ctx;
           await connectLab(ctx);
-          await run(`__mc.dblclick(__mc.item("Workers"))`);
+          await run(`__mc.dblclick(__mc.itemIn("lab", "Workers"))`);
           await until(`__mc.has("Workflow, activity")`, "the lab worker on its queue");
           const stamp = `[...document.querySelectorAll("span")].find((e) => e.checkVisibility() && /^Updated \\d\\d:\\d\\d:\\d\\d$/.test(e.textContent.trim()))?.textContent.trim()`;
           const choose = async (label: string) => {
@@ -182,7 +182,7 @@ export default {
         browser("a workflow started from the sheet, opened from the toast, and started again like this", async (ctx) => {
           const { run, until, shot } = ctx;
           await connectLab(ctx);
-          await run(`__mc.dblclick(__mc.item("Workflows"))`);
+          await run(`__mc.dblclick(__mc.itemIn("lab", "Workflows"))`);
           await until(shownButton("Start workflow"), "the Workflows header");
           await run(`__mc.click(${shownButton("Start workflow")})`);
           await until(sw("Workflow type"), "the Start workflow sheet");
@@ -219,7 +219,7 @@ export default {
         browser("a calendar schedule whose browser runs match the server's, then edited with its changes listed", async (ctx) => {
           const { run, until, shot } = ctx;
           await connectLab(ctx);
-          await run(`__mc.dblclick(__mc.item("Schedules"))`);
+          await run(`__mc.dblclick(__mc.itemIn("lab", "Schedules"))`);
           await until(shownButton("Create schedule"), "the Schedules header");
           await run(`__mc.click(${shownButton("Create schedule")})`);
           await until(sc("Schedule ID"), "the schedule sheet");
@@ -374,7 +374,7 @@ export default {
         browser("the Activities tab, an activity run from the sheet, opened from the toast with its result", async (ctx) => {
           const { run, until, shot } = ctx;
           await connectLab(ctx);
-          await run(`__mc.dblclick(__mc.item("Activities"))`);
+          await run(`__mc.dblclick(__mc.itemIn("lab", "Activities"))`);
           await until(`__mc.has("sa-charge-1") && ${shownButton("Run activity")}`, "the seeded standalone activity");
           await shot("activities");
           await run(`__mc.click(${shownButton("Run activity")})`);

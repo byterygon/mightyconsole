@@ -3,7 +3,8 @@
 - A Temporal Web UI replacement over Temporal's gRPC API: add a profile (address, namespace, TLS and
   mutual TLS, a Temporal Cloud API key over TLS) and connect. Nothing but your own Temporal server
   is contacted.
-- **Workflows**: every namespace of the cluster; a visibility-query bar with saved queries, quick
+- **Workflows**: every namespace of the cluster; a visibility-query bar with saved queries (one list,
+  shown under every namespace), quick
   status chips, the count, and paging.
 - **Workflow detail**: a Timeline of the history (workflow, activities with their attempts, timers,
   child workflows, signals and updates), the History table with each event's attributes, the input

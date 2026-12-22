@@ -49,6 +49,14 @@ const detail = (name: string): NamespaceDetail => ({
 });
 
 describe("Namespaces", () => {
+  test("selects the first namespace when the cluster does not have the profile's (TSK-338)", async () => {
+    const describe = vi.fn(async ({ namespace }: { namespace: string }) => detail(namespace));
+    const p = props({ temporal: { info: async () => ({ serverVersion: "" }), namespaces: { list: async () => [ns("orders"), ns("payments")], describe, searchAttributes: async () => ({ attributes: [] }) } } }, { kind: "temporal.namespaces", params: {} });
+    render(<NamespacesTab {...p} />);
+    await waitFor(() => byText("id-of-orders") !== null, "the first namespace's pane");
+    expect(describe.mock.calls.every(([input]) => input.namespace === "orders")).toBe(true);
+  });
+
   test("lists them with the profile's one selected; its pane has settings, attributes and buttons", async () => {
     const list = vi.fn(async () => [ns("default"), ns("lab", { isDefault: true, retentionSecs: 129_600 })]);
     const describe = vi.fn(async ({ namespace }: { namespace: string }) => detail(namespace));
@@ -185,40 +193,96 @@ describe("Workers", () => {
 });
 
 describe("the tree", () => {
-  test("the tree has Namespaces, then a folder per namespace with its views and counts once loaded", async () => {
+  const SAVED = [{ name: "Failed today", query: 'ExecutionStatus = "Failed"' }];
+  const record = (id: string, namespace?: string): ProfileRecord => {
+    const defaults = schema.defaults();
+    return { id, tool: "temporal", version: 1, name: "lab", createdAt: "x", updatedAt: "x", ...defaults, fields: { ...defaults.fields, ...(namespace === undefined ? {} : { namespace }) }, extras: { ...defaults.extras, savedQueries: SAVED } };
+  };
+  const cluster = (names: string[] | Error) => ({
+    temporal: {
+      namespaces: { list: vi.fn(async () => (names instanceof Error ? Promise.reject(names) : names.map((name) => ({ name })))) },
+      schedules: { list: vi.fn(async () => [{}, {}, {}]) },
+      workers: { list: vi.fn(async () => ({ workers: [{ identity: "a" }, { identity: "a" }, { identity: "b" }], taskQueues: [] })) },
+      activities: { count: vi.fn(async () => ({ count: 7 })) },
+    },
+  });
+  const tree = (profile: ProfileRecord, connId: string) => temporalTool.sidebarTree({ profile, connId });
+  const load = (profile: ProfileRecord, connId: string, client: unknown) => temporalTool.sidebarData!.load({ profile, connId, client: client as never });
+  const text = (node: { meta?: unknown } | undefined) => (node?.meta as { props: { children: number } } | undefined)?.props.children;
+  const workflowsOf = (folder: ReturnType<typeof tree>[number] | undefined) => folder?.children?.[0];
+
+  test("every namespace of the cluster has the same nodes and the saved queries, in name order (TSK-338)", async () => {
     resetTreeData();
-    const profile: ProfileRecord = { id: "01T", tool: "temporal", version: 1, name: "lab", createdAt: "x", updatedAt: "x", ...schema.defaults() };
-    // Before anything is loaded: the profile's namespace, open.
-    const before = temporalTool.sidebarTree({ profile, connId: "c" });
-    expect(before.map((n) => n.label)).toEqual(["Namespaces", "default"]);
-    expect(before[1]?.expanded).toBe(true);
-    expect(before[1]?.children?.map((n) => n.label)).toEqual(["Workflows", "Activities", "Schedules", "Task queues", "Workers"]);
-    expect(before[1]?.children?.[1]?.open).toEqual({ kind: "temporal.activities", params: { namespace: "default", query: "" }, title: "Activities · default" });
-    expect(before[1]?.children?.[4]?.open).toEqual({ kind: "temporal.workers", params: { namespace: "default" }, title: "Workers · default" });
-    // Loaded: the cluster's namespaces (the profile's first, temporal-system left out) and the counts.
-    const client = {
-      temporal: {
-        namespaces: { list: async () => [{ name: "payments" }, { name: "temporal-system" }, { name: "default" }, { name: "orders" }] },
-        schedules: { list: async () => [{}, {}, {}] },
-        workers: { list: async () => ({ workers: [{ identity: "a" }, { identity: "a" }, { identity: "b" }], taskQueues: [] }) },
-        activities: { count: async () => ({ count: 7 }) },
-      },
+    const profile = record("01T", "lab");
+    // Before the list arrives: the namespace the profile names.
+    expect(tree(profile, "c").map((n) => n.label)).toEqual(["Namespaces", "lab"]);
+    load(profile, "c", cluster(["payments", "temporal-system", "default", "lab"]));
+    await waitFor(() => tree(profile, "c").length === 4, "the namespaces");
+    const [namespaces, ...folders] = tree(profile, "c");
+    expect(text(namespaces)).toBe(3);
+    expect(folders.map((n) => n.label)).toEqual(["default", "lab", "payments"]);
+    // The one the profile names only opens by itself.
+    expect(folders.map((n) => n.expanded)).toEqual([false, true, false]);
+    for (const folder of folders) {
+      const ns = folder.label;
+      expect(folder.children?.map((n) => n.id)).toEqual(["workflows", "activities", "schedules", "task-queues", "workers"].map((part) => `01T/ns/${ns}/${part}`));
+      expect(workflowsOf(folder)?.children?.map((n) => [n.label, n.open, n.actions?.length])).toEqual([
+        ["Failed today", { kind: "temporal.workflows", params: { namespace: ns, query: SAVED[0]!.query }, title: `Failed today · ${ns}` }, 2],
+      ]);
+      const saved = workflowsOf(folder)!.children![0]!;
+      expect(temporalTool.nodeOfTab({ ...saved.open!, params: saved.open!.params }, profile)).toEqual([folder.id, `01T/ns/${ns}/workflows`, saved.id]);
+    }
+    const ids = folders.map((f) => workflowsOf(f)!.children![0]!.id);
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  test("a namespace's counts load when its folder opens, once", async () => {
+    resetTreeData();
+    const profile = record("01T");
+    const client = cluster(["orders", "payments"]);
+    load(profile, "c", client);
+    await waitFor(() => tree(profile, "c").length === 3, "the namespaces");
+    expect(client.temporal.schedules.list).not.toHaveBeenCalled();
+    tree(profile, "c")[2]!.load!();
+    tree(profile, "c")[2]!.load!();
+    await waitFor(() => text(tree(profile, "c")[2]?.children?.[1]) === 7 && text(tree(profile, "c")[2]?.children?.[2]) === 3 && text(tree(profile, "c")[2]?.children?.[4]) === 2, "the counts of payments");
+    expect(client.temporal.schedules.list.mock.calls).toEqual([[{ connId: "c", namespace: "payments" }]]);
+    expect(text(tree(profile, "c")[1]?.children?.[2])).toBeUndefined();
+  });
+
+  test("no namespace named: nothing is guessed until the list arrives; an only namespace opens", async () => {
+    resetTreeData();
+    const profile = record("01T");
+    expect(tree(profile, "c").map((n) => n.label)).toEqual(["Namespaces"]);
+    load(profile, "c", cluster(["payments"]));
+    await waitFor(() => tree(profile, "c").length === 2, "the namespaces");
+    expect(tree(profile, "c")[1]).toMatchObject({ label: "payments", expanded: true });
+  });
+
+  test("a server that refuses to list its namespaces shows the one the profile names, else default", async () => {
+    resetTreeData();
+    const named = record("01T", "orders.a1b2c");
+    load(named, "c", cluster(new Error("refused")));
+    const unnamed = record("01U");
+    load(unnamed, "u", cluster(new Error("refused")));
+    await waitFor(() => tree(unnamed, "u").length === 2, "the fallback");
+    expect(tree(unnamed, "u")[1]).toMatchObject({ label: "default", expanded: true });
+    expect(tree(named, "c").map((n) => n.label)).toEqual(["Namespaces", "orders.a1b2c"]);
+  });
+
+  test("the palette's Start workflow opens a namespace the cluster has", async () => {
+    resetTreeData();
+    const start = (profile: ProfileRecord) => {
+      const openTab = vi.fn();
+      void temporalTool.actions!.find((a) => a.id === "startWorkflow")!.run({ client: {} as never, profile, connId: "c", openTab });
+      return openTab.mock.calls[0]![0].params.namespace;
     };
-    let changes = 0;
-    const stop = temporalTool.sidebarData!.subscribe(() => (changes += 1));
-    temporalTool.sidebarData!.load({ profile, connId: "c", client: client as never });
-    await waitFor(() => changes >= 4, "the tree data");
-    stop();
-    const after = temporalTool.sidebarTree({ profile, connId: "c" });
-    expect(after.map((n) => n.label)).toEqual(["Namespaces", "default", "orders", "payments"]);
-    const text = (node: { meta?: unknown } | undefined) => (node?.meta as { props: { children: number } } | undefined)?.props.children;
-    expect(text(after[0])).toBe(3);
-    expect(text(after[1]?.children?.[1])).toBe(7);
-    expect(text(after[1]?.children?.[2])).toBe(3);
-    expect(text(after[1]?.children?.[4])).toBe(2);
-    expect(after[2]?.expanded).toBe(false);
-    expect(after[2]?.children?.[0]?.open).toEqual({ kind: "temporal.workflows", params: { namespace: "orders", query: "" }, title: "Workflows · orders" });
-    expect(temporalTool.tabKinds["temporal.workers"]?.title({ namespace: "lab" })).toBe("Workers · lab");
+    // A connection saved before TSK-338 names "default" although nobody chose it.
+    const old = record("01T", "default");
+    load(old, "c", cluster(["orders", "payments"]));
+    await waitFor(() => tree(old, "c").length === 3, "the namespaces");
+    expect(start(old)).toBe("orders");
+    expect(start(record("01T", "payments"))).toBe("payments");
   });
 
   test("a server without standalone activities marks the node with its reason", async () => {
@@ -237,6 +301,8 @@ describe("the tree", () => {
     let changes = 0;
     const stop = temporalTool.sidebarData!.subscribe(() => (changes += 1));
     temporalTool.sidebarData!.load({ profile, connId: "u", client: client as never });
+    await waitFor(() => changes >= 1, "the namespaces");
+    temporalTool.sidebarTree({ profile, connId: "u" })[1]!.load!();
     await waitFor(() => changes >= 4, "the tree data");
     stop();
     const node = temporalTool.sidebarTree({ profile, connId: "u" })[1]?.children?.[1];
