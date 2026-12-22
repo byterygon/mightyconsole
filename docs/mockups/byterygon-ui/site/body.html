@@ -1,0 +1,97 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Byterygon UI mockup · TSK-356 · DOC-17 · in review</p>
+    <h1>One place for components, themes, blocks and rules</h1>
+    <p class="lead">A site to look at every part of Byterygon UI before using it. Every frame is live: click, type, press Tab. The components are the real ones: live on the pages of Button, Table and Dialog, as pictures elsewhere. Their texts come from their own files, and nothing needs a network.</p>
+    <p class="lead"><b>Three things to try in the first frame:</b> open Components and choose Button; press Ctrl K and type “delete”; choose Midnight in the theme menu and look at Blocks.</p>
+    <p class="lead"><b>Decided by Uy Son on 2026-12-22:</b> one offline site with four parts (Components, Themes, Blocks, Rules), one header, one search, and one chosen theme shared by the four parts, also a theme made in the Studio. Everything else here is Claude's proposal. The ones that need an answer are under <a href="#p-decisions">Decisions and open points</a>.</p>
+  </header>
+  <div class="controls win" style="height:auto;flex-direction:row;overflow:visible;width:auto" role="group" aria-label="Frame settings">
+    <div class="ctl"><span class="cap mut">Theme</span><div class="tg sm" data-ctl="theme"><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span class="cap mut">Density</span><div class="tg sm" data-ctl="density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span class="cap mut">Window</span><div class="tg sm" data-ctl="size"><button type="button" data-v="1280">1280 × 720</button><button type="button" data-v="1920">1920 × 1080</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+  <div id="parts" style="display:contents"></div>
+
+  <section class="part" id="p-decisions">
+    <div class="part-head"><h2 class="s">Decisions and open points</h2></div>
+    <h3 class="s">Decided by Uy Son, 2026-12-22</h3>
+    <ol class="choices">
+      <li>One offline site.</li>
+      <li>Four parts: Components, Themes, Blocks, Rules.</li>
+      <li>One header and one search.</li>
+      <li>One chosen theme shared by the four parts, also a theme made in the Studio.</li>
+      <li><b>A folder that comes with each release,</b> opened by double-clicking one file, without installing anything. The same folder can be put on a web server later. A public web site can wait.</li>
+      <li><b>English only at first.</b> Vietnamese for the Rules part would help most, and can be its own task. <a href="?solo=home-vi">home-vi</a> and <a href="?solo=button-vi">button-vi</a> show how it would look.</li>
+      <li><b>The data grid gets a page in the first build.</b> It is the large table for query results, in a package of its own. It needs a description file and an example first. Not drawn.</li>
+      <li><b>The theme follows the Studio at once.</b> A theme being changed in the Studio is the one the other parts show, with no Apply button. <a href="?solo=studio">studio</a>, <a href="?solo=button-green">button-green</a></li>
+    </ol>
+    <h3 class="s">Open point of the task, with a recommendation</h3>
+    <ol class="choices">
+      <li><b>Which one-line text does the list show?</b> <a href="?solo=components">components</a> takes it from the guidelines (“An action with a label”). <a href="?solo=components-manifest">components-manifest</a> shows the components' own first lines, which were written for coding agents. <b>Recommended: the guidelines' line now, and a new short line in each description file later.</b> The section below says what those files need.</li>
+    </ol>
+    <h3 class="s">Other proposals, kept as drawn unless Uy Son says otherwise</h3>
+    <ol class="choices">
+      <li><b>The site's own frame stays Byterygon blue.</b> Only examples, blocks and rule pictures take the chosen theme, so a hard-to-read theme never hides the menus. The Studio mockup proposes the same. Alternative: the whole site changes.</li>
+      <li><b>Thirteen groups named after a need</b> (“Ask, tell, confirm”), not after a kind (“Overlays”). The order comes from the guidelines. The names are new. <a href="?solo=components">components</a></li>
+      <li><b>The first eight blocks</b> are the Studio's sample screens. Which screens are hard to picture and missing? <a href="?solo=blocks">blocks</a></li>
+      <li><b>Eight rules have pictures.</b> Which other rules are hard to picture from words? <a href="?solo=rules">rules</a></li>
+    </ol>
+  </section>
+
+  <section class="part" id="p-texts">
+    <div class="part-head"><h2 class="s">What the manifests need</h2><p class="lead">Each component has a description file, its manifest. They were first written for coding agents. The pages here show them as they are, sorted for a person: rules first, then what to use instead, pictures of every variant, and the long text folded away at the end. That is enough to build the pages. These changes would make them read well:</p></div>
+    <table class="map"><thead><tr><th>Found in the 86 manifests</th><th>What a person sees</th><th>Proposal</th></tr></thead><tbody>
+      <tr><td>72 first lines (<code>description</code>) are longer than 120 characters; 15 begin from or mention Fluent 2</td><td>“Fluent 2's Button: primary, secondary, outline…”</td><td>A new field <code>summary</code>: what it is for, one line, at most 80 characters. The guidelines' table can then be checked against it.</td></tr>
+      <tr><td>59 texts on use (<code>usage</code>) are longer than 500 characters; the longest, Table's, has 1,982</td><td>One long paragraph that mixes when, how and what not to do</td><td>Split into <code>when</code>, <code>instead</code> (a need and a component) and <code>notes</code> for developers. The page finds “for X use Y” in 61 of them by reading the sentences, which is fragile.</td></tr>
+      <tr><td>80 name a design token in a state, property or accessibility text</td><td>“color.bg.disabled and color.border.disabled on filled appearances”</td><td>Say what is seen first (“Grey, no longer reacts”), the token names after it.</td></tr>
+      <tr><td>Texts that disagree with the guidelines. Select sends “two to six options” to RadioGroup, and RadioGroup says “two to about six”; the guidelines say RadioGroup for 2–4 and Select for 5 or more. Select's own smallest example has four options. StatusBar sends messages that need attention to Toast; §4.9 says a toast never needs action</td><td>Two numbers for one choice. The pages show the guidelines' row and leave the other out</td><td>Correct the three manifests.</td></tr>
+      <tr><td>19 examples and 6 texts speak of DBee</td><td>A product that has merged into Mightyconsole</td><td>Neutral sample data, as in the blocks.</td></tr>
+      <tr><td>24 smallest examples wrap the component in something else</td><td>Their variants are a list of names, without pictures (Select, Checkbox, Switch and others)</td><td>A third, bare example for the pictures.</td></tr>
+      <tr><td><code>Code</code> has no row in the guidelines' component table; 15 components share a row with another</td><td>No rule on Code's page; Accordion and Collapsible show the same line</td><td>A row for each. A change to the guidelines, so it needs its own PR.</td></tr>
+    </tbody></table>
+  </section>
+
+  <section class="part" id="p-patterns">
+    <div class="part-head"><h2 class="s">Patterns and components</h2></div>
+    <ol class="choices">
+      <li><b>Header:</b> <code>NavigationMenu</code> (site navigation), a <code>DropdownMenu</code> for the theme, <code>ToggleGroup</code> for light or dark.</li>
+      <li><b>Search:</b> <code>CommandPalette</code>, here for pages instead of actions.</li>
+      <li><b>Lists of components and blocks:</b> <code>Card</code>. The guidelines give many things of one kind a table (§3). Cards are proposed because here the picture is the answer. This is an exception that needs a line in §3.</li>
+      <li><b>Component and block page:</b> closest to a detail page (§4.4), but read from top to bottom, so its parts are headings instead of tabs. <code>ReadingFrame</code> width for component pages, the full width for blocks.</li>
+      <li><b>Rules:</b> <code>ReadingFrame</code> with a section list on the left.</li>
+      <li><b>Pattern needed for:</b> a documentation page, and a stage that shows an example in another theme. The guidelines have neither.</li>
+    </ol>
+  </section>
+
+  <section class="part" id="p-builds">
+    <div class="part-head"><h2 class="s">For the builds (TSK-357, TSK-358)</h2></div>
+    <table class="map"><thead><tr><th>On the page</th><th>Generated from</th></tr></thead><tbody>
+      <tr><td>Name, variants, states, properties, parts, keyboard and accessibility, notes</td><td><code>packages/ui/src/components/*/*.manifest.json</code></td></tr>
+      <tr><td>The live example and its code</td><td><code>*.example.tsx</code>; the code is cut to what one example needs, with the import paths of an installed project</td></tr>
+      <tr><td>Pictures of variants and states</td><td>The smallest example with one property changed. Works for 62 of 86 today. A component whose variants cannot be drawn shows their names.</td></tr>
+      <tr><td>The line under the title, the rules, the order of the list</td><td>The component table of <code>docs/design/guidelines.md</code> (§4.12)</td></tr>
+      <tr><td>Use something else</td><td>“Choosing among close ones” in §4.12, row by row; then “for X use Y” of the manifest for components the guidelines do not name</td></tr>
+      <tr><td>What an install brings</td><td><code>packages/ui/registry/&lt;name&gt;.json</code></td></tr>
+      <tr><td>A block's line and rule</td><td>The table of patterns in §3</td></tr>
+      <tr><td>A block's components, and Blocks that use it</td><td>In this mockup a list written by hand (<code>script/10-site.js</code>), checked against the component names. In the build, the imports of the block.</td></tr>
+      <tr><td>The rules pages</td><td>The guidelines, section by section</td></tr>
+      <tr><td>The pictures of right and wrong</td><td>Made by hand. Each quotes a sentence of the guidelines; a test should fail when that sentence is gone.</td></tr>
+      <tr><td>Group names</td><td>A short list in the generator: the first component of each group and its name. An unknown component stops it.</td></tr>
+    </tbody></table>
+    <ol class="choices">
+      <li><b>Proposal: pages are generated</b> from the files that exist (each component's description file and example, the guidelines), never written a second time. The table above says from which.</li>
+      <li><b>Opening from a folder (<code>file://</code>).</b> Build the site as the Theme Studio is built today (<code>packages/theme-studio/vite.config.ts</code>): one page, one classic script, one stylesheet, fonts and the editor's worker inside. A browser refuses modules and fetches from a folder, so nothing may load later. Built from this branch, the Studio is a 7.4 MB script and a 1.5 MB stylesheet.</li>
+      <li><b>Addresses</b> are <code>#/components/button</code>, because a folder has no server to answer other paths. A share link of the Studio starts with <code>#by=</code>, so old links still open the Studio.</li>
+      <li><b>Popups leave their stage.</b> A dialog or a list opened in an example is drawn at the end of the page. <code>useThemeScope</code> carries light, dark and density there, but not the theme. Here the page itself takes the chosen theme and the site's frame is scoped back to the default. The build can do the same.</li>
+      <li><b>Popups and class names.</b> A block's own CSS must not reuse Tailwind names: <code>grow</code> did, in this mockup.</li>
+      <li><b>One failed example</b> must not take the page with it: each has its own error boundary. <a href="?solo=component-failed">component-failed</a></li>
+      <li><b>The old gallery</b> (<code>packages/ui/gallery</code>) can go once the site has every example in light, dark, comfortable and compact.</li>
+      <li><b>Blocks</b> become <code>registry:block</code> items. The names <code>block-table</code>, <code>block-delete</code> and so on are a proposal, so a block never takes a component's name. The code of two is written here (<code>generate/blocks</code>) with the real components.</li>
+      <li><b>Not drawn:</b> windows narrower than 1280 px, printing, a page for the data grid, versions of the site, the code of six blocks. The mockup draws CodeInput, CodeEditor, SqlEditor and Terminal by hand.</li>
+      <li><b>Kept small on purpose.</b> The mockup stays in git, so it holds the live code of three components and the whole page of four. The other 82 have a picture, their use and their links. The generator can write all 86 whole pages (<code>--all</code>), and was run that way as a check.</li>
+      <li><b>What this mockup reads in place:</b> the parts of <code>../theme-studio</code> (the token engine, the Studio, the sample screens). When that mockup changes, rebuild this one, look at it again and record its new <code>sha256</code>.</li>
+    </ol>
+  </section>
+</div>
