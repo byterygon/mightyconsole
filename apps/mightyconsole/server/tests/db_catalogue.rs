@@ -1061,6 +1061,18 @@ async fn another_session_s_lock_holds_up_neither_the_schema_tree_nor_a_query() {
     let after = done(&mut me, "db.relations", whole).await;
     assert_eq!(names(&after["tables"]), ["t"]);
 
+    // Opened before the lock: a PostgreSQL session that is starting can need `pg_extension` too.
+    let mut with_tls = fields(c, true);
+    with_tls["database"] = json!("mc_locked");
+    let with_tls = my_profile(&mut me, "locked, TLS", with_tls).await;
+    let mut opened = Vec::new();
+    for profile in [&profile, &with_tls] {
+        let conn = connected(&mut me, profile).await;
+        let session = done(&mut me, "db.sessions.open", json!({ "connId": conn })).await;
+        done(&mut me, "db.schema.schemas", json!({ "connId": conn })).await;
+        opened.push((conn, session));
+    }
+
     // A lookup of a type that is itself too slow: a cancel does not wait for it, and it costs one
     // result its two seconds, not each.
     run(&*own, "BEGIN").await.unwrap();
@@ -1083,12 +1095,7 @@ async fn another_session_s_lock_holds_up_neither_the_schema_tree_nor_a_query() {
     let cancelled = started.elapsed();
     assert!(cancelled < Duration::from_millis(1200), "{cancelled:?}");
     // Without TLS and with it: the read the deadline ends leaves the connection usable.
-    let mut with_tls = fields(c, true);
-    with_tls["database"] = json!("mc_locked");
-    let with_tls = my_profile(&mut me, "locked, TLS", with_tls).await;
-    for profile in [&profile, &with_tls] {
-        let conn = connected(&mut me, profile).await;
-        let session = done(&mut me, "db.sessions.open", json!({ "connId": conn })).await;
+    for (conn, session) in opened {
         let enum_query = query(&conn, &session["sessionId"], sql);
         let mut took = Vec::new();
         for id in 4..7 {
