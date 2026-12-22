@@ -45,6 +45,8 @@ export const ITEMS = [
   "settings-card", "settings-group", "settings-expander", "reading-frame",
   // TSK-305 (connection forms): the sections of a form sheet that open when they matter.
   "collapsible",
+  // TSK-316 (Databases): the query tab's editor.
+  "sql-editor",
 ];
 
 interface Item {

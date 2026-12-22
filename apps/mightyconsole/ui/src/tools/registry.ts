@@ -5,6 +5,7 @@
 // defaults, so a module that sets neither keeps working.
 import type { IconDefinition } from "@/lib/icons";
 import { apiTool } from "./api";
+import { dbTool } from "./db";
 import { dockerTool } from "./docker";
 import { echoTool } from "./echo";
 import { kafkaTool } from "./kafka";
@@ -14,10 +15,10 @@ import { natsTool } from "./nats";
 import { temporalTool } from "./temporal";
 import type { ToolCategory, ToolModule } from "./types";
 
-export const TOOLS: readonly ToolModule[] = [echoTool, natsTool, kafkaTool, dockerTool, k8sTool, langgraphTool, temporalTool, apiTool];
+export const TOOLS: readonly ToolModule[] = [echoTool, natsTool, kafkaTool, dbTool, dockerTool, k8sTool, langgraphTool, temporalTool, apiTool];
 
 /** The navigation's groups in display order. */
-export const TOOL_CATEGORIES: readonly ToolCategory[] = ["Messaging", "Infrastructure", "Workflows and agents", "APIs", "Other"];
+export const TOOL_CATEGORIES: readonly ToolCategory[] = ["Messaging", "Databases", "Infrastructure", "Workflows and agents", "APIs", "Other"];
 
 export function toolById(tools: readonly ToolModule[], id: string): ToolModule | undefined {
   return tools.find((t) => t.id === id);

@@ -224,6 +224,7 @@
   "nav": {
     "category": {
       "apis": "API",
+      "databases": "Cơ sở dữ liệu",
       "infrastructure": "Hạ tầng",
       "messaging": "Truyền message",
       "other": "Khác",

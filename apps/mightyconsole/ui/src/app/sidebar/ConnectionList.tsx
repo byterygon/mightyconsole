@@ -81,6 +81,9 @@ function resourceNodes(profileId: string, nodes: readonly ResourceNode[], rowBut
     if (n.icon !== undefined) out.icon = n.icon;
     if (n.meta !== undefined) out.meta = n.meta;
     if (n.keywords !== undefined) out.keywords = n.keywords;
+    if (n.hasChildren) out.hasChildren = true;
+    if (n.loading) out.loading = true;
+    if (n.error !== undefined) out.error = n.error;
     if (n.open && rowButton) out.action = rowButton(n);
     if (n.children) out.children = resourceNodes(profileId, n.children, rowButton);
     return out;
@@ -434,6 +437,23 @@ export function ConnectionList(props: ConnectionListProps) {
     if (!isExpanded || !parsed || parsed.resource !== null) return;
     if ((conns[parsed.profileId]?.status ?? "disconnected") === "disconnected") void props.onConnect(parsed.profileId);
   };
+  /** The resource node a tree id names, under its connected profile. */
+  const resourceOf = (id: string): ResourceNode | undefined => {
+    const parsed = parseNode(id);
+    const p = parsed?.resource ? profiles?.find((x) => x.id === parsed.profileId) : undefined;
+    const connId = p ? conns[p.id]?.connId : null;
+    return p && connId && parsed?.resource ? findResource(tool.sidebarTree({ profile: p, connId }), parsed.resource) : undefined;
+  };
+  // A resource whose children load when it opens (a table's columns), open now or from before.
+  useEffect(() => {
+    for (const p of profiles ?? []) {
+      const connId = conns[p.id]?.connId;
+      const open = expanded.flatMap((id) => (parseNode(id)?.profileId === p.id ? [parseNode(id)!.resource] : [])).filter((r) => r !== null);
+      if (!connId || open.length === 0) continue;
+      const tree = tool.sidebarTree({ profile: p, connId });
+      for (const r of open) findResource(tree, r)?.load?.();
+    }
+  }, [expanded, profiles, conns, tool, dataVersion]);
   const action = (node: TreeNode, details?: TreeActionDetails) => {
     const parsed = parseNode(node.id);
     if (!parsed) return;
@@ -598,7 +618,11 @@ export function ConnectionList(props: ConnectionListProps) {
             onAction={action}
             onRetry={(node) => {
               const parsed = parseNode(node.id);
-              if (parsed) void props.onConnect(parsed.profileId);
+              if (parsed?.resource) {
+                const r = resourceOf(node.id);
+                (r?.retry ?? r?.load)?.();
+              }
+              else if (parsed) void props.onConnect(parsed.profileId);
             }}
             filter={filter}
             scrollTo={scrollTo}

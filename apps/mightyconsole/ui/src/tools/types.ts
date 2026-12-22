@@ -74,6 +74,15 @@ export interface ResourceNode {
   expanded?: boolean;
   /** Items of the tree's context menu for this node (a saved query's Rename and Delete). */
   actions?: readonly ResourceAction[];
+  /** The node can open although its children are not loaded yet; the shell calls `load` when it opens (or is open). */
+  hasChildren?: boolean;
+  /** Loads the children (a table's columns); called often, so it loads once. */
+  load?: () => void;
+  loading?: boolean;
+  /** Loading the children failed: the message, with Retry (which calls `retry`, else `load`). */
+  error?: string;
+  /** Loads the children again after `error` (`load` does not, so a failure is not asked again and again). */
+  retry?: () => void;
 }
 
 /**
@@ -262,7 +271,7 @@ export interface ToolAction {
  * The navigation's groups (DOC-21 Open question 45 (a)): what a tool is for. A tool without one
  * sits under "Other".
  */
-export type ToolCategory = "Messaging" | "Infrastructure" | "Workflows and agents" | "APIs" | "Other";
+export type ToolCategory = "Messaging" | "Databases" | "Infrastructure" | "Workflows and agents" | "APIs" | "Other";
 
 export interface ToolModule {
   /** The server namespace: `echo`, `nats`, `kafka`, `k8s`, `temporal`, `docker`, `langgraph`. */
@@ -325,6 +334,11 @@ export interface ToolModule {
    * as `tested` and says nothing of its own when the Test answered.
    */
   readonly formShowsTest?: boolean;
+  /**
+   * More of the status bar for the focused tab's connected profile (Databases: the database, the
+   * user and "read only"); none when absent.
+   */
+  statusText?(record: ProfileRecord, connId: string): string | null;
   /** A sentence the delete confirmation adds (how many people keep data on an API, DOC-30 OQ 61); null for none. */
   deleteNote?(client: MightyClient, record: ProfileRecord): Promise<string | null>;
 }
