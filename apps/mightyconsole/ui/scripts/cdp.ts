@@ -205,7 +205,7 @@ export const HELPERS = `(() => {
     link: (label) => [...document.querySelectorAll("a[data-place]")].find((a) => text(a) === label || a.getAttribute("aria-label") === label),
     item: (label) => [...document.querySelectorAll("[role=treeitem]")].find((el) => text(el).startsWith(label)),
     // A tree node below a folder: every Temporal namespace has nodes of the same names (TSK-338).
-    itemIn: (folder, label) => { const all = [...document.querySelectorAll("[role=treeitem]")]; const at = all.findIndex((el) => text(el) === folder); return at < 0 ? undefined : all.slice(at + 1).find((el) => text(el).startsWith(label)); },
+    itemIn: (folder, label) => { const all = [...document.querySelectorAll("[role=treeitem]")]; const at = all.findIndex((el) => text(el) === folder); if (at < 0) return undefined; const level = (el) => Number(el.getAttribute("aria-level")); const after = all.slice(at + 1); const end = after.findIndex((el) => level(el) <= level(all[at])); return (end < 0 ? after : after.slice(0, end)).find((el) => text(el).startsWith(label)); },
     click: (el) => { if (!el) throw new Error("nothing to click"); el.click(); return true; },
     dblclick: (el) => { if (!el) throw new Error("nothing to double-click"); el.click(); el.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); return true; },
     // A tree node in a new tab, in front (Ctrl+Shift+click, DOC-21 §3.2.1): a plain click or a double

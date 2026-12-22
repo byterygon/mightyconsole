@@ -282,7 +282,7 @@ export default {
           // TSK-338: the same saved query is under Workflows of every namespace, and opens in the one it is under.
           const chevron = `__mc.item("default").querySelector("[data-slot=tree-chevron]")`;
           if (!(await run<boolean>(`__mc.item("default").getAttribute("aria-expanded") === "true"`))) await run(`__mc.click(${chevron})`);
-          await until(`__mc.itemIn("default", ${JSON.stringify(failed)}) && __mc.itemIn("default", ${JSON.stringify(failed)}) !== __mc.itemIn("lab", ${JSON.stringify(failed)})`, "the saved query under default too");
+          await until(`__mc.itemIn("default", ${JSON.stringify(failed)}) && __mc.itemIn("lab", ${JSON.stringify(failed)})`, "the saved query under default too");
           await run(`__mc.click(__mc.itemIn("default", ${JSON.stringify(failed)}))`);
           await until(`location.pathname === "/temporal/lab-temporal/default/workflows" && location.search.includes("Failed")`, "the saved query opened in default");
           await shot("a saved query under another namespace");

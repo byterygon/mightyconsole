@@ -377,7 +377,7 @@ export function ConnectionList(props: ConnectionListProps) {
     // dataVersion: the tool's tree data changed; ts: the language (the tree's words and labels).
     // eslint-disable-next-line react-hooks/exhaustive-deps -- askFolder is rebuilt each render and reads only state
   }, [visible, sections, grouped, collapsed, dropTarget, names, conns, tool, props.recordStates, dataVersion, ts, t]);
-  // Nodes that open the first time they show (a Temporal profile's own namespace).
+  // Nodes that open the first time they show (the namespace a Temporal profile names).
   const opened = useRef(new Set<string>());
   useEffect(() => {
     const fresh: string[] = [];

@@ -55,6 +55,13 @@ describe("Namespaces", () => {
     render(<NamespacesTab {...p} />);
     await waitFor(() => byText("id-of-orders") !== null, "the first namespace's pane");
     expect(describe.mock.calls.every(([input]) => input.namespace === "orders")).toBe(true);
+    cleanup();
+    // A profile that names none: the server's fallback `default` is no one's choice, so it has no badge.
+    const unnamed = props({ temporal: { info: async () => ({ serverVersion: "" }), namespaces: { list: async () => [ns("apps"), ns("default", { isDefault: true })], describe, searchAttributes: async () => ({ attributes: [] }) } } }, { kind: "temporal.namespaces", params: {} });
+    unnamed.profile.fields["namespace"] = "";
+    render(<NamespacesTab {...unnamed} />);
+    await waitFor(() => byText("id-of-apps") !== null, "the first namespace, not default");
+    expect(byText("profile")).toBeNull();
   });
 
   test("lists them with the profile's one selected; its pane has settings, attributes and buttons", async () => {
@@ -272,17 +279,19 @@ describe("the tree", () => {
 
   test("the palette's Start workflow opens a namespace the cluster has", async () => {
     resetTreeData();
-    const start = (profile: ProfileRecord) => {
+    const start = async (profile: ProfileRecord, connId: string, client: unknown) => {
       const openTab = vi.fn();
-      void temporalTool.actions!.find((a) => a.id === "startWorkflow")!.run({ client: {} as never, profile, connId: "c", openTab });
+      await temporalTool.actions!.find((a) => a.id === "startWorkflow")!.run({ client: client as never, profile, connId, openTab });
       return openTab.mock.calls[0]![0].params.namespace;
     };
     // A connection saved before TSK-338 names "default" although nobody chose it.
     const old = record("01T", "default");
-    load(old, "c", cluster(["orders", "payments"]));
-    await waitFor(() => tree(old, "c").length === 3, "the namespaces");
-    expect(start(old)).toBe("orders");
-    expect(start(record("01T", "payments"))).toBe("payments");
+    // The tree never showed, so the action asks for the list itself, once.
+    const client = cluster(["orders", "payments"]);
+    expect(await start(old, "c", client)).toBe("orders");
+    expect(await start(record("01T", "payments"), "c", client)).toBe("payments");
+    expect(client.temporal.namespaces.list).toHaveBeenCalledTimes(1);
+    expect(await start(record("01T"), "u", cluster(new Error("refused")))).toBe("default");
   });
 
   test("a server without standalone activities marks the node with its reason", async () => {

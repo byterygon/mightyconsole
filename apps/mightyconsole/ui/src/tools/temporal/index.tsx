@@ -228,8 +228,8 @@ export const temporalTool: ToolModule = {
         return i18n.t(($) => $.action.startWorkflow, { ns: "temporal" });
       },
       keywords: ["temporal", "run", "execute"],
-      run({ profile: p, connId, openTab }) {
-        const namespace = openingNamespace(p, connId);
+      async run({ profile: p, connId, client, openTab }) {
+        const namespace = await openingNamespace(p, connId, client);
         requestSheet(p.id, "startWorkflow");
         openTab({ kind: "temporal.workflows", params: { namespace, query: "" }, title: inNamespace("workflows", namespace) });
       },
@@ -240,8 +240,8 @@ export const temporalTool: ToolModule = {
         return i18n.t(($) => $.action.runActivity, { ns: "temporal" });
       },
       keywords: ["temporal", "standalone", "activity", "execute"],
-      run({ profile: p, connId, openTab }) {
-        const namespace = openingNamespace(p, connId);
+      async run({ profile: p, connId, client, openTab }) {
+        const namespace = await openingNamespace(p, connId, client);
         requestSheet(p.id, "runActivity");
         openTab({ kind: "temporal.activities", params: { namespace, query: "" }, title: inNamespace("activities", namespace) });
       },
@@ -252,8 +252,8 @@ export const temporalTool: ToolModule = {
         return i18n.t(($) => $.action.createSchedule, { ns: "temporal" });
       },
       keywords: ["temporal", "cron", "calendar", "interval"],
-      run({ profile: p, connId, openTab }) {
-        const namespace = openingNamespace(p, connId);
+      async run({ profile: p, connId, client, openTab }) {
+        const namespace = await openingNamespace(p, connId, client);
         requestSheet(p.id, "createSchedule");
         openTab({ kind: "temporal.schedules", params: { namespace }, title: inNamespace("schedules", namespace) });
       },

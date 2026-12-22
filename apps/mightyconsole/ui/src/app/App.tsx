@@ -5,7 +5,7 @@
 // command palette is the menu. Every action of spec §3.4 is here with its binding. The whole shell
 // is the root route of the router (DOC-21 §3.7); `useRouteSync` keeps the URL on the active tab.
 import { type AnyRouter, type HistoryLocation, type RouterHistory, RouterProvider, createMemoryHistory, useBlocker, useRouter } from "@tanstack/react-router";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { CommandPalette, type CommandGroup } from "@/components/ui/command-palette";
 import { EmptyState, EmptyStateActions, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } from "@/components/ui/empty-state";
@@ -1308,6 +1308,17 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   // Users and roles opens for either gate; each tab keeps its own (DOC-25 OQ 40).
   const admin = session.me ? adminReach(session.me) : { users: false, backups: false };
   const adminOpenable = admin.users || admin.backups;
+  // The palette and a new tab's page list the trees' nodes, so they follow the tools' tree data while
+  // they show: a cluster's namespaces arrive after the connection (TSK-338).
+  const listsTrees = state.paletteOpen || (activeTab !== undefined && activeTab !== null && isNewTab(activeTab));
+  const subscribeTrees = useCallback(
+    (onChange: () => void) => {
+      const stops = tools.map((t) => t.sidebarData?.subscribe(onChange));
+      return () => stops.forEach((stop) => stop?.());
+    },
+    [tools],
+  );
+  const treeVersions = useSyncExternalStore(subscribeTrees, () => (listsTrees ? tools.map((t) => t.sidebarData?.version() ?? 0).join() : ""));
   const paletteGroups: CommandGroup[] = useMemo(() => {
     type Item = CommandGroup["items"][number];
     const goTo: Item[] = [];
@@ -1378,7 +1389,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       { label: ts(($) => $.palette.group.app), items: app },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tools, nav, profiles, state.conns, state.tabs, state.activeTab, client, navCollapsed, width, signedIn, adminOpenable, addRefusal !== null, importRefusal !== null, ts]);
+  }, [tools, nav, profiles, state.conns, state.tabs, state.activeTab, client, navCollapsed, width, signedIn, adminOpenable, addRefusal !== null, importRefusal !== null, ts, treeVersions]);
 
   // --- Dialog helpers ---------------------------------------------------------------------------
 

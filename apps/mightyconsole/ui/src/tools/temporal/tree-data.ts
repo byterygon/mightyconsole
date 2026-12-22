@@ -21,8 +21,8 @@ export interface TreeData {
 }
 
 const data = new Map<string, TreeData>();
-/** The client of each connection whose list was asked for. */
-const clients = new Map<string, MightyClient>();
+/** Each connection whose list was asked for: its client, and when the list has arrived or failed. */
+const connections = new Map<string, { client: MightyClient; listed: Promise<void> }>();
 /** The namespaces whose counts were asked for, as `<connId>\n<namespace>`. */
 const counted = new Set<string>();
 const listeners = new Set<() => void>();
@@ -58,23 +58,32 @@ export function treeNamespaces(profile: ProfileRecord, connId: string): string[]
   return namespaces || unlisted || namedNamespaceOf(profile) !== "" ? [namespaceOf(profile)] : [];
 }
 
-/** The namespace an action opens when the person picked none: the profile's if the cluster has it, else `default` or the first. */
-export function openingNamespace(profile: ProfileRecord, connId: string): string {
+/**
+ * The namespace an action opens when the person picked none: the profile's if the cluster has it,
+ * else `default` or the first. Waits for the list, which the tree asks for only when it shows.
+ */
+export async function openingNamespace(profile: ProfileRecord, connId: string, client: MightyClient): Promise<string> {
+  await listOnce(connId, client);
   const names = treeNamespaces(profile, connId);
   const wanted = [namespaceOf(profile), DEFAULT_NAMESPACE].find((n) => names.includes(n));
   return wanted ?? names[0] ?? namespaceOf(profile);
 }
 
-async function loadNamespaces(connId: string, client: MightyClient): Promise<void> {
-  await client.temporal.namespaces.list({ connId }).then(
+/** Lists the cluster's namespaces, once per connection; settles without an error. */
+function listOnce(connId: string, client: MightyClient): Promise<void> {
+  const known = connections.get(connId);
+  if (known) return known.listed;
+  const listed = client.temporal.namespaces.list({ connId }).then(
     (list) => update(connId, (d) => ({ ...d, namespaces: orderNamespaces(list.map((n) => n.name)) })),
     () => update(connId, (d) => ({ ...d, unlisted: true })),
   );
+  connections.set(connId, { client, listed });
+  return listed;
 }
 
 /** Loads a namespace's counts, once per connection. */
 export function loadCounts(connId: string, namespace: string): void {
-  const client = clients.get(connId);
+  const client = connections.get(connId)?.client;
   const key = `${connId}\n${namespace}`;
   if (!client || counted.has(key)) return;
   counted.add(key);
@@ -100,9 +109,7 @@ export function loadCounts(connId: string, namespace: string): void {
 
 export const temporalTreeData: SidebarData = {
   load({ connId, client }) {
-    if (clients.has(connId)) return;
-    clients.set(connId, client);
-    void loadNamespaces(connId, client);
+    void listOnce(connId, client);
   },
   subscribe(listener) {
     listeners.add(listener);
@@ -114,7 +121,7 @@ export const temporalTreeData: SidebarData = {
 /** Forgets a connection's data (tests; a reconnect gets a new connId anyway). */
 export function resetTreeData(): void {
   data.clear();
-  clients.clear();
+  connections.clear();
   counted.clear();
   changed();
 }
