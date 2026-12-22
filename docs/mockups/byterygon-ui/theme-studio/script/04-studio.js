@@ -211,6 +211,8 @@ class Studio {
   /** The entered colour is not the one shown: what is shown, and why. */
   moved(main) { const { typed } = this.s; return !!typed && !hexClose(typed, main); }
   shownAs(main) {
+    const shade = this.moved(main) ? null : shadeOf(this.s.doc);
+    if (shade) return `<span class="cap mut row" style="gap:6px"><i class="dot" style="background:${shade}"></i>${t("Kept on buttons. Outlines use {c} to stand out", { c: shade })}</span>`;
     if (!this.moved(main)) return "";
     return `<span class="cap mut row" style="gap:6px"><i class="dot" style="background:${main}"></i>${t(this.isClosest(main) ? "Shown as {c}, the closest a theme can have" : "Shown as {c} so text on it is readable", { c: main })}</span>`;
   }

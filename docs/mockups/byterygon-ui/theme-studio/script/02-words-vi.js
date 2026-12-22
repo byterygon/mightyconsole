@@ -25,7 +25,7 @@ const VI = {
   "Name": "Tên", "Requests/min": "Yêu cầu/phút", "Memory": "Bộ nhớ", "Updated": "Cập nhật", "Version": "Phiên bản",
   "Running": "Đang chạy", "Degraded": "Suy giảm", "Failed": "Thất bại", "Stopped": "Đã dừng", "{n} min ago": "{n} phút trước",
   "Connected": "Đã kết nối", "{a} of {b}": "{a}/{b} dịch vụ", "{name} copy": "Bản sao {name}", "Changed now": "Vừa sửa", "Changed 5 min ago": "Sửa 5 phút trước", "{name} deleted": "Đã xoá {name}", "{name} downloaded": "Đã tải xuống {name}", "Reset to {name}": "Đã đặt lại về {name}",
-  "Shown as {c} so text on it is readable": "Hiển thị là {c} để chữ trên nền này dễ đọc", "Shown as {c}, the closest a theme can have": "Hiển thị là {c}, màu gần nhất chủ đề có thể dùng",
+  "Shown as {c} so text on it is readable": "Hiển thị là {c} để chữ trên nền này dễ đọc", "Kept on buttons. Outlines use {c} to stand out": "Giữ trên nút. Viền dùng {c} cho rõ", "Shown as {c}, the closest a theme can have": "Hiển thị là {c}, màu gần nhất chủ đề có thể dùng",
   "Should be a colour code such as #2b69e4": "Phải là mã màu, ví dụ #2b69e4",
   "Blue": "Xanh dương", "Violet": "Tím", "Purple": "Tím đỏ", "Pink": "Hồng", "Red": "Đỏ", "Orange": "Cam", "Green": "Xanh lá", "Teal": "Xanh ngọc",
   "buttons": "nút", "selected fields": "trường đang chọn", "selected items": "mục đang chọn", "selected cells": "ô đang chọn", "main text": "chữ chính", "secondary text": "chữ phụ", "links": "liên kết",

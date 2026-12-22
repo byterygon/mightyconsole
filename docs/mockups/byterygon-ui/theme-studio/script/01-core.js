@@ -83,7 +83,7 @@ const Edit = {
   main(doc, hex, exact = false) {
     const p = BY.parseColor(hex);
     if (!p) return doc;
-    const next = clone(doc);
+    const next = dropShades(doc);
     seedsOf(next).colors ??= {};
     const chroma = p.c < 0.004 ? 0 : p.c;
     // The engine takes a solid lightness of 0.2 to 0.95: nearer black or white, the nearest it allows.
@@ -114,11 +114,53 @@ const Edit = {
 };
 /** Two colours nobody can tell apart: at most 2 of 255 in every channel. */
 const hexClose = (a, b) => [1, 3, 5].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 2);
-/** The main colour as entered when the check passes with it, else the closest one that reads. */
+/* Decided by Uy Son, 2026-12-22: a light main colour stays on buttons, and only the parts that are hard to
+   see with it get a darker shade. The engine cannot do this by itself yet, so the mockup writes the shades as
+   values of those parts. The build waits for the engine: it must follow when the main colour changes. */
+/** Puts back what the parts had before their shades (`doc.kept`), when the main colour changes. */
+function dropShades(doc) {
+  const next = clone(doc);
+  for (const [path, was] of Object.entries(next.kept ?? {})) setOverride(next, path, was ?? undefined);
+  delete next.kept;
+  return next;
+}
+/** The exact main colour, with a readable shade of it on each part that fails. */
+function keepMain(doc, hex) {
+  let next = Edit.main(doc, hex, true);
+  const readable = derive(Edit.main(doc, hex));
+  const put = (path, theme, value) => {
+    const now = next.overrides?.[path];
+    next.kept ??= {};
+    if (!(path in next.kept)) next.kept[path] = now ?? null;
+    setOverride(next, path, { ...(typeof now === "string" ? { light: now, dark: now } : now), [theme]: value });
+  };
+  for (let round = 0; round < 3; round += 1) {
+    const bad = derive(next).contrast.filter((m) => !m.pass && MAIN_PART.test(m.fg));
+    if (!bad.length) break;
+    next = clone(next);
+    const seen = new Set();
+    for (const m of bad) {
+      const theme = m.mode.theme, pressed = /^color\.accent\.(bg|compound)-(active|hover)$/.test(m.bg);
+      const path = pressed ? m.bg : m.fg, key = `${path} ${theme}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (/^color\.accent\.compound/.test(path) && !pressed) for (const p of ["", "-hover", "-active", "-fg"]) put(`color.accent.compound${p}`, theme, tokenHex(readable, `color.accent.compound${p}`, theme));
+      /* Pressed: a step darker than the button itself, still light enough for its dark text. */
+      else if (pressed) { const { l, c, h } = BY.parseColor(hex); put(path, theme, BY.oklchToHex({ l: l - 0.08, c: Math.min(c, BY.maxChroma(l - 0.08, h)), h })); }
+      else put(path, theme, tokenHex(readable, path, theme));
+    }
+  }
+  return next;
+}
+/** The main colour as entered, with darker shades only where it needs them; else the closest one that reads. */
 function pickMain(doc, hex) {
   const exact = Edit.main(doc, hex, true);
-  return !mainFails(exact) ? exact : Edit.main(doc, hex);
+  if (!mainFails(exact)) return exact;
+  const kept = keepMain(doc, hex);
+  return !mainFails(kept) && hexClose(hex, Read.main(kept)) ? kept : Edit.main(doc, hex);
 }
+/** The shade the outlines take when the main colour itself is too light for them. */
+const shadeOf = (doc) => (doc.kept && "color.accent.compound" in doc.kept ? tokenHex(derive(doc), "color.accent.compound", "light") : null);
 const MAIN_PART = /^(color\.(accent|border\.focus|fg\.on-accent|ring)|grid\.selection)/;
 const mainFails = (doc) => derive(doc).contrast.some((m) => !m.pass && MAIN_PART.test(m.fg));
 const Read = {
@@ -185,8 +227,9 @@ function checkWhere(groups) {
   const list = [...groups.map((g) => t(g.short) + (g.state ? ` ${t(g.state)}` : "")), ...(themes.size === 1 ? [t(themes.has("dark") ? "in dark" : "in light")] : [])].join(", ");
   return list.charAt(0).toUpperCase() + list.slice(1);
 }
-/** The readable theme: an exact main colour that fails gives way to the closest one that reads, the rest is fixAll. */
+/** The readable theme: the main colour stays and its weak parts get a shade, else the closest one that reads; the rest is fixAll. */
 function madeReadable(doc) {
+  if (mainFails(doc)) { const kept = pickMain(doc, Read.main(doc)); if (kept.kept) return BY.fixAll(kept).theme; }
   const next = clone(doc);
   const brand = next.seeds?.colors?.brand;
   if (brand?.solid?.dark !== undefined && mainFails(doc)) delete brand.solid;
