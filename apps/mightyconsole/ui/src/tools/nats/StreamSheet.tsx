@@ -23,7 +23,8 @@ import { FormSection, HintLabel, MarkedContext, Required, useFormMarks } from "@
 import type { NatsStreamConfig, NatsStreamInfo } from "@/gen/api";
 import { describeError } from "@/messaging/compose-helpers";
 import { Code, LockClosed, Save } from "@/lib/icons";
-import { SubjectsInput } from "./SubjectsInput";
+import { ChangedMeanwhile } from "./parts";
+import { SubjectsInput, pendingErrors } from "./SubjectsInput";
 import { EMPTY_STREAM, FIXED_AFTER_CREATE, SERVER_LABEL, DEFAULT_WINDOW_MS, configOf, draftField, draftOf, publishingLine, streamErrors, type StreamDraft, type StreamField } from "./stream-form";
 import { levelReason, useServerLevel, type NatsVersion } from "./api-level";
 import { useTranslation } from "react-i18next";
@@ -48,7 +49,14 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
   const { t } = useTranslation("nats");
   const editing = stream !== undefined;
   const [d, setD] = useState<StreamDraft>(EMPTY_STREAM);
-  const releaseGuard = useSheetGuard(open, d);
+  // What was typed as a subject or a tag and not added yet.
+  const [pending, setPending] = useState<Partial<Record<"subjects" | "placementTags", string>>>({});
+  // The configuration the draft was taken from: the locks and "nothing changed" follow it, not a refresh.
+  const [from, setFrom] = useState<NatsStreamConfig | undefined>(undefined);
+  const was = from ?? stream;
+  const start = was ? draftOf(was) : EMPTY_STREAM;
+  const typed = JSON.stringify(d) !== JSON.stringify(start) || Object.values(pending).some((text) => text !== "");
+  const releaseGuard = useSheetGuard(open, typed ? { d, pending } : null);
   const level = useServerLevel(client, connId, open);
   const formRef = useRef<HTMLFormElement>(null);
   const marks = useFormMarks(formRef);
@@ -57,12 +65,20 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
   const [busy, setBusy] = useState(false);
   const [server, setServer] = useState<{ title: string; field: StreamField | null } | null>(null);
   const [asJson, setAsJson] = useState(false);
-  useEffect(() => {
-    if (!open) return;
+  const take = () => {
+    setFrom(stream);
     setD(stream ? draftOf(stream) : EMPTY_STREAM);
+    setPending({});
     setOpened((n) => n + 1);
     marks.clear();
     setServer(null);
+  };
+  useEffect(() => {
+    if (!open) {
+      setFrom(undefined);
+      return;
+    }
+    take();
     setAsJson(false);
     // Reset when it opens, not when a refresh of the stream arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -71,17 +87,25 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
     setD((x) => ({ ...x, ...patch }));
     setServer((s) => (s && s.field && s.field in patch ? null : s));
   };
-  const errors = streamErrors(d);
+  const errors: Partial<Record<StreamField, string>> = { ...streamErrors(d), ...pendingErrors(pending) };
   const fixed = (f: StreamField) => editing && FIXED_AFTER_CREATE.includes(f);
   const errorOf = (f: StreamField): string | null => (server?.field === f ? server.title : marks.has(f) ? (errors[f] ?? null) : null);
   const wrong = (...fields: StreamField[]) => fields.some((f) => errorOf(f) !== null);
+  // What the form cannot edit (sources, a mirror) is sent as it is now.
   const config = configOf(d, stream);
+  const unchanged = editing && JSON.stringify(config) === JSON.stringify(configOf(start, stream));
+  const changedMeanwhile = open && stream !== undefined && was !== undefined && JSON.stringify(configOf(draftOf(stream), stream)) !== JSON.stringify(configOf(start, was));
 
   const save = async () => {
     if (busy) return;
     if (!marks.press(errors)) {
       // The marked fields are in the form, not in the JSON.
       setAsJson(false);
+      return;
+    }
+    if (unchanged) {
+      releaseGuard();
+      onOpenChange(false);
       return;
     }
     setBusy(true);
@@ -139,6 +163,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
   const copyLine = line(
     value("transformDestination") && t(($) => $.streamForm.line.transform, { subject: d.transformDestination }),
     value("republishDestination") && t(($) => $.streamForm.line.republish, { subject: d.republishDestination }),
+    d.republishHeadersOnly && t(($) => $.consumerForm.line.headersOnly),
   );
   const consumersLine = line(
     value("consumerInactiveThreshold") && t(($) => $.streamForm.line.inactive, { value: d.consumerInactiveThreshold }),
@@ -146,7 +171,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
   );
 
   // Message TTL cannot be turned off once on (DOC-21 OQ 144, checked in the lab: 10052).
-  const ttlLocked = editing && stream.allowMessageTtl;
+  const ttlLocked = was?.allowMessageTtl === true;
   // A counter stream needs limits retention and discard old and rules out TTL and schedules (10052).
   const counter = d.allowCounter;
   const ttlBlocked = !ttlLocked && counter;
@@ -174,7 +199,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
   );
 
   // Schedules: one way (10052), and NATS refuses them with discard new, with sources and on a counter stream.
-  const schedulesLocked = editing && stream.allowSchedules;
+  const schedulesLocked = was?.allowSchedules === true;
   // A reason never traps a checkbox that is on: it can always be turned off before Save.
   const schedulesWhy = schedulesLocked ? t(($) => $.streamForm.schedulesLocked) : d.allowSchedules ? null : counter ? t(($) => $.streamForm.notWithCounter) : d.discard === "new" ? t(($) => $.streamForm.schedulesNotWithDiscardNew) : editing && stream.sources.length > 0 ? t(($) => $.streamForm.schedulesNotWithSources) : null;
   // A setting of NATS 2.12 or 2.14: off with the version below the server's level (DOC-21 OQ 156), never hidden.
@@ -208,6 +233,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
           <SheetTitle>{editing ? t(($) => $.streamForm.editTitle, { name: stream.name }) : t(($) => $.streamForm.newTitle)}</SheetTitle>
           <SheetDescription>{editing ? t(($) => $.streamForm.editSubtitle, { profile: profileName }) : profileName}</SheetDescription>
         </SheetHeader>
+        {changedMeanwhile ? <ChangedMeanwhile title={t(($) => $.streamForm.changedTitle)} onReload={take} /> : null}
         <SheetBody>
           {asJson ? (
             <JsonView modeKey="nats.stream.config" defaultMode="text" aria-label={t(($) => $.streamForm.asJsonLabel)} value={config} className="max-h-panel-md" />
@@ -243,7 +269,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                 <Input value={d.description} onValueChange={(description) => set({ description })} autoComplete="off" />
                 {errorOf("description") ? <FieldError match>{errorOf("description")}</FieldError> : null}
               </Field>
-              <SubjectsInput label={t(($) => $.term.subjectsTitle)} value={d.subjects} onChange={(subjects) => set({ subjects })} error={errorOf("subjects")} />
+              <SubjectsInput label={t(($) => $.term.subjectsTitle)} value={d.subjects} onChange={(subjects) => set({ subjects })} error={errorOf("subjects")} pending={pending.subjects ?? ""} onPendingChange={(subjects) => setPending((p) => ({ ...p, subjects }))} />
               <Field invalid={errorOf("storage") !== null}>
                 <FieldLabel>{t(($) => $.field.storage)}</FieldLabel>
                 <div className="flex items-center gap-inline-sm">
@@ -350,7 +376,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
               <FormSection title={t(($) => $.streamForm.replicasPlacement)} changed={replicasLine !== ""} summary={replicasLine} invalid={wrong("replicas", "placementCluster", "placementTags")}>
                 {text("replicas", t(($) => $.field.replicas), "1", t(($) => $.streamForm.replicasDescription))}
                 {text("placementCluster", t(($) => $.streamForm.placementCluster), t(($) => $.value.none))}
-                <SubjectsInput label={t(($) => $.streamForm.placementTags)} value={d.placementTags} onChange={(placementTags) => set({ placementTags })} placeholder={t(($) => $.streamForm.tagPlaceholder)} error={errorOf("placementTags")} />
+                <SubjectsInput label={t(($) => $.streamForm.placementTags)} value={d.placementTags} onChange={(placementTags) => set({ placementTags })} placeholder={t(($) => $.streamForm.tagPlaceholder)} error={errorOf("placementTags")} pending={pending.placementTags ?? ""} onPendingChange={(placementTags) => setPending((p) => ({ ...p, placementTags }))} />
               </FormSection>
               <FormSection title={t(($) => $.streamForm.readingDeleting)} changed={readingLine !== ""} summary={readingLine} invalid={wrong("allowDirect", "denyDelete", "denyPurge")}>
                 {toggle("allowDirect", t(($) => $.streamForm.allowDirect), t(($) => $.streamForm.allowDirectDescription))}
@@ -369,7 +395,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
                 </Field>
                 {text("firstSequence", t(($) => $.streamForm.firstSequence), "1", fixed("firstSequence") ? t(($) => $.streamForm.firstSequenceFixed) : undefined, fixed("firstSequence"))}
               </FormSection>
-              <FormSection title={t(($) => $.streamForm.transformRepublish)} changed={[d.transformSource, d.transformDestination, d.republishSource, d.republishDestination].some((v) => v !== "") || d.republishHeadersOnly} summary={copyLine} invalid={wrong("transformSource", "transformDestination", "republishSource", "republishDestination", "republishHeadersOnly")}>
+              <FormSection title={t(($) => $.streamForm.transformRepublish)} changed={copyLine !== ""} summary={copyLine} invalid={wrong("transformSource", "transformDestination", "republishSource", "republishDestination", "republishHeadersOnly")}>
                 {text("transformSource", t(($) => $.streamForm.transformSource), ">")}
                 {text("transformDestination", t(($) => $.streamForm.transformDestination), t(($) => $.value.none), t(($) => $.streamForm.transformDescription))}
                 {text("republishSource", t(($) => $.streamForm.republishSource), ">")}

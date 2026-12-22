@@ -83,6 +83,8 @@ export function objectStoreConfigOf(d: ObjectStoreDraft): NatsObjConfig {
 export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, client, onCreated, edit = null }: { open: boolean; onOpenChange(open: boolean): void; profileName: string; connId: string; client: MightyClient; onCreated(info: NatsObjBucketInfo): void; edit?: NatsObjBucketInfo | null }) {
   const { t } = useTranslation("nats");
   const [d, setD] = useState<ObjectStoreDraft>(EMPTY_OBJECT_STORE);
+  // The draft as the sheet opened: an edit that changes nothing is not sent.
+  const [start, setStart] = useState<ObjectStoreDraft>(EMPTY_OBJECT_STORE);
   const releaseGuard = useSheetGuard(open, d);
   const formRef = useRef<HTMLFormElement>(null);
   const marks = useFormMarks(formRef);
@@ -92,7 +94,9 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
   const [server, setServer] = useState<{ title: string; field: string | null } | null>(null);
   useEffect(() => {
     if (!open) return;
-    setD(edit ? objectStoreDraftOf(edit) : EMPTY_OBJECT_STORE);
+    const taken = edit ? objectStoreDraftOf(edit) : EMPTY_OBJECT_STORE;
+    setD(taken);
+    setStart(taken);
     setOpened((n) => n + 1);
     marks.clear();
     setServer(null);
@@ -109,9 +113,14 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
   const message = (f: keyof ObjectStoreDraft) => (errorOf(f) ? <FieldError match>{errorOf(f)}</FieldError> : null);
   const save = async () => {
     if (busy || !marks.press(errors)) return;
+    const config = objectStoreConfigOf(d);
+    if (edit && JSON.stringify(config) === JSON.stringify(objectStoreConfigOf(start))) {
+      releaseGuard();
+      onOpenChange(false);
+      return;
+    }
     setBusy(true);
     try {
-      const config = objectStoreConfigOf(d);
       const info = edit ? await client.nats.obj.buckets.update({ connId, config }) : await client.nats.obj.buckets.create({ connId, config });
       releaseGuard();
       onCreated(info);

@@ -26,11 +26,27 @@ export interface SubjectsInputProps {
   description?: string;
   /** What the form or the server says is wrong with the list. */
   error?: string | null;
+  /** The text typed and not added yet, kept by a form that checks it on Save (`pendingErrors`). */
+  pending?: string;
+  onPendingChange?(text: string): void;
 }
 
-export function SubjectsInput({ label, value, onChange, suggestions = [], disabled = false, placeholder, validate = validatePattern, description, error = null }: SubjectsInputProps) {
+/** What is wrong with each text typed in a SubjectsInput and never added: a form refuses it, else it would be lost. */
+export function pendingErrors<F extends string>(pending: Partial<Record<F, string>>, validate: Partial<Record<F, (entry: string) => string | null>> = {}): Partial<Record<F, string>> {
+  const out: Partial<Record<F, string>> = {};
+  for (const f of Object.keys(pending) as F[]) {
+    const text = (pending[f] ?? "").trim();
+    const problem = text === "" ? null : (validate[f] ?? validatePattern)(text);
+    if (problem) out[f] = `${text}: ${problem}`;
+  }
+  return out;
+}
+
+export function SubjectsInput({ label, value, onChange, suggestions = [], disabled = false, placeholder, validate = validatePattern, description, error = null, pending, onPendingChange }: SubjectsInputProps) {
   const { t } = useTranslation("nats");
-  const [draft, setDraft] = useState("");
+  const [own, setOwn] = useState("");
+  const draft = pending ?? own;
+  const setDraft = onPendingChange ?? setOwn;
   const [problem, setProblem] = useState<string | null>(null);
   const wrong = problem ?? error;
   const listId = useId();

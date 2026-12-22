@@ -132,10 +132,14 @@ export function HealthRulesSheet({ open, onOpenChange, stream, consumers, existi
 
   const row = (rule: RuleName, warning: ReactNode, critical: ReactNode) => {
     const on = (rules[rule] as { on: boolean }).on;
+    // Off, the rule's numbers are disabled: Save marks its checkbox, which takes focus instead.
+    const wrongOff = !on && Object.keys(issues).some((key) => key.startsWith(`${rule}.`) && marks.has(key));
     return (
       <tr key={rule} className="border-t border-border-subtle">
         <td className="py-stack-xs pe-inline-sm">
-          <Checkbox checked={on} disabled={readOnly} onCheckedChange={(v) => set(rule, "on" as never, v)} aria-label={t(($) => $.monitor.rules.onOf, { rule: ruleName(rule) })} />
+          <Field render={<span />} invalid={wrongOff} className="inline-flex w-auto">
+            <Checkbox checked={on} disabled={readOnly} onCheckedChange={(v) => set(rule, "on" as never, v)} aria-label={t(($) => $.monitor.rules.onOf, { rule: ruleName(rule) })} />
+          </Field>
         </td>
         <td className="py-stack-xs pe-inline-sm font-semibold">
           <span className="inline-flex flex-wrap items-center gap-inline-xs">

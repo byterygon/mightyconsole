@@ -25,7 +25,8 @@ import { describeError } from "@/messaging/compose-helpers";
 import { Add, Dismiss, LockClosed, Save } from "@/lib/icons";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
-import { SubjectsInput } from "./SubjectsInput";
+import { ChangedMeanwhile } from "./parts";
+import { SubjectsInput, pendingErrors } from "./SubjectsInput";
 import { validateSubject } from "./profile";
 import { parseCount } from "./stream-form";
 
@@ -306,7 +307,14 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
   const { t } = useTranslation("nats");
   const editing = consumer !== undefined;
   const [d, setD] = useState<ConsumerDraft>(EMPTY_CONSUMER);
-  const releaseGuard = useSheetGuard(open, d);
+  // What was typed as a subject or a group and not added yet.
+  const [pending, setPending] = useState<Partial<Record<"filterSubjects" | "priorityGroups", string>>>({});
+  // The configuration the draft was taken from: the count of changes follows it, not a refresh.
+  const [from, setFrom] = useState<NatsConsumerConfig | undefined>(undefined);
+  const was = from ?? consumer?.config;
+  const start = was ? consumerDraftOf(was) : EMPTY_CONSUMER;
+  const typed = JSON.stringify(d) !== JSON.stringify(start) || Object.values(pending).some((text) => text !== "");
+  const releaseGuard = useSheetGuard(open, typed ? { d, pending } : null);
   const formRef = useRef<HTMLFormElement>(null);
   const marks = useFormMarks(formRef);
   const ids = useId();
@@ -314,12 +322,17 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
   const [opened, setOpened] = useState(0);
   const [busy, setBusy] = useState(false);
   const [server, setServer] = useState<{ title: string; field: string | null } | null>(null);
-  useEffect(() => {
-    if (!open) return;
+  const take = () => {
+    setFrom(consumer?.config);
     setD(consumer ? consumerDraftOf(consumer.config) : EMPTY_CONSUMER);
+    setPending({});
     setOpened((n) => n + 1);
     marks.clear();
     setServer(null);
+  };
+  useEffect(() => {
+    if (open) take();
+    else setFrom(undefined);
     // Reset when it opens, not when a refresh of the consumer arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
@@ -327,7 +340,10 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
     setD((x) => ({ ...x, ...patch }));
     setServer((s) => (s && s.field && s.field in patch ? null : s));
   };
-  const errors = consumerErrors(d);
+  const { priorityGroups: pendingGroup, ...pendingFilter } = pending;
+  // The groups are on screen only with a priority policy of a pull consumer.
+  const onScreen = d.kind === "pull" && d.priorityPolicy !== "none" ? { ...pendingFilter, priorityGroups: pendingGroup ?? "" } : pendingFilter;
+  const errors: Partial<Record<ConsumerField, string>> = { ...consumerErrors(d), ...pendingErrors(onScreen, { priorityGroups: groupError }) };
   const fieldOf = (server: string | undefined): string | null => {
     if (!server) return null;
     const map: Record<string, ConsumerField> = { ackWaitMs: "ackWait", startTimeUs: "startTime", inactiveThresholdMs: "inactiveThreshold", backoffMs: "backoff", priorityTimeoutMs: "priorityTimeout" };
@@ -343,6 +359,11 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
   const message = (f: ConsumerField) => (errorOf(f) ? <FieldError match>{errorOf(f)}</FieldError> : null);
   const save = async () => {
     if (busy || !marks.press(errors)) return;
+    if (editing && changes === 0) {
+      releaseGuard();
+      onOpenChange(false);
+      return;
+    }
     setBusy(true);
     setServer(null);
     try {
@@ -361,7 +382,8 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
     }
   };
   const fixed = (f: ConsumerField) => editing && (FIXED as readonly string[]).includes(f === "startTime" ? "startTimeUs" : f);
-  const changes = consumer ? changesOf(editedConfig(d, consumer.config), editedConfig(consumerDraftOf(consumer.config), consumer.config)) : 0;
+  const changes = was ? changesOf(editedConfig(d, was), editedConfig(start, was)) : 0;
+  const changedMeanwhile = open && consumer !== undefined && was !== undefined && changesOf(editedConfig(consumerDraftOf(consumer.config), consumer.config), editedConfig(start, was)) > 0;
   const wrongLabels = wrongLabelsOf(d.metadata);
   const serverLabels = Object.entries(consumer?.config.metadata ?? {}).filter(([key]) => SERVER_LABEL.test(key));
   const text = (f: ConsumerField, label: string, placeholder: string, description?: string, extra: { mono?: boolean; numeric?: boolean } = {}) => (
@@ -424,6 +446,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
           <SheetTitle>{editing ? t(($) => $.consumerForm.editTitle, { name: consumer.name }) : t(($) => $.consumerForm.title, { stream })}</SheetTitle>
           <SheetDescription>{editing ? t(($) => $.consumerForm.editSubtitle, { stream, profile: profileName }) : profileName}</SheetDescription>
         </SheetHeader>
+        {changedMeanwhile ? <ChangedMeanwhile title={t(($) => $.consumerForm.changedTitle)} onReload={take} /> : null}
         <SheetBody>
           <form
             key={opened}
@@ -471,7 +494,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
               </Field>
               {!d.durable ? <div className="ps-inline-xl">{text("inactiveThreshold", t(($) => $.field.inactiveThreshold), formatDurationText(300_000), t(($) => $.consumerForm.inactiveDescription))}</div> : null}
               {text("description", t(($) => $.field.description), "")}
-              <SubjectsInput label={t(($) => $.consumerForm.filterSubjects)} value={d.filterSubjects} onChange={(filterSubjects) => set({ filterSubjects })} placeholder={t(($) => $.consumerForm.allSubjects)} error={errorOf("filterSubjects")} />
+              <SubjectsInput label={t(($) => $.consumerForm.filterSubjects)} value={d.filterSubjects} onChange={(filterSubjects) => set({ filterSubjects })} placeholder={t(($) => $.consumerForm.allSubjects)} error={errorOf("filterSubjects")} pending={pending.filterSubjects ?? ""} onPendingChange={(filterSubjects) => setPending((p) => ({ ...p, filterSubjects }))} />
               <Field invalid={errorOf("deliver") !== null}>
                 <FieldLabel>{t(($) => $.field.deliver)}</FieldLabel>
                 <div className="flex items-center gap-inline-sm">
@@ -593,7 +616,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
                   </Field>
                   {d.priorityPolicy !== "none" ? (
                     <div className="flex flex-col gap-stack-md ps-inline-xl">
-                      <SubjectsInput label={t(($) => $.priority.groups)} value={d.priorityGroups} onChange={(priorityGroups) => set({ priorityGroups })} placeholder={t(($) => $.priority.groupPlaceholder)} validate={groupError} description={t(($) => $.priority.groupsDescription)} error={errorOf("priorityGroups")} />
+                      <SubjectsInput label={t(($) => $.priority.groups)} value={d.priorityGroups} onChange={(priorityGroups) => set({ priorityGroups })} placeholder={t(($) => $.priority.groupPlaceholder)} validate={groupError} description={t(($) => $.priority.groupsDescription)} error={errorOf("priorityGroups")} pending={pending.priorityGroups ?? ""} onPendingChange={(priorityGroups) => setPending((p) => ({ ...p, priorityGroups }))} />
                       {d.priorityPolicy === "pinnedClient" ? text("priorityTimeout", t(($) => $.priority.timeout), "2m", t(($) => $.priority.timeoutDescription), { mono: true }) : null}
                     </div>
                   ) : null}

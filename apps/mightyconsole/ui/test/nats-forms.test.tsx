@@ -2,7 +2,7 @@
 // on its defaults, a section open with its value in the header, the primary always enabled, a wrong
 // field inside a closed section opened and focused by it, the server's error the same way, and the
 // request each form sends for the same input.
-import type { ReactNode } from "react";
+import { act, useState, type ReactNode } from "react";
 import { RpcError } from "@byterygon/ambidex";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { MightyClient } from "@/app/client";
@@ -33,6 +33,19 @@ const tag = async (label: string, value: string) => {
 const invalid = () => document.querySelector("[data-slot=field][data-invalid]");
 const refused = (name: string, message: string) => new RpcError("InvalidArgument", message, { details: { kind: "Invalid", system: "nats", message, field: name, retryable: false } });
 const SERVER = { info: vi.fn(async () => ({ server: { version: "2.14.0" }, jetstream: { apiLevel: 4 } })) };
+
+/** A sheet whose live object changes while it is open: `live(next)` is a refresh. */
+async function showLive<T>(first: T, sheet: (live: T, close: (open: boolean) => void) => ReactNode) {
+  let refresh: (next: T) => void = noop;
+  const closed = vi.fn();
+  function Host() {
+    const [live, setLive] = useState(first);
+    refresh = setLive;
+    return sheet(live, closed);
+  }
+  await show(<Host />);
+  return { closed, live: (next: T) => act(async () => refresh(next)) };
+}
 
 async function show(ui: ReactNode) {
   render(ui);
@@ -157,24 +170,79 @@ describe("the stream sheet", () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  test("a refresh of the stream keeps what was typed", async () => {
-    const client = { nats: { server: SERVER, js: { streams: {} } } } as unknown as MightyClient;
-    let refresh = noop;
-    const { useState } = await import("react");
-    function Host() {
-      const [s, setS] = useState(STREAM);
-      refresh = () => setS({ ...STREAM });
-      return (
-        <>
-          <button onClick={refresh}>refresh</button>
-          <StreamSheet open onOpenChange={noop} profileName="edge" connId="c1" client={client} onSaved={noop} stream={s} />
-        </>
-      );
-    }
-    await show(<Host />);
+  const edit = async (first: NatsStreamConfig) => {
+    const update = vi.fn(async (_: { connId: string; config: NatsStreamConfig }) => ({}));
+    const client = { nats: { server: SERVER, js: { streams: { update } } } } as unknown as MightyClient;
+    return { update, ...(await showLive(first, (s, close) => <StreamSheet open onOpenChange={close} profileName="edge" connId="c1" client={client} onSaved={noop} stream={s} />)) };
+  };
+
+  test("a refresh that changes nothing keeps what was typed and says nothing", async () => {
+    const { live } = await edit(STREAM);
     await type(field("Description"), "typed");
-    await press("refresh");
+    await live({ ...STREAM, metadata: { "_nats.level": "4" } });
     expect(field("Description").value).toBe("typed");
+    expect(byText("The stream changed meanwhile")).toBeNull();
+  });
+
+  test("changed by someone else while open: a warning, the locks of what was opened, Reload takes the new values", async () => {
+    const { live, update, closed } = await edit(STREAM);
+    await type(field("Description"), "typed");
+    const now = { ...STREAM, maxMessages: 500, allowMessageTtl: true };
+    await live(now);
+    expect(byText("The stream changed meanwhile")).not.toBeNull();
+    expect(field("Description").value).toBe("typed");
+    await click(trigger("Message TTL"));
+    expect(box("TTL on each message")?.hasAttribute("data-disabled")).toBe(false);
+    expect(await axeViolations()).toEqual([]);
+    await press("Reload");
+    expect(byText("The stream changed meanwhile")).toBeNull();
+    expect(field("Description").value).toBe("");
+    expect(field("Max messages").value).toBe("500");
+    expect(box("TTL on each message")?.getAttribute("aria-checked")).toBe("true");
+    expect(box("TTL on each message")?.hasAttribute("data-disabled")).toBe(true);
+    await type(field("Description"), "again");
+    await press("Save");
+    expect(update.mock.calls[0]![0]).toEqual({ connId: "c1", config: { ...now, description: "again" } });
+    expect(closed).toHaveBeenCalledWith(false);
+  });
+
+  test("sources added meanwhile are kept by Save; nothing typed sends nothing", async () => {
+    const sources = [{ name: "EU" }] as unknown as NatsStreamConfig["sources"];
+    const { live, update, closed } = await edit(STREAM);
+    await live({ ...STREAM, sources });
+    await press("Save");
+    expect(update).not.toHaveBeenCalled();
+    expect(closed).toHaveBeenCalledWith(false);
+    await type(field("Description"), "typed");
+    await press("Save");
+    expect(update.mock.calls[0]![0].config).toEqual({ ...STREAM, sources, description: "typed" });
+  });
+
+  test("a subject or a server tag typed wrong and never added stops Create, the JSON view included", async () => {
+    const { create } = await mount();
+    await basics();
+    await type(field("Subjects: add"), "orders..eu");
+    expect(invalid()).toBeNull();
+    await press("Show as JSON");
+    await press("Create stream");
+    expect(document.activeElement).toBe(field("Subjects: add"));
+    expect(field("Subjects: add").value).toBe("orders..eu");
+    expect(byText(/^orders\.\.eu: /)).not.toBeNull();
+    await type(field("Subjects: add"), "");
+    await click(trigger("Replicas and placement"));
+    await type(field("Server tags: add"), "a..b");
+    await reopens("Replicas and placement", "Create stream", () => field("Server tags: add"));
+    expect(create).not.toHaveBeenCalled();
+    await type(field("Server tags: add"), "");
+    await press("Create stream");
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  test("Headers only alone is said in the section's header", async () => {
+    await mount();
+    await click(trigger("Transform and republish"));
+    await click(box("Headers only"));
+    expect(sections()).toContain("Transform and republish · headers only");
   });
 
   test("the request: a stream on its defaults, and one with every field typed", async () => {
@@ -228,10 +296,15 @@ describe("the stream sheet", () => {
     });
   });
 
-  test("the request of an edit with nothing changed is the stream's own configuration", async () => {
-    const { update } = await mount({ ...STREAM, maxMessages: 1000 });
+  test("the request of an edit is the stream's own configuration with the change; nothing changed sends nothing", async () => {
+    const { update, closed } = await edit({ ...STREAM, maxMessages: 1000 });
+    await type(field("Max messages"), "1,000");
     await press("Save");
-    expect(update.mock.calls[0]![0]).toEqual({ connId: "c1", config: { ...STREAM, maxMessages: 1000 } });
+    expect(update).not.toHaveBeenCalled();
+    expect(closed).toHaveBeenCalledWith(false);
+    await type(field("Max messages"), "2000");
+    await press("Save");
+    expect(update.mock.calls[0]![0]).toEqual({ connId: "c1", config: { ...STREAM, maxMessages: 2000 } });
   });
 });
 
@@ -362,11 +435,58 @@ describe("the consumer sheet", () => {
     expect(create.mock.calls[2]![0]).toEqual({ connId: "c1", stream: "ORDERS", config: { ...typed, ackWaitMs: 10_000, backoffMs: [10_000], deliverSubject: "push.here", deliverGroup: "workers" } });
   });
 
-  test("Save with nothing changed sends the consumer as it is, as a connection's Save does", async () => {
-    const { update } = await mount(CONSUMER);
+  const edit = async (first: NatsConsumerInfo) => {
+    const update = vi.fn(async (_: unknown) => ({}));
+    const client = { nats: { js: { consumers: { update } } } } as unknown as MightyClient;
+    return { update, ...(await showLive(first, (c, close) => <ConsumerSheet open onOpenChange={close} stream="ORDERS" profileName="edge" connId="c1" client={client} consumer={c} />)) };
+  };
+
+  test("Save with nothing changed closes without a request: an unlimited max ack pending stays so", async () => {
+    // The server gives an unlimited max ack pending (-1) as no value.
+    const { maxAckPending: _, ...config } = CONSUMER.config;
+    const { update, closed } = await edit({ ...CONSUMER, config });
     expect(byText("0 changes")).not.toBeNull();
     await press("Save");
-    expect(update.mock.calls[0]![0]).toEqual({ connId: "c1", stream: "ORDERS", config: CONSUMER.config });
+    expect(update).not.toHaveBeenCalled();
+    expect(closed).toHaveBeenCalledWith(false);
+  });
+
+  test("changed by someone else while open: a warning, and Reload takes the new values", async () => {
+    const { live, update } = await edit(CONSUMER);
+    await type(field("Description"), "typed");
+    await live({ ...CONSUMER, delivered: { ...CONSUMER.delivered, stream: 9 } });
+    expect(byText("The consumer changed meanwhile")).toBeNull();
+    await live({ ...CONSUMER, config: { ...CONSUMER.config, maxDeliver: 5 } });
+    expect(byText("The consumer changed meanwhile")).not.toBeNull();
+    expect(byText("1 change")).not.toBeNull();
+    await press("Reload");
+    expect(byText("The consumer changed meanwhile")).toBeNull();
+    expect(byText("0 changes")).not.toBeNull();
+    expect(field("Description").value).toBe("");
+    expect(field("Max deliver").value).toBe("5");
+    await type(field("Description"), "again");
+    await press("Save");
+    expect(update.mock.calls[0]![0]).toEqual({ connId: "c1", stream: "ORDERS", config: { ...CONSUMER.config, maxDeliver: 5, description: "again" } });
+  });
+
+  test("a filter subject or a group typed wrong and never added stops Create", async () => {
+    const { create } = await mount();
+    await type(field(/^Name\*?$/), "x");
+    await type(field("Filter subjects: add"), "orders..eu");
+    await press("Create consumer");
+    expect(document.activeElement).toBe(field("Filter subjects: add"));
+    expect(byText(/^orders\.\.eu: /)).not.toBeNull();
+    await type(field("Filter subjects: add"), "");
+    await click(trigger("Priority groups"));
+    await click(document.querySelectorAll("[role=radio]")[1]!);
+    await tag("Groups: add", "jobs");
+    await type(field("Groups: add"), "no.dots");
+    await reopens("Priority groups", "Create consumer", () => field("Groups: add"));
+    expect(create).not.toHaveBeenCalled();
+    // Off the screen, it stops nothing.
+    await click(document.querySelectorAll("[role=radio]")[0]!);
+    await press("Create consumer");
+    expect(create).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -430,8 +550,12 @@ describe("the KV bucket sheet", () => {
     expect(create.mock.calls[1]![0]).toEqual({ connId: "c1", config: { bucket: "b", description: "flags", history: 5, ttlMs: 86_400_000, maxValueSize: 1024, maxBytes: 1024 ** 2, storage: "memory", replicas: 3, compression: true, limitMarkersMs: 600_000 } });
     cleanup();
     const { update } = await mount(BUCKET);
+    // Nothing changed: nothing is sent.
     await press("Save");
-    expect(update.mock.calls[0]![0]).toEqual({ connId: "c1", config: { ...defaults, bucket: "config", history: 5 } });
+    expect(update).not.toHaveBeenCalled();
+    await type(field("History"), "6");
+    await press("Save");
+    expect(update.mock.calls[0]![0]).toEqual({ connId: "c1", config: { ...defaults, bucket: "config", history: 6 } });
   });
 });
 
@@ -439,9 +563,10 @@ describe("the object store sheet", () => {
   const STORE: NatsObjBucketInfo = { bucket: "files", bytes: 10, storage: "file", replicas: 1, compression: false, sealed: false, createdUs: 1 };
   const mount = async (edit: NatsObjBucketInfo | null = null) => {
     const create = vi.fn(async (_: unknown) => STORE);
-    const client = { nats: { obj: { buckets: { create } } } } as unknown as MightyClient;
+    const update = vi.fn(async (_: unknown) => STORE);
+    const client = { nats: { obj: { buckets: { create, update } } } } as unknown as MightyClient;
     await show(<ObjectStoreSheet open onOpenChange={noop} profileName="edge" connId="c1" client={client} onCreated={noop} edit={edit} />);
-    return { create };
+    return { create, update };
   };
 
   test("basics first, the section closed on the defaults and open with a value", async () => {
@@ -469,5 +594,14 @@ describe("the object store sheet", () => {
     await click(box("S2 compression"));
     await press("Create object store");
     expect(create.mock.calls[0]![0]).toEqual({ connId: "c1", config: { bucket: "files", description: "docs", ttlMs: 30 * 86_400_000, maxBytes: 1024 ** 3, storage: "memory", replicas: 3, compression: true } });
+  });
+
+  test("an edit sends its change; nothing changed sends nothing", async () => {
+    const { update } = await mount(STORE);
+    await press("Save");
+    expect(update).not.toHaveBeenCalled();
+    await type(field("Description"), "docs");
+    await press("Save");
+    expect(update.mock.calls[0]![0]).toEqual({ connId: "c1", config: { bucket: "files", description: "docs", ttlMs: null, maxBytes: null, storage: "file", replicas: 1, compression: false } });
   });
 });

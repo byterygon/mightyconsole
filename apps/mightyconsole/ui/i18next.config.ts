@@ -199,6 +199,7 @@ export default defineConfig({
       "nats:consumerForm.backoff",
       "nats:consumerForm.metadata",
       "nats:consumerForm.replayLine",
+      "nats:consumerForm.line.policy",
       "nats:copy.key",
       "nats:counters.add",
       "nats:counters.addButton",

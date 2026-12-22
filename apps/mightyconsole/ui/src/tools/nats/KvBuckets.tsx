@@ -116,6 +116,8 @@ export function bucketConfigOf(d: BucketDraft): NatsKvConfig {
 export function BucketSheet({ open, onOpenChange, profileName, connId, client, onCreated, edit = null }: { open: boolean; onOpenChange(open: boolean): void; profileName: string; connId: string; client: MightyClient; onCreated(info: NatsKvBucketInfo): void; edit?: NatsKvBucketInfo | null }) {
   const { t } = useTranslation("nats");
   const [d, setD] = useState<BucketDraft>(EMPTY_BUCKET);
+  // The draft as the sheet opened: an edit that changes nothing is not sent.
+  const [start, setStart] = useState<BucketDraft>(EMPTY_BUCKET);
   const releaseGuard = useSheetGuard(open, d);
   const formRef = useRef<HTMLFormElement>(null);
   const marks = useFormMarks(formRef);
@@ -125,7 +127,9 @@ export function BucketSheet({ open, onOpenChange, profileName, connId, client, o
   const [server, setServer] = useState<{ title: string; field: string | null } | null>(null);
   useEffect(() => {
     if (!open) return;
-    setD(edit ? bucketDraftOf(edit) : EMPTY_BUCKET);
+    const taken = edit ? bucketDraftOf(edit) : EMPTY_BUCKET;
+    setD(taken);
+    setStart(taken);
     setOpened((n) => n + 1);
     marks.clear();
     setServer(null);
@@ -142,9 +146,14 @@ export function BucketSheet({ open, onOpenChange, profileName, connId, client, o
   const message = (f: keyof BucketDraft) => (errorOf(f) ? <FieldError match>{errorOf(f)}</FieldError> : null);
   const save = async () => {
     if (busy || !marks.press(errors)) return;
+    const config = bucketConfigOf(d);
+    if (edit && JSON.stringify(config) === JSON.stringify(bucketConfigOf(start))) {
+      releaseGuard();
+      onOpenChange(false);
+      return;
+    }
     setBusy(true);
     try {
-      const config = bucketConfigOf(d);
       const info = edit ? await client.nats.kv.buckets.update({ connId, config }) : await client.nats.kv.buckets.create({ connId, config });
       releaseGuard();
       onCreated(info);

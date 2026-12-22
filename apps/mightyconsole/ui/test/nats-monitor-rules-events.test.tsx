@@ -117,6 +117,23 @@ describe("the Health rules sheet", () => {
     expect(updateProfile).not.toHaveBeenCalled();
   });
 
+  test("a wrong number of a rule that is off: Save moves focus to the rule's checkbox", async () => {
+    const updateProfile = vi.fn();
+    sheet(record(), updateProfile);
+    await waitFor(() => byText("Health rules · ORDERS") !== null, "the sheet");
+    await type(byRole("textbox", "Near a limit · Warning at") as HTMLInputElement, "99");
+    const on = byRole("checkbox", /Near a limit/)!;
+    await click(on);
+    await click(byRole("button", "Save"));
+    expect(document.activeElement).toBe(on);
+    expect(on.getAttribute("aria-invalid")).toBe("true");
+    // On again, Save goes to the number itself.
+    await click(on);
+    await click(byRole("button", "Save"));
+    expect(document.activeElement).toBe(byRole("textbox", "Near a limit · Warning at"));
+    expect(updateProfile).not.toHaveBeenCalled();
+  });
+
   test("read only without the right to edit the profile", async () => {
     sheet(record({ access: "use" }), vi.fn());
     await waitFor(() => byText("Health rules · ORDERS") !== null, "the sheet");
