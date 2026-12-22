@@ -74,6 +74,13 @@ test("CI, scripts and the toolchain always get the full run", async () => {
 test("any doubt is a full run", async () => {
   for (const fail of ["pulls/7", "files", "runs?", "artifacts"]) assert.equal((await decide(undefined, { fail })).skip, false, fail);
   assert.equal((await decide((w) => (w.pr.changed_files = 2))).skip, false, "a file list cut short");
+  for (const count of [undefined, null, 0]) {
+    const change = (w) => {
+      w.files = [{ filename: ".github/workflows/ci.yml" }];
+      w.pr.changed_files = count;
+    };
+    assert.equal((await decide(change)).skip, false, `changed_files ${count}`);
+  }
   assert.equal((await decide((w) => (w.pr = {}))).skip, false, "an unexpected answer");
   assert.equal((await decide(undefined, { ref: "refs/heads/main" })).skip, false);
   assert.equal((await decide(undefined, { ref: null })).skip, false);

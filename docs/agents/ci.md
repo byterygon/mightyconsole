@@ -109,7 +109,8 @@ request ahead changed the tree, when the pull request comes from a fork or chang
 `scripts/` or the toolchain and workspace files (`ALWAYS_FULL`), and on any API error or doubt. The
 Affected job's summary says which and why. After a skip, only the pull request's affected jobs have
 run before the merge: the push to main, which always runs everything, is what catches a mistake in
-the affected analysis, so look at it when it is red.
+the affected analysis (or a break already on main that the queue no longer stops at), so look at it
+when it is red. A later merge cancels an unfinished run on main; the next run covers both.
 
 For an agent, with the human's go-ahead for that merge (enqueuing is merging):
 

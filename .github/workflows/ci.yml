@@ -38,7 +38,8 @@ jobs:
   # JS-Rust edges of scripts/affected-rules.mjs). The jobs below switch on from its outputs and
   # scope their work (cargo -p, pnpm --filter). Pushes to main run everything. Every condition is
   # written `!= 'false'` and every argument has a run-everything default, so if this job fails the
-  # others run in full (and "CI result" still fails).
+  # others run in full (and "CI result" still fails). TSK-325: in the merge queue the test jobs are
+  # also off when the pull request passed on this tree.
   affected:
     name: Affected
     runs-on: ubuntu-24.04

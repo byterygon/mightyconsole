@@ -29,6 +29,7 @@ export async function queuePass({ api, repo, ref, tree }) {
     const pr = await api(`pulls/${number}`);
     if (pr.head.repo?.full_name !== repo) return full(`#${number} comes from another repository`);
     if (pr.base.ref !== "main") return full(`#${number} is not for main`);
+    if (!(pr.changed_files > 0)) return full(`#${number}: GitHub gives no number of changed files`);
 
     const files = [];
     for (let page = 1; files.length < pr.changed_files; page++) {
