@@ -202,20 +202,42 @@ fn remove_in(write: &redb::WriteTransaction, keys: &[String]) -> Result<usize, S
     Ok(gone)
 }
 
-/// Removes a deleted person's snapshots, in their account's transaction; how many.
+/// Removes a deleted person's snapshots, in their account's transaction; how many. The keys say
+/// whose they are, so a row that does not read goes too.
 pub(crate) fn forget_person_in(
     write: &redb::WriteTransaction,
     user: &str,
 ) -> Result<usize, StoreError> {
     let prefix = prefix(user)?;
-    let keys = read_rows(&write.open_table(DB_SNAPSHOTS).map_err(err)?, &prefix)?
-        .into_iter()
-        .map(|(id, _)| format!("{prefix}{id}"))
-        .collect::<Vec<_>>();
+    let mut keys = Vec::new();
+    for row in write
+        .open_table(DB_SNAPSHOTS)
+        .map_err(err)?
+        .range(prefix.as_str()..)
+        .map_err(err)?
+    {
+        let (key, _) = row.map_err(err)?;
+        if !key.value().starts_with(&prefix) {
+            break;
+        }
+        keys.push(key.value().to_owned());
+    }
     remove_in(write, &keys)
 }
 
-/// Removes every person's snapshots of a deleted connection, in its transaction.
+/// Whether the row `value` is of the connection `profile`. A row that does not read whole is, when
+/// it still names the connection as [`SnapshotRow`] is written: a name or a schema that holds the
+/// same text has its quotes escaped.
+fn is_of(value: &[u8], profile: &str) -> Result<bool, StoreError> {
+    if let Ok(row) = read_json::<SnapshotRow>(value, "a snapshot") {
+        return Ok(row.profile_id == profile);
+    }
+    let named = [b"\"profileId\":", json(&profile)?.as_slice()].concat();
+    Ok(value.windows(named.len()).any(|w| w == named))
+}
+
+/// Removes every person's snapshots of a deleted connection, in its transaction. A row that does
+/// not read and does not name the connection stays, and does not stop the delete.
 pub(crate) fn forget_connection_in(
     write: &redb::WriteTransaction,
     profile: &str,
@@ -228,7 +250,7 @@ pub(crate) fn forget_connection_in(
         .map_err(err)?
     {
         let (key, value) = row.map_err(err)?;
-        if read_json::<SnapshotRow>(value.value(), "a snapshot")?.profile_id == profile {
+        if is_of(value.value(), profile)? {
             keys.push(key.value().to_owned());
         }
     }
@@ -299,5 +321,66 @@ mod tests {
         assert!(store.delete_db_snapshot("u", "2").unwrap());
         assert_eq!(store.db_snapshot_model("u", "2").unwrap(), None);
         assert_eq!(store.db_snapshots("u").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_row_that_does_not_read_stops_no_delete() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_tests(dir.path());
+        let of = |profile: &str, name: &str| {
+            let row = SnapshotRow {
+                name: name.into(),
+                profile_id: profile.into(),
+                schema: "public".into(),
+                taken_at: 1,
+                bytes: 2,
+            };
+            json(&row).unwrap()
+        };
+        // Cut in the middle: the connection's name is still there.
+        let cut = |profile: &str| of(profile, "n").split_last_chunk::<9>().unwrap().0.to_vec();
+        let rows: [(&str, Vec<u8>); 7] = [
+            ("u\u{1f}whole", of("p", "n")),
+            ("u\u{1f}cut", cut("p")),
+            ("u\u{1f}other", of("p2", r#"","profileId":"p""#)),
+            ("v\u{1f}noise", b"\xff\0 p".to_vec()),
+            ("v\u{1f}cut-other", cut("p2")),
+            ("v\u{1f}cut-quoting", {
+                let mut row = of("p2", r#"","profileId":"p""#);
+                row.pop();
+                row
+            }),
+            ("v2\u{1f}whole", of("p2", "n")),
+        ];
+        let write = store.db.begin_write().unwrap();
+        {
+            let mut table = write.open_table(DB_SNAPSHOTS).unwrap();
+            let mut models = write.open_table(DB_SNAPSHOT_MODELS).unwrap();
+            for (key, value) in &rows {
+                table.insert(*key, value.as_slice()).unwrap();
+                models.insert(*key, b"{}".as_slice()).unwrap();
+            }
+        }
+        let kept = |write: &redb::WriteTransaction| {
+            [DB_SNAPSHOTS, DB_SNAPSHOT_MODELS].map(|t| {
+                let table = write.open_table(t).unwrap();
+                let keys = table.iter().unwrap();
+                keys.map(|r| r.unwrap().0.value().replace('\u{1f}', "/"))
+                    .collect::<Vec<_>>()
+            })
+        };
+        forget_connection_in(&write, "p").unwrap();
+        let left = [
+            "u/other",
+            "v/cut-other",
+            "v/cut-quoting",
+            "v/noise",
+            "v2/whole",
+        ];
+        assert_eq!(kept(&write), [left, left]);
+        // A person's go with them whether they read or not, and nobody else's.
+        assert_eq!(forget_person_in(&write, "v").unwrap(), 3);
+        let left = ["u/other", "v2/whole"];
+        assert_eq!(kept(&write), [left, left]);
     }
 }
