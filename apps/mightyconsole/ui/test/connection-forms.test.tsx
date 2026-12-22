@@ -4,9 +4,9 @@
 // fixes is marked at once. All eight tools, Reached from in the SSH host and proxy forms; NATS
 // stressed with an 80-character name and in Vietnamese.
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { useState } from "react";
+import { act, useRef, useState } from "react";
 import { ProfileSheet } from "@/app/dialogs/ProfileDialogs";
-import { FormSection } from "@/app/form-parts";
+import { FormSection, useFocusFirstInvalid } from "@/app/form-parts";
 import { Toast } from "@/components/ui/toast";
 import type { ProfileRecord } from "@/profiles/record";
 import { ServicesContext } from "@/app/client";
@@ -47,6 +47,64 @@ async function sheet(tool: ToolModule, more: { base?: ProfileRecord; mode?: "add
   await settle(2);
   return onSave;
 }
+
+describe("useFocusFirstInvalid", () => {
+  // jsdom focuses what a browser would not and has no focus fixup, so the tests play the browser's part.
+  function Harness() {
+    const form = useRef<HTMLFormElement>(null);
+    const [marked, setMarked] = useState(0);
+    useFocusFirstInvalid(form, marked);
+    return (
+      <div role="dialog" aria-label="popup" tabIndex={-1}>
+        <form ref={form}>
+          <div data-slot="field" data-invalid="">
+            <input aria-label="wrong" aria-invalid="true" />
+          </div>
+          <input aria-label="other" />
+        </form>
+        <button onClick={() => setMarked((n) => n + 1)}>press</button>
+      </div>
+    );
+  }
+  const frames = (n: number) => act(async () => { for (let i = 0; i < n; i++) await new Promise((r) => requestAnimationFrame(r)); });
+  const wrong = () => byRole("textbox", "wrong")!;
+
+  test("the dialog that takes focus back on the next frame does not keep it", async () => {
+    render(<Harness />);
+    // What Base UI does after a section closed with focus inside: its popup takes focus one frame later.
+    requestAnimationFrame(() => byRole("dialog", "popup")!.focus());
+    await click(byRole("button", "press"));
+    await frames(3);
+    expect(document.activeElement).toBe(wrong());
+  });
+
+  test("a field that cannot take focus yet gets it once it can", async () => {
+    render(<Harness />);
+    const real = HTMLElement.prototype.focus;
+    let hidden = true;
+    const focus = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) {
+      if (!(hidden && this === wrong())) real.call(this);
+    });
+    try {
+      await click(byRole("button", "press"));
+      expect(document.activeElement).not.toBe(wrong());
+      hidden = false;
+      await frames(2);
+      expect(document.activeElement).toBe(wrong());
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
+  test("focus the person moved to another field stays there", async () => {
+    render(<Harness />);
+    await click(byRole("button", "press"));
+    expect(document.activeElement).toBe(wrong());
+    act(() => byRole("textbox", "other")!.focus());
+    await frames(6);
+    expect(document.activeElement).toBe(byRole("textbox", "other"));
+  });
+});
 
 describe("FormSection", () => {
   function Harness({ changed: first }: { changed: boolean }) {

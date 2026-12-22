@@ -88,6 +88,35 @@ export function FormSection({ title, summary, changed, invalid = false, children
   );
 }
 
+/** How many frames focus is held: Base UI's dialog takes it back on the next one, the rest is margin. */
+const HOLD_FRAMES = 5;
+
+/**
+ * Focuses `control` and holds it there for a few frames; returns a cancel. A section that closes
+ * with focus inside makes Base UI's dialog focus its popup, again on the next frame, so a primary
+ * pressed in between would lose the field to the popup. It gives way as soon as focus is anywhere
+ * else: the person moved it.
+ */
+function holdFocus(control: HTMLElement): () => void {
+  const before = document.activeElement;
+  let left = HOLD_FRAMES;
+  let frame = 0;
+  const next = () => {
+    frame = requestAnimationFrame(() => {
+      const now = document.activeElement;
+      // On the popup or the page (both hold the control), or where it was when the control could not take it.
+      if (now !== control) {
+        if (now !== before && now !== null && !now.contains(control)) return;
+        control.focus();
+      }
+      if ((left -= 1) > 0) next();
+    });
+  };
+  control.focus();
+  next();
+  return () => cancelAnimationFrame(frame);
+}
+
 /** Moves focus to the first marked field of a form each time `marked` is bumped, once it has rendered (guidelines §4.2). */
 export function useFocusFirstInvalid(form: RefObject<HTMLElement | null>, marked: number): void {
   useEffect(() => {
@@ -97,7 +126,8 @@ export function useFocusFirstInvalid(form: RefObject<HTMLElement | null>, marked
     const first = field?.querySelector<HTMLElement>("[aria-invalid=true]:not([type=hidden])") ?? field?.querySelector<HTMLElement>("input:not([type=hidden]), textarea, [role=combobox], [role=switch], [role=checkbox], [role=radio], button[aria-pressed]");
     // A radio group takes focus on the choice made: focus on another radio could choose it.
     const chosen = first?.getAttribute("role") === "radio" ? field?.querySelector<HTMLElement>("[role=radio][aria-checked=true]") : null;
-    (chosen ?? first)?.focus();
+    const control = chosen ?? first;
+    return control ? holdFocus(control) : undefined;
   }, [form, marked]);
 }
 
