@@ -22,8 +22,8 @@ not the lab (`tests_only` in the output lists what only tests reached). A test f
 project's tests read by path needs a `tests: true` edge; a test in `affected.test.mjs` finds such
 reads and fails until the edge is there, and another fails when a lab test (`*_lab.rs`, the
 `lab-tests` feature) would need no lab. The lab's own workflows (`mightyconsole-lab.yml`,
-`lab-cache.yml`) run no ci.yml job, only the lab with every tool. Pushes to main and the merge
-queue run everything; "CI result" sums up the run. The
+`lab-cache.yml`) run no ci.yml job, only the lab with every tool. Pushes to main run everything, and
+so does the merge queue unless the same tree already passed (below); "CI result" sums up the run. The
 Linux Rust jobs run in the CI image (`.github/ci-image/`, see its README).
 
 The long jobs run as steps side by side (TSK-234): Rust as "Rust (fmt, clippy, test)" (the tests
@@ -95,10 +95,21 @@ feature set gets a line in `prebuild.sh`.
 Merging goes through GitHub's merge queue (TSK-150): the protect-main ruleset requires it instead
 of branches being up to date (squash, up to 2 queue entries tested at once, 1 to 5 merged
 together, 30 min for the checks). The queue tests a pull request's change on top of main and the
-pull requests ahead of it (`merge_group`: ci.yml runs everything there, as on a push to main; the
-lab does not run, the pull request's own lab result stands; "Lab decision" passes), then squashes
+pull requests ahead of it (`merge_group`: ci.yml runs there, in full or without its test jobs, see
+below; the lab does not run, the pull request's own lab result stands; "Lab decision" passes), then squashes
 it into main. So several pull requests can be open at once (other tasks, Claude and Codex): none
 of them is rebased or re-run because another merged first.
+
+The queue skips the test jobs when the same tree already passed (TSK-325). A green ci.yml run on a
+pull request for main leaves a `ci-pass-<tree>` artifact (kept 7 days), named after the Git tree it
+tested. The queue's Affected job (`scripts/queue-pass.mjs`) looks for that artifact on the green
+runs of the queued pull request's current head and, when the queue's tree is the same, switches the
+test jobs off; the licence policy and the secret scan still run. Everything runs when main or a pull
+request ahead changed the tree, when the pull request comes from a fork or changes `.github/`,
+`scripts/` or the toolchain and workspace files (`ALWAYS_FULL`), and on any API error or doubt. The
+Affected job's summary says which and why. After a skip, only the pull request's affected jobs have
+run before the merge: the push to main, which always runs everything, is what catches a mistake in
+the affected analysis, so look at it when it is red.
 
 For an agent, with the human's go-ahead for that merge (enqueuing is merging):
 
