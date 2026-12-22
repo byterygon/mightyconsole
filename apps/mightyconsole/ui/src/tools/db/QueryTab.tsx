@@ -41,7 +41,7 @@ import { ExportDialog } from "./ExportDialog";
 import { DEFAULT_PORT } from "./profile";
 import { ResultsPanel, type RunState } from "./ResultsPanel";
 import { type Procedure, type RunInput, approvalIdOf, isCancelled, procedureOf, queryErrorOf, start } from "./run";
-import { changesSchema, connectOf, dbTreeData, refresh } from "./state";
+import { changesSchema, connectOf, dbTreeData, refresh, nextQuery } from "./state";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -59,7 +59,7 @@ interface Classified {
   kind: string;
 }
 
-export function QueryTab({ tab, profile, connId, client, useTabActions, navigate }: TabProps) {
+export function QueryTab({ tab, profile, connId, client, useTabActions, navigate, openTab }: TabProps) {
   const { t } = useTranslation("db");
   const services = useServices();
   const { me } = useAccess();
@@ -178,11 +178,11 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
       if (opened.kind === "none") summary = opened.summary;
       else {
         stream = opened.stream;
-        setRun({ status: "running", startedAt, stream });
+        setRun({ status: "running", startedAt, stream, sql: input.sql });
         summary = await opened.stream.result;
       }
       if (handle.current !== h) return;
-      setRun({ status: "done", ...(stream ? { stream } : {}), summary, at: new Date(), ...(procedure === "destroy" && me ? { confirmedBy: nameOf(me) } : {}) });
+      setRun({ status: "done", ...(stream ? { stream } : {}), sql: input.sql, summary, at: new Date(), ...(procedure === "destroy" && me ? { confirmedBy: nameOf(me) } : {}) });
       if (connId && changesSchema(summary.statementKind)) void refresh(connId, true).catch(() => undefined);
     } catch (e) {
       if (handle.current !== h) return;
@@ -208,7 +208,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
         }
       }
       if (isCancelled(e)) {
-        setRun({ status: "cancelled", ...(stream ? { stream } : {}), elapsedMs: performance.now() - startedAt, at: new Date() });
+        setRun({ status: "cancelled", ...(stream ? { stream } : {}), sql: input.sql, elapsedMs: performance.now() - startedAt, at: new Date() });
         return;
       }
       const refusal = refusalOf(e);
@@ -376,7 +376,11 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
         <ResizableHandle withGrip aria-label={t(($) => $.query.resize)} />
         <ResizablePanel minSize={15}>
           <section aria-label={t(($) => $.result.label)} className="flex h-full min-h-0 flex-col border-t border-border-subtle">
-            <ResultsPanel run={run} connection={profile.name} onExport={() => setExporting(true)} onRetry={() => void runNow()} onShowError={showError} chart={chart} onChart={keepChart} />
+            <ResultsPanel run={run} connection={profile.name} onExport={() => setExporting(true)} onRetry={() => void runNow()} onShowError={showError} chart={chart} onChart={keepChart} onSql={(next) => {
+              // A new tab with the statement written, never run.
+              const n = nextQuery();
+              openTab({ kind: "db.query", params: { n, sql: next }, title: queryTitle({ n }) });
+            }} />
           </section>
         </ResizablePanel>
       </Resizable>

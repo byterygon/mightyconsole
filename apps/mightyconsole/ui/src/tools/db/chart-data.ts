@@ -1,6 +1,6 @@
 // What a result's chart draws (DOC-19 §4.1): from the loaded Arrow batches, the rows the Chart
 // component takes, grouped, sorted and reduced so that a million loaded rows stay a few hundred
-// points. Pure: it runs in chart-worker.ts, off the UI thread.
+// points. Pure: it runs in analysis-worker.ts, off the UI thread.
 import { type ColumnFormat, columnFormat } from "@byterygon/data-grid";
 import type { ArrowBuffer, ArrowData, ArrowField } from "@byterygon/ambidex/arrow";
 

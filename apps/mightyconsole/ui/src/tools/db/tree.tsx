@@ -11,6 +11,7 @@ import { i18n } from "@/i18n/i18n";
 import { ArrowClockwise, ColumnTriple, Eye, Folder, List, Subtract } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceNode } from "../types";
+import { quoteIdent } from "./sql";
 import { autoOf, columnsKey, loadColumns, refresh, treeOf } from "./state";
 
 const t = i18n.t;
@@ -23,9 +24,6 @@ export const node = {
   views: (p: string, s: string) => `${p}/s/${s}/views`,
   table: (p: string, s: string, name: string) => `${p}/t/${s}/${name}`,
 };
-
-/** `"name"`, quoted as PostgreSQL reads an identifier. */
-export const quoteIdent = (name: string): string => `"${name.replace(/"/g, '""')}"`;
 
 /** A query tab with a SELECT of a table or view (DBee's Enter on a table). */
 export function openTable(schema: string, table: string): NonNullable<ResourceNode["open"]> {

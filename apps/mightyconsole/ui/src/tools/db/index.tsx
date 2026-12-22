@@ -9,11 +9,8 @@ import type { ToolModule } from "../types";
 import { ConnectionForm } from "./ConnectionForm";
 import { profile, unencrypted } from "./profile";
 import { QueryTab, queryTitle } from "./QueryTab";
-import { connectOf, connected, dbTreeData, released } from "./state";
+import { connectOf, connected, dbTreeData, released, nextQuery } from "./state";
 import { dbTree, lineageOf } from "./tree";
-
-/** The next "Query n" of this page. */
-let queries = 0;
 
 export const dbTool: ToolModule = {
   id: "db",
@@ -42,8 +39,8 @@ export const dbTool: ToolModule = {
       },
       keywords: ["sql", "query", "postgresql", "select"],
       run({ openTab }) {
-        queries += 1;
-        openTab({ kind: "db.query", params: { n: queries }, title: queryTitle({ n: queries }) });
+        const n = nextQuery();
+        openTab({ kind: "db.query", params: { n }, title: queryTitle({ n }) });
       },
     },
   ],

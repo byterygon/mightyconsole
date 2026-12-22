@@ -45,6 +45,10 @@ interface Conn {
 
 const AUTO_KIND = "db.schema";
 
+let queries = 0;
+/** The next "Query n" of this page. */
+export const nextQuery = () => ++queries;
+
 const conns = new Map<string, Conn>();
 const handles = new Map<string, string>();
 const listeners = new Set<() => void>();

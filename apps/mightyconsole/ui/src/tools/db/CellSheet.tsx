@@ -49,9 +49,11 @@ export interface CellSheetProps {
   row: number;
   /** The full value; `null` is NULL, `undefined` a row not loaded. */
   value: string | null | undefined;
+  /** Opens the column's profile (DOC-19 §4.2). */
+  onProfile(): void;
 }
 
-export function CellSheet({ open, onOpenChange, name, format, row, value }: CellSheetProps) {
+export function CellSheet({ open, onOpenChange, name, format, row, value, onProfile }: CellSheetProps) {
   const { t } = useTranslation("db");
   const f = useFormat();
   const [wrap, setWrap] = useState(true);
@@ -72,6 +74,11 @@ export function CellSheet({ open, onOpenChange, name, format, row, value }: Cell
           <SheetTitle className="truncate">{name}</SheetTitle>
           <SheetDescription>{t(($) => $.cell.meta, { type: format?.label ?? "", row: f.count(row), size })}</SheetDescription>
         </SheetHeader>
+        <div className="px-inset-lg">
+          <Button size="small" appearance="secondary" onClick={onProfile}>
+            {t(($) => $.profile.title)}
+          </Button>
+        </div>
         <SheetBody className="flex min-h-0 flex-col gap-stack-sm" data-testid="db-cell">
           {value === null || value === undefined ? (
             <EmptyState variant="inline">
