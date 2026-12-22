@@ -111,6 +111,13 @@ Affected job's summary says which and why. After a skip, only the pull request's
 run before the merge: the push to main, which always runs everything, is what catches a mistake in
 the affected analysis (or a break already on main that the queue no longer stops at), so look at it
 when it is red. A later merge cancels an unfinished run on main; the next run covers both.
+To see what the queue decided for a pull request and why (`Test jobs skipped: …` or `Full run: …`):
+
+```sh
+run=$(gh run list --workflow ci.yml --event merge_group --limit 20 --json databaseId,headBranch --jq '[.[] | select(.headBranch | contains("/pr-<n>-"))][0].databaseId')
+job=$(gh run view "$run" --json jobs --jq '.jobs[] | select(.name == "Affected").databaseId')
+gh run view --job "$job" --log | grep -E 'Test jobs skipped:|Full run:'
+```
 
 For an agent, with the human's go-ahead for that merge (enqueuing is merging):
 
