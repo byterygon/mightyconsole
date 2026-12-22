@@ -70,10 +70,9 @@ export function ConnectionForm({ fields, secrets, errors, onFields, onSecrets, d
         <Input value={str(fields["address"])} onValueChange={(v) => onFields({ address: v })} placeholder={DEFAULT_ADDRESS} disabled={disabled} autoComplete="off" spellCheck={false} />
         {error("address")}
       </Field>
-      <Field invalid={errors["namespace"] !== undefined}>
+      <Field>
         <HintLabel hint={t(($) => $.form.namespaceHint)}>{t(($) => $.form.namespace)}</HintLabel>
-        <Input value={str(fields["namespace"])} onValueChange={(v) => onFields({ namespace: v })} placeholder={DEFAULT_NAMESPACE} disabled={disabled} autoComplete="off" spellCheck={false} />
-        {error("namespace")}
+        <Input value={str(fields["namespace"])} onValueChange={(v) => onFields({ namespace: v })} placeholder={t(($) => $.form.namespaceOptional)} disabled={disabled} autoComplete="off" spellCheck={false} />
       </Field>
       <Field>
         <HintLabel hint={t(($) => $.form.apiKeyHint)}>{t(($) => $.form.apiKey)}</HintLabel>

@@ -17,10 +17,10 @@ import { WorkersTab } from "./WorkersTab";
 import { WorkflowTab } from "./WorkflowTab";
 import { WorkflowsTab } from "./WorkflowsTab";
 import { savedQueryActions } from "./list-parts";
-import { namespaceOf, profile, savedQueriesOf } from "./profile";
+import { namedNamespaceOf, namespaceOf, profile, savedQueriesOf } from "./profile";
 import { temporalHrefs, temporalRoutes } from "./routes";
 import { requestSheet } from "./sheet-parts";
-import { temporalTreeData, treeDataOf } from "./tree-data";
+import { loadCounts, openingNamespace, temporalTreeData, treeDataOf, treeNamespaces } from "./tree-data";
 import { TemporalMark } from "../marks";
 
 const NAV = {
@@ -49,17 +49,17 @@ export const temporalTool: ToolModule = {
   profile,
   ConnectionForm,
   // The TSK-91 mockup's tree: Namespaces with their count, then a folder per namespace of the
-  // cluster (the profile's first, open; the others as the cluster lists them, once loaded), each
-  // with Workflows (saved queries under the profile's), Schedules, Task queues and Workers, the
-  // profile's namespace with its counts. Ids of the profile's namespace keep their old form.
+  // cluster, all alike (TSK-338): Workflows with the profile's saved queries, Activities,
+  // Schedules, Task queues and Workers, with counts once the folder opens. The namespace the
+  // profile names, or an only one, opens by itself.
   sidebarTree({ profile: p, connId }): readonly ResourceNode[] {
-    const namespace = namespaceOf(p);
+    const named = namedNamespaceOf(p);
     const tree = treeDataOf(connId);
-    const names = tree.namespaces ?? [namespace];
+    const names = treeNamespaces(p, connId);
+    const savedQueries = savedQueriesOf(p.extras);
     const count = (n: number | undefined) => (n === undefined ? undefined : <span className="text-caption-1 text-fg-muted">{n}</span>);
     const folder = (ns: string): ResourceNode => {
-      const mine = ns === namespace;
-      const id = (part: string) => (mine ? `${p.id}/${part}` : `${p.id}/ns/${ns}/${part}`);
+      const id = (part: string) => `${p.id}/ns/${ns}/${part}`;
       const counts = tree.counts[ns] ?? {};
       const workers = count(counts.workers);
       const schedules = count(counts.schedules);
@@ -76,25 +76,22 @@ export const temporalTool: ToolModule = {
         id: `${p.id}/ns/${ns}`,
         label: ns,
         icon: <Icon icon={Folder} />,
-        expanded: mine,
+        expanded: ns === named || names.length === 1,
+        load: () => loadCounts(connId, ns),
         children: [
           {
             id: id("workflows"),
             label: NAV.workflows(),
             icon: <Icon icon={Flash} />,
             open: { kind: "temporal.workflows", params: { namespace: ns, query: "" }, title: inNamespace("workflows", ns) },
-            ...(mine
-              ? {
-                  children: savedQueriesOf(p.extras).map((saved) => ({
-                    id: `${p.id}/workflows/${saved.name}`,
-                    label: saved.name,
-                    icon: <Icon icon={Search} />,
-                    open: { kind: "temporal.workflows", params: { namespace, query: saved.query }, title: `${saved.name} · ${namespace}` },
-                    actions: savedQueryActions(saved.name, savedQueriesOf(p.extras)),
-                  })),
-                  expanded: true,
-                }
-              : {}),
+            children: savedQueries.map((saved) => ({
+              id: id(`workflows/${saved.name}`),
+              label: saved.name,
+              icon: <Icon icon={Search} />,
+              open: { kind: "temporal.workflows", params: { namespace: ns, query: saved.query }, title: `${saved.name} · ${ns}` },
+              actions: savedQueryActions(saved.name, savedQueries),
+            })),
+            expanded: savedQueries.length > 0,
           },
           {
             id: id("activities"),
@@ -143,17 +140,16 @@ export const temporalTool: ToolModule = {
   // The tree that follows the tab (DOC-21 §3.2.1): a namespace's list nodes; a workflow, an
   // activity or a schedule is under its list (the tree does not draw them), a saved query its node.
   nodeOfTab: ({ kind, params }, p) => {
-    const mine = namespaceOf(p);
-    const ns = typeof params["namespace"] === "string" && params["namespace"] !== "" ? (params["namespace"] as string) : mine;
+    const ns = typeof params["namespace"] === "string" && params["namespace"] !== "" ? params["namespace"] : namespaceOf(p);
     const folder = `${p.id}/ns/${ns}`;
-    const child = (part: string) => [folder, ns === mine ? `${p.id}/${part}` : `${p.id}/ns/${ns}/${part}`];
+    const child = (part: string) => [folder, `${folder}/${part}`];
     switch (kind) {
       case "temporal.namespaces":
         return [`${p.id}/namespaces`];
       case "temporal.workflows": {
         const query = typeof params["query"] === "string" ? params["query"] : "";
-        const saved = ns === mine && query !== "" ? savedQueriesOf(p.extras).find((s) => s.query === query) : undefined;
-        return saved ? [...child("workflows"), `${p.id}/workflows/${saved.name}`] : child("workflows");
+        const saved = query !== "" ? savedQueriesOf(p.extras).find((s) => s.query === query) : undefined;
+        return saved ? [...child("workflows"), `${folder}/workflows/${saved.name}`] : child("workflows");
       }
       case "temporal.workflow":
         return child("workflows");
@@ -224,7 +220,7 @@ export const temporalTool: ToolModule = {
       href: temporalHrefs["temporal.workflow"]!,
     },
   },
-  // The Write sheets from the palette: each opens the profile namespace's tab and its sheet.
+  // The Write sheets from the palette: each opens a namespace's tab (openingNamespace) and its sheet.
   actions: [
     {
       id: "startWorkflow",
@@ -232,8 +228,8 @@ export const temporalTool: ToolModule = {
         return i18n.t(($) => $.action.startWorkflow, { ns: "temporal" });
       },
       keywords: ["temporal", "run", "execute"],
-      run({ profile: p, openTab }) {
-        const namespace = namespaceOf(p);
+      async run({ profile: p, connId, client, openTab }) {
+        const namespace = await openingNamespace(p, connId, client);
         requestSheet(p.id, "startWorkflow");
         openTab({ kind: "temporal.workflows", params: { namespace, query: "" }, title: inNamespace("workflows", namespace) });
       },
@@ -244,8 +240,8 @@ export const temporalTool: ToolModule = {
         return i18n.t(($) => $.action.runActivity, { ns: "temporal" });
       },
       keywords: ["temporal", "standalone", "activity", "execute"],
-      run({ profile: p, openTab }) {
-        const namespace = namespaceOf(p);
+      async run({ profile: p, connId, client, openTab }) {
+        const namespace = await openingNamespace(p, connId, client);
         requestSheet(p.id, "runActivity");
         openTab({ kind: "temporal.activities", params: { namespace, query: "" }, title: inNamespace("activities", namespace) });
       },
@@ -256,8 +252,8 @@ export const temporalTool: ToolModule = {
         return i18n.t(($) => $.action.createSchedule, { ns: "temporal" });
       },
       keywords: ["temporal", "cron", "calendar", "interval"],
-      run({ profile: p, openTab }) {
-        const namespace = namespaceOf(p);
+      async run({ profile: p, connId, client, openTab }) {
+        const namespace = await openingNamespace(p, connId, client);
         requestSheet(p.id, "createSchedule");
         openTab({ kind: "temporal.schedules", params: { namespace }, title: inNamespace("schedules", namespace) });
       },

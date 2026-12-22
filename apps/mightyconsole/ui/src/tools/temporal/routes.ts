@@ -19,7 +19,6 @@ import { viewOf } from "@/app/tab-view";
 import type { PlaceHref } from "../types";
 import { i18n } from "@/i18n/i18n";
 import { statusLabel } from "./format";
-import { namespaceOf } from "./profile";
 import { orderNamespaces } from "./tree-data";
 import { WORKFLOW_VIEWS } from "./WorkflowTab";
 
@@ -33,7 +32,7 @@ export async function namespaceSiblings({ profile, client, connId }: SiblingCont
   const list = await client.temporal.namespaces.list({ connId });
   return {
     heading: i18n.t(($) => $.siblings.namespacesOf, { ns: "temporal", profile: profile.name }),
-    items: orderNamespaces(list.map((n) => n.name), namespaceOf(profile)).map((name) => ({ label: name, params: { namespace: name } })),
+    items: orderNamespaces(list.map((n) => n.name)).map((name) => ({ label: name, params: { namespace: name } })),
     all: { label: i18n.t(($) => $.siblings.allNamespaces, { ns: "temporal" }), place: { kind: "temporal.namespaces", params: {} } },
   };
 }

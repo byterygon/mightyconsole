@@ -7559,7 +7559,8 @@ export default interface Resources {
       "external": "External Storage on S3",
       "externalHint": "Where the workers' S3 storage driver keeps payloads of 256 KiB or more. Mightyconsole reads them with these credentials, and stores large inputs when they may write.",
       "namespace": "Namespace",
-      "namespaceHint": "The namespace opened first. The others of the cluster are in the Workflows tab.",
+      "namespaceHint": "Leave empty: the tree shows every namespace of the cluster. Name one to open it first, or when the server does not list its namespaces.",
+      "namespaceOptional": "Optional",
       "none": "None",
       "origins": "Allowed origins",
       "originsHint": "The Web UI's address. Other pages are refused. The CLI sends no origin and is accepted.",
@@ -8056,7 +8057,7 @@ export default interface Resources {
     "saved": {
       "delete": "Delete",
       "deleteAction": "Delete saved query…",
-      "deleteDetail": "It leaves the tree and the query's suggestions. Tabs showing its results stay open.",
+      "deleteDetail": "It leaves the tree, in every namespace, and the query's suggestions. Tabs showing its results stay open.",
       "deleteTitle": "Delete the saved query \"{{name}}\"?",
       "name": "Name",
       "nameRequired": "A name is required.",
@@ -8072,7 +8073,7 @@ export default interface Resources {
       "saveThis": "Save this query",
       "saved": "Saved",
       "savedAs": "Saved as {{name}}",
-      "shows": "Shows under Workflows in the tree and in suggestions."
+      "shows": "Shows under Workflows in every namespace, and in suggestions."
     },
     "schedule": {
       "alsoKept": "Also kept as stored:",
@@ -8509,7 +8510,6 @@ export default interface Resources {
       "codecUrl": "An https:// URL, for example https://codec.internal:8888.",
       "hostPort": "Use host:port, for example 127.0.0.1:7233.",
       "keyNeedsCert": "A client key needs its certificate.",
-      "namespace": "A namespace name is required.",
       "origins": "Origins are scheme://host[:port], for example http://localhost:8233.",
       "pageSize": "A whole number from 1 to 1000.",
       "port": "The port is 1 to 65535.",

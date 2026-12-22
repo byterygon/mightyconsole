@@ -32,7 +32,7 @@ const row = (n: number, patch: Partial<WorkflowRow> = {}): WorkflowRow => ({
 
 const opened = vi.fn();
 
-function setup(options: { list?: (input: WorkflowsListInput) => Promise<{ executions: WorkflowRow[]; nextPageToken?: string }>; connId?: string | null; query?: string; updateProfile?: TabProps["updateProfile"] } = {}) {
+function setup(options: { list?: (input: WorkflowsListInput) => Promise<{ executions: WorkflowRow[]; nextPageToken?: string }>; connId?: string | null; query?: string; updateProfile?: TabProps["updateProfile"]; savedQueries?: { name: string; query: string }[] } = {}) {
   const list = vi.fn(options.list ?? (async () => ({ executions: [row(1), row(2, { status: "Failed", closeTime: "2026-11-18T01:05:03Z", durationMs: 180_000 })] })));
   const count = vi.fn(async () => ({ count: 1234 }));
   const namespaces = vi.fn(async () => [
@@ -49,6 +49,7 @@ function setup(options: { list?: (input: WorkflowsListInput) => Promise<{ execut
   }));
   const client = { temporal: { workflows: { list, count }, namespaces: { list: namespaces, searchAttributes } } } as unknown as MightyClient;
   const profile: ProfileRecord = { id: "01T", tool: "temporal", version: 1, name: "lab", createdAt: "x", updatedAt: "x", ...schema.defaults() };
+  if (options.savedQueries) profile.extras = { ...profile.extras, savedQueries: options.savedQueries };
   const tab: TabView = { id: "t1", tool: "temporal", profileId: "01T", kind: "temporal.workflows", params: { namespace: "default", query: options.query ?? "" }, title: "Workflows · default", pinned: false };
   const props: TabProps = {
     tab,
@@ -166,6 +167,17 @@ describe("Workflows (spec §9.3)", () => {
     await open({ namespace: "lab", query: "" });
     expect(list.mock.lastCall![0]).toMatchObject({ namespace: "lab", query: "" });
     expect(queryInput().value).toBe("");
+  });
+
+  test("a saved query names the tab in any namespace (TSK-338)", async () => {
+    const { open, shell } = setup({ savedQueries: [{ name: "Failed today", query: 'ExecutionStatus = "Failed"' }] });
+    await waitFor(() => byText("order-1") !== null, "the rows");
+    await open({ namespace: "lab", query: "" });
+    await click(byRole("combobox", "Status"));
+    await waitFor(() => byRole("option", "Failed") !== null, "the Status menu");
+    await click(byRole("option", "Failed"));
+    await settle();
+    expect(shell.place).toMatchObject({ params: { namespace: "lab", query: 'ExecutionStatus = "Failed"' }, title: "Failed today · lab" });
   });
 
   test("a query being typed stays when the tab changes but not its list", async () => {

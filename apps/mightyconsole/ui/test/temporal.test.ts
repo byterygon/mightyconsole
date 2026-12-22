@@ -15,7 +15,7 @@ describe("profile (spec §9.1)", () => {
   test("a new profile is valid and points at a local dev server", () => {
     const r = record();
     expect(profile.validate(r)).toEqual({});
-    expect(r.fields).toMatchObject({ address: "127.0.0.1:7233", namespace: "default", pageSize: 50, tls: { enabled: false } });
+    expect(r.fields).toMatchObject({ address: "127.0.0.1:7233", namespace: "", pageSize: 50, tls: { enabled: false } });
   });
 
   test("addresses are host:port", () => {
@@ -24,8 +24,9 @@ describe("profile (spec §9.1)", () => {
   });
 
   test("fields are checked one by one", () => {
+    // No namespace is fine: the cluster's own list is what the tree shows (TSK-338).
     const errors = profile.validate(record({ fields: { address: "nope", namespace: "  ", pageSize: 5000, tls: { enabled: false } } }));
-    expect(Object.keys(errors).sort()).toEqual(["address", "namespace", "pageSize"]);
+    expect(Object.keys(errors).sort()).toEqual(["address", "pageSize"]);
     // Empty text means the default, as the server reads it.
     expect(profile.validate(record({ fields: { address: "", tls: { enabled: false } } }))).toEqual({});
   });

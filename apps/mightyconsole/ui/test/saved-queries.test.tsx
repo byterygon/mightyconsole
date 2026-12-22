@@ -54,6 +54,7 @@ async function contextMenu(el: HTMLElement) {
 
 function mount() {
   const base: ProfileRecord = { id: "01T", tool: "temporal", version: 1, name: "lab", createdAt: "x", updatedAt: "x", ...schema.defaults() };
+  base.fields["namespace"] = "default";
   const initial: ProfileRecord = { ...base, extras: { ...base.extras, savedQueries: SAVED } };
   const onUpdateProfile = vi.fn<(id: string, change: (r: ProfileRecord) => ProfileRecord) => Promise<void>>();
   function Harness() {

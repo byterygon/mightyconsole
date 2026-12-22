@@ -67,7 +67,7 @@ export default {
         browser("a schedule of the walk's own: triggered, paused with a note and unpaused, the backfill's count, deleted", async (ctx) => {
           const { run, until, shot } = ctx;
           await connectLab(ctx);
-          await run(`__mc.dblclick(__mc.item("Schedules"))`);
+          await run(`__mc.dblclick(__mc.itemIn("lab", "Schedules"))`);
           await until(shownButton("Create schedule"), "the Schedules header");
           await run(`__mc.click(${shownButton("Create schedule")})`);
           await until(sc("Schedule ID"), "the schedule sheet");
