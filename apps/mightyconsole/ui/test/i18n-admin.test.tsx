@@ -1,7 +1,7 @@
 // Users and roles and the audit log in Vietnamese and in the pseudo-language (DOC-26 §3.12,
 // TSK-178): the four tabs, a person's detail, every sub-dialog and the audit log with an entry and
 // the chain's verdicts. Each is rendered filled, passes axe in vi, and has no text outside a message.
-import { afterEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { AdminDialog } from "@/app/admin/AdminDialog";
 import { AuditDialog } from "@/app/audit/AuditDialog";
 import { Toast } from "@/components/ui/toast";
@@ -11,6 +11,13 @@ import { DATA, NOT_YET, leftovers } from "./support/pseudo";
 import { axeViolations, byRole, cleanup, click, key, render, settle, type as typeText, useLanguage, waitFor } from "./support/render";
 
 afterEach(cleanup);
+// "now" is fixed, so the dates and the relative times shown read the same whatever the day the tests
+// run (an English month outside a message is a leftover). Only Date is faked; timers stay real.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-02T00:00:00Z"));
+});
+afterAll(() => vi.useRealTimers());
 
 /** Words that are data: people, groups, roles' ids, tools, permissions and the fixtures' values. */
 const FIXTURE = [

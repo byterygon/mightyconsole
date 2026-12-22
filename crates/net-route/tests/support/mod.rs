@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, copy_bidirectional};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 
 pub type Log = Arc<Mutex<Vec<String>>>;
 
@@ -63,11 +63,21 @@ pub async fn echo_target(name: &str) -> SocketAddr {
     addr
 }
 
-/// A port nothing listens on.
-pub async fn closed_port() -> SocketAddr {
-    let (listener, addr) = listen().await;
-    drop(listener);
-    addr
+/// A port that refuses connections for as long as this is kept: bound, so that no test running at
+/// the same time is given it, and never listening.
+pub struct ClosedPort {
+    _socket: TcpSocket,
+    pub addr: SocketAddr,
+}
+
+pub fn closed_port() -> ClosedPort {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let addr = socket.local_addr().unwrap();
+    ClosedPort {
+        _socket: socket,
+        addr,
+    }
 }
 
 /// Names a fake proxy resolves; anything else that is not `ip:port` is unknown to it.

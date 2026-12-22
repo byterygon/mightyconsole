@@ -1,7 +1,7 @@
 // The API's lists and reports (DOC-30 §3.17.4, §3.17.9, OQ 39, OQ 46; mockup d-drift, o-cleanup,
 // o-twin, t-overview, t-search): the drift report, clean-up of my own requests, favourites and recent
 // in the tree, the overview's cards and Save as with its twin check.
-import { afterEach, describe, expect, test } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { ApiItemSummary } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { apiTool } from "@/tools/api";
@@ -21,7 +21,14 @@ afterEach(async () => {
 });
 
 const p: ProfileRecord = { id: "01API", tool: "api", version: 1, name: "payments", createdAt: "", updatedAt: "", fields: { spec: { link: "https://payments.example/docs" }, environments: [{ id: "staging", name: "staging", baseUrl: "https://payments.staging.example/api" }] }, secrets: {}, extras: {} };
-const NOW = Date.now();
+const NOW = Date.parse("2026-12-15T12:00:00Z");
+// "now" is fixed, so the dates and the relative times shown read the same whatever the day the tests
+// run (an English month outside a message is a leftover). Only Date is faked; timers stay real.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+});
+afterAll(() => vi.useRealTimers());
 const DAY = 24 * 3_600_000;
 const fit = (state: "attached" | "moved" | "notInSpec" = "attached") => ({ match: { state }, marks: [], more: false }) as unknown as ApiItemSummary["fit"];
 const ITEMS: ApiItemSummary[] = [

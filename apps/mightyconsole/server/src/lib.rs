@@ -538,6 +538,9 @@ impl Default for StartOptions {
     }
 }
 
+/// How long a stop waits for the last users of the store; they normally end within milliseconds.
+const STORE_CLOSE_WAIT: Duration = Duration::from_secs(1);
+
 /// A running server.
 pub struct Server {
     hub: Arc<Hub>,
@@ -1184,8 +1187,19 @@ impl Server {
         &self.ui
     }
 
-    /// Stops accepting connections and waits for the accept loop.
-    pub async fn shutdown(mut self) -> io::Result<()> {
+    /// Stops accepting connections, waits for the accept loop and then for the store to close, so
+    /// that the data directory can be opened again. That last wait is at most a second:
+    /// connections still open keep running, and keep the store.
+    pub async fn shutdown(self) -> io::Result<()> {
+        let closed = self.store.closed();
+        let stopped = self.stop().await;
+        // Aborting a task does not end what it runs on a blocking thread (the health check, the
+        // re-wrap job), which holds the store until it returns.
+        let _ = tokio::time::timeout(STORE_CLOSE_WAIT, closed).await;
+        stopped
+    }
+
+    async fn stop(mut self) -> io::Result<()> {
         if let Some(sweep) = self.sweep.take() {
             sweep.abort();
         }
