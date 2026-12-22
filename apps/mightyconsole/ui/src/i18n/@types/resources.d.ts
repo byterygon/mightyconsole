@@ -1481,7 +1481,7 @@ export default interface Resources {
       "removeY": "Remove {{name}}",
       "scatter": "Scatter",
       "series": "Series",
-      "skipped": "{{n}} value that is NULL or not a number is left out." | "{{n}} values that are NULL or not a number are left out.",
+      "skipped": "{{n}} value is left out: NULL, not a number, or no place on the axis." | "{{n}} values are left out: NULL, not a number, or no place on the axis.",
       "sum": "Sum",
       "title": "Chart",
       "type": "Chart type",
