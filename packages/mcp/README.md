@@ -15,7 +15,8 @@ nothing of its own.
 | `validate_theme` `{ theme? \| content?, contrast? }` | the `by-tokens validate --json` document; each diagnostic names token, mode, rule, measured and required value and a fix. `content` is a theme file's text (validated from a private temporary file, removed after) |
 | `list_components` `{}` | every component: name, title, description, usage note, parts |
 | `get_component` `{ name, includeSource? }` | the manifest (props with the Fluent names and deprecated aliases, variants, parts, slots, states, tokens, accessibility), the example file with imports at installed paths, dependencies, and the source on request |
-| `list_registry_items` `{ type? }` | `registry.json`: components, helpers, themes |
+| `get_block` `{ name, includeSource? }` | a block (a whole interface): the guidelines sections it follows, the components it uses, where the design rules point in it, dependencies and, with `includeSource`, its file |
+| `list_registry_items` `{ type? }` | `registry.json`: components, blocks, helpers, themes |
 | `install_registry_item` `{ project, items, dryRun?, overwrite? }` | writes the items and their registry dependencies into the project (below) |
 | `install_theme` `{ project, theme, dryRun?, overwrite? }` | a preset or a theme file, exported by the engine (`by-tokens export registry`) and written like a theme item: `byterygon-theme-<name>.css` |
 | `check_classes` `{ classes, theme? }` | the `@byterygon/lint` findings for class names, each with the role to use |

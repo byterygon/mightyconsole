@@ -21,7 +21,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tokens } from "@byterygon/design-tokens/default/tokens";
 import { parseCss, resolveVars, selectors, walk, type Rule } from "./lib/css.ts";
-import { PACKAGE_ROOT, syncRegistry } from "./registry.ts";
+import { blockList } from "../src/blocks/blocks.ts";
+import { BLOCK_SHELL, PACKAGE_ROOT, syncRegistry } from "./registry.ts";
 
 const REGISTRY = join(PACKAGE_ROOT, "registry");
 const FIXTURES = join(PACKAGE_ROOT, "test", "fixtures", "shadcn-base-nova");
@@ -50,6 +51,9 @@ const ITEMS = [
   "table", "description-list", "stat", "code", "type-badge", "relative-time",
   "code-block", "json-viewer", "chart", "icon",
 ];
+
+/** The blocks: one file each in the components folder, with the shell they share. */
+const BLOCKS = blockList.map((block) => block.id);
 
 const DEAD_PROXY = "http://127.0.0.1:9";
 const OFFLINE_ENV = {
@@ -150,7 +154,7 @@ function serve(dir: string): Promise<Server> {
 const itemContent = (name: string) => (JSON.parse(readFileSync(join(REGISTRY, `${name}.json`), "utf8")) as { files: { content: string }[] }).files[0]!.content;
 
 function checkInstalledFiles(app: string, label: string): void {
-  for (const [path, item] of [["src/lib/cn.ts", "cn"], ["src/lib/theme-scope.ts", "theme-scope"], ["src/lib/monaco.ts", "monaco"], ["src/lib/token-reader.ts", "token-reader"], ["src/lib/xterm.ts", "xterm"], ["src/lib/motion.ts", "motion"], ["src/lib/icons.ts", "icons"], ...ITEMS.map((name) => [`src/components/ui/${name}.tsx`, name] as const)] as const) {
+  for (const [path, item] of [["src/lib/cn.ts", "cn"], ["src/lib/theme-scope.ts", "theme-scope"], ["src/lib/monaco.ts", "monaco"], ["src/lib/token-reader.ts", "token-reader"], ["src/lib/xterm.ts", "xterm"], ["src/lib/motion.ts", "motion"], ["src/lib/icons.ts", "icons"], ...ITEMS.map((name) => [`src/components/ui/${name}.tsx`, name] as const), ...[BLOCK_SHELL, ...BLOCKS].map((name) => [`src/components/${name}.tsx`, name] as const)] as const) {
     const full = join(app, path);
     if (check(existsSync(full), `${label}: ${path} was not installed`)) {
       check(readFileSync(full, "utf8") === itemContent(item), `${label}: ${path} differs from the registry item ${item}`);
@@ -168,6 +172,14 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { BlockDelete } from "@/components/block-delete";
+import { BlockDetail } from "@/components/block-detail";
+import { BlockForm } from "@/components/block-form";
+import { BlockLogs } from "@/components/block-logs";
+import { BlockSettings } from "@/components/block-settings";
+import { BlockSql } from "@/components/block-sql";
+import { BlockStates } from "@/components/block-states";
+import { BlockTable } from "@/components/block-table";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Popover, PopoverContent, PopoverDescription, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
@@ -532,6 +544,14 @@ createRoot(document.getElementById("root")!).render(
     <Feedback />
     <Data />
     <Viewers />
+    <BlockTable />
+    <BlockDetail />
+    <BlockSql />
+    <BlockLogs />
+    <BlockSettings />
+    <BlockForm />
+    <BlockDelete />
+    <BlockStates />
     <SqlEditor aria-label="Query" defaultValue="select 1;" onRun={(run) => console.log(run.text)} markers={[{ start: 7, message: "check" }]} />
     <CodeEditor aria-label="Payload" defaultValue={'{"id":1}'} jsonSchema={{ type: "object" }} onSubmit={(v) => console.log(v)} />
     <HexView aria-label="Bytes" bytes={[0, 1, 72, 105]} />
@@ -762,7 +782,7 @@ async function main(argv: string[]): Promise<number> {
     // their dependencies (@byterygon/cn) resolve through the registries template to files.
     const local = join(work, "local");
     blankApp(local, join(REGISTRY, "{name}.json"));
-    if (await shadcnAdd(local, [join(REGISTRY, "theme-default.json"), ...ITEMS.map((name) => join(REGISTRY, `${name}.json`)), ...stockItems(join(work, "stock"))])) {
+    if (await shadcnAdd(local, [join(REGISTRY, "theme-default.json"), ...[...ITEMS, ...BLOCKS].map((name) => join(REGISTRY, `${name}.json`)), ...stockItems(join(work, "stock"))])) {
       checkInstalledFiles(local, "local path");
       for (const name of STOCK) check(existsSync(join(local, `src/components/stock/${name}.tsx`)), `stock ${name} was not installed`);
     }
@@ -772,7 +792,7 @@ async function main(argv: string[]): Promise<number> {
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const http = join(work, "http");
     blankApp(http, `${base}/{name}.json`);
-    if (await shadcnAdd(http, [`${base}/theme-default.json`, ...ITEMS.map((name) => `@byterygon/${name}`)])) {
+    if (await shadcnAdd(http, [`${base}/theme-default.json`, ...[...ITEMS, ...BLOCKS].map((name) => `@byterygon/${name}`)])) {
       checkInstalledFiles(http, "static server");
       check(readFileSync(join(http, "src/index.css"), "utf8") === readFileSync(join(local, "src/index.css"), "utf8"), "the static-server install wrote a different src/index.css than the local-path install");
     }
@@ -786,7 +806,7 @@ async function main(argv: string[]): Promise<number> {
   }
   const ok = failures.length === 0;
   if (json) process.stdout.write(`${JSON.stringify({ schemaVersion: 1, command: "verify-install", ok, exitCode: ok ? 0 : 1, failures, ...(keep ? { kept: work } : {}) })}\n`);
-  else if (ok) process.stdout.write(`verify-install: ok. shadcn CLI installed theme-default, ${ITEMS.join(", ")} offline from a folder and from a static server; stock base-nova Button, Card and Input and the Byterygon components resolve to the token values in light, dark and compact.${keep ? `\nkept ${work}` : ""}\n`);
+  else if (ok) process.stdout.write(`verify-install: ok. shadcn CLI installed theme-default, ${[...ITEMS, ...BLOCKS].join(", ")} offline from a folder and from a static server; stock base-nova Button, Card and Input and the Byterygon components resolve to the token values in light, dark and compact.${keep ? `\nkept ${work}` : ""}\n`);
   else process.stdout.write(`${failures.map((f) => `FAIL ${f}`).join("\n")}\n\n${log.join("\n\n")}\n`);
   return ok ? 0 : 1;
 }

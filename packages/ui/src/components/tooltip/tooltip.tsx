@@ -1,7 +1,7 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
 import { createContext, useContext, type ComponentProps, type ReactNode, type Ref, type RefObject } from "react";
 import { cn } from "@/lib/cn";
-import { tokenPx, useMergedRef, useThemeScope, type ThemeScope } from "@/lib/theme-scope";
+import { tokenPx, useMergedRef, usePopupContainer, useThemeScope, type ThemeScope } from "@/lib/theme-scope";
 
 // A short label for a control, shown on hover and on keyboard focus, on Base UI's Tooltip:
 // `Tooltip` is the root, TooltipTrigger the control, TooltipContent the bubble (neutral solid, at
@@ -100,7 +100,7 @@ export interface TooltipContentProps extends Omit<TooltipPrimitive.Popup.Props, 
 export function TooltipContent({ side = "top", align = "center", sideOffset, className, children, ...props }: TooltipContentProps) {
   const { anchor, scope, appearance } = useContext(TooltipContext);
   return (
-    <TooltipPrimitive.Portal>
+    <TooltipPrimitive.Portal container={usePopupContainer()}>
       <TooltipPrimitive.Positioner {...scope} data-slot="tooltip-positioner" side={side} align={align} sideOffset={sideOffset ?? (() => tooltipOffset(anchor.current))} className={cn(classes.positioner)}>
         <TooltipPrimitive.Popup data-slot="tooltip-content" data-appearance={appearance} className={cn(classes.popup, appearances[appearance], className)} {...props}>
           {children}

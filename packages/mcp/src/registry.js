@@ -80,6 +80,26 @@ export class Registry {
       }));
   }
 
+  /**
+   * A block (a whole interface, `registry:block`): the guidelines it follows, the components it is
+   * built from and, on request, its file as the registry installs it.
+   */
+  block(/** @type {string} */ name, includeSource = false) {
+    const item = this.item(name);
+    if (item.type !== "registry:block") throw new RegistryError("not-a-block", `${item.name} is a ${item.type} item, not a block`, { fix: "Call list_registry_items with type registry:block for the blocks." });
+    return {
+      name: item.name,
+      title: item.title,
+      description: item.description,
+      ...item.meta?.block,
+      dependencies: item.dependencies ?? [],
+      dependencyVersions: item.meta?.dependencyVersions ?? {},
+      registryDependencies: item.registryDependencies ?? [],
+      install: { tool: "install_registry_item", arguments: { items: [item.name] } },
+      ...(includeSource ? { source: item.files?.[0]?.content } : {}),
+    };
+  }
+
   /** The components (`registry:ui` items) with their usage notes. */
   components() {
     return this.list("registry:ui").map((/** @type {Item} */ entry) => {
@@ -164,7 +184,7 @@ function readJsonc(/** @type {string} */ file) {
 export function projectLayout(project) {
   const componentsJson = join(project, "components.json");
   const config = existsSync(componentsJson) ? JSON.parse(readFileSync(componentsJson, "utf8")) : {};
-  const aliases = { ui: "@/components/ui", lib: "@/lib", ...(config.aliases ?? {}) };
+  const aliases = { components: "@/components", ui: "@/components/ui", lib: "@/lib", ...(config.aliases ?? {}) };
   let at = existsSync(join(project, "src")) ? "src" : ".";
   for (const name of ["tsconfig.json", "tsconfig.app.json", "jsconfig.json"]) {
     const file = join(project, name);
@@ -177,7 +197,7 @@ export function projectLayout(project) {
   }
   const toPath = (/** @type {string} */ alias) => (alias.startsWith("@/") ? posix.join(at, alias.slice(2)) : alias);
   const cssFile = typeof config.tailwind?.css === "string" ? config.tailwind.css : undefined;
-  return { aliases, ui: toPath(aliases.ui), lib: toPath(aliases.lib), cssDir: cssFile ? posix.dirname(cssFile) : at, cssFile, hasComponentsJson: existsSync(componentsJson) };
+  return { aliases, components: toPath(aliases.components), ui: toPath(aliases.ui), lib: toPath(aliases.lib), cssDir: cssFile ? posix.dirname(cssFile) : at, cssFile, hasComponentsJson: existsSync(componentsJson) };
 }
 
 /** The CSS of a `registry:theme` item: its `css` blocks and `cssVars.theme` as `@theme inline`. */
@@ -229,7 +249,7 @@ export function install(registry, { project, items, extra = [], dryRun = false, 
     } else {
       for (const file of item.files ?? []) {
         const path = String(file.path ?? "");
-        const target = typeof file.target === "string" && file.target ? file.target : file.type === "registry:lib" ? posix.join(layout.lib, path.replace(/^lib\//, "")) : file.type === "registry:ui" ? posix.join(layout.ui, path.replace(/^ui\//, "")) : path;
+        const target = typeof file.target === "string" && file.target ? file.target : file.type === "registry:lib" ? posix.join(layout.lib, path.replace(/^lib\//, "")) : file.type === "registry:ui" ? posix.join(layout.ui, path.replace(/^ui\//, "")) : file.type === "registry:component" ? posix.join(layout.components, path.replace(/^components\//, "")) : path;
         outputs.push({ target, content: rewriteAliases(String(file.content ?? ""), layout.aliases) });
       }
     }
@@ -317,9 +337,11 @@ function outside(/** @type {string} */ root, /** @type {string} */ target) {
 }
 
 /** The registry's `@/components/ui/` and `@/lib/` imports, at the project's aliases. */
-function rewriteAliases(/** @type {string} */ source, /** @type {{ ui: string; lib: string }} */ aliases) {
+function rewriteAliases(/** @type {string} */ source, /** @type {{ components: string; ui: string; lib: string }} */ aliases) {
   let out = source;
   if (aliases.ui !== "@/components/ui") out = out.replace(/(["'])@\/components\/ui\//g, `$1${aliases.ui}/`);
+  // A block imports the shell it shares, and the block behind it, from the components folder.
+  if (aliases.components !== "@/components") out = out.replace(/(["'])@\/components\/(?=block-)/g, `$1${aliases.components}/`);
   if (aliases.lib !== "@/lib") out = out.replace(/(["'])@\/lib\//g, `$1${aliases.lib}/`);
   return out;
 }

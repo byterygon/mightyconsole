@@ -2,7 +2,7 @@ import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu
 import { useContext, type ReactNode, type Ref } from "react";
 import { createMenuParts, menuClasses, menuPopupStyle, MenuScopeContext, useMenuScope } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/cn";
-import { useMergedRef } from "@/lib/theme-scope";
+import { useMergedRef, usePopupContainer } from "@/lib/theme-scope";
 
 // A menu opened by a right-click (or the context-menu key, Shift+F10) on an area, on Base UI's
 // ContextMenu: `ContextMenu` is the root, ContextMenuTrigger the area, ContextMenuContent the menu
@@ -47,7 +47,7 @@ export interface ContextMenuContentProps extends Omit<ContextMenuPrimitive.Popup
 export function ContextMenuContent({ className, style, children, ...props }: ContextMenuContentProps) {
   const { scope } = useContext(MenuScopeContext);
   return (
-    <ContextMenuPrimitive.Portal>
+    <ContextMenuPrimitive.Portal container={usePopupContainer()}>
       <ContextMenuPrimitive.Positioner {...scope} data-slot="context-menu-positioner" className={cn(menuClasses.positioner)}>
         <ContextMenuPrimitive.Popup data-slot="context-menu-content" style={{ ...menuPopupStyle, ...style }} className={cn(menuClasses.popup, className)} {...props}>
           {children}

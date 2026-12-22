@@ -1201,6 +1201,19 @@ Usage: Use TypeBadge wherever a column's type is shown: the schema tree's column
 - Tokens: color.fg.muted, data.type.binary, data.type.boolean, data.type.datetime, data.type.decimal, data.type.integer, data.type.json, data.type.text, data.type.uuid, font.mono, radius.sm, size.icon.md, space.inline.xs, text.code-sm.leading, text.code-sm.size, text.code-sm.tracking, text.code-sm.weight
 - Accessibility: The glyph is aria-hidden; the type name is text (hidden text with iconOnly), so screen readers read "int" or "numeric(12,2)". Each family has its own glyph and name, so the type is never conveyed by colour alone. Long type names truncate; put the full name in title where it may be cut. Not focusable.
 
+## Blocks
+
+Whole interfaces built only from the components above: install one, then put your data in its props and your app's shell in place of block-shell. Each is one file in the project's components folder.
+
+- [block-table](block-table.json) (Table): A page of many things of one kind in an app shell: sidebar, open tabs, search and filters, a table with statuses and right-aligned numbers, and what no match shows. Follows guidelines 4.3, 4.10. Uses badge, button, dropdown-menu, empty-state, icon, icon-button, relative-time, search-input, select, sidebar, status-bar, table, tabs.
+- [block-detail](block-detail.json) (Detail page): One thing in depth: its name and status, actions with the destructive one in a menu, summary cards, its parts as tabs, a line chart and its events. Follows guidelines 4.4, 4.11. Uses badge, button, card, chart, dropdown-menu, icon, icon-button, relative-time, sidebar, stat, status-bar, table, tabs.
+- [block-sql](block-sql.json) (SQL editor): An editor on top and its result below, with a divider to drag between them: one main button, typed column heads, right-aligned numbers and NULL in its own style. Follows guidelines 4.6. Uses badge, button, icon, resizable, sidebar, sql-editor, status-bar, table, tabs, tooltip, type-badge.
+- [block-logs](block-logs.json) (Logs and terminal): Log entries read from the newest, with a search, a level filter and a Live badge, above a terminal. Follows guidelines 4.5. Uses badge, empty-state, icon, search-input, sidebar, status-bar, table, tabs, terminal, toggle-group.
+- [block-settings](block-settings.json) (Settings): A settings page whose changes apply at once: sections on the left, one card per setting with its control on the right, and a disabled setting that says why. Follows guidelines 4.1. Uses badge, icon, select, settings-card, settings-group, sidebar, status-bar, switch, tabs, toggle-group.
+- [block-form](block-form.json) (Form): A sheet over a table page to add one thing: labels above the fields, the error at its field, closed sections for what has a default, and the main button last. Follows guidelines 4.2. Uses badge, button, checkbox, collapsible, dropdown-menu, empty-state, field, form, icon, icon-button, input, radio-group, relative-time, search-input, select, sheet, sidebar, status-bar, table, tabs.
+- [block-delete](block-delete.json) (Delete dialog): A question before something is lost, over a table page: the title asks, the text says what goes, the name is typed first and the button names the action. Follows guidelines 4.8. Uses alert-dialog, badge, button, dropdown-menu, empty-state, field, form, icon, icon-button, input, relative-time, search-input, select, sidebar, status-bar, table, tabs.
+- [block-states](block-states.json) (Empty and failed): What a region shows instead of its content: nothing added yet with the next step, and a failure with what to check, Try again and the system's message. Follows guidelines 4.10. Uses alert, badge, button, code, collapsible, empty-state, icon, sidebar, status-bar, tabs.
+
 ## Helpers
 
 - [cn.json](cn.json): class-name merging that knows the role names; every component depends on it.

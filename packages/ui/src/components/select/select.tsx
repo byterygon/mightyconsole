@@ -4,7 +4,7 @@ import { Icon } from "@/components/icon/icon";
 import { cn } from "@/lib/cn";
 import { controlSize, fieldAppearance, fieldAppearances, fieldFrame, fieldPadding, fieldSizes, fieldStates, flyoutItem, flyoutLabel, flyoutMotion, flyoutSeparator, flyoutSurface, type ControlSizeProp, type FieldAppearance } from "@/lib/control";
 import { Checkmark, ChevronDown } from "@/lib/icons";
-import { tokenPx, useThemeScope } from "@/lib/theme-scope";
+import { tokenPx, usePopupContainer, useThemeScope } from "@/lib/theme-scope";
 
 // One choice from a list (Fluent 2's Dropdown), on Base UI's Select: a trigger that looks like an
 // Input (its appearances, sizes, focus underline and states) and shows the
@@ -117,7 +117,7 @@ export function Select<Value>({ appearance, size, placeholder, "aria-label": ari
           <Icon icon={ChevronDown} />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
-      <SelectPrimitive.Portal>
+      <SelectPrimitive.Portal container={usePopupContainer()}>
         <SelectPrimitive.Positioner {...scope} data-slot="select-positioner" sideOffset={() => popupOffset(anchor.current)} alignItemWithTrigger={false} className={cn(popupClasses.positioner)}>
           <SelectPrimitive.Popup data-slot="select-popup" style={popupStyle} className={cn(popupClasses.popup)}>
             <SelectPrimitive.List data-slot="select-list" className="flex flex-col outline-none">

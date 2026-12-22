@@ -4,7 +4,7 @@ import { Icon } from "@/components/icon/icon";
 import { cn } from "@/lib/cn";
 import { focusRing, flyoutMotion, flyoutSurface } from "@/lib/control";
 import { ChevronDown } from "@/lib/icons";
-import { tokenPx, useThemeScope } from "@/lib/theme-scope";
+import { tokenPx, usePopupContainer, useThemeScope } from "@/lib/theme-scope";
 
 // Site or app navigation with panels of links, on Base UI's NavigationMenu: `NavigationMenu` is
 // the <nav> (it also renders the shared popup), NavigationMenuList the row, NavigationMenuItem
@@ -72,7 +72,7 @@ export function NavigationMenu({ className, children, ref, onValueChange, ...pro
       {...props}
     >
       {children}
-      <NavigationMenuPrimitive.Portal>
+      <NavigationMenuPrimitive.Portal container={usePopupContainer()}>
         <NavigationMenuPrimitive.Positioner {...scope} data-slot="navigation-menu-positioner" align="start" sideOffset={() => tokenPx(anchor.current, "--by-space-inline-xs", 4)} className={cn(classes.positioner)}>
           <NavigationMenuPrimitive.Popup data-slot="navigation-menu-popup" style={popupStyle} className={cn(classes.popup)}>
             <NavigationMenuPrimitive.Viewport data-slot="navigation-menu-viewport" className={cn(classes.viewport)} />

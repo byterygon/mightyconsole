@@ -7,6 +7,7 @@ import { Icon } from "@/components/icon/icon";
 import { cn } from "@/lib/cn";
 import { Search } from "@/lib/icons";
 import { useUiStrings } from "@/lib/ui-strings";
+import { usePopupContainer } from "@/lib/theme-scope";
 
 // The searchable list of every action, opened with a shortcut (Ctrl+K), on Base UI: a Dialog whose
 // content is an Autocomplete rendered inline (the list sits under the search field, not in a
@@ -192,7 +193,7 @@ export function CommandPalette({
     <>
       <ScopeAnchor anchorRef={anchorRef} />
       <DialogPrimitive.Root open={open} onOpenChange={(next) => setOpen(next)}>
-        <DialogPrimitive.Portal>
+        <DialogPrimitive.Portal container={usePopupContainer()}>
           <DialogPrimitive.Backdrop {...scope} data-slot="command-palette-backdrop" className={cn(dialogClasses.backdrop)} />
           <DialogPrimitive.Viewport {...scope} data-slot="command-palette-viewport" className={cn(dialogClasses.viewport, classes.viewport)}>
             <DialogPrimitive.Popup data-slot="command-palette" className={cn(dialogClasses.popup, classes.popup, className)}>

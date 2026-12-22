@@ -1,0 +1,81 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "block-form",
+  "type": "registry:block",
+  "title": "Form",
+  "description": "A sheet over a table page to add one thing: labels above the fields, the error at its field, closed sections for what has a default, and the main button last.",
+  "dependencies": [
+    "@tanstack/react-form"
+  ],
+  "registryDependencies": [
+    "@byterygon/block-shell",
+    "@byterygon/block-table",
+    "@byterygon/button",
+    "@byterygon/checkbox",
+    "@byterygon/collapsible",
+    "@byterygon/field",
+    "@byterygon/form",
+    "@byterygon/input",
+    "@byterygon/radio-group",
+    "@byterygon/select",
+    "@byterygon/sheet"
+  ],
+  "files": [
+    {
+      "path": "components/block-form.tsx",
+      "type": "registry:component",
+      "content": "import { revalidateLogic, useForm } from \"@tanstack/react-form\";\nimport { useEffect, useState } from \"react\";\nimport { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from \"@/components/block-shell\";\nimport { sampleServices, ServicesPage, type Service } from \"@/components/block-table\";\nimport { Button } from \"@/components/ui/button\";\nimport { Checkbox } from \"@/components/ui/checkbox\";\nimport { Collapsible, CollapsiblePanel, CollapsibleTrigger } from \"@/components/ui/collapsible\";\nimport { Field, FieldError, FieldItem, FieldLabel, FieldLegend } from \"@/components/ui/field\";\nimport { Form } from \"@/components/ui/form\";\nimport { Input } from \"@/components/ui/input\";\nimport { RadioGroup, RadioGroupItem } from \"@/components/ui/radio-group\";\nimport { Select, SelectItem } from \"@/components/ui/select\";\nimport { Sheet, SheetBody, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle } from \"@/components/ui/sheet\";\n\nexport interface NewService {\n  name: string;\n  /** host:port */\n  address: string;\n  region: string;\n  signIn: string;\n  restart: boolean;\n  encrypt: boolean;\n  /** Seconds, as typed. */\n  timeout: string;\n}\n\n/** An empty form. */\nexport const emptyService: NewService = { name: \"\", address: \"\", region: \"eu-west-1\", signIn: \"none\", restart: true, encrypt: false, timeout: \"10\" };\n\n/** What the preview shows: a form whose Save was pressed with a wrong port. */\nexport const sampleNewService: NewService = { ...emptyService, name: \"invoice-api\", address: \"invoices.shop.example:99999\" };\n\nconst regions = [\"ap-south-1\", \"eu-west-1\", \"us-east-1\"];\nconst signIns = [\n  { value: \"none\", label: \"None\" },\n  { value: \"password\", label: \"Password\" },\n  { value: \"certificate\", label: \"Certificate\" },\n];\n\nfunction check(value: NewService): Partial<Record<keyof NewService, string>> {\n  const errors: Partial<Record<keyof NewService, string>> = {};\n  if (value.name.trim() === \"\") errors.name = \"Enter a name\";\n  const port = /^[^\\s:]+:(\\d+)$/.exec(value.address.trim())?.[1];\n  if (value.address.trim() === \"\") errors.address = \"Enter an address\";\n  else if (port === undefined) errors.address = \"The address should look like host:port\";\n  else if (Number(port) < 1 || Number(port) > 65535) errors.address = \"The port should be between 1 and 65535\";\n  if (!/^[1-9]\\d*$/.test(value.timeout)) errors.timeout = \"Enter a number of seconds\";\n  return errors;\n}\n\nexport interface BlockFormProps extends BlockProps {\n  /** The page behind the sheet. */\n  services?: readonly Service[] | undefined;\n  /** Opens the sheet with the page; otherwise Add service opens it. */\n  defaultOpen?: boolean | undefined;\n  defaultValues?: NewService | undefined;\n  /** Shows the errors of `defaultValues` at once, as after a first Save. */\n  checked?: boolean | undefined;\n  onSave?: ((service: NewService) => void) | undefined;\n  onTest?: ((address: string) => void) | undefined;\n}\n\n/** Creating one thing in a sheet over its list (guidelines 4.2): the basics first, the rest in closed sections, one main button last. */\nexport function BlockForm({ long = false, contained, className, services = sampleServices, defaultOpen = false, defaultValues = emptyService, checked = false, onSave, onTest }: BlockFormProps) {\n  const [open, setOpen] = useState(defaultOpen);\n  // A preview that starts open leaves the focus where the person is.\n  const [quiet, setQuiet] = useState(contained === true && defaultOpen);\n  const values = long ? { ...defaultValues, name: LONG_NAME } : defaultValues;\n  return (\n    <BlockFrame contained={contained} className={className}>\n      <BlockShell page=\"services\" tabs={[\"Services\", \"Orders\", \"payments-api\"]}>\n        <ServicesPage services={services} selected=\"orders-api\" onAdd={() => setOpen(true)} />\n        <Sheet\n          open={open}\n          onOpenChange={(next) => {\n            setOpen(next);\n            setQuiet(false);\n          }}\n        >\n          <SheetContent className=\"max-w-panel-md\" initialFocus={quiet ? false : undefined}>\n            <ServiceForm\n              key={values.name}\n              defaultValues={values}\n              checked={checked}\n              onTest={onTest}\n              onSave={(service) => {\n                onSave?.(service);\n                setOpen(false);\n                setQuiet(false);\n              }}\n            />\n          </SheetContent>\n        </Sheet>\n      </BlockShell>\n    </BlockFrame>\n  );\n}\n\nfunction ServiceForm({ defaultValues, checked, onSave, onTest }: { defaultValues: NewService; checked: boolean; onSave: (service: NewService) => void; onTest: BlockFormProps[\"onTest\"] }) {\n  const form = useForm({\n    defaultValues,\n    validationLogic: revalidateLogic({ mode: \"submit\", modeAfterSubmission: \"change\" }),\n    validators: {\n      onDynamic: ({ value }) => {\n        const fields = check(value);\n        return Object.keys(fields).length > 0 ? { fields } : undefined;\n      },\n    },\n    onSubmit: ({ value }) => onSave(value),\n  });\n  useEffect(() => {\n    if (checked && Object.keys(check(defaultValues)).length > 0) void form.handleSubmit();\n  }, [checked, defaultValues, form]);\n  return (\n    <Form form={form} aria-label=\"Add service\" className=\"contents\">\n      <SheetHeader>\n        <SheetTitle>Add service</SheetTitle>\n      </SheetHeader>\n      <SheetBody>\n        <form.Field name=\"name\">\n          {(field) => (\n            <Field field={field}>\n              <FieldLabel data-part=\"label\">Name</FieldLabel>\n              <Input value={field.state.value} onValueChange={field.handleChange} onBlur={field.handleBlur} autoComplete=\"off\" spellCheck={false} />\n              <FieldError data-part=\"field-error\" />\n            </Field>\n          )}\n        </form.Field>\n        <form.Field name=\"address\">\n          {(field) => (\n            <Field field={field}>\n              <FieldLabel data-part=\"label\">Address</FieldLabel>\n              <Input value={field.state.value} onValueChange={field.handleChange} onBlur={field.handleBlur} placeholder=\"host:port\" autoComplete=\"off\" spellCheck={false} />\n              <FieldError data-part=\"field-error\" />\n            </Field>\n          )}\n        </form.Field>\n        <form.Field name=\"region\">\n          {(field) => (\n            <Field field={field}>\n              <FieldLabel data-part=\"label\">Region</FieldLabel>\n              <Select items={regions.map((region) => ({ value: region, label: region }))} value={field.state.value} onValueChange={(region) => region !== null && field.handleChange(region)}>\n                {regions.map((region) => (\n                  <SelectItem key={region} value={region}>\n                    {region}\n                  </SelectItem>\n                ))}\n              </Select>\n            </Field>\n          )}\n        </form.Field>\n        <form.Field name=\"signIn\">\n          {(field) => (\n            <Field field={field}>\n              <RadioGroup value={field.state.value} onValueChange={field.handleChange} className=\"flex flex-row flex-wrap gap-x-inline-lg\">\n                <FieldLegend data-part=\"label\" className=\"w-full\">\n                  Sign-in\n                </FieldLegend>\n                {signIns.map((option) => (\n                  <FieldItem key={option.value}>\n                    <FieldLabel>\n                      <RadioGroupItem value={option.value} />\n                      {option.label}\n                    </FieldLabel>\n                  </FieldItem>\n                ))}\n              </RadioGroup>\n            </Field>\n          )}\n        </form.Field>\n        <form.Field name=\"restart\">\n          {(field) => (\n            <Field field={field}>\n              <FieldLabel>\n                <Checkbox checked={field.state.value} onCheckedChange={field.handleChange} />\n                Restart after a failure\n              </FieldLabel>\n            </Field>\n          )}\n        </form.Field>\n        <Collapsible>\n          <CollapsibleTrigger data-part=\"section\">Security</CollapsibleTrigger>\n          <CollapsiblePanel>\n            <form.Field name=\"encrypt\">\n              {(field) => (\n                <Field field={field} className=\"p-inset-sm\">\n                  <FieldLabel>\n                    <Checkbox checked={field.state.value} onCheckedChange={field.handleChange} />\n                    Encrypt the connection\n                  </FieldLabel>\n                </Field>\n              )}\n            </form.Field>\n          </CollapsiblePanel>\n        </Collapsible>\n        <Collapsible>\n          <CollapsibleTrigger data-part=\"section\">Timeouts</CollapsibleTrigger>\n          <CollapsiblePanel>\n            <form.Field name=\"timeout\">\n              {(field) => (\n                <Field field={field} className=\"p-inset-sm\">\n                  <FieldLabel data-part=\"label\">Seconds to wait for an answer</FieldLabel>\n                  <Input value={field.state.value} onValueChange={field.handleChange} onBlur={field.handleBlur} inputMode=\"numeric\" />\n                  <FieldError data-part=\"field-error\" />\n                </Field>\n              )}\n            </form.Field>\n          </CollapsiblePanel>\n        </Collapsible>\n      </SheetBody>\n      <SheetFooter>\n        <Button appearance=\"subtle\" className=\"me-auto\" onClick={() => onTest?.(form.state.values.address)}>\n          Test address\n        </Button>\n        <SheetClose render={<Button appearance=\"secondary\" />}>Cancel</SheetClose>\n        <Button type=\"submit\" appearance=\"primary\" data-part=\"main-action\">\n          Save\n        </Button>\n      </SheetFooter>\n    </Form>\n  );\n}\n"
+    }
+  ],
+  "meta": {
+    "block": {
+      "guidelines": [
+        "4.2"
+      ],
+      "components": [
+        "badge",
+        "button",
+        "checkbox",
+        "collapsible",
+        "dropdown-menu",
+        "empty-state",
+        "field",
+        "form",
+        "icon",
+        "icon-button",
+        "input",
+        "radio-group",
+        "relative-time",
+        "search-input",
+        "select",
+        "sheet",
+        "sidebar",
+        "status-bar",
+        "table",
+        "tabs"
+      ],
+      "places": [
+        {
+          "rule": "labels-above",
+          "selector": "[data-part=\"label\"]"
+        },
+        {
+          "rule": "error-at-field",
+          "selector": "[data-part=\"field-error\"]"
+        },
+        {
+          "rule": "named-sections",
+          "selector": "[data-part=\"section\"]",
+          "mark": "all"
+        },
+        {
+          "rule": "main-last",
+          "selector": "[data-slot=\"sheet-content\"] [data-part=\"main-action\"]"
+        }
+      ]
+    },
+    "dependencyVersions": {
+      "@tanstack/react-form": "1.33.5"
+    }
+  }
+}

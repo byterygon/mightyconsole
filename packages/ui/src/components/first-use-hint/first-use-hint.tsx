@@ -3,7 +3,7 @@ import { useId, useLayoutEffect, useState, type ReactNode, type RefObject } from
 import { Button } from "@/components/button/button";
 import { popoverClasses, popoverOffset, popoverStyle } from "@/components/popover/popover";
 import { cn } from "@/lib/cn";
-import { useThemeScope } from "@/lib/theme-scope";
+import { usePopupContainer, useThemeScope } from "@/lib/theme-scope";
 import { useUiStrings } from "@/lib/ui-strings";
 
 // Points once at a new or changed behaviour (docs/design/guidelines.md §4.12): a popover with an
@@ -96,7 +96,7 @@ export function FirstUseHint({ id, anchor, title, children, side = "bottom", ali
         onDismiss?.();
       }}
     >
-      <PopoverPrimitive.Portal>
+      <PopoverPrimitive.Portal container={usePopupContainer()}>
         <PopoverPrimitive.Positioner {...scope} data-slot="first-use-hint-positioner" anchor={anchor} side={side} align={align} sideOffset={() => popoverOffset(scopeAnchor.current) * 2} className={cn(popoverClasses.positioner)}>
           <PopoverPrimitive.Popup data-slot="first-use-hint" initialFocus={false} finalFocus={false} aria-labelledby={title === undefined ? bodyId : undefined} style={popoverStyle} className={cn(popoverClasses.popup, className)}>
             <PopoverPrimitive.Arrow data-slot="first-use-hint-arrow" className={cn(classes.arrow)} />

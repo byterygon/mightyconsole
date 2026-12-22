@@ -125,11 +125,22 @@ export function createServer(options = {}) {
   );
 
   server.registerTool(
+    "get_block",
+    {
+      title: "Get a block",
+      description: "One block, a whole interface built only from the components (a table page, a form sheet, a delete dialog): the guidelines sections it follows, every component it uses and where the design rules point in it. includeSource adds its file as the registry installs it. list_registry_items with type registry:block names them.",
+      inputSchema: { name: z.string().describe("The block's registry name, for example block-table."), includeSource: z.boolean().optional() },
+      annotations: readOnly,
+    },
+    async ({ name, includeSource }) => guarded(() => registry.block(name, includeSource ?? false)),
+  );
+
+  server.registerTool(
     "list_registry_items",
     {
       title: "List registry items",
-      description: "The items of the local registry (registry.json): components (registry:ui), helpers (registry:lib) and themes (registry:theme, one per token preset), with their npm and registry dependencies.",
-      inputSchema: { type: z.enum(["registry:ui", "registry:lib", "registry:theme"]).optional() },
+      description: "The items of the local registry (registry.json): components (registry:ui), blocks (registry:block, whole interfaces, with the shell they share as registry:component), helpers (registry:lib) and themes (registry:theme, one per token preset), with their npm and registry dependencies.",
+      inputSchema: { type: z.enum(["registry:ui", "registry:block", "registry:component", "registry:lib", "registry:theme"]).optional() },
       annotations: readOnly,
     },
     async ({ type }) => guarded(() => ({ registry: registry.dir, items: registry.list(type) })),

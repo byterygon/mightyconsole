@@ -4,7 +4,7 @@ import { useContext, type ReactNode, type Ref } from "react";
 import { createMenuParts, menuClasses, menuOffset, menuPopupStyle, MenuScopeContext, useMenuScope } from "@/components/dropdown-menu/dropdown-menu";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
-import { useMergedRef } from "@/lib/theme-scope";
+import { useMergedRef, usePopupContainer } from "@/lib/theme-scope";
 
 // A row of menus, as at the top of a desktop window, on Base UI's Menubar: `Menubar` is the row
 // (role="menubar"), MenubarMenu one menu (Base UI's Menu root), MenubarTrigger its title and
@@ -80,7 +80,7 @@ export interface MenubarContentProps extends Omit<MenuPrimitive.Popup.Props, "cl
 export function MenubarContent({ align = "start", sideOffset, className, style, children, ...props }: MenubarContentProps) {
   const { anchor, scope } = useContext(MenuScopeContext);
   return (
-    <MenuPrimitive.Portal>
+    <MenuPrimitive.Portal container={usePopupContainer()}>
       <MenuPrimitive.Positioner {...scope} data-slot="menubar-positioner" side="bottom" align={align} sideOffset={sideOffset ?? (() => menuOffset(anchor.current))} className={cn(menuClasses.positioner)}>
         <MenuPrimitive.Popup data-slot="menubar-content" style={{ ...menuPopupStyle, ...style }} className={cn(menuClasses.popup, className)} {...props}>
           {children}

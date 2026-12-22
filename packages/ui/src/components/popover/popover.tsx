@@ -2,7 +2,7 @@ import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { createContext, useContext, type ReactNode, type Ref, type RefObject } from "react";
 import { cn } from "@/lib/cn";
 import { flyoutMotion, flyoutSurface } from "@/lib/control";
-import { tokenPx, useMergedRef, useThemeScope, type ThemeScope } from "@/lib/theme-scope";
+import { tokenPx, useMergedRef, usePopupContainer, useThemeScope, type ThemeScope } from "@/lib/theme-scope";
 
 // A small non-modal panel attached to a control, on Base UI's Popover: `Popover` is the root, the
 // parts are PopoverTrigger, PopoverContent (portal, positioner and popup), PopoverTitle,
@@ -85,7 +85,7 @@ export interface PopoverContentProps extends Omit<PopoverPrimitive.Popup.Props, 
 export function PopoverContent({ side = "bottom", align = "center", sideOffset, className, style, children, ...props }: PopoverContentProps) {
   const { anchor, scope } = useContext(PopoverContext);
   return (
-    <PopoverPrimitive.Portal>
+    <PopoverPrimitive.Portal container={usePopupContainer()}>
       <PopoverPrimitive.Positioner {...scope} data-slot="popover-positioner" side={side} align={align} sideOffset={sideOffset ?? (() => popoverOffset(anchor.current))} className={cn(popoverClasses.positioner)}>
         <PopoverPrimitive.Popup data-slot="popover-content" style={{ ...popoverStyle, ...style }} className={cn(popoverClasses.popup, className)} {...props}>
           {children}

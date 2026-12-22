@@ -1,9 +1,10 @@
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { createContext, useContext, type ComponentProps, type ReactNode, type Ref } from "react";
 import { Button, type ButtonProps } from "@/components/ui/button";
-import { dialogClasses, dialogVariants, ScopeAnchor, useDialogScope, useInitialFocus, type DialogSize } from "@/components/ui/dialog";
+import { dialogClasses, dialogVariants, ScopeAnchor, useContainedDialog, useDialogScope, useInitialFocus, type DialogSize } from "@/components/ui/dialog";
 import { cn } from "@/lib/cn";
-import type { ThemeScope } from "@/lib/theme-scope";
+import { usePopupContainer, type ThemeScope } from "@/lib/theme-scope";
 
 // A decision the user must make before going on, on Base UI's AlertDialog: like Dialog (and
 // styled by the same classes) but role="alertdialog", with no close button, and a click outside
@@ -36,10 +37,16 @@ export interface AlertDialogProps extends AlertDialogPrimitive.Root.Props {
  */
 export function AlertDialog({ size = "md", onOpenChange, ...props }: AlertDialogProps) {
   const { anchorRef, scope, refresh } = useDialogScope(props.open);
+  const { contained, rootProps, ignores } = useContainedDialog();
+  // Base UI's AlertDialog is always modal to the whole page; its parts are Dialog's, so inside a
+  // PopupContainer the same parts run on Dialog's root (AlertDialogContent keeps the role).
+  const Root = (contained ? DialogPrimitive.Root : AlertDialogPrimitive.Root) as typeof AlertDialogPrimitive.Root;
   return (
     <AlertDialogContext value={{ size, scope, anchorRef }}>
-      <AlertDialogPrimitive.Root
+      <Root
+        {...rootProps}
         onOpenChange={(open, details) => {
+          if (ignores(details)) return details.cancel();
           if (open) refresh();
           onOpenChange?.(open, details);
         }}
@@ -94,10 +101,10 @@ export function AlertDialogContent({ className, children, initialFocus, ref, ...
   return (
     <>
       <ScopeAnchor anchorRef={anchorRef} />
-      <AlertDialogPrimitive.Portal>
+      <AlertDialogPrimitive.Portal container={usePopupContainer()}>
         <AlertDialogBackdrop />
         <AlertDialogViewport>
-          <AlertDialogPrimitive.Popup ref={focus.ref} initialFocus={focus.initialFocus} data-slot="alert-dialog-content" data-size={size} className={cn(dialogClasses.popup, alertDialogVariants.size[size], className)} {...props}>
+          <AlertDialogPrimitive.Popup role="alertdialog" ref={focus.ref} initialFocus={focus.initialFocus} data-slot="alert-dialog-content" data-size={size} className={cn(dialogClasses.popup, alertDialogVariants.size[size], className)} {...props}>
             {children}
           </AlertDialogPrimitive.Popup>
         </AlertDialogViewport>

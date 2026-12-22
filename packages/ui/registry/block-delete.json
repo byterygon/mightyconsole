@@ -1,0 +1,68 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "block-delete",
+  "type": "registry:block",
+  "title": "Delete dialog",
+  "description": "A question before something is lost, over a table page: the title asks, the text says what goes, the name is typed first and the button names the action.",
+  "dependencies": [],
+  "registryDependencies": [
+    "@byterygon/alert-dialog",
+    "@byterygon/block-shell",
+    "@byterygon/block-table",
+    "@byterygon/field",
+    "@byterygon/form",
+    "@byterygon/input"
+  ],
+  "files": [
+    {
+      "path": "components/block-delete.tsx",
+      "type": "registry:component",
+      "content": "import { useState } from \"react\";\nimport { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from \"@/components/block-shell\";\nimport { sampleServices, ServicesPage, type Service } from \"@/components/block-table\";\nimport {\n  AlertDialog,\n  AlertDialogAction,\n  AlertDialogBody,\n  AlertDialogCancel,\n  AlertDialogContent,\n  AlertDialogDescription,\n  AlertDialogFooter,\n  AlertDialogHeader,\n  AlertDialogTitle,\n} from \"@/components/ui/alert-dialog\";\nimport { Field, FieldLabel } from \"@/components/ui/field\";\nimport { Form } from \"@/components/ui/form\";\nimport { Input } from \"@/components/ui/input\";\n\n/** A long name cut in the middle, so its start and its end can still be told apart in a title. */\nexport const middle = (name: string, most = 24) => (name.length <= most ? name : `${name.slice(0, Math.ceil(most / 2) - 1)}…${name.slice(-(Math.floor(most / 2) - 1))}`);\n\nexport interface BlockDeleteProps extends BlockProps {\n  /** The page behind the dialog. */\n  services?: readonly Service[] | undefined;\n  /** The service the dialog asks about when it opens with the page. */\n  target?: string | undefined;\n  /** How many saved versions go with it. */\n  versions?: number | undefined;\n  /** Opens the dialog with the page; otherwise the menu of a row opens it. */\n  defaultOpen?: boolean | undefined;\n  /** Starts with the name typed, for a preview of the button. Never in an app: typing it is the confirmation. */\n  typed?: boolean | undefined;\n  onDelete?: ((name: string) => void) | undefined;\n}\n\n/** A question before something is lost (guidelines 4.8): the title asks, the text says what goes, the name is typed, the button names the action. */\nexport function BlockDelete({ long = false, contained, className, services = sampleServices, target = long ? LONG_NAME : \"mail-sender\", versions = 3, defaultOpen = false, typed = false, onDelete }: BlockDeleteProps) {\n  const [open, setOpen] = useState(defaultOpen);\n  const [chosen, setChosen] = useState<string | null>(null);\n  // A preview that starts open leaves the focus where the person is.\n  const [quiet, setQuiet] = useState(contained === true && defaultOpen);\n  const name = chosen ?? target;\n  const change = (next: boolean) => {\n    setOpen(next);\n    setQuiet(false);\n  };\n  return (\n    <BlockFrame contained={contained} className={className}>\n      <BlockShell page=\"services\" tabs={[\"Services\", \"Orders\", \"payments-api\"]}>\n        <ServicesPage\n          services={services}\n          selected={name}\n          onDelete={(service) => {\n            setChosen(service.name);\n            change(true);\n          }}\n        />\n        <AlertDialog open={open} onOpenChange={change}>\n          <AlertDialogContent initialFocus={quiet ? false : undefined}>\n            <Confirmation\n              key={name}\n              name={name}\n              versions={versions}\n              typed={typed && chosen === null}\n              onConfirm={() => {\n                onDelete?.(name);\n                change(false);\n              }}\n            />\n          </AlertDialogContent>\n        </AlertDialog>\n      </BlockShell>\n    </BlockFrame>\n  );\n}\n\nfunction Confirmation({ name, versions, typed, onConfirm }: { name: string; versions: number; typed: boolean; onConfirm: () => void }) {\n  const [text, setText] = useState(typed ? name : \"\");\n  const matches = text === name;\n  return (\n    // Enter deletes only once the typed name matches: until then the button is off.\n    <Form\n      aria-label=\"Confirm the deletion\"\n      className=\"contents\"\n      onSubmit={(event) => {\n        event.preventDefault();\n        if (matches) onConfirm();\n      }}\n    >\n      <AlertDialogHeader>\n        <AlertDialogTitle data-part=\"title\">Delete service {middle(name)}?</AlertDialogTitle>\n      </AlertDialogHeader>\n      <AlertDialogBody>\n        <AlertDialogDescription data-part=\"what-is-lost\" className=\"wrap-anywhere\">\n          {middle(name) === name ? \"The service\" : name} stops and its {versions} saved versions are deleted. This cannot be undone.\n        </AlertDialogDescription>\n        <Field>\n          <FieldLabel>Type the name to confirm</FieldLabel>\n          <Input data-part=\"confirm-name\" value={text} onValueChange={setText} autoComplete=\"off\" spellCheck={false} />\n        </Field>\n      </AlertDialogBody>\n      <AlertDialogFooter>\n        <AlertDialogCancel>Cancel</AlertDialogCancel>\n        <AlertDialogAction type=\"submit\" appearance=\"danger\" data-part=\"main-action\" disabled={!matches}>\n          Delete service\n        </AlertDialogAction>\n      </AlertDialogFooter>\n    </Form>\n  );\n}\n"
+    }
+  ],
+  "meta": {
+    "block": {
+      "guidelines": [
+        "4.8"
+      ],
+      "components": [
+        "alert-dialog",
+        "badge",
+        "button",
+        "dropdown-menu",
+        "empty-state",
+        "field",
+        "form",
+        "icon",
+        "icon-button",
+        "input",
+        "relative-time",
+        "search-input",
+        "select",
+        "sidebar",
+        "status-bar",
+        "table",
+        "tabs"
+      ],
+      "places": [
+        {
+          "rule": "title-asks",
+          "selector": "[data-slot=\"alert-dialog-content\"] [data-part=\"title\"]"
+        },
+        {
+          "rule": "what-is-lost",
+          "selector": "[data-part=\"what-is-lost\"]"
+        },
+        {
+          "rule": "enter-safe",
+          "selector": "[data-part=\"confirm-name\"]"
+        },
+        {
+          "rule": "red-danger",
+          "selector": "[data-slot=\"alert-dialog-content\"] [data-part=\"main-action\"]"
+        }
+      ]
+    },
+    "dependencyVersions": {}
+  }
+}

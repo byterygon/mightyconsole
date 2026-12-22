@@ -6734,6 +6734,1274 @@ export function TypeBadgeRealistic() {
 }
 ```
 
+## Blocks
+
+Whole interfaces built only from the components above: install one, then put your data in its props and your app's shell in place of block-shell. Each is one file in the project's components folder.
+
+- [block-table](block-table.json) (Table): A page of many things of one kind in an app shell: sidebar, open tabs, search and filters, a table with statuses and right-aligned numbers, and what no match shows. Follows guidelines 4.3, 4.10. Uses badge, button, dropdown-menu, empty-state, icon, icon-button, relative-time, search-input, select, sidebar, status-bar, table, tabs.
+
+```tsx
+import { useMemo, useState } from "react";
+import { BlockFrame, BlockShell, LONG_NAME, statusVariant, useNarrow, type BlockProps, type ServiceStatus } from "@/components/block-shell";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { EmptyState, EmptyStateActions, EmptyStateTitle } from "@/components/ui/empty-state";
+import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
+import { RelativeTime } from "@/components/ui/relative-time";
+import { SearchInput } from "@/components/ui/search-input";
+import { Select, SelectItem } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cn } from "@/lib/cn";
+import { focusRing } from "@/lib/control";
+import { ArrowClockwise, Delete, MoreHorizontal } from "@/lib/icons";
+
+export interface Service {
+  name: string;
+  status: ServiceStatus;
+  region: string;
+  version: string;
+  /** Requests a minute. */
+  requests: number;
+  memoryMb: number;
+  /** How many minutes ago it changed. */
+  updatedMinutes: number;
+}
+
+const service = (name: string, status: ServiceStatus, region: string, version: string, requests: number, memoryMb: number, updatedMinutes: number): Service => ({ name, status, region, version, requests, memoryMb, updatedMinutes });
+
+/** The sample services. */
+export const sampleServices: readonly Service[] = [
+  service("payments-api", "Running", "eu-west-1", "2.14.0", 12840, 612, 2),
+  service("orders-api", "Running", "eu-west-1", "5.3.1", 9412, 498, 4),
+  service("orders-worker", "Degraded", "eu-west-1", "5.3.1", 3076, 1204, 4),
+  service("search-index", "Running", "us-east-1", "1.9.7", 2655, 2310, 11),
+  service("mail-sender", "Failed", "eu-west-1", "0.8.2", 0, 0, 13),
+  service("catalog-api", "Running", "us-east-1", "3.0.4", 7318, 540, 18),
+  service("image-resizer", "Stopped", "ap-south-1", "1.2.0", 0, 0, 26),
+  service("sessions", "Running", "eu-west-1", "4.1.0", 15027, 388, 31),
+  service("billing-export", "Running", "eu-west-1", "2.2.5", 42, 120, 37),
+  service("stock-sync", "Running", "ap-south-1", "1.0.9", 318, 256, 41),
+  service("reports-api", "Degraded", "us-east-1", "0.9.9", 87, 730, 44),
+  service("geo-lookup", "Running", "us-east-1", "6.0.0", 4190, 412, 52),
+  service("webhooks", "Running", "eu-west-1", "2.0.1", 1733, 301, 55),
+  service("audit-writer", "Running", "eu-west-1", "1.1.3", 912, 198, 58),
+  service("feature-flags", "Running", "ap-south-1", "3.4.2", 6204, 144, 59),
+];
+
+/** The same services, every other one with an 80-character name. */
+export const longServices: readonly Service[] = sampleServices.map((item, index) => (index % 2 === 0 ? { ...item, name: `${LONG_NAME.slice(0, -1)}${String.fromCharCode(97 + index)}` } : item));
+
+export interface ServicesPageProps {
+  services: readonly Service[];
+  /** The selected row, by name. */
+  selected?: string | undefined;
+  onOpen?: ((service: Service) => void) | undefined;
+  onAdd?: (() => void) | undefined;
+  onRefresh?: (() => void) | undefined;
+  /** Adds a menu at the end of each row with the delete action. */
+  onDelete?: ((service: Service) => void) | undefined;
+}
+
+/** Many things of one kind (guidelines 4.3): a header, one row of filters, the table, and what no match shows. */
+export function ServicesPage({ services, selected, onOpen, onAdd, onRefresh, onDelete }: ServicesPageProps) {
+  const narrow = useNarrow();
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<string | null>(null);
+  const [region, setRegion] = useState<string | null>(null);
+  const [now] = useState(() => Date.now());
+  const regions = useMemo(() => [...new Set(services.map((item) => item.region))].sort(), [services]);
+  const rows = services.filter((item) => item.name.includes(query.trim().toLowerCase()) && (status === null || item.status === status) && (region === null || item.region === region));
+  const clear = () => {
+    setQuery("");
+    setStatus(null);
+    setRegion(null);
+  };
+  return (
+    <section aria-label="Services" className="flex min-h-0 flex-1 flex-col gap-stack-md p-inset-lg">
+      <header className="flex items-start gap-inline-sm">
+        <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
+          <h1 data-part="title" className="truncate text-subtitle-1">
+            Services
+          </h1>
+          <p className="truncate text-caption-1 text-fg-muted">
+            {services.length} services in {regions.length} regions
+          </p>
+        </div>
+        <Button appearance="secondary" onClick={onRefresh}>
+          <Icon icon={ArrowClockwise} />
+          Refresh
+        </Button>
+        <Button appearance="primary" data-part="main-action" onClick={onAdd}>
+          Add service
+        </Button>
+      </header>
+      <div className="flex items-center gap-inline-sm">
+        <SearchInput aria-label="Search services" placeholder="Search services" value={query} onValueChange={setQuery} className="min-w-0 max-w-panel-xs flex-1" />
+        <Filter label="Status" value={status} options={Object.keys(statusVariant)} onChange={setStatus} />
+        <Filter label="Region" value={region} options={regions} onChange={setRegion} />
+        <span role="status" className="ms-auto shrink-0 text-caption-1 text-fg-muted">
+          {rows.length} of {services.length}
+        </span>
+      </div>
+      {rows.length === 0 ? (
+        <EmptyState className="flex-1">
+          <EmptyStateTitle>No services match these filters</EmptyStateTitle>
+          <EmptyStateActions>
+            <Button appearance="secondary" onClick={clear}>
+              Clear filters
+            </Button>
+          </EmptyStateActions>
+        </EmptyState>
+      ) : (
+        <Table aria-label="Services" size="small" className="min-h-0 flex-1">
+          <TableHeader>
+            <TableRow data-part="header-row">
+              <TableHead className="w-full">Name</TableHead>
+              <TableHead>Status</TableHead>
+              {narrow ? null : <TableHead>Version</TableHead>}
+              <TableHead align="end" data-part="number">
+                Requests/min
+              </TableHead>
+              {narrow ? null : (
+                <TableHead align="end" data-part="number">
+                  Memory
+                </TableHead>
+              )}
+              <TableHead>Updated</TableHead>
+              {onDelete ? <TableHead aria-label="Actions" /> : null}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((item) => (
+              <TableRow key={item.name} selected={item.name === selected} className="group/row">
+                <TableCell title={item.name} className="max-w-[var(--by-border-width-0)]">
+                  <button type="button" data-part="name-link" onClick={() => onOpen?.(item)} className={cn("block max-w-full cursor-pointer truncate rounded-sm text-start text-fg-link", focusRing)}>
+                    {item.name}
+                  </button>
+                </TableCell>
+                <TableCell>
+                  <Badge variant={statusVariant[item.status]} data-part="status">
+                    {item.status}
+                  </Badge>
+                </TableCell>
+                {narrow ? null : <TableCell className="font-mono text-code">{item.version}</TableCell>}
+                <TableCell align="end" data-part="number">
+                  {item.requests.toLocaleString()}
+                </TableCell>
+                {narrow ? null : (
+                  <TableCell align="end" data-part="number">
+                    {item.memoryMb.toLocaleString()} MB
+                  </TableCell>
+                )}
+                <TableCell className="text-fg-muted">
+                  <RelativeTime date={now - item.updatedMinutes * 60_000} />
+                </TableCell>
+                {onDelete ? (
+                  <TableCell align="end">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={<IconButton appearance="subtle" size="small" aria-label={`Actions for ${item.name}`} className="opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 data-popup-open:opacity-100" />}
+                      >
+                        <Icon icon={MoreHorizontal} />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem danger onClick={() => onDelete(item)}>
+                          <Icon icon={Delete} />
+                          Delete service…
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </TableCell>
+                ) : null}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+    </section>
+  );
+}
+
+/** One filter of the row: its own name until a value is chosen, and a first item that clears it. */
+function Filter({ label, value, options, onChange }: { label: string; value: string | null; options: readonly string[]; onChange: (value: string | null) => void }) {
+  const items = [{ value: null, label }, ...options.map((option) => ({ value: option, label: option }))];
+  return (
+    <Select<string | null> aria-label={label} items={items} value={value} onValueChange={onChange} className="w-auto shrink-0">
+      {items.map((item) => (
+        <SelectItem key={item.label} value={item.value}>
+          {item.value === null ? `Any ${label.toLowerCase()}` : item.label}
+        </SelectItem>
+      ))}
+    </Select>
+  );
+}
+
+export interface BlockTableProps extends BlockProps, Omit<ServicesPageProps, "services"> {
+  services?: readonly Service[] | undefined;
+}
+
+/** A table page in an app shell: navigation, tabs, filters and fifteen services. */
+export function BlockTable({ long = false, contained, className, services = long ? longServices : sampleServices, selected = "orders-api", ...page }: BlockTableProps) {
+  return (
+    <BlockFrame contained={contained} className={className}>
+      <BlockShell page="services" tabs={["Services", "Orders", "payments-api"]}>
+        <ServicesPage services={services} selected={selected} {...page} />
+      </BlockShell>
+    </BlockFrame>
+  );
+}
+```
+
+- [block-detail](block-detail.json) (Detail page): One thing in depth: its name and status, actions with the destructive one in a menu, summary cards, its parts as tabs, a line chart and its events. Follows guidelines 4.4, 4.11. Uses badge, button, card, chart, dropdown-menu, icon, icon-button, relative-time, sidebar, stat, status-bar, table, tabs.
+
+```tsx
+import { useState } from "react";
+import { BlockFrame, BlockShell, LONG_NAME, statusVariant, useNarrow, type BlockProps, type ServiceStatus } from "@/components/block-shell";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Chart } from "@/components/ui/chart";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
+import { RelativeTime } from "@/components/ui/relative-time";
+import { Stat, StatLabel, StatValue } from "@/components/ui/stat";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { cn } from "@/lib/cn";
+import { Delete, MoreHorizontal } from "@/lib/icons";
+
+export interface ServiceEvent {
+  minutesAgo: number;
+  status: ServiceStatus;
+  message: string;
+}
+
+export interface ServiceDetail {
+  name: string;
+  status: ServiceStatus;
+  /** What it is and where it lives, in one line. */
+  context: string;
+  /** Two to six numbers that summarise it. */
+  facts: readonly { label: string; value: string }[];
+  /** Requests a second over the last hour. */
+  requests: readonly { time: string; completed: number; retried: number; refused: number }[];
+  /** Newest first. */
+  events: readonly ServiceEvent[];
+  replicas: readonly { name: string; status: ServiceStatus; memoryMb: number }[];
+}
+
+const completed = [62, 66, 64, 71, 75, 73, 80, 84, 82, 88, 86, 91];
+const retried = [18, 20, 24, 22, 27, 25, 31, 28, 33, 30, 34, 32];
+const refused = [6, 5, 8, 7, 9, 12, 10, 14, 11, 13, 12, 15];
+
+/** The sample service. */
+export const sampleDetail: ServiceDetail = {
+  name: "payments-api",
+  status: "Running",
+  context: "Service in eu-west-1, version 2.14.0",
+  facts: [
+    { label: "Requests/min", value: "12,840" },
+    { label: "Failed", value: "0.4 %" },
+    { label: "Memory", value: "612 MB" },
+    { label: "Replicas", value: "4 of 4" },
+  ],
+  requests: completed.map((value, index) => ({ time: `10:${String(index * 5).padStart(2, "0")}`, completed: value, retried: retried[index]!, refused: refused[index]! })),
+  events: [
+    { minutesAgo: 2, status: "Running", message: "Replica 4 is ready" },
+    { minutesAgo: 3, status: "Degraded", message: "Replica 4 is slow to start" },
+    { minutesAgo: 9, status: "Failed", message: "Replica 4 stopped with code 137" },
+    { minutesAgo: 9, status: "Running", message: "Scaled from 3 to 4 replicas" },
+    { minutesAgo: 41, status: "Running", message: "Version 2.14.0 is live" },
+  ],
+  replicas: [158, 149, 153, 152].map((memoryMb, index) => ({ name: `replica-${index + 1}`, status: "Running", memoryMb })),
+};
+
+export interface BlockDetailProps extends BlockProps {
+  service?: ServiceDetail | undefined;
+  onRestart?: (() => void) | undefined;
+  onScale?: (() => void) | undefined;
+  onDelete?: (() => void) | undefined;
+}
+
+/** One thing in depth (guidelines 4.4): its name and status, a few numbers, its parts as tabs, a chart and its events. */
+export function BlockDetail({ long = false, contained, className, service = long ? { ...sampleDetail, name: LONG_NAME } : sampleDetail, onRestart, onScale, onDelete }: BlockDetailProps) {
+  return (
+    <BlockFrame contained={contained} className={className}>
+      <BlockShell page="services" tabs={[service.name, "Services"]}>
+        <DetailPage service={service} onRestart={onRestart} onScale={onScale} onDelete={onDelete} />
+      </BlockShell>
+    </BlockFrame>
+  );
+}
+
+function DetailPage({ service, onRestart, onScale, onDelete }: Omit<BlockDetailProps, keyof BlockProps> & { service: ServiceDetail }) {
+  const narrow = useNarrow();
+  const [tab, setTab] = useState("overview");
+  return (
+    <section aria-label={service.name} className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-y-auto p-inset-lg">
+      <header className="flex items-start gap-inline-sm">
+        <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
+          <div className="flex min-w-0 items-center gap-inline-sm">
+            <h1 title={service.name} className="truncate text-subtitle-1">
+              {service.name}
+            </h1>
+            <Badge variant={statusVariant[service.status]} data-part="status" className="shrink-0">
+              {service.status}
+            </Badge>
+          </div>
+          <p className="truncate text-caption-1 text-fg-muted">{service.context}</p>
+        </div>
+        <Button appearance="secondary" onClick={onRestart}>
+          Restart
+        </Button>
+        <Button appearance="primary" data-part="main-action" onClick={onScale}>
+          Scale…
+        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label="More actions" data-part="more-actions" />}>
+            <Icon icon={MoreHorizontal} />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem danger onClick={() => onDelete?.()}>
+              <Icon icon={Delete} />
+              Delete service…
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </header>
+      <div data-part="summary" className={cn("grid grid-cols-4 gap-gap-sm", narrow && "grid-cols-2")}>
+        {service.facts.map((fact) => (
+          <Card key={fact.label} className="p-inset-md">
+            <Stat size="sm">
+              <StatLabel>{fact.label}</StatLabel>
+              <StatValue>{fact.value}</StatValue>
+            </Stat>
+          </Card>
+        ))}
+      </div>
+      <Tabs value={tab} onValueChange={(value) => setTab(String(value))} size="small" className="flex flex-col gap-stack-md">
+        <TabsList aria-label="Parts of the service" data-part="tabs">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="events">Events</TabsTrigger>
+          <TabsTrigger value="replicas">Replicas</TabsTrigger>
+        </TabsList>
+        <TabsContent value="overview" className="flex flex-col gap-stack-md">
+          <Card data-part="chart" className="flex flex-col gap-stack-sm p-inset-md">
+            <h2 className="text-body-1-strong">Requests per second</h2>
+            <Chart
+              type="line"
+              aria-label="Requests per second by result over one hour"
+              data={service.requests.map((point) => ({ ...point }))}
+              x="time"
+              series={[
+                { key: "completed", label: "Completed" },
+                { key: "retried", label: "Retried" },
+                { key: "refused", label: "Refused" },
+              ]}
+            />
+          </Card>
+          <Events events={service.events} />
+        </TabsContent>
+        <TabsContent value="events">
+          <Events events={service.events} />
+        </TabsContent>
+        <TabsContent value="replicas">
+          <Replicas replicas={service.replicas} />
+        </TabsContent>
+      </Tabs>
+    </section>
+  );
+}
+
+function Events({ events }: { events: readonly ServiceEvent[] }) {
+  const [now] = useState(() => Date.now());
+  return (
+    <Table aria-label="Events" size="small">
+      <TableHeader>
+        <TableRow>
+          <TableHead>Time</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead className="w-full">Event</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {events.map((event) => (
+          <TableRow key={`${event.minutesAgo} ${event.message}`}>
+            <TableCell className="text-fg-muted">
+              <RelativeTime date={now - event.minutesAgo * 60_000} />
+            </TableCell>
+            <TableCell>
+              <Badge variant={statusVariant[event.status]}>{event.status}</Badge>
+            </TableCell>
+            <TableCell title={event.message}>{event.message}</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
+function Replicas({ replicas }: { replicas: ServiceDetail["replicas"] }) {
+  return (
+    <Table aria-label="Replicas" size="small">
+      <TableHeader>
+        <TableRow>
+          <TableHead className="w-full">Name</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead align="end">Memory</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {replicas.map((replica) => (
+          <TableRow key={replica.name}>
+            <TableCell title={replica.name}>{replica.name}</TableCell>
+            <TableCell>
+              <Badge variant={statusVariant[replica.status]}>{replica.status}</Badge>
+            </TableCell>
+            <TableCell align="end">{replica.memoryMb.toLocaleString()} MB</TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+```
+
+- [block-sql](block-sql.json) (SQL editor): An editor on top and its result below, with a divider to drag between them: one main button, typed column heads, right-aligned numbers and NULL in its own style. Follows guidelines 4.6. Uses badge, button, icon, resizable, sidebar, sql-editor, status-bar, table, tabs, tooltip, type-badge.
+
+```tsx
+import { useState } from "react";
+import { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from "@/components/block-shell";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
+import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
+import { SqlEditor } from "@/components/ui/sql-editor";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableNull, TableRow } from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TypeBadge, type TypeBadgeProps } from "@/components/ui/type-badge";
+import { Play } from "@/lib/icons";
+
+export interface ResultColumn {
+  name: string;
+  type: TypeBadgeProps["type"];
+  /** The database's own name of the type. */
+  typeName: string;
+}
+
+export interface QueryResult {
+  columns: readonly ResultColumn[];
+  /** One value per column; null is the database's NULL. */
+  rows: readonly (readonly (string | number | null)[])[];
+  milliseconds: number;
+}
+
+/** The sample statement. */
+export const sampleSql = `-- Orders that left late, by customer
+SELECT c.name, count(*) AS late,
+  max(o.shipped_at) AS last_shipped
+FROM orders o
+JOIN customers c ON c.id = o.customer_id
+WHERE o.status = 'late' AND o.total > 100
+GROUP BY c.name ORDER BY late DESC;`;
+
+/** The sample result. */
+export const sampleResult: QueryResult = {
+  columns: [
+    { name: "name", type: "text", typeName: "text" },
+    { name: "late", type: "integer", typeName: "int" },
+    { name: "last_shipped", type: "datetime", typeName: "timestamp" },
+    { name: "note", type: "text", typeName: "text" },
+  ],
+  rows: [
+    ["Bao Tran", 9, "2026-12-21 16:04", null],
+    ["Lena Fischer", 7, "2026-12-21 09:40", "vip"],
+    ["Omar Haddad", 6, "2026-12-20 18:22", null],
+    ["Mia Rossi", 4, "2026-12-20 11:15", null],
+    ["Jun Sato", 3, "2026-12-19 08:51", "gift"],
+    ["Ana Costa", 2, "2026-12-18 14:30", null],
+    ["Piotr Nowak", 1, "2026-12-18 07:12", null],
+    ["Ines Moreau", 1, "2026-12-17 19:05", null],
+  ],
+  milliseconds: 42,
+};
+
+const longResult: QueryResult = { ...sampleResult, rows: sampleResult.rows.map((row, index) => (index === 0 ? [LONG_NAME, ...row.slice(1)] : row)) };
+
+export interface BlockSqlProps extends BlockProps {
+  /** The statement the editor starts with. */
+  defaultSql?: string | undefined;
+  result?: QueryResult | undefined;
+  /** Where the statement runs. */
+  target?: string | undefined;
+  /** Called with the whole text, or with the statement under the cursor on Ctrl+Enter. */
+  onRun?: ((sql: string) => void) | undefined;
+  onFormat?: (() => void) | undefined;
+  onExplain?: (() => void) | undefined;
+}
+
+/** An editor with its result below (guidelines 4.6): one main button, a divider to drag, numbers on the right, NULL in its own style. */
+export function BlockSql({ long = false, contained, className, defaultSql = sampleSql, result = long ? longResult : sampleResult, target = long ? LONG_NAME : "orders on db.shop.example", onRun, onFormat, onExplain }: BlockSqlProps) {
+  const [sql, setSql] = useState(defaultSql);
+  return (
+    <BlockFrame contained={contained} className={className}>
+      <BlockShell page="databases" tabs={["Late orders.sql", "orders"]}>
+        <div className="flex items-center gap-inline-sm border-b border-border-subtle px-inset-md py-inset-sm">
+          <Tooltip>
+            <TooltipTrigger render={<Button appearance="primary" data-part="main-action" onClick={() => onRun?.(sql)} />}>
+              <Icon icon={Play} />
+              Run
+            </TooltipTrigger>
+            <TooltipContent>Run (Ctrl+Enter)</TooltipContent>
+          </Tooltip>
+          <Button appearance="subtle" onClick={onFormat}>
+            Format
+          </Button>
+          <Button appearance="subtle" onClick={onExplain}>
+            Explain
+          </Button>
+          <span title={target} className="ms-auto min-w-0 truncate text-caption-1 text-fg-muted">
+            {target}
+          </span>
+        </div>
+        <Resizable orientation="vertical" aria-label="Statement and result" className="min-h-0 flex-1">
+          <ResizablePanel defaultSize={42} minSize={20}>
+            <SqlEditor variant="ghost" aria-label="SQL statement" value={sql} onValueChange={setSql} onRun={(run) => onRun?.(run.text)} className="h-full" />
+          </ResizablePanel>
+          <ResizableHandle withGrip aria-label="Resize the result" />
+          <ResizablePanel minSize={20}>
+            <div className="flex h-full min-h-0 flex-col">
+              <div data-part="result-bar" className="flex items-center gap-inline-sm border-b border-border-subtle bg-inset px-inset-md py-inset-xs text-caption-1">
+                <h2 className="text-caption-1-strong">Result</h2>
+                <span className="text-fg-muted">
+                  {result.rows.length} rows in {result.milliseconds} ms
+                </span>
+                <span className="ms-auto text-fg-muted">Read only</span>
+              </div>
+              <Table aria-label="Result" size="small" className="min-h-0 flex-1">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead align="end" aria-label="Row" />
+                    {result.columns.map((column) => (
+                      <TableHead key={column.name} align={isNumber(column) ? "end" : "start"} data-part={isNumber(column) ? "number" : undefined}>
+                        <span className="inline-flex items-center gap-inline-xs">
+                          {column.name}
+                          <TypeBadge type={column.type} label={column.typeName} />
+                        </span>
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {result.rows.map((row, index) => (
+                    <TableRow key={index}>
+                      <TableCell align="end" className="text-caption-1 text-fg-muted">
+                        {index + 1}
+                      </TableCell>
+                      {result.columns.map((column, at) => {
+                        const value = row[at] ?? null;
+                        return (
+                          <TableCell key={column.name} align={isNumber(column) ? "end" : "start"} data-part={isNumber(column) ? "number" : undefined} title={value === null ? undefined : String(value)}>
+                            {value === null ? <TableNull data-part="null" /> : typeof value === "number" ? value.toLocaleString() : value}
+                          </TableCell>
+                        );
+                      })}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          </ResizablePanel>
+        </Resizable>
+      </BlockShell>
+    </BlockFrame>
+  );
+}
+
+const isNumber = (column: ResultColumn) => column.type === "integer" || column.type === "decimal";
+```
+
+- [block-logs](block-logs.json) (Logs and terminal): Log entries read from the newest, with a search, a level filter and a Live badge, above a terminal. Follows guidelines 4.5. Uses badge, empty-state, icon, search-input, sidebar, status-bar, table, tabs, terminal, toggle-group.
+
+```tsx
+import { useCallback, useState } from "react";
+import { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from "@/components/block-shell";
+import { Badge } from "@/components/ui/badge";
+import { EmptyState, EmptyStateTitle } from "@/components/ui/empty-state";
+import { Icon } from "@/components/ui/icon";
+import { SearchInput } from "@/components/ui/search-input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Terminal, type TerminalHandle } from "@/components/ui/terminal";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { WindowConsole } from "@/lib/icons";
+
+export type LogLevel = "Debug" | "Info" | "Warning" | "Error";
+
+export interface LogEntry {
+  time: string;
+  level: LogLevel;
+  message: string;
+}
+
+const levelVariant = { Debug: "neutral", Info: "info", Warning: "warning", Error: "danger" } as const satisfies Record<LogLevel, string>;
+
+/** The sample entries, newest first. */
+export const sampleEntries: readonly LogEntry[] = [
+  { time: "10:42:18.204", level: "Info", message: "Order 88213 sent to the warehouse in 38 ms" },
+  { time: "10:42:18.117", level: "Warning", message: "Queue is 80 % full, 4,012 messages wait" },
+  { time: "10:42:17.960", level: "Error", message: "Unable to reach db.shop.example:5432, the next try is in 10 s" },
+  { time: "10:42:17.402", level: "Info", message: "Order 88212 sent to the warehouse in 41 ms" },
+  { time: "10:42:16.988", level: "Info", message: "Order 88211 sent to the warehouse in 36 ms" },
+  { time: "10:42:16.310", level: "Debug", message: "Cache hit for customer 5521" },
+  { time: "10:42:15.874", level: "Info", message: "Order 88210 sent to the warehouse in 44 ms" },
+  { time: "10:42:15.120", level: "Warning", message: "Order 88209 took 1,204 ms" },
+  { time: "10:42:14.733", level: "Info", message: "Order 88208 sent to the warehouse in 39 ms" },
+];
+
+const longEntries: readonly LogEntry[] = sampleEntries.map((entry) => (entry.level === "Error" ? { ...entry, message: `Unable to reach ${LONG_NAME}.example:5432 after 3 tries, the next try is in 10 s` } : entry));
+
+const paint = (code: number, text: string) => `\u001b[${code}m${text}\u001b[0m`;
+const prompt = `${paint(32, "worker@orders")}:${paint(34, "/app")}$ `;
+
+/** The sample session, with the ANSI colours a process writes. */
+export const sampleSession = [
+  `${prompt}ls`,
+  `${paint(34, "config")}  ${paint(34, "logs")}  ${paint(32, "start.sh")}  ${paint(35, "current")}  readme.txt`,
+  `${prompt}./start.sh --check`,
+  `${paint(32, "ok")}    queue    ${paint(36, "4,012 waiting")}`,
+  `${paint(33, "slow")}  storage  1,204 ms`,
+  `${paint(31, "fail")}  database db.shop.example:5432`,
+  prompt,
+].join("\r\n");
+
+const levels = { all: Object.keys(levelVariant), warnings: ["Warning", "Error"], errors: ["Error"] };
+
+export interface BlockLogsProps extends BlockProps {
+  /** Newest first. */
+  entries?: readonly LogEntry[] | undefined;
+  /** What the terminal shows; a real one writes the process's output through the Terminal's ref. */
+  session?: string | undefined;
+  /** Keystrokes for the process. */
+  onTerminalData?: ((data: Uint8Array) => void) | undefined;
+}
+
+/** Log entries read from the newest (guidelines 4.5), with a terminal below them. */
+export function BlockLogs({ long = false, contained, className, entries = long ? longEntries : sampleEntries, session = sampleSession, onTerminalData }: BlockLogsProps) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<keyof typeof levels>("all");
+  const shown = entries.filter((entry) => levels[filter].includes(entry.level) && entry.message.toLowerCase().includes(query.trim().toLowerCase()));
+  const terminal = useCallback(
+    (handle: TerminalHandle | null) => {
+      handle?.reset();
+      handle?.write(session);
+    },
+    [session],
+  );
+  return (
+    <BlockFrame contained={contained} className={className}>
+      <BlockShell page="logs" tabs={["orders-worker", "Terminal"]}>
+        <div className="flex items-center gap-inline-sm border-b border-border-subtle px-inset-md py-inset-sm">
+          <SearchInput aria-label="Search lines" placeholder="Search lines" value={query} onValueChange={setQuery} className="min-w-0 max-w-panel-xs flex-1" />
+          <ToggleGroup aria-label="Level" data-part="level-filter" value={[filter]} onValueChange={([next]) => next && setFilter(next as keyof typeof levels)}>
+            <ToggleGroupItem value="all">All</ToggleGroupItem>
+            <ToggleGroupItem value="warnings">Warnings</ToggleGroupItem>
+            <ToggleGroupItem value="errors">Errors</ToggleGroupItem>
+          </ToggleGroup>
+          <Badge variant="success" data-part="live" className="ms-auto shrink-0">
+            Live
+          </Badge>
+        </div>
+        {shown.length === 0 ? (
+          <EmptyState className="flex-1">
+            <EmptyStateTitle>No lines match these filters</EmptyStateTitle>
+          </EmptyState>
+        ) : (
+          <Table aria-label="Log of orders-worker" size="extra-small" className="min-h-0 flex-1">
+            <TableHeader className="sr-only">
+              <TableRow>
+                <TableHead>Time</TableHead>
+                <TableHead>Level</TableHead>
+                <TableHead>Message</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {shown.map((entry, index) => (
+                <TableRow key={`${entry.time} ${entry.message}`} data-part={index === 0 ? "newest" : undefined}>
+                  <TableCell className="font-mono text-fg-muted">{entry.time}</TableCell>
+                  <TableCell>
+                    <Badge size="sm" variant={levelVariant[entry.level]} data-part="level">
+                      {entry.level}
+                    </Badge>
+                  </TableCell>
+                  <TableCell wrap className="w-full max-w-none wrap-anywhere font-mono">
+                    {entry.message}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        <h2 className="flex items-center gap-inline-sm border-y border-border-subtle bg-inset px-inset-md py-inset-xs text-caption-1-strong">
+          <Icon icon={WindowConsole} size="sm" />
+          Terminal
+        </h2>
+        <Terminal ref={terminal} aria-label="Terminal of orders-worker" onData={onTerminalData} className="min-h-0 flex-1 rounded-none border-0" />
+      </BlockShell>
+    </BlockFrame>
+  );
+}
+```
+
+- [block-settings](block-settings.json) (Settings): A settings page whose changes apply at once: sections on the left, one card per setting with its control on the right, and a disabled setting that says why. Follows guidelines 4.1. Uses badge, icon, select, settings-card, settings-group, sidebar, status-bar, switch, tabs, toggle-group.
+
+```tsx
+import { useState } from "react";
+import { BlockFrame, BlockShell, LONG_NAME, useNarrow, type BlockProps } from "@/components/block-shell";
+import { Select, SelectItem } from "@/components/ui/select";
+import { SettingsCard } from "@/components/ui/settings-card";
+import { SettingsGroup } from "@/components/ui/settings-group";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { Flash, History, List, LockClosed, Star, Window } from "@/lib/icons";
+
+export interface SettingsValues {
+  theme: string;
+  scheme: "System" | "Light" | "Dark";
+  density: "Comfortable" | "Compact";
+  sound: boolean;
+  summary: boolean;
+}
+
+/** The sample values. */
+export const sampleSettings: SettingsValues = { theme: "Byterygon", scheme: "Light", density: "Comfortable", sound: true, summary: false };
+
+const sections = ["Appearance", "Notifications", "Network", "This browser"];
+
+export interface BlockSettingsProps extends BlockProps {
+  defaultValues?: SettingsValues | undefined;
+  /** The names the Theme setting offers. */
+  themes?: readonly string[] | undefined;
+  /** Called with every change: a settings page applies each one at once and has no Save. */
+  onChange?: ((values: SettingsValues) => void) | undefined;
+  /** Called with the name of the chosen section. */
+  onSectionChange?: ((section: string) => void) | undefined;
+}
+
+/** Settings that apply at once (guidelines 4.1): sections on the left, one card per setting, the control on the right. */
+export function BlockSettings({ long = false, contained, className, defaultValues = long ? { ...sampleSettings, theme: LONG_NAME } : sampleSettings, themes = [defaultValues.theme, "High contrast", "Warm"], onChange, onSectionChange }: BlockSettingsProps) {
+  return (
+    <BlockFrame contained={contained} className={className}>
+      <BlockShell page="settings" tabs={["Settings", "Services"]}>
+        <SettingsPage key={defaultValues.theme} defaultValues={defaultValues} themes={themes} onChange={onChange} onSectionChange={onSectionChange} />
+      </BlockShell>
+    </BlockFrame>
+  );
+}
+
+function SettingsPage({ defaultValues, themes, onChange, onSectionChange }: Omit<BlockSettingsProps, keyof BlockProps> & { defaultValues: SettingsValues; themes: readonly string[] }) {
+  const narrow = useNarrow();
+  const [values, setValues] = useState(defaultValues);
+  const set = (change: Partial<SettingsValues>) => {
+    const next = { ...values, ...change };
+    setValues(next);
+    onChange?.(next);
+  };
+  const section = "Appearance";
+  return (
+    <Tabs orientation="vertical" value={section} onValueChange={(value) => onSectionChange?.(String(value))} className="flex min-h-0 flex-1 gap-gap-lg overflow-y-auto p-inset-lg">
+      {narrow ? null : (
+        <TabsList aria-label="Settings sections" className="shrink-0 self-start">
+          {sections.map((name) => (
+            <TabsTrigger key={name} value={name} data-part={name === section ? "section-active" : undefined}>
+              {name}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      )}
+      <TabsContent value={section} className="flex min-w-0 max-w-reading flex-1 flex-col gap-stack-xl">
+        <h1 data-part="title" className="text-title-3">
+          Settings › {section}
+        </h1>
+        <SettingsGroup label="Look">
+          <SettingsCard
+            data-part="setting"
+            icon={Star}
+            label="Theme"
+            control={
+              <Select items={themes.map((theme) => ({ value: theme, label: theme }))} value={values.theme} onValueChange={(theme) => theme !== null && set({ theme })} className="w-panel-xs">
+                {themes.map((theme) => (
+                  <SelectItem key={theme} value={theme}>
+                    {theme}
+                  </SelectItem>
+                ))}
+              </Select>
+            }
+          />
+          <SettingsCard data-part="setting" icon={Window} label="Colour scheme" control={<Choice options={["System", "Light", "Dark"]} value={values.scheme} onChange={(scheme) => set({ scheme })} />} />
+          <SettingsCard
+            data-part="setting"
+            icon={List}
+            label="Density"
+            description={<span data-part="help">Compact fits more rows</span>}
+            control={<Choice options={["Comfortable", "Compact"]} value={values.density} onChange={(density) => set({ density })} />}
+          />
+        </SettingsGroup>
+        <SettingsGroup label="Notifications">
+          <SettingsCard data-part="setting" icon={Flash} label="Sound on failure" control={<Switch checked={values.sound} onCheckedChange={(sound) => set({ sound })} />} />
+          <SettingsCard
+            data-part="setting"
+            icon={History}
+            label="Daily summary"
+            description={<span data-part="help">Sent at 08:00</span>}
+            control={<Switch checked={values.summary} onCheckedChange={(summary) => set({ summary })} />}
+          />
+          <SettingsCard data-part="setting" icon={LockClosed} label="Send to email" disabled disabledReason={<span data-part="reason">Managed by the administrator</span>} control={<Switch disabled />} />
+        </SettingsGroup>
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+/** Two or three short options side by side; one is always chosen. SettingsCard names the group. */
+function Choice<T extends string>({ options, value, onChange, ...props }: { options: readonly T[]; value: T; onChange: (value: T) => void }) {
+  return (
+    <ToggleGroup {...props} value={[value]} onValueChange={([next]) => next && onChange(next as T)}>
+      {options.map((option) => (
+        <ToggleGroupItem key={option} value={option}>
+          {option}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+```
+
+- [block-form](block-form.json) (Form): A sheet over a table page to add one thing: labels above the fields, the error at its field, closed sections for what has a default, and the main button last. Follows guidelines 4.2. Uses badge, button, checkbox, collapsible, dropdown-menu, empty-state, field, form, icon, icon-button, input, radio-group, relative-time, search-input, select, sheet, sidebar, status-bar, table, tabs.
+
+```tsx
+import { revalidateLogic, useForm } from "@tanstack/react-form";
+import { useEffect, useState } from "react";
+import { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from "@/components/block-shell";
+import { sampleServices, ServicesPage, type Service } from "@/components/block-table";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Field, FieldError, FieldItem, FieldLabel, FieldLegend } from "@/components/ui/field";
+import { Form } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectItem } from "@/components/ui/select";
+import { Sheet, SheetBody, SheetClose, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+
+export interface NewService {
+  name: string;
+  /** host:port */
+  address: string;
+  region: string;
+  signIn: string;
+  restart: boolean;
+  encrypt: boolean;
+  /** Seconds, as typed. */
+  timeout: string;
+}
+
+/** An empty form. */
+export const emptyService: NewService = { name: "", address: "", region: "eu-west-1", signIn: "none", restart: true, encrypt: false, timeout: "10" };
+
+/** What the preview shows: a form whose Save was pressed with a wrong port. */
+export const sampleNewService: NewService = { ...emptyService, name: "invoice-api", address: "invoices.shop.example:99999" };
+
+const regions = ["ap-south-1", "eu-west-1", "us-east-1"];
+const signIns = [
+  { value: "none", label: "None" },
+  { value: "password", label: "Password" },
+  { value: "certificate", label: "Certificate" },
+];
+
+function check(value: NewService): Partial<Record<keyof NewService, string>> {
+  const errors: Partial<Record<keyof NewService, string>> = {};
+  if (value.name.trim() === "") errors.name = "Enter a name";
+  const port = /^[^\s:]+:(\d+)$/.exec(value.address.trim())?.[1];
+  if (value.address.trim() === "") errors.address = "Enter an address";
+  else if (port === undefined) errors.address = "The address should look like host:port";
+  else if (Number(port) < 1 || Number(port) > 65535) errors.address = "The port should be between 1 and 65535";
+  if (!/^[1-9]\d*$/.test(value.timeout)) errors.timeout = "Enter a number of seconds";
+  return errors;
+}
+
+export interface BlockFormProps extends BlockProps {
+  /** The page behind the sheet. */
+  services?: readonly Service[] | undefined;
+  /** Opens the sheet with the page; otherwise Add service opens it. */
+  defaultOpen?: boolean | undefined;
+  defaultValues?: NewService | undefined;
+  /** Shows the errors of `defaultValues` at once, as after a first Save. */
+  checked?: boolean | undefined;
+  onSave?: ((service: NewService) => void) | undefined;
+  onTest?: ((address: string) => void) | undefined;
+}
+
+/** Creating one thing in a sheet over its list (guidelines 4.2): the basics first, the rest in closed sections, one main button last. */
+export function BlockForm({ long = false, contained, className, services = sampleServices, defaultOpen = false, defaultValues = emptyService, checked = false, onSave, onTest }: BlockFormProps) {
+  const [open, setOpen] = useState(defaultOpen);
+  // A preview that starts open leaves the focus where the person is.
+  const [quiet, setQuiet] = useState(contained === true && defaultOpen);
+  const values = long ? { ...defaultValues, name: LONG_NAME } : defaultValues;
+  return (
+    <BlockFrame contained={contained} className={className}>
+      <BlockShell page="services" tabs={["Services", "Orders", "payments-api"]}>
+        <ServicesPage services={services} selected="orders-api" onAdd={() => setOpen(true)} />
+        <Sheet
+          open={open}
+          onOpenChange={(next) => {
+            setOpen(next);
+            setQuiet(false);
+          }}
+        >
+          <SheetContent className="max-w-panel-md" initialFocus={quiet ? false : undefined}>
+            <ServiceForm
+              key={values.name}
+              defaultValues={values}
+              checked={checked}
+              onTest={onTest}
+              onSave={(service) => {
+                onSave?.(service);
+                setOpen(false);
+                setQuiet(false);
+              }}
+            />
+          </SheetContent>
+        </Sheet>
+      </BlockShell>
+    </BlockFrame>
+  );
+}
+
+function ServiceForm({ defaultValues, checked, onSave, onTest }: { defaultValues: NewService; checked: boolean; onSave: (service: NewService) => void; onTest: BlockFormProps["onTest"] }) {
+  const form = useForm({
+    defaultValues,
+    validationLogic: revalidateLogic({ mode: "submit", modeAfterSubmission: "change" }),
+    validators: {
+      onDynamic: ({ value }) => {
+        const fields = check(value);
+        return Object.keys(fields).length > 0 ? { fields } : undefined;
+      },
+    },
+    onSubmit: ({ value }) => onSave(value),
+  });
+  useEffect(() => {
+    if (checked && Object.keys(check(defaultValues)).length > 0) void form.handleSubmit();
+  }, [checked, defaultValues, form]);
+  return (
+    <Form form={form} aria-label="Add service" className="contents">
+      <SheetHeader>
+        <SheetTitle>Add service</SheetTitle>
+      </SheetHeader>
+      <SheetBody>
+        <form.Field name="name">
+          {(field) => (
+            <Field field={field}>
+              <FieldLabel data-part="label">Name</FieldLabel>
+              <Input value={field.state.value} onValueChange={field.handleChange} onBlur={field.handleBlur} autoComplete="off" spellCheck={false} />
+              <FieldError data-part="field-error" />
+            </Field>
+          )}
+        </form.Field>
+        <form.Field name="address">
+          {(field) => (
+            <Field field={field}>
+              <FieldLabel data-part="label">Address</FieldLabel>
+              <Input value={field.state.value} onValueChange={field.handleChange} onBlur={field.handleBlur} placeholder="host:port" autoComplete="off" spellCheck={false} />
+              <FieldError data-part="field-error" />
+            </Field>
+          )}
+        </form.Field>
+        <form.Field name="region">
+          {(field) => (
+            <Field field={field}>
+              <FieldLabel data-part="label">Region</FieldLabel>
+              <Select items={regions.map((region) => ({ value: region, label: region }))} value={field.state.value} onValueChange={(region) => region !== null && field.handleChange(region)}>
+                {regions.map((region) => (
+                  <SelectItem key={region} value={region}>
+                    {region}
+                  </SelectItem>
+                ))}
+              </Select>
+            </Field>
+          )}
+        </form.Field>
+        <form.Field name="signIn">
+          {(field) => (
+            <Field field={field}>
+              <RadioGroup value={field.state.value} onValueChange={field.handleChange} className="flex flex-row flex-wrap gap-x-inline-lg">
+                <FieldLegend data-part="label" className="w-full">
+                  Sign-in
+                </FieldLegend>
+                {signIns.map((option) => (
+                  <FieldItem key={option.value}>
+                    <FieldLabel>
+                      <RadioGroupItem value={option.value} />
+                      {option.label}
+                    </FieldLabel>
+                  </FieldItem>
+                ))}
+              </RadioGroup>
+            </Field>
+          )}
+        </form.Field>
+        <form.Field name="restart">
+          {(field) => (
+            <Field field={field}>
+              <FieldLabel>
+                <Checkbox checked={field.state.value} onCheckedChange={field.handleChange} />
+                Restart after a failure
+              </FieldLabel>
+            </Field>
+          )}
+        </form.Field>
+        <Collapsible>
+          <CollapsibleTrigger data-part="section">Security</CollapsibleTrigger>
+          <CollapsiblePanel>
+            <form.Field name="encrypt">
+              {(field) => (
+                <Field field={field} className="p-inset-sm">
+                  <FieldLabel>
+                    <Checkbox checked={field.state.value} onCheckedChange={field.handleChange} />
+                    Encrypt the connection
+                  </FieldLabel>
+                </Field>
+              )}
+            </form.Field>
+          </CollapsiblePanel>
+        </Collapsible>
+        <Collapsible>
+          <CollapsibleTrigger data-part="section">Timeouts</CollapsibleTrigger>
+          <CollapsiblePanel>
+            <form.Field name="timeout">
+              {(field) => (
+                <Field field={field} className="p-inset-sm">
+                  <FieldLabel data-part="label">Seconds to wait for an answer</FieldLabel>
+                  <Input value={field.state.value} onValueChange={field.handleChange} onBlur={field.handleBlur} inputMode="numeric" />
+                  <FieldError data-part="field-error" />
+                </Field>
+              )}
+            </form.Field>
+          </CollapsiblePanel>
+        </Collapsible>
+      </SheetBody>
+      <SheetFooter>
+        <Button appearance="subtle" className="me-auto" onClick={() => onTest?.(form.state.values.address)}>
+          Test address
+        </Button>
+        <SheetClose render={<Button appearance="secondary" />}>Cancel</SheetClose>
+        <Button type="submit" appearance="primary" data-part="main-action">
+          Save
+        </Button>
+      </SheetFooter>
+    </Form>
+  );
+}
+```
+
+- [block-delete](block-delete.json) (Delete dialog): A question before something is lost, over a table page: the title asks, the text says what goes, the name is typed first and the button names the action. Follows guidelines 4.8. Uses alert-dialog, badge, button, dropdown-menu, empty-state, field, form, icon, icon-button, input, relative-time, search-input, select, sidebar, status-bar, table, tabs.
+
+```tsx
+import { useState } from "react";
+import { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from "@/components/block-shell";
+import { sampleServices, ServicesPage, type Service } from "@/components/block-table";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogBody,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Form } from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+
+/** A long name cut in the middle, so its start and its end can still be told apart in a title. */
+export const middle = (name: string, most = 24) => (name.length <= most ? name : `${name.slice(0, Math.ceil(most / 2) - 1)}…${name.slice(-(Math.floor(most / 2) - 1))}`);
+
+export interface BlockDeleteProps extends BlockProps {
+  /** The page behind the dialog. */
+  services?: readonly Service[] | undefined;
+  /** The service the dialog asks about when it opens with the page. */
+  target?: string | undefined;
+  /** How many saved versions go with it. */
+  versions?: number | undefined;
+  /** Opens the dialog with the page; otherwise the menu of a row opens it. */
+  defaultOpen?: boolean | undefined;
+  /** Starts with the name typed, for a preview of the button. Never in an app: typing it is the confirmation. */
+  typed?: boolean | undefined;
+  onDelete?: ((name: string) => void) | undefined;
+}
+
+/** A question before something is lost (guidelines 4.8): the title asks, the text says what goes, the name is typed, the button names the action. */
+export function BlockDelete({ long = false, contained, className, services = sampleServices, target = long ? LONG_NAME : "mail-sender", versions = 3, defaultOpen = false, typed = false, onDelete }: BlockDeleteProps) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [chosen, setChosen] = useState<string | null>(null);
+  // A preview that starts open leaves the focus where the person is.
+  const [quiet, setQuiet] = useState(contained === true && defaultOpen);
+  const name = chosen ?? target;
+  const change = (next: boolean) => {
+    setOpen(next);
+    setQuiet(false);
+  };
+  return (
+    <BlockFrame contained={contained} className={className}>
+      <BlockShell page="services" tabs={["Services", "Orders", "payments-api"]}>
+        <ServicesPage
+          services={services}
+          selected={name}
+          onDelete={(service) => {
+            setChosen(service.name);
+            change(true);
+          }}
+        />
+        <AlertDialog open={open} onOpenChange={change}>
+          <AlertDialogContent initialFocus={quiet ? false : undefined}>
+            <Confirmation
+              key={name}
+              name={name}
+              versions={versions}
+              typed={typed && chosen === null}
+              onConfirm={() => {
+                onDelete?.(name);
+                change(false);
+              }}
+            />
+          </AlertDialogContent>
+        </AlertDialog>
+      </BlockShell>
+    </BlockFrame>
+  );
+}
+
+function Confirmation({ name, versions, typed, onConfirm }: { name: string; versions: number; typed: boolean; onConfirm: () => void }) {
+  const [text, setText] = useState(typed ? name : "");
+  const matches = text === name;
+  return (
+    // Enter deletes only once the typed name matches: until then the button is off.
+    <Form
+      aria-label="Confirm the deletion"
+      className="contents"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (matches) onConfirm();
+      }}
+    >
+      <AlertDialogHeader>
+        <AlertDialogTitle data-part="title">Delete service {middle(name)}?</AlertDialogTitle>
+      </AlertDialogHeader>
+      <AlertDialogBody>
+        <AlertDialogDescription data-part="what-is-lost" className="wrap-anywhere">
+          {middle(name) === name ? "The service" : name} stops and its {versions} saved versions are deleted. This cannot be undone.
+        </AlertDialogDescription>
+        <Field>
+          <FieldLabel>Type the name to confirm</FieldLabel>
+          <Input data-part="confirm-name" value={text} onValueChange={setText} autoComplete="off" spellCheck={false} />
+        </Field>
+      </AlertDialogBody>
+      <AlertDialogFooter>
+        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogAction type="submit" appearance="danger" data-part="main-action" disabled={!matches}>
+          Delete service
+        </AlertDialogAction>
+      </AlertDialogFooter>
+    </Form>
+  );
+}
+```
+
+- [block-states](block-states.json) (Empty and failed): What a region shows instead of its content: nothing added yet with the next step, and a failure with what to check, Try again and the system's message. Follows guidelines 4.10. Uses alert, badge, button, code, collapsible, empty-state, icon, sidebar, status-bar, tabs.
+
+```tsx
+import { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from "@/components/block-shell";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Code } from "@/components/ui/code";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { EmptyState, EmptyStateActions, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } from "@/components/ui/empty-state";
+import { Icon } from "@/components/ui/icon";
+import { Database, PlugDisconnected } from "@/lib/icons";
+
+export interface BlockStatesProps extends BlockProps {
+  /** The server that did not answer. */
+  server?: string | undefined;
+  /** The system's own message, shown behind Details. */
+  message?: string | undefined;
+  onAdd?: (() => void) | undefined;
+  onImport?: (() => void) | undefined;
+  onRetry?: (() => void) | undefined;
+}
+
+/** What a region shows instead of its content (guidelines 4.10), two of them side by side: nothing added yet, and failed. */
+export function BlockStates({ long = false, contained, className, server = long ? LONG_NAME : "db.shop.example", message = "connect ETIMEDOUT 10.0.0.5:5432", onAdd, onImport, onRetry }: BlockStatesProps) {
+  return (
+    <BlockFrame contained={contained} className={className}>
+      <BlockShell page="databases" tabs={["Databases", "Orders"]}>
+        <div className="grid min-h-0 flex-1 grid-cols-2 overflow-y-auto">
+          <div className="flex min-w-0 items-center justify-center border-e border-border-subtle">
+            <EmptyState>
+              <div data-part="empty" className="flex flex-col items-center gap-stack-sm">
+                <EmptyStateIcon>
+                  <Icon icon={Database} />
+                </EmptyStateIcon>
+                <EmptyStateTitle>No databases added</EmptyStateTitle>
+              </div>
+              <EmptyStateActions>
+                <Button appearance="primary" data-part="next-step" onClick={onAdd}>
+                  Add database
+                </Button>
+                <Button appearance="secondary" data-part="next-step" onClick={onImport}>
+                  Import list…
+                </Button>
+              </EmptyStateActions>
+            </EmptyState>
+          </div>
+          <div className="flex min-w-0 items-center justify-center">
+            <EmptyState>
+              <EmptyStateIcon>
+                <Icon icon={PlugDisconnected} />
+              </EmptyStateIcon>
+              <div data-part="failed" className="flex min-w-0 max-w-full flex-col items-center gap-stack-xs">
+                <EmptyStateTitle className="max-w-full wrap-anywhere">Unable to reach {server}</EmptyStateTitle>
+                <EmptyStateDescription>Check that the server is running.</EmptyStateDescription>
+              </div>
+              <EmptyStateActions>
+                <Button appearance="secondary" onClick={onRetry}>
+                  Try again
+                </Button>
+              </EmptyStateActions>
+              <Collapsible defaultOpen className="w-full max-w-panel-sm">
+                <CollapsibleTrigger>Details</CollapsibleTrigger>
+                <CollapsiblePanel>
+                  <Alert intent="danger" data-part="system-message" className="text-start">
+                    <AlertDescription>
+                      <Code variant="plain" className="wrap-anywhere">
+                        {message}
+                      </Code>
+                    </AlertDescription>
+                  </Alert>
+                </CollapsiblePanel>
+              </Collapsible>
+            </EmptyState>
+          </div>
+        </div>
+      </BlockShell>
+    </BlockFrame>
+  );
+}
+```
+
 ## Helpers
 
 - [cn.json](cn.json): class-name merging that knows the role names; every component depends on it.

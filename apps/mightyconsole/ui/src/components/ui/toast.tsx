@@ -7,7 +7,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { CheckmarkCircle, Dismiss, ErrorCircle, Info, Warning } from "@/lib/icons";
-import { useThemeScope } from "@/lib/theme-scope";
+import { usePopupContainer, useThemeScope } from "@/lib/theme-scope";
 import { useUiStrings } from "@/lib/ui-strings";
 
 // Notifications on Base UI's Toast. `Toast` is the region: put one near the root of the app. Add
@@ -136,7 +136,7 @@ function Region({ placement, closeLabel, label, className }: { placement: ToastP
   return (
     <>
       <ScopeAnchor anchorRef={ref} />
-      {placement === "static" ? viewport : <ToastPrimitive.Portal>{viewport}</ToastPrimitive.Portal>}
+      {placement === "static" ? viewport : <ToastPrimitive.Portal container={usePopupContainer()}>{viewport}</ToastPrimitive.Portal>}
     </>
   );
 }

@@ -4,7 +4,7 @@ import { Icon } from "@/components/icon/icon";
 import { cn } from "@/lib/cn";
 import { flyoutItem, flyoutLabel, flyoutMotion, flyoutSeparator, flyoutSurface } from "@/lib/control";
 import { Checkmark, ChevronRight, Circle } from "@/lib/icons";
-import { tokenPx, useMergedRef, useThemeScope, type ThemeScope } from "@/lib/theme-scope";
+import { tokenPx, useMergedRef, usePopupContainer, useThemeScope, type ThemeScope } from "@/lib/theme-scope";
 
 // A menu of actions opened from a button, on Base UI's Menu: `DropdownMenu` is the root, the
 // parts are shadcn's (DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, CheckboxItem,
@@ -159,7 +159,7 @@ export function createMenuParts<Prefix extends string>(prefix: Prefix) {
   function SubContent({ className, style, sideOffset, children, ...props }: MenuSubContentProps) {
     const { scope } = useContext(MenuScopeContext);
     return (
-      <MenuPrimitive.Portal>
+      <MenuPrimitive.Portal container={usePopupContainer()}>
         <MenuPrimitive.Positioner {...scope} data-slot={`${prefix}-positioner`} side="inline-end" align="start" sideOffset={sideOffset ?? 0} className={cn(menuClasses.positioner)}>
           <MenuPrimitive.Popup data-slot={`${prefix}-sub-content`} style={{ ...menuPopupStyle, ...style }} className={cn(menuClasses.popup, className)} {...props}>
             {children}
@@ -211,7 +211,7 @@ export interface DropdownMenuContentProps extends WithClass<Omit<MenuPrimitive.P
 export function DropdownMenuContent({ side = "bottom", align = "start", sideOffset, className, style, children, ...props }: DropdownMenuContentProps) {
   const { anchor, scope } = useContext(MenuScopeContext);
   return (
-    <MenuPrimitive.Portal>
+    <MenuPrimitive.Portal container={usePopupContainer()}>
       <MenuPrimitive.Positioner {...scope} data-slot="dropdown-menu-positioner" side={side} align={align} sideOffset={sideOffset ?? (() => menuOffset(anchor.current))} className={cn(menuClasses.positioner)}>
         <MenuPrimitive.Popup data-slot="dropdown-menu-content" style={{ ...menuPopupStyle, ...style }} className={cn(menuClasses.popup, className)} {...props}>
           {children}

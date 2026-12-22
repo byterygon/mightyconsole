@@ -1,0 +1,65 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "block-states",
+  "type": "registry:block",
+  "title": "Empty and failed",
+  "description": "What a region shows instead of its content: nothing added yet with the next step, and a failure with what to check, Try again and the system's message.",
+  "dependencies": [],
+  "registryDependencies": [
+    "@byterygon/alert",
+    "@byterygon/block-shell",
+    "@byterygon/button",
+    "@byterygon/code",
+    "@byterygon/collapsible",
+    "@byterygon/empty-state",
+    "@byterygon/icon",
+    "@byterygon/icons"
+  ],
+  "files": [
+    {
+      "path": "components/block-states.tsx",
+      "type": "registry:component",
+      "content": "import { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from \"@/components/block-shell\";\nimport { Alert, AlertDescription } from \"@/components/ui/alert\";\nimport { Button } from \"@/components/ui/button\";\nimport { Code } from \"@/components/ui/code\";\nimport { Collapsible, CollapsiblePanel, CollapsibleTrigger } from \"@/components/ui/collapsible\";\nimport { EmptyState, EmptyStateActions, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } from \"@/components/ui/empty-state\";\nimport { Icon } from \"@/components/ui/icon\";\nimport { Database, PlugDisconnected } from \"@/lib/icons\";\n\nexport interface BlockStatesProps extends BlockProps {\n  /** The server that did not answer. */\n  server?: string | undefined;\n  /** The system's own message, shown behind Details. */\n  message?: string | undefined;\n  onAdd?: (() => void) | undefined;\n  onImport?: (() => void) | undefined;\n  onRetry?: (() => void) | undefined;\n}\n\n/** What a region shows instead of its content (guidelines 4.10), two of them side by side: nothing added yet, and failed. */\nexport function BlockStates({ long = false, contained, className, server = long ? LONG_NAME : \"db.shop.example\", message = \"connect ETIMEDOUT 10.0.0.5:5432\", onAdd, onImport, onRetry }: BlockStatesProps) {\n  return (\n    <BlockFrame contained={contained} className={className}>\n      <BlockShell page=\"databases\" tabs={[\"Databases\", \"Orders\"]}>\n        <div className=\"grid min-h-0 flex-1 grid-cols-2 overflow-y-auto\">\n          <div className=\"flex min-w-0 items-center justify-center border-e border-border-subtle\">\n            <EmptyState>\n              <div data-part=\"empty\" className=\"flex flex-col items-center gap-stack-sm\">\n                <EmptyStateIcon>\n                  <Icon icon={Database} />\n                </EmptyStateIcon>\n                <EmptyStateTitle>No databases added</EmptyStateTitle>\n              </div>\n              <EmptyStateActions>\n                <Button appearance=\"primary\" data-part=\"next-step\" onClick={onAdd}>\n                  Add database\n                </Button>\n                <Button appearance=\"secondary\" data-part=\"next-step\" onClick={onImport}>\n                  Import list…\n                </Button>\n              </EmptyStateActions>\n            </EmptyState>\n          </div>\n          <div className=\"flex min-w-0 items-center justify-center\">\n            <EmptyState>\n              <EmptyStateIcon>\n                <Icon icon={PlugDisconnected} />\n              </EmptyStateIcon>\n              <div data-part=\"failed\" className=\"flex min-w-0 max-w-full flex-col items-center gap-stack-xs\">\n                <EmptyStateTitle className=\"max-w-full wrap-anywhere\">Unable to reach {server}</EmptyStateTitle>\n                <EmptyStateDescription>Check that the server is running.</EmptyStateDescription>\n              </div>\n              <EmptyStateActions>\n                <Button appearance=\"secondary\" onClick={onRetry}>\n                  Try again\n                </Button>\n              </EmptyStateActions>\n              <Collapsible defaultOpen className=\"w-full max-w-panel-sm\">\n                <CollapsibleTrigger>Details</CollapsibleTrigger>\n                <CollapsiblePanel>\n                  <Alert intent=\"danger\" data-part=\"system-message\" className=\"text-start\">\n                    <AlertDescription>\n                      <Code variant=\"plain\" className=\"wrap-anywhere\">\n                        {message}\n                      </Code>\n                    </AlertDescription>\n                  </Alert>\n                </CollapsiblePanel>\n              </Collapsible>\n            </EmptyState>\n          </div>\n        </div>\n      </BlockShell>\n    </BlockFrame>\n  );\n}\n"
+    }
+  ],
+  "meta": {
+    "block": {
+      "guidelines": [
+        "4.10"
+      ],
+      "components": [
+        "alert",
+        "badge",
+        "button",
+        "code",
+        "collapsible",
+        "empty-state",
+        "icon",
+        "sidebar",
+        "status-bar",
+        "tabs"
+      ],
+      "places": [
+        {
+          "rule": "empty-says-what",
+          "selector": "[data-part=\"empty\"]",
+          "mark": "all"
+        },
+        {
+          "rule": "next-step",
+          "selector": "[data-part=\"next-step\"]"
+        },
+        {
+          "rule": "what-failed",
+          "selector": "[data-part=\"failed\"]",
+          "mark": "all"
+        },
+        {
+          "rule": "system-message",
+          "selector": "[data-part=\"system-message\"]"
+        }
+      ]
+    },
+    "dependencyVersions": {}
+  }
+}

@@ -30,7 +30,7 @@ async function call(name, args = {}) {
 
 test("lists the tools and the llms resources", async () => {
   const { tools } = await client.listTools();
-  assert.deepEqual(tools.map((t) => t.name).sort(), ["check_classes", "explain_token", "get_component", "install_registry_item", "install_theme", "list_components", "list_registry_items", "search_tokens", "validate_theme"]);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ["check_classes", "explain_token", "get_block", "get_component", "install_registry_item", "install_theme", "list_components", "list_registry_items", "search_tokens", "validate_theme"]);
   const { resources } = await client.listResources();
   assert.deepEqual(resources.map((r) => r.uri).sort(), ["byterygon-ui://registry/llms-full.txt", "byterygon-ui://registry/llms.txt"]);
   const read = await client.readResource({ uri: "byterygon-ui://registry/llms.txt" });
@@ -77,6 +77,26 @@ test("components: list, manifest and example at installed paths", async () => {
   assert.equal((await call("get_component", { name: "../etc/passwd" })).doc.error.code, "bad-name");
   const themes = (await call("list_registry_items", { type: "registry:theme" })).doc.items.map((i) => i.name);
   assert.ok(themes.includes("theme-default"));
+});
+
+test("blocks: list, one block with its file, and its install beside the components", async () => {
+  const names = (await call("list_registry_items", { type: "registry:block" })).doc.items.map((i) => i.name);
+  assert.deepEqual(names, ["block-table", "block-detail", "block-sql", "block-logs", "block-settings", "block-form", "block-delete", "block-states"]);
+  const form = (await call("get_block", { name: "block-form" })).doc;
+  assert.deepEqual(form.guidelines, ["4.2"]);
+  assert.ok(form.components.includes("sheet") && form.components.includes("table"), "its own components and those of the page behind it");
+  assert.ok(form.places.length > 0);
+  assert.equal(form.source, undefined);
+  assert.match((await call("get_block", { name: "block-form", includeSource: true })).doc.source, /from "@\/components\/block-table"/);
+  assert.equal((await call("get_block", { name: "button" })).doc.error.code, "not-a-block");
+
+  const project = mkdtempSync(join(tmpdir(), "by-ui-mcp-block-"));
+  mkdirSync(join(project, "src"));
+  writeFileSync(join(project, "components.json"), JSON.stringify({ aliases: { components: "@/parts", ui: "@/parts/ui" } }));
+  assert.ok((await call("install_registry_item", { project, items: ["block-form"] })).doc.files.some((f) => f.path === "src/parts/block-table.tsx"));
+  const source = readFileSync(join(project, "src/parts/block-form.tsx"), "utf8");
+  assert.match(source, /from "@\/parts\/block-table"/);
+  assert.match(source, /from "@\/parts\/ui\/sheet"/);
 });
 
 test("check_classes names the role to use", async () => {

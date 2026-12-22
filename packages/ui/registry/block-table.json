@@ -1,0 +1,86 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "block-table",
+  "type": "registry:block",
+  "title": "Table",
+  "description": "A page of many things of one kind in an app shell: sidebar, open tabs, search and filters, a table with statuses and right-aligned numbers, and what no match shows.",
+  "dependencies": [],
+  "registryDependencies": [
+    "@byterygon/badge",
+    "@byterygon/block-shell",
+    "@byterygon/button",
+    "@byterygon/cn",
+    "@byterygon/control",
+    "@byterygon/dropdown-menu",
+    "@byterygon/empty-state",
+    "@byterygon/icon",
+    "@byterygon/icon-button",
+    "@byterygon/icons",
+    "@byterygon/relative-time",
+    "@byterygon/search-input",
+    "@byterygon/select",
+    "@byterygon/table"
+  ],
+  "files": [
+    {
+      "path": "components/block-table.tsx",
+      "type": "registry:component",
+      "content": "import { useMemo, useState } from \"react\";\nimport { BlockFrame, BlockShell, LONG_NAME, statusVariant, useNarrow, type BlockProps, type ServiceStatus } from \"@/components/block-shell\";\nimport { Badge } from \"@/components/ui/badge\";\nimport { Button } from \"@/components/ui/button\";\nimport { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from \"@/components/ui/dropdown-menu\";\nimport { EmptyState, EmptyStateActions, EmptyStateTitle } from \"@/components/ui/empty-state\";\nimport { Icon } from \"@/components/ui/icon\";\nimport { IconButton } from \"@/components/ui/icon-button\";\nimport { RelativeTime } from \"@/components/ui/relative-time\";\nimport { SearchInput } from \"@/components/ui/search-input\";\nimport { Select, SelectItem } from \"@/components/ui/select\";\nimport { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from \"@/components/ui/table\";\nimport { cn } from \"@/lib/cn\";\nimport { focusRing } from \"@/lib/control\";\nimport { ArrowClockwise, Delete, MoreHorizontal } from \"@/lib/icons\";\n\nexport interface Service {\n  name: string;\n  status: ServiceStatus;\n  region: string;\n  version: string;\n  /** Requests a minute. */\n  requests: number;\n  memoryMb: number;\n  /** How many minutes ago it changed. */\n  updatedMinutes: number;\n}\n\nconst service = (name: string, status: ServiceStatus, region: string, version: string, requests: number, memoryMb: number, updatedMinutes: number): Service => ({ name, status, region, version, requests, memoryMb, updatedMinutes });\n\n/** The sample services. */\nexport const sampleServices: readonly Service[] = [\n  service(\"payments-api\", \"Running\", \"eu-west-1\", \"2.14.0\", 12840, 612, 2),\n  service(\"orders-api\", \"Running\", \"eu-west-1\", \"5.3.1\", 9412, 498, 4),\n  service(\"orders-worker\", \"Degraded\", \"eu-west-1\", \"5.3.1\", 3076, 1204, 4),\n  service(\"search-index\", \"Running\", \"us-east-1\", \"1.9.7\", 2655, 2310, 11),\n  service(\"mail-sender\", \"Failed\", \"eu-west-1\", \"0.8.2\", 0, 0, 13),\n  service(\"catalog-api\", \"Running\", \"us-east-1\", \"3.0.4\", 7318, 540, 18),\n  service(\"image-resizer\", \"Stopped\", \"ap-south-1\", \"1.2.0\", 0, 0, 26),\n  service(\"sessions\", \"Running\", \"eu-west-1\", \"4.1.0\", 15027, 388, 31),\n  service(\"billing-export\", \"Running\", \"eu-west-1\", \"2.2.5\", 42, 120, 37),\n  service(\"stock-sync\", \"Running\", \"ap-south-1\", \"1.0.9\", 318, 256, 41),\n  service(\"reports-api\", \"Degraded\", \"us-east-1\", \"0.9.9\", 87, 730, 44),\n  service(\"geo-lookup\", \"Running\", \"us-east-1\", \"6.0.0\", 4190, 412, 52),\n  service(\"webhooks\", \"Running\", \"eu-west-1\", \"2.0.1\", 1733, 301, 55),\n  service(\"audit-writer\", \"Running\", \"eu-west-1\", \"1.1.3\", 912, 198, 58),\n  service(\"feature-flags\", \"Running\", \"ap-south-1\", \"3.4.2\", 6204, 144, 59),\n];\n\n/** The same services, every other one with an 80-character name. */\nexport const longServices: readonly Service[] = sampleServices.map((item, index) => (index % 2 === 0 ? { ...item, name: `${LONG_NAME.slice(0, -1)}${String.fromCharCode(97 + index)}` } : item));\n\nexport interface ServicesPageProps {\n  services: readonly Service[];\n  /** The selected row, by name. */\n  selected?: string | undefined;\n  onOpen?: ((service: Service) => void) | undefined;\n  onAdd?: (() => void) | undefined;\n  onRefresh?: (() => void) | undefined;\n  /** Adds a menu at the end of each row with the delete action. */\n  onDelete?: ((service: Service) => void) | undefined;\n}\n\n/** Many things of one kind (guidelines 4.3): a header, one row of filters, the table, and what no match shows. */\nexport function ServicesPage({ services, selected, onOpen, onAdd, onRefresh, onDelete }: ServicesPageProps) {\n  const narrow = useNarrow();\n  const [query, setQuery] = useState(\"\");\n  const [status, setStatus] = useState<string | null>(null);\n  const [region, setRegion] = useState<string | null>(null);\n  const [now] = useState(() => Date.now());\n  const regions = useMemo(() => [...new Set(services.map((item) => item.region))].sort(), [services]);\n  const rows = services.filter((item) => item.name.includes(query.trim().toLowerCase()) && (status === null || item.status === status) && (region === null || item.region === region));\n  const clear = () => {\n    setQuery(\"\");\n    setStatus(null);\n    setRegion(null);\n  };\n  return (\n    <section aria-label=\"Services\" className=\"flex min-h-0 flex-1 flex-col gap-stack-md p-inset-lg\">\n      <header className=\"flex items-start gap-inline-sm\">\n        <div className=\"flex min-w-0 flex-1 flex-col gap-stack-xs\">\n          <h1 data-part=\"title\" className=\"truncate text-subtitle-1\">\n            Services\n          </h1>\n          <p className=\"truncate text-caption-1 text-fg-muted\">\n            {services.length} services in {regions.length} regions\n          </p>\n        </div>\n        <Button appearance=\"secondary\" onClick={onRefresh}>\n          <Icon icon={ArrowClockwise} />\n          Refresh\n        </Button>\n        <Button appearance=\"primary\" data-part=\"main-action\" onClick={onAdd}>\n          Add service\n        </Button>\n      </header>\n      <div className=\"flex items-center gap-inline-sm\">\n        <SearchInput aria-label=\"Search services\" placeholder=\"Search services\" value={query} onValueChange={setQuery} className=\"min-w-0 max-w-panel-xs flex-1\" />\n        <Filter label=\"Status\" value={status} options={Object.keys(statusVariant)} onChange={setStatus} />\n        <Filter label=\"Region\" value={region} options={regions} onChange={setRegion} />\n        <span role=\"status\" className=\"ms-auto shrink-0 text-caption-1 text-fg-muted\">\n          {rows.length} of {services.length}\n        </span>\n      </div>\n      {rows.length === 0 ? (\n        <EmptyState className=\"flex-1\">\n          <EmptyStateTitle>No services match these filters</EmptyStateTitle>\n          <EmptyStateActions>\n            <Button appearance=\"secondary\" onClick={clear}>\n              Clear filters\n            </Button>\n          </EmptyStateActions>\n        </EmptyState>\n      ) : (\n        <Table aria-label=\"Services\" size=\"small\" className=\"min-h-0 flex-1\">\n          <TableHeader>\n            <TableRow data-part=\"header-row\">\n              <TableHead className=\"w-full\">Name</TableHead>\n              <TableHead>Status</TableHead>\n              {narrow ? null : <TableHead>Version</TableHead>}\n              <TableHead align=\"end\" data-part=\"number\">\n                Requests/min\n              </TableHead>\n              {narrow ? null : (\n                <TableHead align=\"end\" data-part=\"number\">\n                  Memory\n                </TableHead>\n              )}\n              <TableHead>Updated</TableHead>\n              {onDelete ? <TableHead aria-label=\"Actions\" /> : null}\n            </TableRow>\n          </TableHeader>\n          <TableBody>\n            {rows.map((item) => (\n              <TableRow key={item.name} selected={item.name === selected} className=\"group/row\">\n                <TableCell title={item.name} className=\"max-w-[var(--by-border-width-0)]\">\n                  <button type=\"button\" data-part=\"name-link\" onClick={() => onOpen?.(item)} className={cn(\"block max-w-full cursor-pointer truncate rounded-sm text-start text-fg-link\", focusRing)}>\n                    {item.name}\n                  </button>\n                </TableCell>\n                <TableCell>\n                  <Badge variant={statusVariant[item.status]} data-part=\"status\">\n                    {item.status}\n                  </Badge>\n                </TableCell>\n                {narrow ? null : <TableCell className=\"font-mono text-code\">{item.version}</TableCell>}\n                <TableCell align=\"end\" data-part=\"number\">\n                  {item.requests.toLocaleString()}\n                </TableCell>\n                {narrow ? null : (\n                  <TableCell align=\"end\" data-part=\"number\">\n                    {item.memoryMb.toLocaleString()} MB\n                  </TableCell>\n                )}\n                <TableCell className=\"text-fg-muted\">\n                  <RelativeTime date={now - item.updatedMinutes * 60_000} />\n                </TableCell>\n                {onDelete ? (\n                  <TableCell align=\"end\">\n                    <DropdownMenu>\n                      <DropdownMenuTrigger\n                        render={<IconButton appearance=\"subtle\" size=\"small\" aria-label={`Actions for ${item.name}`} className=\"opacity-0 focus-visible:opacity-100 group-hover/row:opacity-100 data-popup-open:opacity-100\" />}\n                      >\n                        <Icon icon={MoreHorizontal} />\n                      </DropdownMenuTrigger>\n                      <DropdownMenuContent align=\"end\">\n                        <DropdownMenuItem danger onClick={() => onDelete(item)}>\n                          <Icon icon={Delete} />\n                          Delete service…\n                        </DropdownMenuItem>\n                      </DropdownMenuContent>\n                    </DropdownMenu>\n                  </TableCell>\n                ) : null}\n              </TableRow>\n            ))}\n          </TableBody>\n        </Table>\n      )}\n    </section>\n  );\n}\n\n/** One filter of the row: its own name until a value is chosen, and a first item that clears it. */\nfunction Filter({ label, value, options, onChange }: { label: string; value: string | null; options: readonly string[]; onChange: (value: string | null) => void }) {\n  const items = [{ value: null, label }, ...options.map((option) => ({ value: option, label: option }))];\n  return (\n    <Select<string | null> aria-label={label} items={items} value={value} onValueChange={onChange} className=\"w-auto shrink-0\">\n      {items.map((item) => (\n        <SelectItem key={item.label} value={item.value}>\n          {item.value === null ? `Any ${label.toLowerCase()}` : item.label}\n        </SelectItem>\n      ))}\n    </Select>\n  );\n}\n\nexport interface BlockTableProps extends BlockProps, Omit<ServicesPageProps, \"services\"> {\n  services?: readonly Service[] | undefined;\n}\n\n/** A table page in an app shell: navigation, tabs, filters and fifteen services. */\nexport function BlockTable({ long = false, contained, className, services = long ? longServices : sampleServices, selected = \"orders-api\", ...page }: BlockTableProps) {\n  return (\n    <BlockFrame contained={contained} className={className}>\n      <BlockShell page=\"services\" tabs={[\"Services\", \"Orders\", \"payments-api\"]}>\n        <ServicesPage services={services} selected={selected} {...page} />\n      </BlockShell>\n    </BlockFrame>\n  );\n}\n"
+    }
+  ],
+  "meta": {
+    "block": {
+      "guidelines": [
+        "4.3",
+        "4.10"
+      ],
+      "components": [
+        "badge",
+        "button",
+        "dropdown-menu",
+        "empty-state",
+        "icon",
+        "icon-button",
+        "relative-time",
+        "search-input",
+        "select",
+        "sidebar",
+        "status-bar",
+        "table",
+        "tabs"
+      ],
+      "places": [
+        {
+          "rule": "main-colour",
+          "selector": "[data-part=\"nav-active\"], [data-part=\"main-action\"], [data-part=\"name-link\"]"
+        },
+        {
+          "rule": "three-sizes",
+          "selector": "[data-part=\"title\"]"
+        },
+        {
+          "rule": "one-main",
+          "selector": "[data-part=\"main-action\"]"
+        },
+        {
+          "rule": "numbers-right",
+          "selector": "[data-part=\"number\"]",
+          "mark": "first"
+        },
+        {
+          "rule": "six-columns",
+          "selector": "[data-part=\"header-row\"]"
+        },
+        {
+          "rule": "name-opens",
+          "selector": "[data-part=\"name-link\"]"
+        },
+        {
+          "rule": "status-colour",
+          "selector": "[data-part=\"status\"]"
+        }
+      ]
+    },
+    "dependencyVersions": {}
+  }
+}
