@@ -189,8 +189,8 @@ impl Server {
             .map_err(|e| io::Error::other(format!("OS randomness unavailable: {e}")))
     }
 
-    /// Stops accepting connections and waits for the accept loop. Connections already open keep
-    /// running until their peers close them.
+    /// Stops accepting connections, closes those that are open and waits for them (at most
+    /// [`WsConfig::stop_timeout`](ambidex_axum::WsConfig)).
     pub async fn shutdown(mut self) -> io::Result<()> {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());

@@ -535,6 +535,109 @@ async fn the_server_rotates_its_log_and_a_new_chain_follows_a_broken_one() {
     assert!(audit_jsonl::check_files(&now).is_ok());
 }
 
+/// DOC-33 OQ 71: a stop closes the open connections and waits for the completions of the calls it
+/// ended, so none is lost with the process; `server.stop` and the checkpoint come after them.
+#[tokio::test]
+async fn a_stop_keeps_the_completion_of_a_call_in_progress() {
+    let t = start_with_durable_audit(StartOptions::default()).await;
+    let path = log_path(t._dir.path());
+    let mut tab = t.tab(&t.browser().await).await;
+    let conn = tab.connect(1).await;
+    tab.call(
+        2,
+        "echo.shell",
+        json!({ "connId": conn, "terminalId": "term-1" }),
+    )
+    .await;
+    tab.chunk(2).await;
+    let started = std::time::Instant::now();
+    t.server.shutdown().await.unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+
+    // Read at once: what is written later would be lost with the process.
+    let records = read_records(&path).unwrap();
+    let shell: Vec<&Outcome> = records
+        .iter()
+        .filter(|r| r.entry.action.name == "echo.shell")
+        .map(|r| &r.entry.outcome)
+        .collect();
+    assert!(
+        matches!(shell[..], [Outcome::Started, Outcome::Error { code }] if code == "Cancelled"),
+        "{shell:?}"
+    );
+    assert!(verify(&path).unwrap().unfinished.is_empty());
+    let last = records.last().unwrap();
+    assert_eq!(last.entry.action.name, "server.stop");
+    let checkpoint = audit_jsonl::checkpoint::read(&audit_dir(t._dir.path()))
+        .unwrap()
+        .expect("a checkpoint");
+    assert_eq!(checkpoint.seq, last.seq);
+}
+
+/// A log whose completions take a while to write.
+struct SlowCompletions(security_types::MemoryAuditLog);
+
+impl AuditSink for SlowCompletions {
+    fn append(
+        &self,
+        entry: security_types::AuditEntry,
+    ) -> security_types::BoxFuture<'_, Result<(), security_types::AuditError>> {
+        Box::pin(async move {
+            if entry.is_completion() && entry.action.name == "db.connect" {
+                tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+            }
+            self.0.append(entry).await
+        })
+    }
+}
+
+/// Calls that do not stop within their grace are dropped, and only then start to write their
+/// completions, on other threads: the stop waits for those too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stop_keeps_the_completions_of_calls_it_had_to_drop() {
+    let log = Arc::new(SlowCompletions(security_types::MemoryAuditLog::new()));
+    let t = crate::support::start_with(
+        None,
+        StartOptions {
+            audit_sink: Some(Arc::clone(&log) as Arc<dyn AuditSink>),
+            ..StartOptions::default()
+        },
+    )
+    .await;
+    // A database that accepts connections and never answers: db.connect does not heed its cancel.
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = silent.local_addr().unwrap().port();
+    let mut tab = t.tab(&t.browser().await).await;
+    let profile = tab
+        .store_profile(
+            "db",
+            "silent",
+            json!({ "engine": "postgresql", "host": "127.0.0.1", "port": port,
+                    "database": "postgres", "user": "app", "tls": { "enabled": false } }),
+            json!({ "password": SECRET }),
+        )
+        .await;
+    const CALLS: usize = 10;
+    let mut held = Vec::new();
+    for id in 1..=CALLS as u32 {
+        tab.call(id, "db.connect", json!({ "profileId": profile }))
+            .await;
+        held.push(silent.accept().await.unwrap());
+    }
+    t.server.shutdown().await.unwrap();
+
+    let entries = log.0.entries();
+    let stop = entries
+        .iter()
+        .position(|e| e.action.name == "server.stop")
+        .expect("server.stop");
+    let completed = entries[..stop]
+        .iter()
+        .filter(|e| e.action.name == "db.connect" && e.is_completion())
+        .count();
+    assert_eq!(completed, CALLS, "completions before server.stop");
+}
+
 /// A clean stop returns once the store is closed, so the same directory can be started again at
 /// once: work already on a blocking thread (the health check's, here a slow one) cannot be
 /// aborted, and holds the store until it ends.

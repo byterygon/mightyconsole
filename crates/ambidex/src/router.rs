@@ -537,6 +537,11 @@ impl Ctx {
         self.input_digest
     }
 
+    /// The call's correlation id, which its audit entries carry.
+    pub fn correlation_id(&self) -> &str {
+        self.scope.correlation_id()
+    }
+
     /// Resolves once the call is cancelled: `Cancel` frame, deadline, session revocation or
     /// disconnect (spec §7). After that the handler has the server's cancel grace period to stop
     /// before its future is dropped, and the client gets `Cancelled` or `DeadlineExceeded` whatever

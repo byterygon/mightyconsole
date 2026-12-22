@@ -349,6 +349,21 @@ impl Connection {
         let _ = self.control.send(goaway).await;
     }
 
+    /// [`Connection::closed`], after [`Connection::goaway`] once `stop` resolves.
+    pub async fn closed_or_stopped(
+        self,
+        stop: impl Future<Output = ()>,
+        code: Code,
+        message: &str,
+    ) -> Closed {
+        tokio::select! {
+            // The connection task ended by itself and dropped its receiver.
+            () = self.control.closed() => {}
+            () = stop => self.goaway(code, message).await,
+        }
+        self.closed().await
+    }
+
     /// Waits for the connection to end.
     pub async fn closed(self) -> Closed {
         match self.task.await {
@@ -444,9 +459,16 @@ struct Writer {
     finished: bool,
 }
 
-/// Waits up to `grace` for cancelled calls to stop, then drops (aborts) the rest.
+/// Waits up to `grace` for cancelled calls to stop, then aborts the rest and waits until they
+/// have dropped: only then has each started its completion write, for [`Completions::close`] to
+/// wait for.
+///
+/// That last wait has no bound of its own: an abort takes effect when the call next yields, so a
+/// handler that blocks its thread holds the connection's end until then. A server that stops
+/// needs its own bound (`ambidex-axum`'s `stop_timeout`).
 async fn drain_calls(mut calls: JoinSet<Answer>, grace: Duration) {
     let _ = tokio::time::timeout(grace, async { while calls.join_next().await.is_some() {} }).await;
+    calls.shutdown().await;
 }
 
 /// Runs one call under its scope: the answer, or the cancellation reason once the token fires.

@@ -982,9 +982,8 @@ fn strip_nulls(value: &mut Value) {
 
 /// Waits until every call admitted in `entries()` has its completion. Ambidex writes a completion
 /// in the background once the transport took the answer frame, within its write timeout (Ambidex
-/// §8, Open question 26 item 11), so a tab holds an answer before the log holds its completion,
-/// and `Server::shutdown` does not wait for open connections (TSK-235: read at once, tests found a
-/// completion missing or after `server.stop`). `entries` gives `None` while the log does not read
+/// §8, Open question 26 item 11), so a tab holds an answer before the log holds its completion
+/// (TSK-235; `Server::shutdown` waits for them itself). `entries` gives `None` while the log does not read
 /// whole (a line being written).
 pub async fn completions_written(entries: impl Fn() -> Option<Vec<security_types::AuditEntry>>) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);

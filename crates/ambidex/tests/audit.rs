@@ -86,6 +86,20 @@ impl AuditApi {
         std::future::pending().await
     }
 
+    /// Never returns, and takes a while to drop.
+    #[rpc::query(perm = "audit.use", risk = Risk::Read)]
+    async fn slow_drop(&self, _ctx: Ctx, _input: Value) -> Result<(), RpcError> {
+        struct SlowDrop;
+        impl Drop for SlowDrop {
+            fn drop(&mut self) {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+        let _slow = SlowDrop;
+        self.enter();
+        std::future::pending().await
+    }
+
     #[rpc::query(perm = "audit.use", risk = Risk::Read)]
     async fn boom(&self, _ctx: Ctx, _input: Value) -> Result<(), RpcError> {
         self.enter();
@@ -1037,6 +1051,30 @@ async fn a_closed_connection_waits_for_its_completions_at_most_the_write_timeout
         started.elapsed() < write_timeout * 4,
         "{:?}",
         started.elapsed()
+    );
+}
+
+/// A call dropped after its grace starts its completion write only once it has dropped, on
+/// another thread: the connection is not closed before that write either.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_closed_connection_waits_for_the_completions_of_the_calls_it_dropped() {
+    let s = setup(Mode::Record);
+    let server = server(&s, human());
+    let mut client = Client::connect(&server).await;
+    client.call(1, "audit.slow_drop", json!(1)).await;
+    while s.entered() == 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let conn = client.conn.take().expect("connection");
+    client.tx.close().await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), conn.closed())
+        .await
+        .expect("closed() resolves");
+    let entries = s.sink.of("audit.slow_drop");
+    assert_eq!(
+        entries.iter().filter(|e| e.is_completion()).count(),
+        1,
+        "{entries:?}"
     );
 }
 

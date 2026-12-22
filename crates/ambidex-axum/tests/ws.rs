@@ -48,6 +48,7 @@ impl Dispatch for Fixture {
                     "principal": session.principal.id,
                     "input": call.input,
                 })),
+                "hang" => std::future::pending().await,
                 _ => Err(ErrorPayload::new(Code::NotFound, "unknown procedure")),
             }
         })
@@ -59,7 +60,8 @@ struct TestServer {
     roots: Arc<rustls::RootCertStore>,
     sessions: Arc<PlaceholderSessions>,
     calls: Arc<AtomicUsize>,
-    _shutdown: oneshot::Sender<()>,
+    shutdown: oneshot::Sender<()>,
+    task: tokio::task::JoinHandle<()>,
 }
 
 fn principal() -> Principal {
@@ -74,6 +76,10 @@ fn principal() -> Principal {
 }
 
 async fn start() -> TestServer {
+    start_with(|_| {}).await
+}
+
+async fn start_with(change: impl FnOnce(&mut WsConfig)) -> TestServer {
     let cert = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
     let cert_der = CertificateDer::from(cert.cert.der().to_vec());
     let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der()));
@@ -87,18 +93,20 @@ async fn start() -> TestServer {
     let sessions = Arc::new(PlaceholderSessions::new());
     let fixture = Fixture::default();
     let calls = Arc::clone(&fixture.calls);
-    let transport = WsTransport::new(
-        WsConfig::new([HOST], ORIGIN),
-        engine,
-        Arc::clone(&sessions),
-        fixture,
-    )
-    .unwrap();
-    let routes = Router::new().route("/health", get(|| async { "ok" }));
+    let mut config = WsConfig::new([HOST], ORIGIN);
+    change(&mut config);
+    let transport = WsTransport::new(config, engine, Arc::clone(&sessions), fixture).unwrap();
+    let routes = Router::new()
+        .route("/health", get(|| async { "ok" }))
+        .route(
+            "/slow",
+            get(|| async { tokio::time::sleep(Duration::from_millis(500)).await }),
+        )
+        .route("/hang", get(std::future::pending::<()>));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let (shutdown, stop) = oneshot::channel();
-    tokio::spawn(async move {
+    let task = tokio::spawn(async move {
         transport
             .serve(listener, tls, routes, async {
                 let _ = stop.await;
@@ -111,7 +119,8 @@ async fn start() -> TestServer {
         roots: Arc::new(roots),
         sessions,
         calls,
-        _shutdown: shutdown,
+        shutdown,
+        task,
     }
 }
 
@@ -378,4 +387,65 @@ async fn plain_http_is_not_served() {
     let mut response = Vec::new();
     let _ = tokio::time::timeout(Duration::from_secs(5), tcp.read_to_end(&mut response)).await;
     assert!(!response.starts_with(b"HTTP/"), "{response:?}");
+}
+
+/// Sends `GET path` and gives the server time to start answering it.
+async fn get_in_progress(server: &TestServer, path: &str) -> TlsStream<TcpStream> {
+    let mut tls = server.tls().await;
+    let request = format!("GET {path} HTTP/1.1\r\nHost: {HOST}\r\n\r\n");
+    tls.write_all(request.as_bytes()).await.unwrap();
+    tls.flush().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    tls
+}
+
+#[tokio::test]
+async fn a_stop_closes_the_connections_and_waits_for_what_is_in_progress() {
+    let server = start().await;
+    let (mut client, csrf) = server.connect_ok().await;
+    client.handshake(&csrf).await;
+    client
+        .send_json(Kind::Call, 1, json!({ "procedure": "hang", "input": null }))
+        .await;
+    // One that never sent a request (a browser's spare connection), one in the TLS handshake.
+    let mut idle = server.tls().await;
+    let mut handshake = TcpStream::connect(("127.0.0.1", server.port))
+        .await
+        .unwrap();
+    let mut slow = get_in_progress(&server, "/slow").await;
+    assert_eq!(server.calls.load(Ordering::SeqCst), 1);
+
+    server.shutdown.send(()).unwrap();
+    let frame = client.recv().await.expect("Goaway");
+    assert_eq!(frame.kind, Kind::Goaway, "{frame:?}");
+    let goaway: Value = serde_json::from_slice(&frame.payload).unwrap();
+    assert_eq!(goaway["code"], "Unavailable");
+    let refused = TcpStream::connect(("127.0.0.1", server.port)).await;
+    assert!(refused.is_err(), "the listener is closed");
+    assert_eq!(client.recv().await.map(|f| f.kind), None);
+    let mut answer = Vec::new();
+    let _ = slow.read_to_end(&mut answer).await;
+    assert!(answer.starts_with(b"HTTP/1.1 200"), "{answer:?}");
+    // Well within the bound: the call that hangs gets its grace, the idle connections nothing.
+    tokio::time::timeout(Duration::from_secs(4), server.task)
+        .await
+        .expect("serve returns")
+        .unwrap();
+    let _ = tokio::time::timeout(Duration::from_secs(1), idle.read(&mut [0; 1]))
+        .await
+        .expect("the idle connection is closed");
+    let _ = tokio::time::timeout(Duration::from_secs(1), handshake.read(&mut [0; 1]))
+        .await
+        .expect("the handshake is given up");
+}
+
+#[tokio::test]
+async fn a_stop_never_waits_past_its_bound() {
+    let server = start_with(|c| c.stop_timeout = Duration::from_millis(300)).await;
+    let _hung = get_in_progress(&server, "/hang").await;
+    server.shutdown.send(()).unwrap();
+    tokio::time::timeout(Duration::from_secs(3), server.task)
+        .await
+        .expect("serve returns at its bound")
+        .unwrap();
 }

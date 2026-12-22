@@ -283,7 +283,7 @@ async fn audit_verify(path: &Path) -> (Option<i32>, String) {
 
 /// `audit verify` once every admitted call's completion is in the log. Ambidex writes a completion
 /// in the background after the transport took the answer frame, within its write timeout (5 s), so
-/// the client can hold the answer first; `Server::shutdown` does not wait for open connections
+/// the client can hold the answer first
 /// (TSK-235: reading at once failed on CI with "unfinished calls: 1").
 async fn audit_verify_settled(path: &Path) -> (Option<i32>, String) {
     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
