@@ -2,7 +2,7 @@
 "use strict";
 const VI = {
   "Classic": "Cổ điển", "Slate": "Đá phiến", "Paper": "Giấy", "Midnight": "Nửa đêm", "High contrast": "Tương phản cao",
-  "Blue on plain grey": "Xanh dương trên nền xám", "Violet with a soft glow": "Tím, có ánh sáng nhẹ", "Teal on cool grey": "Xanh ngọc trên xám lạnh",
+  "Blue on plain grey": "Xanh dương trên nền xám", "Violet with a soft glow": "Tím, có vệt sáng nhẹ", "Teal on cool grey": "Xanh ngọc trên xám lạnh",
   "Quiet grey-blue": "Xám xanh trầm", "Warm cream, larger text": "Kem ấm, chữ lớn hơn", "Dark, deep blue": "Tối, xanh đậm",
   "Dark, green, code-style text": "Tối, xanh lá, chữ kiểu mã", "Strongest text, thick focus outline": "Chữ rõ nhất, viền chọn dày",
   "Choose a look to start from": "Chọn một giao diện để bắt đầu", "Everything can be changed later": "Mọi thứ đều đổi được sau",

@@ -6,14 +6,14 @@
    "first" when they are one area and the mark belongs at the first of them]. */
 const PLACES = {
   table: [["main-colour", ".side .nav.on, .page .btn.pri, tbody .lnk"], ["three-sizes", ".page .sub1"], ["one-main", ".page .btn.pri"], ["numbers-right", "th.r, td.r", "first"], ["six-columns", "thead tr"], ["name-opens", "tbody .lnk"], ["status-colour", "tbody .bdg"]],
-  detail: [["status-by-name", ".page > .row:first-child .bdg"], ["one-main", ".page > .row:first-child .btn.pri"], ["danger-in-menu", ".page > .row:first-child .ib"], ["summary-cards", ".stats"], ["short-tabs", ".page > .tabs"], ["chart-colour", ".chart .key"]],
+  detail: [["status-by-name", ".page > .row:first-child .bdg"], ["one-main", ".page > .row:first-child .btn.pri"], ["danger-in-menu", ".page > .row:first-child .ib"], ["summary-cards", ".stats"], ["short-tabs", ".page > .tabs .tab", "all"], ["chart-colour", ".chart .key"]],
   sql: [["run-main", ".btn.pri"], ["result-below", ".resbar"], ["numbers-right", "th:nth-child(3), td:nth-child(3)", "first"], ["no-value", ".nul"]],
   logs: [["short-choices", ".tg"], ["live-says-so", ".bdg.sp"], ["newest-first", ".log:first-child"], ["short-kind", ".log .bdg"]],
   settings: [["bar-not-box", ".page .nav.on"], ["at-once", ".page .title3"], ["one-card", ".grp > .card"], ["one-line", ".grp .cap"], ["says-why", ".grp:last-child .card:last-child .cap"]],
   form: [["labels-above", ".sheetp .fld > span:first-child"], ["error-at-field", ".sheetp .err"], ["named-sections", ".sheetp .more", "all"], ["main-last", ".sheetp footer .btn.pri"]],
   delete: [["title-asks", ".dlg header .sub1"], ["what-is-lost", ".dlg .body p"], ["enter-safe", ".dlg .inp"], ["red-danger", ".dlg .btn.dan"]],
   states: [["empty-says-what", ".empty:first-child > .ic, .empty:first-child > .strong", "all"], ["next-step", ".empty:first-child .btn"], ["what-failed", ".empty:last-child > .strong, .empty:last-child > .strong + .mut", "all"], ["system-message", ".empty:last-child .alert"]],
-  components: [["red-danger", ".btn.dan"], ["error-at-field", ".cmp .err"], ["switch-box", ".cb, .sw"], ["one-word", ".cmp .bdg:not(.acc)"], ["short-tabs", ".cmp .tabs"], ["name-progress", ".cmp :has(+ .prog), .prog, .prog + .cap", "all"], ["delete-last", ".menu .c-bad"], ["chart-colour", ".cats i"]],
+  components: [["red-danger", ".btn.dan"], ["error-at-field", ".cmp .err"], ["switch-box", ".cb, .sw"], ["one-word", ".cmp .bdg:not(.acc)"], ["short-tabs", ".cmp .tabs .tab", "all"], ["name-progress", ".cmp :has(+ .prog), .prog, .prog + .cap", "all"], ["delete-last", ".menu .c-bad"], ["chart-colour", ".cats i"]],
 };
 /** How far apart two colours look, 0 to 1. A main colour this near the red of Delete is easy to mistake for it. */
 const TOO_RED = 0.065;
@@ -91,7 +91,7 @@ Object.assign(Studio.prototype, {
       if (!n.data.trim()) continue;
       for (const c of wordBoxes(n)) { const r = rect(seen(n.parentElement, c, smp)); if (inside(r)) solid.push(r); }
     }
-    for (const n of top.querySelectorAll(".ic, .btn, .inp, .bdg, .tg, .sw, .rd, .cb, .logo, .prog")) { const r = rect(seen(n, n.getBoundingClientRect(), smp)); if (inside(r)) solid.push(r); }
+    for (const n of top.querySelectorAll(".ic, .btn, .inp, .bdg, .tg, .sw, .rd, .cb, .logo, .prog, .key i")) { const r = rect(seen(n, n.getBoundingClientRect(), smp)); if (inside(r)) solid.push(r); }
     /* The numbers follow the whole screen, down and then across, so they stay the same while it scrolls. */
     const start = new Map(PLACES[this.s.sample].map(([id, sel]) => { const n = smp.querySelector(sel); return [id, n && n.getClientRects().length ? rect(n.getBoundingClientRect()) : null]; }).filter(([, r]) => r));
     const order = [...start.keys()].sort((a, b) => Math.round((start.get(a).y - start.get(b).y) / 12) || start.get(a).x - start.get(b).x);
@@ -147,11 +147,14 @@ Object.assign(Studio.prototype, {
     const w = card.offsetWidth, h = card.offsetHeight, view = rect(win.querySelector(".stage").getBoundingClientRect()), p = around([m, ...spot]), g = 8;
     const tries = [[m.x + m.w + g, m.y - 6], [m.x, m.y + m.h + g], [m.x - w - g, m.y - 6], [m.x, m.y - h - g], [m.x + m.w - w, m.y + m.h + g], [m.x + m.w - w, m.y - h - g], [p.x, p.y + p.h + g], [p.x + p.w - w, p.y + p.h + g], [p.x, p.y - h - g], [p.x + p.w - w, p.y - h - g], [p.x + p.w + g, p.y], [p.x - w - g, p.y]];
     let best = null;
-    tries.forEach(([x0, y0], i) => {
+    const lay = ([x0, y0], i) => {
       const x = Math.min(view.x + view.w - w - 4, Math.max(view.x + 4, x0)), y = Math.min(view.y + view.h - h - 4, Math.max(view.y + 4, y0)), r = { x, y, w, h };
       const cost = hit(r, m) * 5000 + spot.reduce((n, o) => n + hit(r, o), 0) * 60 + others.reduce((n, o) => n + hit(r, o), 0) * 50 + i;
       if (!best || cost < best.cost) best = { x, y, cost };
-    });
+    };
+    tries.forEach(lay);
+    /* It would hide another number or its own place: the nearest spot that hides less. */
+    if (best.cost > 300) for (let dy = -h - 160; dy <= m.h + 160; dy += 8) for (let dx = -w - 160; dx <= m.w + 160; dx += 8) lay([m.x + dx, m.y + dy], 12 + Math.hypot(Math.max(0, dx - m.w, -dx - w), Math.max(0, dy - m.h, -dy - h)) * 20);
     card.style.left = `${best.x}px`; card.style.top = `${best.y}px`;
   },
   /** The hint of a control opens beside the panel, so the control stays in view. */
