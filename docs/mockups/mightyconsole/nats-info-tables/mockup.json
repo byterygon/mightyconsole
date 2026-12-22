@@ -1,0 +1,45 @@
+{
+  "id": "nats-info-tables",
+  "title": "NATS stream Info as summary cards, tables within the column limits, Meter for limits, Watch as a tab, empty states",
+  "tasks": [
+    "TSK-345"
+  ],
+  "specs": [
+    "docs/design/guidelines.md",
+    "DOC-21",
+    "DOC-28"
+  ],
+  "status": "approved",
+  "approved": "2026-12-22",
+  "approvedVersion": "git a84974d4 (PR #522), Uy Son 2026-12-22, with the default of all seven questions; tokens frozen in tokens.snapshot.css at approval",
+  "artifact": "none (mockups are kept in git, not published as artifacts)",
+  "frameLinks": "?solo=<screen id>&size=1280|1920&theme=light|dark&density=comfortable|compact&lang=en|vi",
+  "fonts": "none",
+  "source": "parts written in git; the NATS consumer mockup's data, shell, Info view, list, styles and Vietnamese and the NATS monitor mockup's page.css, monitor.css, icons, dark tokens, helpers and tail are used in place; the light tokens are the snapshot taken at approval",
+  "sha256": "a708f65b601a9bda7184a0645f5625751042c3b09a8639656f913877cda8b29b",
+  "parts": [
+    "head.html",
+    "tokens.snapshot.css",
+    "../nats-monitor/tokens.dark.css",
+    "../nats-monitor/page.css",
+    "../nats-monitor/monitor.css",
+    "../nats-consumer/consumer.css",
+    "nt.css",
+    "../nats-monitor/icons.svg.html",
+    "body.html",
+    "../nats-monitor/script/00-start.js",
+    "../nats-consumer/script/01-data.js",
+    "../nats-monitor/script/02-helpers.js",
+    "../nats-consumer/script/03-shell.js",
+    "../nats-consumer/script/04-info.js",
+    "../nats-consumer/script/05-list.js",
+    "../nats-consumer/script/06-vi.js",
+    "script/11-parts.js",
+    "script/12-info.js",
+    "script/13-tables.js",
+    "script/14-watch.js",
+    "script/15-vi.js",
+    "script/16-frames.js",
+    "../nats-monitor/tail.html"
+  ]
+}

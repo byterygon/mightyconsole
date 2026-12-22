@@ -1,0 +1,83 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-345, batch 1 · guidelines §4.3, §4.4, §4.10, §4.11, §4.12</p>
+    <h1>NATS: stream Info, tables, Watch and empty states</h1>
+    <p class="lead">The stream's Info tab shows more than 20 facts and the rule allows 8. Four tables have more than 6 columns, usage is drawn with Progress, Watch sits in two different places, and an empty list is one grey line. These frames redraw them with the pieces of the approved NATS mockups and the app's own words. Nothing is built until Uy Son approves. Window, theme, density and language apply to every frame. The four frames named 1920 × 1080 or 1280 × 720 keep their size.</p>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-size">Window</span><div class="seg" data-ctl="size" aria-labelledby="lbl-size"><button type="button" data-v="1280">1280 × 720</button><button type="button" data-v="1920">1920 × 1080</button></div></div>
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="auto">Viewer</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-lang">Language</span><div class="seg" data-ctl="lang" aria-labelledby="lbl-lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+
+  <div id="parts" style="display: contents"></div>
+
+  <section class="part" id="facts" aria-labelledby="h-facts">
+    <div class="part-head">
+      <p class="eyebrow">F · Where each fact goes</p>
+      <h2 class="s" id="h-facts">Every fact of today's Info tab, and every column that leaves a table</h2>
+    </div>
+    <table class="nt-map">
+      <thead><tr><th>Today on Info</th><th>Goes to</th></tr></thead>
+      <tbody>
+        <tr><td>Messages, Bytes, Subjects, Consumers</td><td>A summary card each. Messages and Bytes leave the header line, which showed them a second time.</td></tr>
+        <tr><td>Deleted inside</td><td>The Messages card's caption, when there are any</td></tr>
+        <tr><td>First and Last: sequence and time</td><td>The First message and Last message cards. The sequence is the caption, the absolute time the tooltip.</td></tr>
+        <tr><td>Usage of bytes, messages and age, and what Discard does</td><td>Limits on Info, as three meters with the Discard line beside the title</td></tr>
+        <tr><td>Busiest subjects</td><td>Info, below the limits, left. Each opens Messages with that subject.</td></tr>
+        <tr><td>Cluster: name, leader, peers, lag, their menus, Step down leader…</td><td>Info, below the limits, right</td></tr>
+        <tr><td>Mirror of, Sources: name, lag, filter</td><td>Info, under the cluster</td></tr>
+        <tr><td>Storage and compression, Retention, Discard, Replicas, Placement, First sequence, Created</td><td>Configuration › Storage. The leader beside Replicas stays in Info's cluster list only.</td></tr>
+        <tr><td>Max message, Per subject, Max consumers, Consumer max ack pending, Consumer inactive threshold</td><td>Configuration › Limits, with Max messages, Max bytes and Max age</td></tr>
+        <tr><td>Publishing, Duplicates, Message TTL, Rollup, Subject transform, Republish</td><td>Configuration › Publishing, with the full list of subjects</td></tr>
+        <tr><td>Direct get, Deny delete, Deny purge</td><td>Configuration › Reading and deleting</td></tr>
+        <tr><td>Metadata</td><td>Configuration › Metadata, one row for each label</td></tr>
+      </tbody>
+    </table>
+    <table class="nt-map">
+      <thead><tr><th>Table</th><th>Columns that stay</th><th>Columns that go</th><th>Where to find them</th></tr></thead>
+      <tbody>
+        <tr><td>Streams, at every width</td><td>Name, Subjects, Storage, Messages, Bytes, Consumers</td><td>Created</td><td>The stream's Configuration</td></tr>
+        <tr><td>Key-Value buckets, at every width</td><td>Bucket, Values, Bytes, TTL, Storage, Created</td><td>History</td><td>The bucket's header line, and Edit bucket…</td></tr>
+        <tr><td>Monitor, streams, narrow</td><td>Status, Stream, Messages, Inflow, Highest limit, Last message</td><td>Bytes, Replicas</td><td>The stream's Info and Configuration</td></tr>
+        <tr><td>Monitor, consumers, narrow</td><td>Status, Consumer, Ack pending, Pending, Ack rate, Time to drain</td><td>Redelivered, Waiting pulls, Last active</td><td>The consumer's Info</td></tr>
+        <tr><td>A stream's Consumers, narrow</td><td>Name, Health, Where it is, Not delivered yet, Awaiting ack, Last delivery</td><td>Filter, Redelivered, Pull requests</td><td>The consumer's Info</td></tr>
+        <tr><td>Objects beside the detail pane, narrow</td><td>Name, Size, Chunks, Modified</td><td>Digest, Description</td><td>The detail pane</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="part" id="questions" aria-labelledby="h-questions">
+    <div class="part-head">
+      <p class="eyebrow">Q · Decided by Uy Son, 2026-12-22</p>
+      <h2 class="s" id="h-questions">All seven approved as drawn</h2>
+    </div>
+    <ol class="choices">
+      <li><b>The configuration's place.</b> A read-only Configuration tab, last in the row. Alternative: closed sections under the cards on Info. <span class="tagq">c-conf</span></li>
+      <li><b>A caption in a summary card.</b> §4.11 allows a label, a value, a trend and a dot. The cards here also carry one caption line (the sequence, the deleted count, "84% of 10 GiB"), as the approved Monitor tiles do. §4.11 now allows one caption line. Alternative: no captions, and Deleted inside and the sequences move to Configuration. <span class="tagq">i-info</span></li>
+      <li><b>Age at its limit.</b> A stream with Max age and steady traffic is always near 100%, and that is its normal state. Info keeps Age in the accent colour. The Monitor's Near a limit rule counts age, so it marks the same stream Critical. That rule is to leave age out: a change to DOC-28, in its own task. Alternative: Age turns amber and red on Info too. <span class="tagq">i-limit</span></li>
+      <li><b>When a meter turns amber and red.</b> The Monitor's Near a limit rule decides, with the thresholds set for that stream: by default 80% and 95%, or 90% when Discard is new. Today Info uses its own 75% and 90%, so the two screens can disagree. The Server tab takes the profile's defaults. Alternative: keep 75% and 90%. <span class="tagq">i-info</span> <span class="tagq">m-wide</span></li>
+      <li><b>The bars of the busiest subjects.</b> They compare subjects with each other, so neither Meter nor Progress fits, and the component table has no small bar for a row. Drawn as plain bars in chart colour 1, as a use of Chart. Alternative: numbers only. <span class="tagq">i-info</span></li>
+      <li><b>The columns that go.</b> The lists above. The closest calls: History rather than Created for buckets, and Filter in the narrow Consumers. <span class="tagq">b-list</span> <span class="tagq">k-narrow</span></li>
+      <li><b>Saying that columns are hidden.</b> The narrow tables say nothing, as the Monitor today. When the table is sorted by a column that goes, its order stays without a visible arrow. Alternative: a line in the footer, "3 columns hidden". <span class="tagq">m-narrow</span></li>
+    </ol>
+  </section>
+
+  <section class="part" id="build" aria-labelledby="h-build">
+    <div class="part-head">
+      <p class="eyebrow">B · Build notes</p>
+      <h2 class="s" id="h-build">For batch 2, after approval</h2>
+    </div>
+    <ol class="choices">
+      <li><b>Keys.</b> The KV key list needs row virtualisation, as the Monitor grid has. It looks the same, so it has no frame.</li>
+      <li><b>Meter.</b> <code>packages/ui</code> has the item; the app does not have its copy yet. <code>Usage</code> in <code>parts.tsx</code> changes once, for Info and the Server tab. The Monitor's cards and its Highest limit cell take it too.</li>
+      <li><b>EmptyState.</b> The app has it, centered and inline. <code>EmptyLine</code> leaves these screens.</li>
+      <li><b>Addresses.</b> Configuration is a new view of a stream, <code>config</code>. Watch is a new view of an object store. Both join the lists of views in the tab's address.</li>
+      <li><b>TSK-343.</b> It moves Purge… into the ⋯ menu, puts the primary button last and adds Clear filters. The headers here are drawn with it.</li>
+      <li><b>The number of tabs.</b> A stream has at most 6: Info, Counters, Schedules, Messages, Consumers, Configuration (§4.12 allows 8).</li>
+    </ol>
+  </section>
+</div>

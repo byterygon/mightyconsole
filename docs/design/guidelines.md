@@ -337,8 +337,9 @@ Every region has these states, designed before the region's normal content:
 ### 4.11 Summary cards
 
 - Two to six cards in one row (they wrap on narrow windows), each a label (`text-caption-1`, muted)
-  and a value (`text-subtitle-1`), optionally a short trend or a status dot. A card that can be opened is a
-  link to the matching tab. Never a chart in a summary card bigger than a sparkline.
+  and a value (`text-subtitle-1`), optionally a short trend, a status dot or one caption line ("84% of
+  10 GiB"). A card that can be opened is a link to the matching tab. Never a chart in a summary card
+  bigger than a sparkline.
 
 ### 4.12 The component table
 
@@ -570,5 +571,9 @@ Recommended by Claude from the NATS review; Uy Son delegated their adoption on 2
 14. In a typed-name confirmation, Enter may press the dangerous action once the name matches
     (§4.2, §4.12).
 15. A destructive confirmation may add up to three bullets saying what is lost (§4.8).
+
+Decided by Uy Son on 2026-12-22 with the NATS Info and tables mockup (TSK-345):
+
+16. A summary card may carry one caption line (§4.11).
 
 A later change to any of these is a change to this file, in a PR that says why.
