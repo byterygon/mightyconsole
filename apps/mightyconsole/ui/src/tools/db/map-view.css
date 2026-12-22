@@ -1,0 +1,30 @@
+/* MapLibre's own parts on the tokens: the popup is a flyout, the scale is muted text. */
+.mc-map .maplibregl-popup {
+  z-index: 1;
+}
+
+.mc-map .maplibregl-popup-content {
+  padding: 0;
+  border: 1px solid var(--by-elevation-flyout-border);
+  border-radius: var(--by-radius-md);
+  background: var(--by-elevation-flyout-bg);
+  box-shadow: var(--by-elevation-flyout-shadow);
+  color: var(--by-color-fg-default);
+  font: inherit;
+}
+
+.mc-map .maplibregl-popup-tip {
+  display: none;
+}
+
+.mc-map .maplibregl-ctrl-scale {
+  border-color: var(--by-color-fg-muted);
+  background: none;
+  color: var(--by-color-fg-muted);
+  font: inherit;
+}
+
+.mc-map .maplibregl-canvas:focus-visible {
+  outline: 2px solid var(--by-color-border-focus);
+  outline-offset: -2px;
+}

@@ -2,6 +2,7 @@
 // computed in analysis-worker.ts, off the UI thread.
 import { type ColumnFormat, columnFormat } from "@byterygon/data-grid";
 import { type ChartInput, computeChart } from "./chart-data";
+import { decodeShapes } from "./shapes";
 
 type Batches = ChartInput["batches"];
 type Fields = ChartInput["fields"];
@@ -30,9 +31,16 @@ export interface PivotInput {
   pivot: PivotSpec;
 }
 
-export type AnalysisInput = ChartInput | ProfileInput | PivotInput;
+export interface MapInput {
+  fields: Fields;
+  batches: Batches;
+  /** Index into `fields`: the geometry or geography column. */
+  map: number;
+}
 
-export const analyze = (input: AnalysisInput) => ("profile" in input ? computeProfile(input) : "pivot" in input ? computePivot(input) : computeChart(input));
+export type AnalysisInput = ChartInput | ProfileInput | PivotInput | MapInput;
+
+export const analyze = (input: AnalysisInput) => ("map" in input ? decodeShapes(input) : "profile" in input ? computeProfile(input) : "pivot" in input ? computePivot(input) : computeChart(input));
 
 /** What a column's values are ordered and summarised as. */
 export type ColumnKind = "number" | "datetime" | "text" | "other";

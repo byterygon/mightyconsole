@@ -1,0 +1,142 @@
+// The map's style (DOC-19 §5.4), built from the tokens: MapLibre draws on a canvas, so the colours
+// are read and converted. No glyphs and no sprite: nothing is asked for that the bundle, the
+// picked file or the result does not hold (no place names, DOC-19 OQ 13).
+import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
+import type { TokenReader } from "@/lib/token-reader";
+import type { Basemap } from "./basemap";
+
+type Role = "land" | "water" | "waterway" | "area" | "road" | "building" | "boundary" | "skip";
+/** The layer names of Protomaps, OpenMapTiles and Shortbread; any other layer is drawn as thin lines. */
+const ROLES: Record<string, Role> = {
+  earth: "land",
+  land: "area",
+  landcover: "area",
+  landuse: "area",
+  park: "area",
+  natural: "area",
+  sites: "area",
+  water: "water",
+  ocean: "water",
+  water_polygons: "water",
+  waterway: "waterway",
+  water_lines: "waterway",
+  roads: "road",
+  streets: "road",
+  transportation: "road",
+  buildings: "building",
+  building: "building",
+  boundaries: "boundary",
+  boundary: "boundary",
+  ...Object.fromEntries(["places", "place", "place_labels", "pois", "poi", "housenumber", "addresses", "water_name", "mountain_peak", "aerodrome_label", "transportation_name", "street_labels"].map((n) => [n, "skip" as const])),
+};
+/** What is drawn over what. */
+const ORDER: Role[] = ["land", "area", "water", "waterway", "building", "road", "boundary"];
+
+const only = (kind: "Point" | "LineString" | "Polygon") => ["match", ["geometry-type"], [kind, `Multi${kind}`], true, false] as unknown as NonNullable<Extract<LayerSpecification, { type: "line" }>["filter"]>;
+const surfaces = ["match", ["geometry-type"], ["Point", "MultiPoint"], false, true] as unknown as ReturnType<typeof only>;
+
+export type Bounds = [west: number, south: number, east: number, north: number];
+
+/** Lines of longitude and latitude across `view`, about eight to its longer side. */
+export function graticule([west, south, east, north]: Bounds) {
+  const span = Math.min(360, Math.max(east - west, north - south, 1e-6));
+  const step = [30, 20, 10, 5, 2, 1].find((s) => span / s >= 5) ?? 10 ** Math.floor(Math.log10(span / 5));
+  const lines: [number, number][][] = [];
+  const s = Math.max(-85, south);
+  const n = Math.min(85, north);
+  for (let i = Math.ceil(west / step), left = 64; i * step <= east && left > 0; i++, left--) lines.push([[i * step, s], [i * step, n]]);
+  for (let i = Math.ceil(s / step), left = 64; i * step <= n && left > 0; i++, left--) lines.push([[west, i * step], [east, i * step]]);
+  return { type: "Feature" as const, properties: {}, geometry: { type: "MultiLineString" as const, coordinates: lines } };
+}
+
+const NOTHING = { type: "FeatureCollection" as const, features: [] };
+
+export interface StyleInput {
+  tokens: Pick<TokenReader, "color">;
+  basemap: Basemap | null;
+  view: Bounds;
+  /** Many shapes: smaller points. */
+  many: boolean;
+}
+
+export function buildStyle({ tokens, basemap, view, many }: StyleInput): StyleSpecification {
+  const color = {
+    canvas: tokens.color("--by-color-bg-canvas"),
+    water: tokens.color("--by-color-bg-inset"),
+    land: tokens.color("--by-color-bg-layer"),
+    line: tokens.color("--by-color-border-default"),
+    strong: tokens.color("--by-color-border-strong"),
+    subtle: tokens.color("--by-color-border-subtle"),
+    shape: tokens.color("--by-chart-cat-1"),
+    accent: tokens.color("--by-color-accent-bg"),
+    text: tokens.color("--by-color-fg-default"),
+  };
+  const layers: LayerSpecification[] = [];
+  const roles = (basemap?.layers ?? []).map((name) => [name, Object.hasOwn(ROLES, name) ? ROLES[name]! : null] as const);
+  const has = (role: Role) => roles.some(([, r]) => r === role);
+  // A file with its own land is drawn on water; one without has only its water to draw, on land.
+  layers.push({ id: "background", type: "background", paint: { "background-color": basemap?.kind === "vector" ? (has("land") ? color.water : color.land) : color.canvas } });
+  if (basemap?.kind === "raster") layers.push({ id: "basemap", type: "raster", source: "basemap", paint: { "raster-fade-duration": 0 } });
+  if (basemap?.kind === "vector") {
+    const at = (r: Role | null) => (r === null ? ORDER.length : ORDER.indexOf(r));
+    for (const [name, role] of roles.filter(([, r]) => r !== "skip").sort((a, b) => at(a[1]) - at(b[1]))) {
+      const base = { id: `basemap-${name}`, source: "basemap", "source-layer": name };
+      if (role === "land") layers.push({ ...base, type: "fill", filter: only("Polygon"), paint: { "fill-color": color.land } });
+      else if (role === "area") layers.push({ ...base, type: "fill", filter: only("Polygon"), paint: { "fill-color": color.subtle, "fill-opacity": 0.25 } });
+      else if (role === "building") layers.push({ ...base, type: "fill", minzoom: 13, filter: only("Polygon"), paint: { "fill-color": color.subtle } });
+      else {
+        if (role === "water") layers.push({ ...base, type: "fill", filter: only("Polygon"), paint: { "fill-color": color.water } });
+        const water = role === "water" || role === "waterway";
+        layers.push({
+          ...base,
+          id: `${base.id}-line`,
+          type: "line",
+          // The edge of a water area would show the tiles' own edges.
+          filter: water ? only("LineString") : surfaces,
+          paint: {
+            "line-color": water ? color.water : role === "boundary" ? color.strong : color.line,
+            "line-width": role === "road" ? ["interpolate", ["linear"], ["zoom"], 6, 0.5, 14, 2, 18, 6] : 1,
+            ...(role === "boundary" ? { "line-dasharray": [3, 2] } : {}),
+          },
+        });
+      }
+    }
+  }
+  if (!basemap) layers.push({ id: "graticule", type: "line", source: "graticule", paint: { "line-color": color.subtle, "line-width": 1 } });
+  for (const [source, on] of [["shapes", false], ["selected", true]] as const) {
+    layers.push(
+      { id: `${source}-fill`, type: "fill", source, filter: only("Polygon"), paint: { "fill-color": color.shape, "fill-opacity": on ? 0.4 : 0.22, "fill-antialias": false } },
+      { id: `${source}-line`, type: "line", source, filter: surfaces, paint: { "line-color": on ? color.text : color.shape, "line-width": on ? 2.5 : 1.25 } },
+      {
+        id: `${source}-point`,
+        type: "circle",
+        source,
+        filter: only("Point"),
+        paint: { "circle-color": on ? color.accent : color.shape, "circle-radius": on ? 7 : many ? 3 : 5, "circle-stroke-width": on ? 2 : many ? 0.5 : 1.5, "circle-stroke-color": on ? color.text : color.canvas },
+      },
+    );
+  }
+  return {
+    version: 8,
+    sources: {
+      ...(basemap
+        ? {
+            basemap: {
+              type: basemap.kind,
+              tiles: [`mc-map://${basemap.id}/{z}/{x}/{y}`],
+              minzoom: basemap.minZoom,
+              maxzoom: basemap.maxZoom,
+              bounds: basemap.bounds,
+              ...(basemap.kind === "raster" ? { tileSize: 256 } : {}),
+            } as StyleSpecification["sources"][string],
+          }
+        : { graticule: { type: "geojson", data: graticule(view) } }),
+      shapes: { type: "geojson", data: NOTHING },
+      selected: { type: "geojson", data: NOTHING },
+    },
+    layers,
+  };
+}
+
+/** The layers a click looks at. */
+export const SHAPE_LAYERS = ["shapes-point", "shapes-line", "shapes-fill"];
