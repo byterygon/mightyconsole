@@ -111,6 +111,13 @@ describe("Chart", () => {
     expect((at[2]! - at[1]!) / (at[1]! - at[0]!)).toBeCloseTo(9, 0);
   });
 
+  test("a long series with no number says so, a long one with many does not overflow, and ticks may be shorter", () => {
+    const rows = Array.from({ length: 200_000 }, (_, i) => ({ t: i, v: i % 2, gap: null }));
+    const { container } = render(<Chart type="line" aria-label="Long" data={rows} x="t" series={[{ key: "v", label: "V" }, { key: "gap", label: "Gap" }]} tickFormat={() => "tick"} />);
+    expect(container.textContent).not.toContain("∞");
+    expect(container.textContent).toContain("tick");
+  });
+
   test("ChartSparkline is an image whose label states the range", () => {
     const { container } = render(<ChartSparkline aria-label="Inserts" values={[3, 9, 1, 7]} />);
     const svg = container.querySelector('[data-slot="chart-sparkline"]')!;

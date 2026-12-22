@@ -107,6 +107,17 @@ export function decimate(values: readonly (number | null)[], width: number): num
 /** null is a gap, NaN is no point; anything else that is not a number counts as 0. */
 const num = (value: unknown): number | null => (value === null ? null : typeof value === "number" && (Number.isFinite(value) || Number.isNaN(value)) ? value : 0);
 const has = (v: number | null): v is number => v !== null && !Number.isNaN(v);
+/** Lowest and highest number, `null` when there is none. A loop: spreading a long series overflows the stack. */
+function extent(values: readonly (number | null)[]): [number, number] | null {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of values) {
+    if (v === null || Number.isNaN(v)) continue;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return lo > hi ? null : [lo, hi];
+}
 
 const formatValue = (locale: string | undefined) => (value: number) => value.toLocaleString(locale, { maximumFractionDigits: 2 });
 
@@ -138,6 +149,8 @@ export interface ChartProps {
   stacked?: boolean;
   /** Formats values on the axis, in the tooltip and the table. */
   valueFormat?: (value: number) => string;
+  /** Formats the axis ticks, when they should be shorter than `valueFormat`. */
+  tickFormat?: (value: number) => string;
   /** Formats categories. */
   xFormat?: (value: unknown) => string;
   /** Shows the legend (default: more than one series). */
@@ -168,6 +181,7 @@ export function Chart({
   series = [],
   stacked = false,
   valueFormat: valueFormatProp,
+  tickFormat: tickFormatProp,
   xFormat = (value: unknown) => String(value ?? ""),
   legend,
   grid = true,
@@ -181,6 +195,7 @@ export function Chart({
 }: ChartProps) {
   const { s: words, locale } = useUiStrings();
   const valueFormat = valueFormatProp ?? formatValue(locale);
+  const tickFormat = tickFormatProp ?? valueFormat;
   const emptyText = emptyTextProp === undefined ? words.chartNoData : emptyTextProp;
   const id = useId();
   const plot = useRef<HTMLDivElement | null>(null);
@@ -230,7 +245,7 @@ export function Chart({
   const yMin = ticks[0]!;
   const yMax = ticks[ticks.length - 1]!;
 
-  const longestTick = Math.max(...ticks.map((t) => valueFormat(t).length));
+  const longestTick = Math.max(...ticks.map((t) => tickFormat(t).length));
   const margin = { top: 8, right: 8, bottom: 24, left: Math.min(96, 12 + longestTick * 7) };
   const plotW = Math.max(1, size.width - margin.left - margin.right);
   const plotH = Math.max(1, size.height - margin.top - margin.bottom);
@@ -347,7 +362,7 @@ export function Chart({
               <g key={t}>
                 {grid ? <line x1={margin.left} x2={margin.left + plotW} y1={yAt(t)} y2={yAt(t)} className={classes.grid} /> : null}
                 <text x={margin.left - 6} y={yAt(t)} dy="0.32em" textAnchor="end" className={classes.tick}>
-                  {valueFormat(t)}
+                  {tickFormat(t)}
                 </text>
               </g>
             ))}
@@ -424,7 +439,7 @@ export function Chart({
           </table>
         ) : (
           <p id={`${id}-table`} className={classes.hidden}>
-            {words.chartPoints(data.length, data.length.toLocaleString(locale), series.map((item, k) => words.chartSeries(item.label, say(Math.min(...columns[k]!.filter(has))), say(Math.max(...columns[k]!.filter(has))))).join(". "))}
+            {words.chartPoints(data.length, data.length.toLocaleString(locale), series.map((item, k) => words.chartSeries(item.label, say(extent(columns[k]!)?.[0] ?? null), say(extent(columns[k]!)?.[1] ?? null))).join(". "))}
           </p>
         )
       ) : null}
@@ -499,8 +514,7 @@ export function ChartSparkline({ values, "aria-label": label, color = 1, area = 
   const valueFormat = valueFormatProp ?? formatValue(locale);
   const w = 100;
   const h = 24;
-  const lo = values.length ? Math.min(...values) : 0;
-  const hi = values.length ? Math.max(...values) : 0;
+  const [lo, hi] = extent(values) ?? [0, 0];
   const keep = decimate(values, 200);
   const xAt = (i: number) => (values.length > 1 ? (i / (values.length - 1)) * w : w / 2);
   const yAt = (v: number) => h - 2 - ((v - lo) / (hi - lo || 1)) * (h - 4);

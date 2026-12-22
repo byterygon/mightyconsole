@@ -48,7 +48,7 @@
     "removeY": "Bỏ {{name}}",
     "scatter": "Phân tán",
     "series": "Chuỗi",
-    "skipped_other": "Bỏ qua {{n}} giá trị NULL hoặc không phải số.",
+    "skipped_other": "Bỏ qua {{n}} giá trị: NULL, không phải số, hoặc không có vị trí trên trục.",
     "sum": "Tổng",
     "title": "Biểu đồ",
     "type": "Kiểu biểu đồ",

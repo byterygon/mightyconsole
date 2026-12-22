@@ -120,16 +120,21 @@ export function ChartPanel({ stream, fields, rows, streaming, partial, config, o
   const aggLabel = { none: t(($) => $.chart.none), sum: t(($) => $.chart.sum), avg: t(($) => $.chart.avg), count: t(($) => $.chart.count), min: t(($) => $.chart.min), max: t(($) => $.chart.max) };
 
   const full = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
-  const short = new Intl.NumberFormat(locale, { notation: "compact", maximumSignificantDigits: 4 });
-  const number = (v: number) => (Math.abs(v) >= 1e6 ? short : full).format(v);
+  const compactly = new Intl.NumberFormat(locale, { notation: "compact", maximumSignificantDigits: 4 });
+  const number = (v: number) => full.format(v);
+  const tick = (v: number) => (Math.abs(v) >= 1e6 ? compactly : full).format(v);
   const xFormat = (v: unknown): string => {
     if (typeof v !== "number" || !result) return String(v ?? "");
     if (result.categories) return result.categories[Math.round(v)] ?? "";
     if (result.xKind === "number") return number(v);
-    return new Date(v).toISOString().slice(0, result.xKind === "date" ? 10 : 19).replace("T", " ");
+    const iso = new Date(v).toISOString();
+    return result.xKind === "time" ? iso.slice(11, 19) : iso.slice(0, result.xKind === "date" ? 10 : 19).replace("T", " ");
   };
 
-  const note = partial ? t(($) => $.chart.overPartial, { count: rows, n: f.count(rows) }) : t(($) => $.chart.over, { count: rows, n: f.count(rows) });
+  // The rows the drawing is over: the answer may be behind what is loaded now.
+  const over = result?.rows ?? rows;
+  const short = partial || over < rows;
+  const note = short ? t(($) => $.chart.overPartial, { count: over, n: f.count(over) }) : t(($) => $.chart.over, { count: over, n: f.count(over) });
   const title = chart ? t(($) => $.chart.name, { type: typeLabel[chart.type], y: chart.agg === "none" ? chart.y.map(nameAt).join(", ") : `${aggLabel[chart.agg]} (${chart.y.map(nameAt).join(", ")})`, x: nameAt(chart.x), note }) : "";
 
   const save = async (kind: "svg" | "png") => {
@@ -186,7 +191,7 @@ export function ChartPanel({ stream, fields, rows, streaming, partial, config, o
       ].filter(Boolean);
       plot = (
         <>
-          <Chart ref={drawn} type={chart.type} data={result.data} x="x" series={result.series} legend aria-label={title} valueFormat={number} xFormat={xFormat} />
+          <Chart ref={drawn} type={chart.type} data={result.data} x="x" series={result.series} legend aria-label={title} valueFormat={number} tickFormat={tick} xFormat={xFormat} />
           {notes.map((text) => (
             <p key={text} className="text-caption-1 text-fg-muted">
               {text}
@@ -243,7 +248,7 @@ export function ChartPanel({ stream, fields, rows, streaming, partial, config, o
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-auto px-inset-md py-inset-sm">{body}</div>
       <div className="flex shrink-0 flex-wrap items-center gap-inline-sm border-t border-border-subtle px-inset-md py-stack-xs text-caption-1 text-fg-muted">
-        {partial ? <Icon icon={Warning} size="xs" tone="warning" /> : null}
+        {short ? <Icon icon={Warning} size="xs" tone="warning" /> : null}
         <span data-testid="db-chart-over">{note}</span>
         <span className="flex-1" />
         <span>{t(($) => $.chart.kept)}</span>

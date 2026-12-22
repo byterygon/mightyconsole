@@ -90,7 +90,7 @@ export function compact(data: ArrowData, buffers: ArrayBuffer[]): ArrowData {
   };
 }
 
-export type XKind = "category" | "number" | "date" | "datetime";
+export type XKind = "category" | "number" | "date" | "datetime" | "time";
 
 export interface ChartResult {
   /** One object per drawn position: `x`, and `s0`, `s1`, … (null: no number there; NaN: no point). */
@@ -102,7 +102,7 @@ export interface ChartResult {
   categories?: string[];
   /** Rows loaded that went into it. */
   rows: number;
-  /** Y values left out because they are NULL, NaN or infinite. */
+  /** Values left out: a Y that is NULL, NaN or infinite, or (scatter) an X with no place. */
   skipped: number;
   /** More series than `MAX_SERIES`: only the first ones are drawn. */
   moreSeries: boolean;
@@ -121,6 +121,8 @@ const GRID = [160, 100] as const;
 
 /** `-infinity`, `NaN`, NULL and dates before year 1 are no position. */
 function timeOf(text: string): number {
+  // A time of day is placed within one day.
+  if (/^\d\d:\d\d:\d\d(?:\.\d+)?$/.test(text)) return Date.parse(`1970-01-01T${text}Z`);
   const iso = /^(\d{4,}-\d\d-\d\d)(?: (\d\d:\d\d:\d\d(?:\.\d+)?)(\+00:00)?)?$/.exec(text);
   return iso ? Date.parse(`${iso[1]}T${iso[2] ?? "00:00:00"}Z`) : NaN;
 }
@@ -135,7 +137,7 @@ interface Cell {
 export function computeChart({ fields, batches, chart }: ChartInput): ChartResult {
   const formats = fields.map(columnFormat);
   const family = formats[chart.x]!.family;
-  const kind: XKind = family === "integer" || family === "decimal" ? "number" : family === "datetime" ? (formats[chart.x]!.label === "date" ? "date" : "datetime") : "category";
+  const kind: XKind = family === "integer" || family === "decimal" ? "number" : family === "datetime" ? (formats[chart.x]!.label === "date" ? "date" : /^Time(32|64)/.test(formats[chart.x]!.arrowType) ? "time" : "datetime") : "category";
   const position = (text: string | null) => (text === null ? NaN : kind === "number" ? Number(text) : kind === "category" ? NaN : timeOf(text));
   const none = chart.agg === "none";
   const scatter = chart.type === "scatter";
@@ -249,23 +251,40 @@ export function computeChart({ fields, batches, chart }: ChartInput): ChartResul
 
   if (scatter) {
     // x is a number (a category's index otherwise); a row without one is no point.
-    if (kind === "category") result.categories = order.map(name);
+    // A category has one place, however many rows name it.
+    const category = new Map<string | null, number>();
+    if (kind === "category") {
+      for (const i of order) if (!category.has(xs[i]!)) category.set(xs[i]!, category.size);
+      result.categories = [...category.keys()].map((x) => x ?? "NULL");
+    }
     const all: [x: number, series: number, y: number][] = [];
-    table.forEach(({ x, values }, index) => {
-      const place = places ? places[x]! : index;
-      if (Number.isFinite(place)) values.forEach((v, s) => v !== null && !Number.isNaN(v) && all.push([place, s, v]));
-    });
+    for (const { x, values } of table) {
+      const place = places ? places[x]! : category.get(xs[x]!)!;
+      values.forEach((v, s) => {
+        if (v === null || Number.isNaN(v)) return;
+        if (Number.isFinite(place)) all.push([place, s, v]);
+        else result.skipped++;
+      });
+    }
     let keep = all;
     if (all.length > LINE_SLICES * 2) {
       const xr = all.reduce<[number, number]>(([lo, hi], p) => [Math.min(lo, p[0]), Math.max(hi, p[0])], [Infinity, -Infinity]);
       const yr = all.reduce<[number, number]>(([lo, hi], p) => [Math.min(lo, p[2]), Math.max(hi, p[2])], [Infinity, -Infinity]);
       const cellOf = (v: number, [lo, hi]: [number, number], n: number) => (hi === lo ? 0 : Math.round(((v - lo) / (hi - lo)) * n));
+      // Each series' lowest and highest x and y always stay: one point for each, however many tie.
+      const edges: number[][] = [];
+      all.forEach(([x, s, y], i) => {
+        const e = (edges[s] ??= [i, i, i, i]);
+        if (x < all[e[0]!]![0]) e[0] = i;
+        if (x > all[e[1]!]![0]) e[1] = i;
+        if (y < all[e[2]!]![2]) e[2] = i;
+        if (y > all[e[3]!]![2]) e[3] = i;
+      });
+      const stay = new Set(edges.flat());
       const seen = new Set<number>();
-      keep = all.filter(([x, s, y]) => {
+      keep = all.filter(([x, s, y], i) => {
         const key = (cellOf(x, xr, GRID[0]) * (GRID[1] + 1) + cellOf(y, yr, GRID[1])) * MAX_SERIES + s;
-        // The extremes themselves always stay.
-        const edge = x === xr[0] || x === xr[1] || y === yr[0] || y === yr[1];
-        if (seen.has(key) && !edge) return false;
+        if (seen.has(key) && !stay.has(i)) return false;
         seen.add(key);
         return true;
       });
@@ -288,31 +307,33 @@ export function computeChart({ fields, batches, chart }: ChartInput): ChartResul
     result.data = table.map((p) => row(name(p.x), p.values));
     return result;
   }
-  // Two points per slice: each series' lowest and highest, in the order they came.
+  // Per slice, the rows where a series is lowest or highest, each at its own x.
   result.reduced = true;
   for (let c = 0; c < LINE_SLICES; c++) {
     const from = Math.floor((c * table.length) / LINE_SLICES);
     const to = Math.floor(((c + 1) * table.length) / LINE_SLICES);
-    const first = empty();
-    const last = empty();
+    const picked = new Set<number>();
+    /** What a series with no number in this slice shows: a gap, or nothing. */
+    const none = empty();
+    const found: boolean[] = [];
     for (let s = 0; s < width; s++) {
       let lo = -1;
       let hi = -1;
-      let gap = false;
       for (let i = from; i < to; i++) {
         const v = table[i]!.values[s]!;
-        if (v === null) gap = true;
+        if (v === null) none[s] = null;
         if (v === null || Number.isNaN(v)) continue;
         if (lo < 0 || v < table[lo]!.values[s]!) lo = i;
         if (hi < 0 || v > table[hi]!.values[s]!) hi = i;
       }
-      if (lo < 0) first[s] = last[s] = gap ? null : NaN;
-      else {
-        first[s] = table[Math.min(lo, hi)]!.values[s]!;
-        last[s] = table[Math.max(lo, hi)]!.values[s]!;
-      }
+      found[s] = lo >= 0;
+      if (lo >= 0) picked.add(lo).add(hi);
     }
-    result.data.push(row(name(table[from]!.x), first), row(name(table[to - 1]!.x), last));
+    if (picked.size === 0) picked.add(from);
+    for (const i of [...picked].sort((a, b) => a - b)) {
+      const values = table[i]!.values.map((v, s) => (!found[s] ? none[s]! : v === null ? NaN : v));
+      result.data.push(row(name(table[i]!.x), values));
+    }
   }
   return result;
 }

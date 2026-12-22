@@ -102,6 +102,41 @@ describe("what is drawn", () => {
     }
   });
 
+  test("a long scatter of a 0/1 column, or a constant one, is reduced; each series keeps its points", async () => {
+    const n = 20_000;
+    for (const y of [(i: number) => (i >> 1) % 2, () => 7]) {
+      const table = new A.Table({ i: int64(Array.from({ length: n }, (_, i) => BigInt(i >> 1))), who: text(Array.from({ length: n }, (_, i) => (i % 2 ? "b" : "a"))), v: float(Array.from({ length: n }, (_, i) => y(i))) });
+      const r = await chartOf(table, { type: "scatter", x: "i", y: ["v"], series: "who" });
+      const [a, b] = ["s0", "s1"].map((s) => r.data.filter((row) => !Number.isNaN(row[s])).length);
+      expect(r.reduced).toBe(true);
+      expect(r.data.length).toBeLessThan(2_000);
+      // The same positions in both: neither series hides the other.
+      expect(a).toBeGreaterThan(100);
+      expect(b).toBe(a);
+    }
+  });
+
+  test("a reduced line states the real x of the lowest and highest, for one series and for several", async () => {
+    const n = 20_000;
+    const table = new A.Table({ i: int64(Array.from({ length: n }, (_, i) => BigInt(i))), v: float(Array.from({ length: n }, (_, i) => (i === 12_345 ? 100 : 1))), w: float(Array.from({ length: n }, (_, i) => (i === 12_351 ? -100 : 1))) });
+    for (const y of [["v"], ["v", "w"]]) {
+      const r = await chartOf(table, { x: "i", y, agg: "none" });
+      expect(r.data.find((row) => row["s0"] === 100)!["x"]).toBe("12345");
+      if (y.length === 2) expect(r.data.find((row) => row["s1"] === -100)!["x"]).toBe("12351");
+    }
+  });
+
+  test("scatter: a time of day is placed, what has no place is counted, a category has one place", async () => {
+    const times = new A.Table({ at: A.vectorFromArray([3_600_000_000n, null, 7_200_000_000n], new A.TimeMicrosecond()), v: float([1, 2, 3]) });
+    const r = await chartOf(times, { type: "scatter", x: "at", y: ["v"] });
+    expect(r).toMatchObject({ xKind: "time", skipped: 1, data: [{ x: 3_600_000, s0: 1 }, { x: 7_200_000, s0: 3 }] });
+    const bc = await chartOf(new A.Table({ at: A.vectorFromArray([new Date(-800_000 * 86_400_000), new Date(0)], new A.DateDay()), v: float([1, 2]) }), { type: "scatter", x: "at", y: ["v"] });
+    expect(bc).toMatchObject({ skipped: 1, data: [{ x: 0, s0: 2 }] });
+    const cat = await chartOf(new A.Table({ who: text(["b", "a", "b"]), v: float([1, 2, 3]) }), { type: "scatter", agg: "none" });
+    expect(cat.categories).toEqual(["b", "a"]);
+    expect(cat.data.map((row) => row["x"])).toEqual([0, 0, 1]);
+  });
+
   test("more series than colours: the first ones, and it says so", async () => {
     const r = await chartOf(new A.Table({ x: int64(Array.from({ length: 12 }, () => 1n)), s: text(Array.from({ length: 12 }, (_, i) => `s${i}`)), v: float(Array.from({ length: 12 }, () => 1)) }), { x: "x", y: ["v"], series: "s" });
     expect(r.series).toHaveLength(MAX_SERIES);
@@ -148,7 +183,7 @@ describe("the panel", () => {
     vi.unstubAllGlobals();
   });
 
-  async function mount(table: A.Table, props: { streaming?: boolean; partial?: boolean; empty?: boolean } = {}) {
+  async function mount(table: A.Table, props: { streaming?: boolean; partial?: boolean; empty?: boolean; rows?: number } = {}) {
     const stream = streamOf(table);
     const fields = [...(await stream.schema)];
     const { sourceFor } = await import("@byterygon/data-grid");
@@ -163,7 +198,7 @@ describe("the panel", () => {
           <ChartPanel
             stream={stream}
             fields={fields}
-            rows={props.empty ? 0 : source.index.rowCount}
+            rows={props.empty ? 0 : (props.rows ?? source.index.rowCount)}
             streaming={props.streaming ?? false}
             partial={props.partial ?? false}
             config={config}
@@ -191,6 +226,31 @@ describe("the panel", () => {
     await click([...container.querySelectorAll("button")].find((b) => b.textContent === "Bar")!);
     expect(onConfig).toHaveBeenLastCalledWith({ open: true, type: "bar" });
     await waitFor(() => container.querySelector('[data-slot="chart"]')?.getAttribute("data-type") === "bar", "bars");
+  });
+
+  test("says the rows the drawing is over, not the rows loaded since", async () => {
+    const { container } = await mount(orders(), { rows: 100 });
+    await waitFor(() => container.querySelector('[data-slot="chart-plot"]') !== null, "the chart");
+    expect(document.querySelector("[data-testid=db-chart-over]")?.textContent).toBe("Over the 5 loaded rows. The statement has more.");
+  });
+
+  test("the answer for an earlier choice is not shown as the new one", async () => {
+    let held = false;
+    vi.stubGlobal(
+      "Worker",
+      class extends InlineWorker {
+        override postMessage(input: ChartInput) {
+          if (!held) super.postMessage(input);
+        }
+      },
+    );
+    const { container } = await mount(orders());
+    await waitFor(() => container.querySelector('[data-slot="chart-plot"]') !== null, "the chart");
+    held = true;
+    await click([...container.querySelectorAll("button")].find((b) => b.textContent === "Bar")!);
+    await settle(3);
+    expect(container.querySelector('[data-slot="chart-plot"]')).toBeNull();
+    expect(state()).toBe("Reading the loaded rows…");
   });
 
   test("waiting for rows, no rows, and nothing to chart", async () => {

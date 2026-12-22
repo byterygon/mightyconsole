@@ -43,6 +43,11 @@
       "description": "Formats values (axis, tooltip, table)."
     },
     {
+      "name": "tickFormat",
+      "type": "(value: number) => string",
+      "description": "Formats the axis ticks only, when shorter than valueFormat."
+    },
+    {
       "name": "xFormat",
       "type": "(value: unknown) => string",
       "description": "Formats categories."
