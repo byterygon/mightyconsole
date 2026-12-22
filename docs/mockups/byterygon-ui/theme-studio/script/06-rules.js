@@ -15,7 +15,8 @@ const PLACES = {
   states: [["empty-says-what", ".empty:first-child > .ic, .empty:first-child > .strong", "all"], ["next-step", ".empty:first-child .btn"], ["what-failed", ".empty:last-child > .strong, .empty:last-child > .strong + .mut", "all"], ["system-message", ".empty:last-child .alert"]],
   components: [["red-danger", ".btn.dan"], ["error-at-field", ".cmp .err"], ["switch-box", ".cb, .sw"], ["one-word", ".cmp .bdg:not(.acc)"], ["short-tabs", ".cmp .tabs .tab", "all"], ["name-progress", ".cmp :has(+ .prog), .prog, .prog + .cap", "all"], ["delete-last", ".menu .c-bad"], ["chart-colour", ".cats i"]],
 };
-/** How far apart two colours look, 0 to 1. A main colour this near the red of Delete is easy to mistake for it. */
+/** How far apart two colours look, 0 to 1. A main colour this near the red of Delete is easy to mistake for it.
+    Chosen by eye, not from a guideline: dark reds such as #8b0000 stay outside it. */
 const TOO_RED = 0.065;
 const apart = (a, b) => { const lab = (hex) => { const p = BY.parseColor(hex), h = (p.h * Math.PI) / 180; return [p.l, p.c * Math.cos(h), p.c * Math.sin(h)]; }, x = lab(a), y = lab(b); return Math.hypot(...x.map((v, i) => v - y[i])); };
 const nearRed = (doc) => { const d = derive(doc); return ["light", "dark"].some((m) => apart(tokenHex(d, "color.accent.bg", m), tokenHex(d, "color.status.danger.solid", m)) < TOO_RED); };
@@ -28,6 +29,8 @@ const lineOf = ([x1, y1, x2, y2]) => { const w = Math.hypot(x2 - x1, y2 - y1); r
 const hit = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 const around = (list) => { const x = Math.min(...list.map((r) => r.x)), y = Math.min(...list.map((r) => r.y)); return { x, y, w: Math.max(...list.map((r) => r.x + r.w)) - x, h: Math.max(...list.map((r) => r.y + r.h)) - y }; };
 
+/** The outline stands off its place, but a line of help sits right under the name it helps. */
+const pad = (id) => (id === "one-line" ? 0 : 3);
 const wordBoxes = (n) => { const range = document.createRange(); range.selectNodeContents(n); return [...range.getClientRects()]; };
 /** A line of words is as wide as its words, a button or a card as wide as its box. */
 function placeOf(n) {
@@ -125,7 +128,7 @@ Object.assign(Studio.prototype, {
     list.sort((a, b) => a.n - b.n);
     const layer = document.createElement("div");
     layer.className = `marks${small ? " small" : ""}`;
-    layer.innerHTML = list.map(({ id, x, y, places, line, n }) => `<span class="spot" data-for="${id}" hidden>${places.map((p) => `<i style="left:${p.x - 3}px;top:${p.y - 3}px;width:${p.w + 6}px;height:${p.h + 6}px"></i>`).join("")}</span>${lineOf(line)}<button class="mark" data-rule="${id}" data-k="mark-${pane}-${id}" style="left:${x}px;top:${y}px" ${pane ? 'tabindex="-1"' : ""} aria-label="${esc(t("Design rule"))} ${n}: ${esc(ruleTitle(RULES.get(id)))}" aria-description="${esc(ruleText(RULES.get(id)))}">${n}</button>`).join("");
+    layer.innerHTML = list.map(({ id, x, y, places, line, n }) => `<span class="spot" data-for="${id}" hidden>${places.map((p) => `<i style="left:${p.x - 3}px;top:${p.y - pad(id)}px;width:${p.w + 6}px;height:${p.h + 2 * pad(id)}px"></i>`).join("")}</span>${lineOf(line)}<button class="mark" data-rule="${id}" data-k="mark-${pane}-${id}" style="left:${x}px;top:${y}px" ${pane ? 'tabindex="-1"' : ""} aria-label="${esc(t("Design rule"))} ${n}: ${esc(ruleTitle(RULES.get(id)))}" aria-description="${esc(ruleText(RULES.get(id)))}">${n}</button>`).join("");
     box.append(layer);
   },
   /** One rule open at a time: its places are outlined and its text stands beside its mark. */
@@ -143,8 +146,8 @@ Object.assign(Studio.prototype, {
     const card = win.lastElementChild, rect = this.boxIn(win), m = rect(mark.getBoundingClientRect());
     card.classList.add("on-mark");
     card.dataset.theme = s.chrome;
-    const spot = [...mark.closest(".marks").querySelectorAll(`.spot[data-for="${id}"] i`)].slice(0, 1).map((n) => rect(n.getBoundingClientRect())), others = marks.filter((n) => n !== mark && n.closest(".marks") === mark.closest(".marks")).map((n) => rect(n.getBoundingClientRect()));
-    const w = card.offsetWidth, h = card.offsetHeight, view = rect(win.querySelector(".stage").getBoundingClientRect()), p = around([m, ...spot]), g = 8;
+    const spot = [...mark.closest(".marks").querySelectorAll(`.spot[data-for="${id}"] i`)].map((n) => rect(n.getBoundingClientRect())), others = marks.filter((n) => n !== mark && n.closest(".marks") === mark.closest(".marks")).map((n) => rect(n.getBoundingClientRect()));
+    const w = card.offsetWidth, h = card.offsetHeight, view = rect(win.querySelector(".stage").getBoundingClientRect()), p = around([m, ...spot.slice(0, 1)]), g = 8;
     const tries = [[m.x + m.w + g, m.y - 6], [m.x, m.y + m.h + g], [m.x - w - g, m.y - 6], [m.x, m.y - h - g], [m.x + m.w - w, m.y + m.h + g], [m.x + m.w - w, m.y - h - g], [p.x, p.y + p.h + g], [p.x + p.w - w, p.y + p.h + g], [p.x, p.y - h - g], [p.x + p.w - w, p.y - h - g], [p.x + p.w + g, p.y], [p.x - w - g, p.y]];
     let best = null;
     const lay = ([x0, y0], i) => {
