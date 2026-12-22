@@ -95,15 +95,6 @@ export function released(connId: string): void {
   changed();
 }
 
-/** A session's read-only answer, which can differ from the connection's after a role change (DOC-33 OQ 2). */
-export function sessionReadOnly(connId: string, readOnly: boolean): void {
-  const c = conns.get(connId);
-  if (c?.out && c.out.readOnly !== readOnly) {
-    c.out = { ...c.out, readOnly };
-    changed();
-  }
-}
-
 async function readSchemas(connId: string, client: MightyClient): Promise<{ schemas: string[]; tables: Map<string, Loaded<DbTableInfo[]>> }> {
   const schemas = await client.db.schema.schemas({ connId });
   const lists = await Promise.all(schemas.map((schema) => client.db.schema.tables({ connId, schema })));

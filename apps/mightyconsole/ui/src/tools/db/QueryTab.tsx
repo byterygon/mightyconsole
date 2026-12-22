@@ -40,7 +40,7 @@ import { ExportDialog } from "./ExportDialog";
 import { DEFAULT_PORT } from "./profile";
 import { ResultsPanel, type RunState } from "./ResultsPanel";
 import { type Procedure, type RunInput, approvalIdOf, isCancelled, procedureOf, queryErrorOf, start } from "./run";
-import { changesSchema, connectOf, dbTreeData, refresh, sessionReadOnly } from "./state";
+import { changesSchema, connectOf, dbTreeData, refresh } from "./state";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -64,7 +64,9 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
   const { me } = useAccess();
   useSyncExternalStore(dbTreeData.subscribe, dbTreeData.version);
   const out = connId ? connectOf(connId) : undefined;
-  const readOnly = out?.readOnly ?? false;
+  // This tab's own session answer once it is open (a role change can make it differ, DOC-33 OQ 2), else the connection's.
+  const [sessionReadOnly, setSessionReadOnly] = useState<{ connId: string; readOnly: boolean } | null>(null);
+  const readOnly = (sessionReadOnly?.connId === connId ? sessionReadOnly.readOnly : out?.readOnly) ?? false;
   const fields = profile.fields;
   const database = str(fields["database"]);
   const user = str(fields["user"]);
@@ -121,7 +123,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
     if (session.current?.connId === connId) return session.current.id;
     const opened = await client.db.sessions.open({ connId });
     session.current = { connId, id: opened.sessionId };
-    sessionReadOnly(connId, opened.readOnly);
+    setSessionReadOnly({ connId, readOnly: opened.readOnly });
     return opened.sessionId;
   };
   useEffect(

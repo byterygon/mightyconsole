@@ -27,7 +27,7 @@ export interface Confirming {
 export interface ConfirmDialogProps {
   confirming: Confirming | null;
   client: MightyClient;
-  /** The connection (profile) name: the phrase. */
+  /** The connection (profile) name: the phrase. The server's phrase is the call's `connectionName`, which QueryTab sends as this same name; the server checks the typed text against its own copy. */
   name: string;
   /** `host:port · database` and the user, for the facts. */
   server: string;

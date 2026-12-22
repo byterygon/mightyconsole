@@ -223,6 +223,39 @@ describe("the query tab", () => {
     expect(dbTool.statusText?.(record(), "c1")).toBe("payments · app_rw · read only");
   });
 
+  test("read only is each tab's own: a newer read-write session does not clear an older read-only tab", async () => {
+    const s = setup({ readOnly: true, me: { roles: [{ role: "viewer", scope: null, via: "pinned" }], permissions: everyPermission().filter((g) => g.perm === "db.read") } });
+    // A role change between the two tabs: the first session opens read only, the second read-write.
+    s.db.open.mockImplementationOnce(async () => ({ sessionId: "s1", readOnly: true })).mockImplementationOnce(async () => ({ sessionId: "s2", readOnly: false }));
+    await dbTool.connect(s.client as MightyClient, record());
+    render(
+      s.wrapIn(
+        <>
+          <div data-testid="tab-a">
+            <QueryTab {...s.props} />
+          </div>
+          <div data-testid="tab-b">
+            <QueryTab {...s.props} tab={{ ...s.props.tab, id: "t2", title: "Query 2" }} />
+          </div>
+        </>,
+      ),
+    );
+    await waitFor(() => monaco.editors.filter((e) => e.textarea.isConnected).length === 2, "both editors");
+    const inTab = (tab: string, selector: string) => $(`[data-testid=${tab}] ${selector}`);
+    for (const tab of ["tab-a", "tab-b"]) {
+      await waitFor(() => inTab(tab, "[data-testid=db-risk]")?.getAttribute("data-risk") === "Read", `${tab} classified`);
+      await click(inTab(tab, "[data-testid=db-run]"));
+      await waitFor(() => inTab(tab, "[data-testid=db-snapshot]") !== null, `${tab} rows`);
+    }
+    expect(s.db.open).toHaveBeenCalledTimes(2);
+    expect(inTab("tab-a", "[data-testid=db-read-only-badge]")).not.toBeNull();
+    expect(inTab("tab-a", "[data-testid=db-read-only]")).not.toBeNull();
+    expect(inTab("tab-b", "[data-testid=db-read-only-badge]")).toBeNull();
+    expect(inTab("tab-b", "[data-testid=db-read-only]")).toBeNull();
+    // The status bar shows the connection's own answer (db.connect), which no tab overwrites.
+    expect(dbTool.statusText?.(record(), "c1")).toBe("payments · app_rw · read only");
+  });
+
   test("a syntax error is marked in the editor at its position", async () => {
     const { db } = await mount({ sql: "SELECT id\nFORM t;" });
     db.read.mockImplementationOnce(() => call([], summary(), new RpcError("InvalidArgument", "syntax error at or near \"FORM\"", { details: { kind: "Syntax", message: 'syntax error at or near "FORM"', position: 11, sqlstate: "42601" } })));
