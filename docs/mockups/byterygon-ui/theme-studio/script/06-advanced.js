@@ -93,7 +93,7 @@ Object.assign(Studio.prototype, {
     };
   },
   advancedChange(el) {
-    const { s } = this, { c, ramp, key, path, mode } = el.dataset, next = clone(s.doc), refuse = (why) => { s.bad = { k: el.dataset.k, text: el.value, why }; return true; };
+    const { s } = this, { c, ramp, key, path, mode } = el.dataset, next = c === "seed" || c === "paste" ? (el.dataset.ramp === "brand" ? dropShades(s.doc) : clone(s.doc)) : clone(s.doc), refuse = (why) => { s.bad = { k: el.dataset.k, text: el.value, why }; return true; };
     s.bad = null;
     if (c === "seed" || c === "paste") {
       next.seeds.colors ??= {};

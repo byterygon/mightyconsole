@@ -212,7 +212,7 @@ class Studio {
   moved(main) { const { typed } = this.s; return !!typed && !hexClose(typed, main); }
   shownAs(main) {
     const shade = this.moved(main) ? null : shadeOf(this.s.doc);
-    if (shade) return `<span class="cap mut row" style="gap:6px"><i class="dot" style="background:${shade}"></i>${t("Kept on buttons. Outlines use {c} to stand out", { c: shade })}</span>`;
+    if (shade) return `<span class="cap mut row" style="gap:6px"><i class="dot" style="background:${shade}"></i>${t("Kept on buttons. In light, outlines use {c}", { c: shade })}</span>`;
     if (!this.moved(main)) return "";
     return `<span class="cap mut row" style="gap:6px"><i class="dot" style="background:${main}"></i>${t(this.isClosest(main) ? "Shown as {c}, the closest a theme can have" : "Shown as {c} so text on it is readable", { c: main })}</span>`;
   }
@@ -289,7 +289,7 @@ class Studio {
     this.render();
   }
   resetOne(key) {
-    const { doc } = this.s, { base } = this, next = clone(doc);
+    const { doc } = this.s, { base } = this, next = key === "main" ? dropShades(doc) : clone(doc);
     const copy = (path) => { const v = base.seeds?.[path]; if (v === undefined) delete next.seeds[path]; else next.seeds[path] = clone(v); };
     const pins = (re) => { for (const k of Object.keys(next.overrides)) if (re.test(k)) delete next.overrides[k]; for (const [k, v] of Object.entries(base.overrides)) if (re.test(k)) next.overrides[k] = clone(v); };
     if (key === "main") { base.seeds?.colors?.brand ? (next.seeds.colors.brand = clone(base.seeds.colors.brand)) : delete next.seeds.colors.brand; pins(/^color\.brand/); }

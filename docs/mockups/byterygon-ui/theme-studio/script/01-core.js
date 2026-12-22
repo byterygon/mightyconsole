@@ -229,7 +229,7 @@ function checkWhere(groups) {
 }
 /** The readable theme: the main colour stays and its weak parts get a shade, else the closest one that reads; the rest is fixAll. */
 function madeReadable(doc) {
-  if (mainFails(doc)) { const kept = pickMain(doc, Read.main(doc)); if (kept.kept) return BY.fixAll(kept).theme; }
+  if (mainFails(doc)) { const kept = pickMain(doc, Read.main(doc)); if (kept.kept) return derive(kept).contrast.every((m) => m.pass) ? kept : BY.fixAll(kept).theme; }
   const next = clone(doc);
   const brand = next.seeds?.colors?.brand;
   if (brand?.solid?.dark !== undefined && mainFails(doc)) delete brand.solid;

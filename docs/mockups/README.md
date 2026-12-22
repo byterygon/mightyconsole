@@ -43,7 +43,7 @@ here is built or tested by CI (`docs/mockups/**` is in `NO_TARGETS` of
 
 | Folder | What | Task, spec | Status | Frame links |
 | --- | --- | --- | --- | --- |
-| `byterygon-ui/theme-studio` | Theme Studio for a person who is not a designer: looks drawn as they are, a basic panel in everyday words, eight whole sample screens (light and dark, before and after), undo and reset, the design rules beside the controls and as marks on the samples, one readable check with its fix, Advanced with today's features, taking a theme away, a proposal for Mightyconsole; four Vietnamese frames. The frames run the real token engine, bundled as `script/00-engine.js` by `generate/generate.mjs`; `generate/check-rules.mjs` checks each rule against the guidelines | TSK-339; DOC-17 §5 | In review (links the live default tokens until approval) | `?solo=<id>&theme=&density=` |
+| `byterygon-ui/theme-studio` | Theme Studio for a person who is not a designer: looks drawn as they are, a basic panel in everyday words, eight whole sample screens (light and dark, before and after), undo and reset, the design rules beside the controls and as marks on the samples, one readable check with its fix, Advanced with today's features, taking a theme away, a proposal for Mightyconsole; four Vietnamese frames. The frames run the real token engine, bundled as `script/00-engine.js` by `generate/generate.mjs`; `generate/check-rules.mjs` checks each rule against the guidelines | TSK-339; DOC-17 §5 | Approved 2026-12-22 (PR #527) | `?solo=<id>&theme=&density=` |
 
 Each folder's `mockup.json` holds the same facts, the artifact it was published as, and the order of
 its parts.
