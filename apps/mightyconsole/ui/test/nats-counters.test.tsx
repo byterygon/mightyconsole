@@ -33,8 +33,9 @@ function fake(list: NatsCountersList = LIST) {
     return { stream: "PAGEVIEWS", sequence: 88414, value: "48137", duplicate: false };
   });
   const purge = vi.fn(async (_input: unknown) => ({ purged: 1 }));
-  const client = { nats: { js: { counters: { list: vi.fn(async () => list), add }, streams: { purge } } } } as unknown as MightyClient;
-  return { client, add, purge };
+  const read = vi.fn(async (_input: { subject: string | null }) => list);
+  const client = { nats: { js: { counters: { list: read, add }, streams: { purge } } } } as unknown as MightyClient;
+  return { client, add, purge, read };
 }
 
 function view(client: MightyClient) {
@@ -116,16 +117,24 @@ describe("Counters", () => {
   });
 
   test("a filter no subject matches offers Clear filters", async () => {
+    const { client, read } = fake();
+    read.mockImplementation(async (i) => (i.subject === null ? LIST : { ...LIST, counters: [] }));
+    view(client);
+    await waitFor(() => byText("pageviews.signup") !== null, "the rows");
+    const input = document.querySelector("input[aria-label='Filter subjects']") as HTMLInputElement;
+    await type(input, "nope.>");
+    await waitFor(() => byText("No subjects match nope.>") !== null, "no match");
+    await click(byRole("button", "Clear filters"));
+    expect(input.value).toBe("");
+    await waitFor(() => byText("pageviews.signup") !== null, "the rows again");
+  });
+
+  test("no counters yet: Add once, in the empty state, and no filter", async () => {
     const { client } = fake({ ...LIST, counters: [], total: 0 });
     view(client);
     await waitFor(() => byText("No counters yet") !== null, "the empty view");
-    expect(byRole("button", "Clear filters")).toBeNull();
-    const input = document.querySelector("input[aria-label='Filter subjects']") as HTMLInputElement;
-    await type(input, "nope.>");
-    await waitFor(() => byText("No subject matches the filter.") !== null, "no match");
-    await click(byRole("button", "Clear filters"));
-    expect(input.value).toBe("");
-    await waitFor(() => byText("No counters yet") !== null, "the empty view again");
+    expect([...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Add…")).toHaveLength(1);
+    expect(document.querySelector("input[aria-label='Filter subjects']")).toBeNull();
   });
 
   test("in Vietnamese", async () => {

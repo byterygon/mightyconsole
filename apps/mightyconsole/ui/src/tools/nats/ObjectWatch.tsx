@@ -15,7 +15,7 @@ import type { DescribedError, LiveState } from "../types";
 import type { ViewDecoding } from "./SchemasTab";
 import { useTranslation } from "react-i18next";
 
-export function ObjectWatchView({ bucket, connId, client, note, onLive, decoding, active }: { active: boolean; bucket: string; connId: string; client: MightyClient; note(e: unknown): DescribedError; onLive(live: LiveState | null): void; decoding: ViewDecoding }) {
+export function ObjectWatchView({ bucket, connId, client, note, onLive, registerActions, decoding, active }: { active: boolean; bucket: string; connId: string; client: MightyClient; note(e: unknown): DescribedError; onLive(live: LiveState | null): void; registerActions(a: { primary: () => void; stop: () => void; pause: () => void }): void; decoding: ViewDecoding }) {
   const { t } = useTranslation("nats");
   const services = useServices();
   const { state } = useStore();
@@ -28,6 +28,7 @@ export function ObjectWatchView({ bucket, connId, client, note, onLive, decoding
     [client, connId, bucket, current, decode, filter, jqTimeoutMs],
   );
   const tail = useLiveTail(services, open, note, onLive, active);
+  registerActions({ primary: () => tail.start(tail.status === "ended"), stop: tail.stop, pause: tail.pause });
   const check = useCallback((f: api.Filter) => client.messaging.filter.check({ filter: f }), [client]);
   const running = tail.status === "live" || tail.status === "paused";
   const controls = (

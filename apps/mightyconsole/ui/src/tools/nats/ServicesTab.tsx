@@ -11,11 +11,11 @@ import { Icon } from "@/components/ui/icon";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { CopyButton, Page, PageHeader, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import type * as api from "@/gen/api";
-import { ArrowClockwise } from "@/lib/icons";
+import { ArrowClockwise, PlugConnected } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
-import { Fact } from "./parts";
+import { Fact, FirstUse } from "./parts";
 import { fixed, fmt, formatCount } from "./format";
 import { useTranslation } from "react-i18next";
 
@@ -186,7 +186,13 @@ export function ServicesTab({ tab, navigate, profile, connId, client, active, us
       ) : null}
       {found === null && loading ? <LoadingRows label={t(($) => $.services.asking)} /> : null}
       {found?.partial ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.services.partial, { reason: found.partial })}</p> : null}
-      {found !== null && count === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => void load()}>{t(($) => $.services.askAgain)}</Button>}>{t(($) => $.services.none)}</EmptyLine> : null}
+      {found !== null && count === 0 && !error ? (
+        <FirstUse icon={PlugConnected} title={t(($) => $.services.none)}>
+          <Button appearance="secondary" onClick={() => void load()}>
+            {t(($) => $.services.askAgain)}
+          </Button>
+        </FirstUse>
+      ) : null}
       {found !== null && count > 0 ? (
         <div className="mt-stack-md flex min-h-0 flex-1 flex-col overflow-auto">
           {/* The server reads at most 1,000 replies (`services.rs` MAX_REPLIES). */}

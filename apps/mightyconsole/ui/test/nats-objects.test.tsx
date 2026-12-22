@@ -3,13 +3,17 @@
 // download and delete, an upload in parts through the Sheet (progress, cancel, abort on failure),
 // delete bucket with its name typed, the Services screen with STATS and PING, and the tree's Object
 // Store and Services nodes, against stub clients.
+import { inThreadArrowDecoder } from "@byterygon/ambidex/arrow-decoder";
 import { RpcError } from "@byterygon/ambidex";
 import { act } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { MightyClient } from "@/app/client";
+import { ServicesContext, type MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
+import { ProgressBus } from "@/app/progress";
+import { loadPersisted, StoreProvider } from "@/app/store";
 import type { NatsObjBucketInfo, NatsObjectInfo, NatsServiceInfo, NatsServicePing, NatsServiceStats } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
+import { MemoryStorage } from "@/profiles/storage";
 import { natsTool } from "@/tools/nats";
 import { bucketConfigOf, bucketDraftOf } from "@/tools/nats/KvBuckets";
 import { EMPTY_OBJECT_STORE, ObjectBucketsTab, objectStoreConfigOf, objectStoreDraftOf, objectStoreErrors } from "@/tools/nats/ObjectBuckets";
@@ -43,6 +47,19 @@ function props(client: unknown, kind: string, params: Record<string, unknown> = 
     note: describeError,
     openTab: vi.fn(),
   };
+}
+
+async function mountWithStore(ui: React.ReactNode) {
+  const storage = new MemoryStorage();
+  const persisted = await loadPersisted(storage, ["nats"]);
+  const services = { decoder: inThreadArrowDecoder(), progress: new ProgressBus() };
+  return render(
+    <ServicesContext.Provider value={services as never}>
+      <StoreProvider persisted={persisted} storage={storage} saveDelayMs={0}>
+        {ui}
+      </StoreProvider>
+    </ServicesContext.Provider>,
+  );
 }
 
 const now = Date.now() * 1000;
@@ -91,7 +108,7 @@ describe("uploads and downloads (spec §6.5 nats.obj.upload*, nats.obj.get)", ()
       uploadAbort: vi.fn(async () => ({})),
       ...over,
     };
-    return { nats: { obj } };
+    return { nats: { obj }, messaging: { filter: { check: vi.fn(async () => ({ ok: true, errors: [] })) } } };
   };
 
   test("parts go in order, each once the previous one is stored; the SHA-256 goes with finish", async () => {
@@ -179,14 +196,14 @@ describe("an object store (spec §6.3)", () => {
       uploadAbort: vi.fn(async () => ({})),
       ...over,
     };
-    return { nats: { obj, js: { streams: { list: vi.fn(async () => []) } } } };
+    return { nats: { obj, js: { streams: { list: vi.fn(async () => []) } } }, messaging: { filter: { check: vi.fn(async () => ({ ok: true, errors: [] })) } } };
   };
 
   test("objects with the selected one's info; a filter on the name; Download saves the bytes", async () => {
     const c = client();
     URL.createObjectURL = vi.fn(() => "blob:x");
     URL.revokeObjectURL = vi.fn();
-    const { container } = render(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
+    const { container } = await mountWithStore(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
     await waitFor(() => byRole("button", "blob-5MiB.bin") !== null, "the objects");
     expect(byText(/2 objects \(5 MiB\) · no TTL · file, 1 replica/)).not.toBeNull();
     const pane = document.querySelector<HTMLElement>("aside[aria-label='Object blob-5MiB.bin']")!;
@@ -195,7 +212,7 @@ describe("an object store (spec §6.3)", () => {
     expect(byText("SHA-256 abcdef…456789")).not.toBeNull();
     await click(byRole("button", "readme.txt"));
     await waitFor(() => document.querySelector("aside[aria-label='Object readme.txt']") !== null, "another object");
-    expect(byText("No headers.")).not.toBeNull();
+    expect(byText("No headers")).not.toBeNull();
     await click(byRole("button", "Download"));
     await waitFor(() => (URL.createObjectURL as ReturnType<typeof vi.fn>).mock.calls.length === 1, "the save");
     expect(c.nats.obj.get).toHaveBeenCalledWith({ connId: "conn-1", bucket: "files", name: "readme.txt" }, expect.objectContaining({ timeoutMs: 3_600_000 }));
@@ -215,7 +232,7 @@ describe("an object store (spec §6.3)", () => {
       return { uploadId: "u1", partBytes: 4 * 1024 * 1024 };
     });
     const c = client({ uploadStart });
-    render(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
+    await mountWithStore(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
     await waitFor(() => byRole("button", "Upload") !== null && !(byRole("button", "Upload") as HTMLButtonElement).disabled, "the bucket");
     await click(byRole("button", "Upload"));
     await waitFor(() => document.querySelector("form[aria-label='Upload an object']") !== null, "the sheet");
@@ -242,7 +259,7 @@ describe("an object store (spec §6.3)", () => {
   test("Delete an object; Delete the bucket with its name typed", async () => {
     const c = client();
     const p = props(c, "nats.object", { bucket: "files" });
-    render(<ObjectTab {...p} />);
+    await mountWithStore(<ObjectTab {...p} />);
     await waitFor(() => byRole("button", "Delete…") !== null, "the pane");
     await click(byRole("button", "Delete…"));
     await waitFor(() => byText("Delete blob-5MiB.bin from files on edge-nats?") !== null, "the confirmation");
@@ -269,19 +286,19 @@ describe("an object store (spec §6.3)", () => {
     // The list answers NotFound/bucket for any failure to open the store, a timeout included.
     const slow = client();
     slow.nats.obj.list = vi.fn(async () => Promise.reject(missing("bucket")));
-    render(<ObjectTab {...props(slow, "nats.object", { bucket: "files" })} />);
+    await mountWithStore(<ObjectTab {...props(slow, "nats.object", { bucket: "files" })} />);
     await waitFor(() => byText("bucket not found") !== null, "the list's error");
     expect(byText("files no longer exists")).toBeNull();
     cleanup();
     const closed = client();
     closed.nats.obj.buckets.info = vi.fn(async () => Promise.reject(missing("connection")));
-    render(<ObjectTab {...props(closed, "nats.object", { bucket: "files" })} />);
+    await mountWithStore(<ObjectTab {...props(closed, "nats.object", { bucket: "files" })} />);
     await waitFor(() => byText("connection not found") !== null, "the connection's error");
     expect(byText("files no longer exists")).toBeNull();
     cleanup();
     const gone = client();
     gone.nats.obj.buckets.info = vi.fn(async () => Promise.reject(missing("bucket")));
-    render(<ObjectTab {...props(gone, "nats.object", { bucket: "files" })} />);
+    await mountWithStore(<ObjectTab {...props(gone, "nats.object", { bucket: "files" })} />);
     await waitFor(() => byText("files no longer exists") !== null, "the gone state");
   });
 });
@@ -294,7 +311,7 @@ describe("edit a bucket, seal, metadata and links (TSK-261)", () => {
       updateMetadata: vi.fn(async (_: object) => ({ ...BLOB, name: "renamed.bin" })),
       addLink: vi.fn(async (_: object) => ({ ...README, name: "latest", link: { bucket: "files", name: "blob-5MiB.bin" } })),
     };
-    return { nats: { obj, js: { streams: { list: vi.fn(async () => []) } } } };
+    return { nats: { obj, js: { streams: { list: vi.fn(async () => []) } } }, messaging: { filter: { check: vi.fn(async () => ({ ok: true, errors: [] })) } } };
   };
 
   test("a draft of an existing bucket reads back as the same configuration", () => {
@@ -306,7 +323,7 @@ describe("edit a bucket, seal, metadata and links (TSK-261)", () => {
 
   test("Edit bucket keeps the name and storage fixed and sends the changes", async () => {
     const c = client();
-    render(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
+    await mountWithStore(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
     await waitFor(() => byRole("button", "blob-5MiB.bin") !== null, "the objects");
     await click(byRole("button", "Edit object store…"));
     await waitFor(() => byRole("textbox", "TTL") !== null, "the sheet");
@@ -319,7 +336,7 @@ describe("edit a bucket, seal, metadata and links (TSK-261)", () => {
 
   test("Seal needs the name typed and says it cannot be undone", async () => {
     const c = client();
-    render(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
+    await mountWithStore(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
     await waitFor(() => byRole("button", "blob-5MiB.bin") !== null, "the objects");
     await click(byRole("button", "More for files"));
     await click(byRole("menuitem", /Seal object store/));
@@ -336,7 +353,7 @@ describe("edit a bucket, seal, metadata and links (TSK-261)", () => {
   test("a sealed store takes no upload, edit or delete", async () => {
     const c = client();
     c.nats.obj.buckets.info.mockResolvedValue({ ...FILES, sealed: true });
-    render(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
+    await mountWithStore(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
     await waitFor(() => byText(/Sealed. Objects can be read/) !== null, "the note");
     expect((byRole("button", "Edit object store…") as HTMLButtonElement).disabled).toBe(true);
     expect((byRole("button", "Edit metadata") as HTMLButtonElement).disabled).toBe(true);
@@ -344,7 +361,7 @@ describe("edit a bucket, seal, metadata and links (TSK-261)", () => {
 
   test("Edit metadata renames and sends the headers; Add a link points at the object", async () => {
     const c = client();
-    render(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
+    await mountWithStore(<ObjectTab {...props(c, "nats.object", { bucket: "files" })} />);
     await waitFor(() => byRole("button", "Edit metadata") !== null, "the pane");
     await click(byRole("button", "Edit metadata"));
     await waitFor(() => byRole("textbox", "Name") !== null, "the sheet");
@@ -396,7 +413,7 @@ describe("Services (spec §6.3)", () => {
   test("nobody answers; STATS failing leaves the list", async () => {
     const none = { discover: vi.fn(async () => []), stats: vi.fn(async () => []), ping: vi.fn(async () => []) };
     render(<ServicesTab {...props({ nats: { services: none } }, "nats.services")} />);
-    await waitFor(() => byText("No services answered within 2 s.") !== null, "the empty state");
+    await waitFor(() => byText("No services answered within 2 s") !== null, "the empty state");
     cleanup();
     const partial = { discover: vi.fn(async () => [ECHO]), stats: vi.fn(async () => Promise.reject(new RpcError("PermissionDenied", "not allowed on $SRV.STATS"))), ping: vi.fn(async () => [PING]) };
     render(<ServicesTab {...props({ nats: { services: partial } }, "nats.services")} />);

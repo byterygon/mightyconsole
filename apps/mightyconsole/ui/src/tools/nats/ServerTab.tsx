@@ -1,6 +1,7 @@
 // `nats.server {}` (Mightyconsole spec §6.3 "Server", mockup frame nats-server): ServerInfo (id
 // with a copy button, version, cluster, max payload, connect URLs, TLS, round trip), this
-// client's connection, and the JetStream account's usage against its limits as bars. With
+// client's connection, and the JetStream account's usage against its limits as meters, coloured by the
+// profile's Near a limit thresholds (the Monitor's rule). With
 // JetStream off, the screen says so; the JetStream groups of the tree say it too.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
@@ -16,6 +17,7 @@ import { monitorTitle } from "./monitor/MonitorTab";
 import type { DescribedError, TabProps } from "../types";
 import { fixed, formatCount, formatSize } from "./format";
 import { useTranslation } from "react-i18next";
+import { nearLimitOf } from "./monitor/rules";
 import { Fact, Usage } from "./parts";
 
 export { formatSize };
@@ -56,6 +58,7 @@ export function ServerTab({ profile, connId, client, active, useTabActions, note
 
   const s = info?.server;
   const js = info?.jetstream ?? null;
+  const near = nearLimitOf(profile.extras);
   const subtitle = s
     ? [profile.name, `NATS ${s.version}`, s.cluster ? t(($) => $.value.cluster, { name: s.cluster }) : null, info.connection.tls ? "TLS" : t(($) => $.server.noTls), t(($) => $.server.rtt, { ms: fixed(info.rttMs, 1) })].filter(Boolean).join(" · ")
     : profile.name;
@@ -137,10 +140,10 @@ export function ServerTab({ profile, connId, client, active, useTabActions, note
               <h3 className="text-body-1-strong text-fg">{t(($) => $.server.account)}</h3>
               {js ? (
                 <>
-                  <Usage label={t(($) => $.field.storage)} used={js.storage} limit={js.limits.maxStorage} format={formatSize} />
-                  <Usage label={t(($) => $.field.memory)} used={js.memory} limit={js.limits.maxMemory} format={formatSize} />
-                  <Usage label={t(($) => $.term.streamsTitle)} used={js.streams} limit={js.limits.maxStreams} format={formatCount} />
-                  <Usage label={t(($) => $.term.consumersTitle)} used={js.consumers} limit={js.limits.maxConsumers} format={formatCount} />
+                  <Usage label={t(($) => $.field.storage)} used={js.storage} limit={js.limits.maxStorage} format={formatSize} near={near} />
+                  <Usage label={t(($) => $.field.memory)} used={js.memory} limit={js.limits.maxMemory} format={formatSize} near={near} />
+                  <Usage label={t(($) => $.term.streamsTitle)} used={js.streams} limit={js.limits.maxStreams} format={formatCount} near={near} />
+                  <Usage label={t(($) => $.term.consumersTitle)} used={js.consumers} limit={js.limits.maxConsumers} format={formatCount} near={near} />
                   <p className="text-caption-1 text-fg-muted">
                     {t(($) => $.server.api, { calls: formatCount(js.apiTotal), errors: formatCount(js.apiErrors), domain: js.domain ?? t(($) => $.value.none) })}
                   </p>

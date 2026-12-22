@@ -1,13 +1,13 @@
 // The cluster part of a stream's Info and the dialogs of its actions (§6.4, DOC-21 Open question
-// 145; TSK-259, mockup frames s-info, s-stepdown, s-peer-remove, s-r1): the peers, "Step down
-// leader…" under them, and a menu on each peer with "Remove from the stream…". A stream on one
-// replica has no other server to lead it, and removing its only peer loses every message (lab,
-// NATS 2.12.15), so both are off there with the reason; on one server there is no cluster part.
+// 145; TSK-259, mockup frames s-stepdown, s-peer-remove, s-r1; TSK-345, nats-info-tables i-*): the
+// cluster's name and "Step down leader…" beside the title, the peers, and a menu on each peer with
+// "Remove from the stream…". A stream on one replica has no other server to lead it, and removing its
+// only peer loses every message (lab, NATS 2.12.15), so both are off there with the reason; on one
+// server there is no cluster part.
 import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DescriptionList } from "@/components/ui/description-list";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
@@ -17,12 +17,13 @@ import { Select, SelectItem } from "@/components/ui/select";
 import type { Refusal } from "@/app/access";
 import { Gated, deniedItem } from "@/app/access-ui";
 import type { NatsStreamInfo } from "@/gen/api";
-import { Copy, Delete, MoreHorizontal } from "@/lib/icons";
+import { cn } from "@/lib/cn";
+import { Copy, Delete, MoreHorizontal, Server } from "@/lib/icons";
 import { useTranslation } from "react-i18next";
 import type { DescribedError } from "../types";
 import { ConfirmDialog } from "./JetStreamDialogs";
 import { formatCount } from "./format";
-import { Fact } from "./parts";
+import { EmptyPart, Section, SectionRow } from "./parts";
 
 /** Whether the stream has another server to move to or to lose: more than one replica. */
 export const hasPeers = (info: NatsStreamInfo): boolean => (info.cluster?.replicas.length ?? 0) > 0;
@@ -41,46 +42,66 @@ export interface ClusterPartProps {
 export function ClusterPart({ info, stepGate, removeGate, onStepDown, onRemove, onCopy }: ClusterPartProps) {
   const { t } = useTranslation("nats");
   const cluster = info.cluster;
-  if (!cluster) return <p className="text-body-1 text-fg-muted">{t(($) => $.stream.singleServer)}</p>;
+  const title = t(($) => $.term.clusterTitle);
+  if (!cluster)
+    return (
+      <Section title={title}>
+        <EmptyPart icon={Server} title={t(($) => $.stream.singleServer)} />
+      </Section>
+    );
   const alone = !hasPeers(info);
-  const peers = [...(cluster.leader ? [{ name: cluster.leader, leader: true, text: "" }] : []), ...cluster.replicas.map((p) => ({ name: p.name, leader: false, text: `${p.offline ? t(($) => $.stream.offline) : p.current ? t(($) => $.stream.current) : t(($) => $.stream.catchingUp)}${p.lag !== undefined ? ` · ${t(($) => $.value.lag, { n: formatCount(p.lag) })}` : ""}` }))];
+  const peers = [
+    ...(cluster.leader ? [{ name: cluster.leader, leader: true, good: true, text: "" }] : []),
+    ...cluster.replicas.map((p) => ({
+      name: p.name,
+      leader: false,
+      good: p.current && !p.offline,
+      text: `${p.offline ? t(($) => $.stream.offline) : p.current ? t(($) => $.stream.current) : t(($) => $.stream.catchingUp)}${p.lag !== undefined ? ` · ${t(($) => $.value.lag, { n: formatCount(p.lag) })}` : ""}`,
+    })),
+  ];
   return (
-    <>
-      <DescriptionList>
+    <Section
+      title={title}
+      note={cluster.name}
+      action={
+        <Gated refusal={stepGate}>
+          <Button appearance="secondary" size="small" onClick={onStepDown} disabled={alone} title={alone ? t(($) => $.clusterOps.stepDownOne) : undefined}>
+            {t(($) => $.clusterOps.stepDown)}
+          </Button>
+        </Gated>
+      }
+    >
+      <ul className="flex flex-col">
         {peers.map((p) => (
-          <Fact key={p.name} term={p.name}>
-            <span className="inline-flex items-center gap-inline-xs">
-              {p.leader ? (
-                <Badge appearance="tint" variant="success">
-                  {t(($) => $.term.leader)}
-                </Badge>
-              ) : (
-                p.text
-              )}
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<IconButton appearance="subtle" size="small" aria-label={t(($) => $.clusterOps.peerActions, { name: p.name })} />}>
-                  <Icon icon={MoreHorizontal} />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => onCopy(p.name)}>
-                    <Icon icon={Copy} /> {t(($) => $.clusterOps.copyPeer)}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem onClick={() => onRemove(p.name)} {...(alone ? { disabled: true, title: t(($) => $.clusterOps.removeOne) } : deniedItem(removeGate))}>
-                    <Icon icon={Delete} /> {t(($) => $.clusterOps.removeAction)}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+          <SectionRow key={p.name}>
+            <span className="min-w-0 flex-1 truncate" title={p.name}>
+              {p.name}
             </span>
-          </Fact>
+            {p.leader ? (
+              <Badge appearance="tint" variant="success">
+                {t(($) => $.term.leader)}
+              </Badge>
+            ) : (
+              <span className={cn("shrink-0 tabular-nums", p.good ? "text-fg-muted" : "text-warning-fg")}>{p.text}</span>
+            )}
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<IconButton appearance="subtle" size="small" aria-label={t(($) => $.clusterOps.peerActions, { name: p.name })} />}>
+                <Icon icon={MoreHorizontal} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => onCopy(p.name)}>
+                  <Icon icon={Copy} /> {t(($) => $.clusterOps.copyPeer)}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => onRemove(p.name)} {...(alone ? { disabled: true, title: t(($) => $.clusterOps.removeOne) } : deniedItem(removeGate))}>
+                  <Icon icon={Delete} /> {t(($) => $.clusterOps.removeAction)}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </SectionRow>
         ))}
-      </DescriptionList>
-      <Gated refusal={stepGate}>
-        <Button appearance="secondary" size="small" className="self-start" onClick={onStepDown} disabled={alone} title={alone ? t(($) => $.clusterOps.stepDownOne) : undefined}>
-          {t(($) => $.clusterOps.stepDown)}
-        </Button>
-      </Gated>
-    </>
+      </ul>
+    </Section>
   );
 }
 

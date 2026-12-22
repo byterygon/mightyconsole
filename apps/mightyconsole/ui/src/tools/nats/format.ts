@@ -23,12 +23,19 @@ export function formatSize(bytes: number): string {
   return unit === 0 ? `${n} B` : `${trimmed(n, n >= 100 ? 0 : 1)} ${units[unit]}`;
 }
 
-/** "1.28 M", "512 k", "980": a count in a bar's label. */
+/** "98.4 B", "1.28 M", "512 k", "980": a count in a bar's label. */
 export function formatShortCount(n: number): string {
+  if (n >= 1_000_000_000) return `${trimmed(n / 1_000_000_000, 1)} B`;
   if (n >= 1_000_000) return `${trimmed(n / 1_000_000, 2)} M`;
   if (n >= 10_000) return `${Math.round(n / 1000)} k`;
   return formatCount(n);
 }
+
+/** A count in a card or a narrow cell: whole until `from` (10 billion), then short; the caller puts the whole one in a title. */
+export const formatLongCount = (n: number, from = 10_000_000_000) => (n >= from ? formatShortCount(n) : formatCount(n));
+
+/** "84 %", "9.5 %": a share of a limit. */
+export const formatPercent = (n: number) => `${fixed(n, n >= 10 || n === 0 ? 0 : 1)} %`;
 
 /** "24h", "8h 44m", "2 min", "30 s", "250 ms": a limit or an age. */
 export function formatDuration(ms: number): string {

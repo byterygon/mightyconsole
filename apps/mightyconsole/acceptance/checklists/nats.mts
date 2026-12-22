@@ -223,7 +223,11 @@ export default {
         vitest("test/nats-jetstream.test.tsx", "a configuration goes to the form and back unchanged"),
         vitest("test/nats-jetstream.test.tsx", "the list opens a stream; New stream creates one"),
         vitest("test/nats-forms.test.tsx", "the stream sheet"),
-        vitest("test/nats-jetstream.test.tsx", "Info: counts, limits as bars"),
+        vitest("test/nats-jetstream.test.tsx", "Info: summary cards, limits as meters"),
+        // TSK-345: the columns the lists keep, the Configuration view, the thresholds of a usage.
+        vitest("test/nats-info-tables.test.tsx", "a usage is coloured by this stream's thresholds"),
+        vitest("test/nats-info-tables.test.tsx", "every setting has its row"),
+        vitest("test/nats-info-tables.test.tsx", "Streams and buckets have six"),
         vitest("test/nats-jetstream.test.tsx", "Messages: browse from a sequence with a subject filter"),
         vitest("test/nats-jetstream.test.tsx", "Purge: all needs the typed name"),
         vitest("test/nats-jetstream.test.tsx", "Delete stream asks for the name"),
@@ -281,7 +285,15 @@ export default {
           }
           await run(`__mc.click(${tab(name)})`);
           await run(`__mc.click(${vbutton("Refresh")})`);
-          await until(`__mc.has("3 messages")`, "the three messages");
+          // The Messages card of Info: the number is there and nowhere else.
+          const messagesCard = (count: string) => `[...document.querySelectorAll('[role=group][aria-label="Summary"] button')].some((b) => b.getClientRects().length > 0 && b.textContent.startsWith("Messages") && b.querySelector("[data-slot=stat-value]").textContent.trim() === "${count}")`;
+          await until(messagesCard("3"), "the three messages");
+          await shot("stream info: cards, limits, busiest subjects");
+          await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Stream views"] [role=tab]')].find((t) => (t.textContent || "").trim() === "Configuration" && t.getClientRects().length > 0))`);
+          await until(`location.pathname.endsWith(${JSON.stringify(`/streams/${name}/config`)}) && [...document.querySelectorAll("dt")].some((d) => d.textContent === "Max messages" && d.getClientRects().length > 0 && d.nextElementSibling.textContent.trim() === "500")`, "the Configuration view with the limit just set");
+          await shot("stream configuration");
+          await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Stream views"] [role=tab]')].find((t) => (t.textContent || "").trim() === "Info" && t.getClientRects().length > 0))`);
+          await until(messagesCard("3"), "Info again");
           await run(`__mc.click(${vbutton(`More for ${name}`)})`);
           await until(menuItem("Purge…"), "the menu");
           await run(`__mc.click(${menuItem("Purge…")})`);
@@ -294,7 +306,7 @@ export default {
           await run(`__mc.click(${vbutton("Purge 2 messages")})`);
           await confirmDestroy({ run, until }, "the purge");
           await until(`__mc.has("Purged 2 messages")`, "the purge");
-          await until(`!document.querySelector("[role=alertdialog]") && __mc.has("1 message")`, "the refreshed stream");
+          await until(`!document.querySelector("[role=alertdialog]") && ${messagesCard("1")}`, "the refreshed stream");
           await run(`__mc.click(${vbutton(`More for ${name}`)})`);
           await until(menuItem("Purge…"), "the menu");
           await run(`__mc.click(${menuItem("Purge…")})`);
@@ -304,7 +316,7 @@ export default {
           await run(`__mc.click(${vbutton("Purge 1 message")})`);
           await confirmDestroy({ run, until }, "the purge of all");
           await until(`__mc.has("Purged 1 message")`, "the purge of all");
-          await until(`!document.querySelector("[role=alertdialog]")`, "the dialog closed");
+          await until(`!document.querySelector("[role=alertdialog]") && __mc.has(${JSON.stringify(`No messages in ${name}`)})`, "the dialog closed and the stream empty");
           await run(`__mc.click(${vbutton(`More for ${name}`)})`);
           await until(menuItem("Delete stream…"), "the menu");
           await run(`__mc.click(${menuItem("Delete stream…")})`);
@@ -435,6 +447,8 @@ export default {
           await reach("/nats/lab/streams/ORDERS/info", "lab / Streams / ORDERS / Info", "the stream's URL at Info");
           await run(`__mc.click(${view("Messages")})`);
           await reach("/nats/lab/streams/ORDERS/messages", "lab / Streams / ORDERS / Messages", "the URL at Messages");
+          await run(`__mc.click(${view("Configuration")})`);
+          await reach("/nats/lab/streams/ORDERS/config", "lab / Streams / ORDERS / Configuration", "the URL at Configuration");
           await run(`__mc.click(${view("Consumers")})`);
           await reach("/nats/lab/streams/ORDERS/consumers", "lab / Streams / ORDERS / Consumers", "the consumers", vbutton("billing"));
           const before = await run<number>(tabs);
@@ -692,6 +706,9 @@ export default {
         vitest("test/nats-objects.test.tsx", "objects with the selected one's info"),
         vitest("test/nats-objects.test.tsx", "Upload: the file's name is the object's"),
         vitest("test/nats-objects.test.tsx", "Delete an object; Delete the bucket"),
+        vitest("test/nats-info-tables.test.tsx", "Watch, the second view of a bucket and of an object store"),
+        vitest("test/nats-info-tables.test.tsx", "a bucket of 10,000 keys"),
+        vitest("test/nats-info-tables.test.tsx", "empty states: the primary once"),
         browser("the lab's files, an upload of 9 MiB in parts with progress, download, info, delete", async ({ page, origin, until, run, shot }) => {
           const bucket = `mc_walk_obj_${Date.now().toString(36)}`;
           await page.navigate(`${origin}/`);
@@ -735,12 +752,29 @@ export default {
           await until(`__mc.has("Uploaded walk-9MiB.bin")`, "the upload");
           await until(vbutton("walk-9MiB.bin") + ` && __mc.has("72 of up to 128 KiB")`, "the uploaded object's info");
           await shot("the uploaded object");
+          // TSK-345: Watch is the second view; a run goes on while Objects shows, and Upload stays.
+          const storeView = (label: string) => `[...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Object store views"] [role=tab]')].find((t) => (t.textContent || "").startsWith(${JSON.stringify(label)}) && t.getClientRects().length > 0)`;
+          await run(`__mc.click(${storeView("Watch")})`);
+          await until(`location.pathname.endsWith(${JSON.stringify(`/objects/${bucket}/watch`)})`, "the URL at Watch");
+          const currentFirst = `[...document.querySelectorAll('[aria-label="Watch"] [role=switch]')].find((s) => s.getClientRects().length > 0)`;
+          await run(press(currentFirst));
+          await until(`(${currentFirst})?.getAttribute("aria-checked") === "true"`, "the current objects first");
+          await run(`__mc.click([...document.querySelectorAll('[aria-label="Watch"] button')].find((b) => (b.textContent || "").trim() === "Watch" && b.getClientRects().length > 0))`);
+          await until(`__mc.has("entries shown") || /(^|\\D)1 entry shown/.test(document.body.innerText)`, "the watch with the uploaded object");
+          if (await run<boolean>(`${vbutton("Upload")}?.disabled !== false`)) throw new Error("Upload is not available while watching");
+          await shot("an object store watched");
+          await run(`__mc.click(${storeView("Objects")})`);
+          await until(vbutton("walk-9MiB.bin"), "the objects again");
+          await run(`__mc.click(${storeView("Watch")})`);
+          await until(`(${currentFirst})?.hasAttribute("disabled") || (${currentFirst})?.hasAttribute("data-disabled")`, "the watch still running after the change of view");
+          await run(`__mc.click(${storeView("Objects")})`);
+          await until(vbutton("walk-9MiB.bin"), "the objects");
           await run(`__mc.click(${vbutton("Delete…")})`);
           await until(`__mc.has("Delete walk-9MiB.bin from")`, "the delete confirmation");
           await shot("delete an object");
           await run(`__mc.click(${vbutton("Delete object")})`);
           await confirmDestroy({ run, until }, "the object deletion");
-          await until(`__mc.has("No objects in this object store.")`, "the object deleted");
+          await until(`__mc.has(${JSON.stringify(`No objects in ${bucket}`)})`, "the object deleted");
           await run(`__mc.click(${vbutton(`More for ${bucket}`)})`);
           await until(menuItem("Delete object store…"), "the menu");
           await run(`__mc.click(${menuItem("Delete object store…")})`);
@@ -979,6 +1013,9 @@ export default {
             await run(`__mc.dblclick(__mc.item("ORDERS"))`);
             await until(`__mc.has("Giới hạn") && __mc.has("Subject")`, "the stream's info");
             await shot("stream ORDERS, info, vi");
+            await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Các chế độ xem stream"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Cấu hình")))`);
+            await until(`[...document.querySelectorAll("dt")].some((d) => d.getClientRects().length > 0)`, "the configuration");
+            await shot("stream ORDERS, configuration, vi");
             await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Các chế độ xem stream"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Consumers")))`);
             await until(vbutton("billing"), "the consumers table");
             await shot("stream ORDERS, consumers, vi");

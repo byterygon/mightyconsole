@@ -120,7 +120,11 @@ describe("Server (spec §6.3)", () => {
     expect(byText("1.9 GiB / 10 GiB")).not.toBeNull();
     expect(byText("120 MiB · no limit")).not.toBeNull();
     expect(byText("3 / 50")).not.toBeNull();
-    expect(byRole("progressbar", "Storage")).not.toBeNull();
+    expect(byRole("meter", "Storage")).not.toBeNull();
+    // A meter says where a usage stands; one without a limit has no bar.
+    expect(byRole("meter", "Streams")?.getAttribute("aria-valuetext")).toBe("3 / 50");
+    expect(byRole("meter", "Memory")).toBeNull();
+    expect(byText("19 %")).not.toBeNull();
     expect(byRole("button", "Copy server ID")).not.toBeNull();
     expect(info).toHaveBeenCalledWith({ connId: "conn-1" });
     expect(await axeViolations(container)).toEqual([]);

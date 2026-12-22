@@ -1,20 +1,23 @@
-// Small parts the NATS screens share: a fact of a DescriptionList and a usage bar against a limit
+// Small parts the NATS screens share: a fact of a DescriptionList, a usage meter against a limit
 // (the Server's JetStream account, a stream's limits), the time head of a newest-first table, a
-// JetStream time as a relative one, what a tab shows when its object no longer exists,
-// and a form sheet's warning that what it edits changed meanwhile.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+// JetStream time as a relative one, the empty states (nothing yet, nothing found, nothing in a part of
+// a screen, no longer exists), the width under which a table leaves columns out, and a form sheet's
+// warning that what it edits changed meanwhile.
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
-import { EmptyState, EmptyStateActions, EmptyStateTitle } from "@/components/ui/empty-state";
+import { EmptyState, EmptyStateActions, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
-import { Progress } from "@/components/ui/progress";
+import { Meter } from "@/components/ui/meter";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { TableHead } from "@/components/ui/table";
-import { ArrowSortDown } from "@/lib/icons";
+import { cn } from "@/lib/cn";
+import { ArrowSortDown, ErrorCircle, type IconDefinition, Search, Warning } from "@/lib/icons";
 import { useTranslation } from "react-i18next";
 import type { DescribedError } from "@/tools/types";
-import { formatUs } from "./format";
+import { formatPercent, formatUs } from "./format";
+import type { NearLimit } from "./monitor/rules";
 
 /** The time column of a table whose rows only come newest first: the arrow without a sort button. */
 export function NewestFirstHead({ className, children }: { className: string; children: ReactNode }) {
@@ -108,18 +111,129 @@ export function Gone({ name, onBack }: { name: string; onBack(): void }) {
   );
 }
 
-/** One usage bar: "Storage 1.9 GiB / 10 GiB"; unlimited shows the use alone. */
-export function Usage({ label, used, limit, format }: { label: string; used: number; limit: number | undefined; format: (n: number) => string }) {
+/** A list with nothing in it yet (guidelines §4.10): its icon, one line, and the action that fills it. */
+export function FirstUse({ icon, title, hint, children }: { icon: IconDefinition; title: string; hint?: string; children?: ReactNode }) {
+  return (
+    <EmptyState className="m-auto">
+      <EmptyStateIcon>
+        <Icon icon={icon} />
+      </EmptyStateIcon>
+      <EmptyStateTitle render={<p />}>{title}</EmptyStateTitle>
+      {hint ? <EmptyStateDescription>{hint}</EmptyStateDescription> : null}
+      {children ? <EmptyStateActions>{children}</EmptyStateActions> : null}
+    </EmptyState>
+  );
+}
+
+/** Filters that match nothing: the way back is to clear them, never to create. */
+export function NothingFound({ title, onClear }: { title: string; onClear(): void }) {
+  const { t } = useTranslation("nats");
+  return (
+    <FirstUse icon={Search} title={title}>
+      <Button appearance="secondary" onClick={onClear}>
+        {t(($) => $.action.clearFilters)}
+      </Button>
+    </FirstUse>
+  );
+}
+
+/** A part of a screen with nothing in it: one line where its content would be. */
+export function EmptyPart({ icon, title, className, children }: { icon: IconDefinition; title: string; className?: string; children?: ReactNode }) {
+  return (
+    <EmptyState variant="inline" {...(className ? { className } : {})}>
+      <EmptyStateIcon>
+        <Icon icon={icon} />
+      </EmptyStateIcon>
+      <EmptyStateTitle render={<p />}>{title}</EmptyStateTitle>
+      {children ? <EmptyStateActions>{children}</EmptyStateActions> : null}
+    </EmptyState>
+  );
+}
+
+/** A table narrower than this (the tool list and the resource panel open) leaves its less used columns out. */
+const NARROW_REM = 64;
+
+/** Whether the element the ref is on is narrower than `rem`. */
+export function useNarrow(rem = NARROW_REM): [(element: HTMLElement | null) => void, boolean] {
+  const [narrow, setNarrow] = useState(false);
+  const ref = useCallback((element: HTMLElement | null) => {
+    if (!element || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() => {
+      // 0 is a hidden tab: it keeps what it showed.
+      if (element.clientWidth > 0) setNarrow(element.clientWidth < rem * Number.parseFloat(getComputedStyle(document.documentElement).fontSize || "16"));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, narrow];
+}
+
+const TONE = { ok: "accent", warning: "warning", critical: "danger" } as const;
+
+/** Where a percentage stands against the Monitor's Near a limit thresholds; `near` null: the rule is off. */
+export function limitTone(percent: number, near: NearLimit | null): keyof typeof TONE {
+  if (!near) return "ok";
+  return percent >= near.critical ? "critical" : percent >= near.warning ? "warning" : "ok";
+}
+
+/** A usage's bar alone, for a card or a cell that writes the numbers itself. */
+export function LimitMeter({ label, percent, tone, text, className }: { label: string; percent: number; tone: keyof typeof TONE; text: string; className?: string }) {
+  return <Meter size="small" aria-label={label} value={Math.min(100, Math.max(0, percent))} getAriaValueText={() => text} intent={TONE[tone]} {...(className ? { className } : {})} />;
+}
+
+/**
+ * One usage against its limit: "Storage 1.9 GiB / 10 GiB", the bar, "19 %"; without a limit the use
+ * alone and no bar. `near` colours it and says "Near the limit". `aging` is a stream's Max age: at
+ * its limit the stream does what it is set to do, so it is never coloured.
+ */
+export function Usage({ label, used, limit, format, near, aging = false }: { label: string; used: number | null; limit: number | undefined; format: (n: number) => string; near: NearLimit | null; aging?: boolean }) {
   const { t } = useTranslation("nats");
   const limited = limit !== undefined && limit > 0;
-  const pct = limited ? Math.min(100, (used / limit) * 100) : 0;
+  const percent = limited ? ((used ?? 0) / limit) * 100 : 0;
+  const tone = aging ? "ok" : limitTone(percent, near);
+  const value = used === null ? "—" : format(used);
+  const numbers = limited ? `${value} / ${format(limit)}` : t(($) => $.value.usedNoLimit, { used: value });
+  const word = percent >= 100 ? (aging ? t(($) => $.usage.aging) : t(($) => $.usage.at)) : tone !== "ok" ? t(($) => $.usage.near) : null;
   return (
-    <div className="flex flex-col gap-stack-xs">
+    <div className="flex min-w-0 flex-col gap-stack-xs">
       <div className="flex items-baseline justify-between gap-inline-md text-body-1">
         <span className="text-fg">{label}</span>
-        <span className="tabular-nums text-fg-muted">{limited ? `${format(used)} / ${format(limit)}` : t(($) => $.value.usedNoLimit, { used: format(used) })}</span>
+        <span className="min-w-0 truncate text-caption-1 tabular-nums text-fg-muted" title={numbers}>
+          {numbers}
+        </span>
       </div>
-      <Progress aria-label={label} value={limited ? pct : 0} variant={pct >= 90 ? "danger" : pct >= 75 ? "warning" : "accent"} />
+      {limited ? (
+        <>
+          <Meter aria-label={label} value={Math.min(100, percent)} getAriaValueText={() => (word ? `${numbers}, ${word}` : numbers)} intent={TONE[tone]} />
+          <span className={cn("flex items-center gap-inline-xs text-caption-1 tabular-nums", tone === "critical" ? "text-danger-fg" : tone === "warning" ? "text-warning-fg" : "text-fg-muted")}>
+            {tone !== "ok" ? <Icon icon={tone === "critical" ? ErrorCircle : Warning} size="xs" /> : null}
+            {[formatPercent(percent), word].filter(Boolean).join(" · ")}
+          </span>
+        </>
+      ) : null}
     </div>
   );
+}
+
+/** A titled part of a stream's Info or Configuration: the title, a muted line beside it, an action at the end. */
+export function Section({ title, note, action, className, children }: { title: string; note?: string | undefined; action?: ReactNode; className?: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className={cn("flex min-w-0 flex-col gap-stack-sm", className)}>
+      <div className="flex min-h-control-sm min-w-0 items-center gap-inline-md">
+        <h3 className="shrink-0 text-body-1-strong text-fg">{title}</h3>
+        {note ? (
+          <span className="min-w-0 truncate text-body-1 text-fg-muted" title={note}>
+            {note}
+          </span>
+        ) : null}
+        {action ? <span className="ms-auto shrink-0">{action}</span> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/** One line of a list under a Section's title. */
+export function SectionRow({ children }: { children: ReactNode }) {
+  return <li className="flex min-h-control-md min-w-0 items-center gap-inline-md border-b border-border-subtle text-body-1 last:border-b-0">{children}</li>;
 }

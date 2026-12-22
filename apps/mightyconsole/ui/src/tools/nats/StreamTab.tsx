@@ -1,50 +1,46 @@
-// `nats.stream { stream }` (§6.3 "Stream", §6.4; mockup frames nats-stream-info, -messages, -purge,
-// -stream-form): the stream's header with Refresh, Edit and a ⋯ menu (Copy config as JSON, Purge…,
-// Delete stream…), and three views. Info: counts and the first and last sequence with their times,
-// the limits as bars (amber near a limit, with what Discard does), the configuration in two
-// columns, the cluster's peers, the mirror and sources, and the busiest subjects as bars that
-// open Messages filtered by them. Messages: StreamMessages. Consumers: a table, and New consumer.
-// Sealed and mirror streams disable Edit and Purge and say why.
+// `nats.stream { stream }` (§6.3 "Stream", §6.4; mockup frames nats-stream-messages, -purge,
+// -stream-form; TSK-345): the stream's header with Refresh, Edit and a ⋯ menu (Copy config as JSON,
+// Purge…, Delete stream…), and its views. Info: StreamInfo. Counters and Schedules, on a stream that
+// has them. Messages: StreamMessages. Consumers: a table, and New consumer. Configuration: every
+// setting, read only (StreamConfig). Sealed and mirror streams disable Edit and Purge and say why.
 import { describeError } from "@/app/messages";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
-import { columnWidths } from "@/app/table-prefs";
 import { linkTo, useTabView, viewOf } from "@/app/tab-view";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DescriptionList } from "@/components/ui/description-list";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
-import { Progress } from "@/components/ui/progress";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CopyButton, LinkButton, NoticeContext, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { CopyButton, NoticeContext, Page, PageHeader, PageRegion } from "@/app/page";
+import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import type { NatsConsumerInfo, NatsStreamInfo } from "@/gen/api";
 import type { Refusal } from "@/app/access-ui";
-import { Add, ArrowClockwise, Copy, Delete, Edit, MoreHorizontal } from "@/lib/icons";
-import { cn } from "@/lib/cn";
+import { ArrowClockwise, Copy, Delete, Edit, MoreHorizontal } from "@/lib/icons";
 import type { DescribedError, LinkEvent, TabPlace, TabProps } from "../types";
 import { ConsumerSheet } from "./ConsumerSheet";
-import { ClusterPart, RemovePeerDialog, StepDownDialog, type ClusterPartProps } from "./ClusterPart";
+import { RemovePeerDialog, StepDownDialog } from "./ClusterPart";
 import { ConsumersView, consumerPlace } from "./ConsumersList";
 import { CountersView } from "./CountersView";
 import { DeleteMessageDialog, DeleteStreamDialog, PurgeDialog, useAction } from "./JetStreamDialogs";
 import { SchedulesView } from "./SchedulesView";
+import { ConfigView } from "./StreamConfig";
+import { InfoView } from "./StreamInfo";
 import { StreamMessages } from "./StreamMessages";
 import { subjectPlace, useViewDecoding } from "./SchemasTab";
 import { StreamSheet } from "./StreamSheet";
-import { formatCount, formatDuration, formatShortCount, formatSize, formatUs } from "./format";
+import { nearLimitOf } from "./monitor/rules";
+import { publishTitle } from "./PublishTab";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
-import { Fact, Gone, Usage, isMissing, useReloadWhenShown } from "./parts";
-import { SERVER_LABEL, deleteMessageReason, publishingLine, readOnlyReason } from "./stream-form";
+import { Gone, isMissing, useReloadWhenShown } from "./parts";
+import { deleteMessageReason, readOnlyReason, retentionName } from "./stream-form";
 import { reloadStreams } from "./tree-data";
 import { deniedItem, useGateFor } from "@/app/access-ui";
 
 /** The stream's views, the last word of its URL (DOC-21 §3.7). */
-export const STREAM_VIEWS = ["info", "counters", "schedules", "messages", "consumers"] as const;
+export const STREAM_VIEWS = ["info", "counters", "schedules", "messages", "consumers", "config"] as const;
 type Section = (typeof STREAM_VIEWS)[number];
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
@@ -53,155 +49,9 @@ export function streamTitle(params: Record<string, unknown>): string {
   return text(params["stream"]) || i18n.t(($) => $.term.streamTitle, { ns: "nats" });
 }
 
-/** Retention as the NATS CLI writes it. */
-const retentionName = (retention: string) => (retention === "workQueue" ? i18n.t(($) => $.term.workQueue, { ns: "nats" }) : retention);
-
 /** "pull · durable", "push · ephemeral". */
 export function consumerKind(c: NatsConsumerInfo): string {
   return `${c.config.deliverSubject ? "push" : "pull"} · ${c.config.durable ? "durable" : "ephemeral"}`;
-}
-
-/** What Discard does at a limit, in one sentence. */
-export function discardLine(info: NatsStreamInfo): string {
-  const c = info.config;
-  if (c.retention === "workQueue") return i18n.t(($) => $.discardLine.workQueue, { ns: "nats" });
-  if (c.retention === "interest") return i18n.t(($) => $.discardLine.interest, { ns: "nats" });
-  if (c.maxBytes === undefined && c.maxMessages === undefined && c.maxAgeMs === undefined && c.maxMessagesPerSubject === undefined) return i18n.t(($) => $.discardLine.noLimits, { ns: "nats" });
-  return c.discard === "old" ? i18n.t(($) => $.discardLine.old, { ns: "nats" }) : i18n.t(($) => $.discardLine.new, { ns: "nats" });
-}
-
-function InfoView({ info, onSubject, cluster }: { info: NatsStreamInfo; onSubject(subject: string): void; cluster: Omit<ClusterPartProps, "info"> }) {
-  const { t } = useTranslation("nats");
-  const c = info.config;
-  const s = info.state;
-  // The server writes `_nats.*` on every stream: only a person's labels are settings.
-  const labels = Object.entries(c.metadata ?? {}).filter(([key]) => !SERVER_LABEL.test(key));
-  const age = s.firstUs !== undefined ? Date.now() - s.firstUs / 1000 : 0;
-  const maxCount = info.subjectCounts[0]?.messages ?? 0;
-  const yes = (b: boolean) => (b ? t(($) => $.value.yes) : t(($) => $.value.no));
-  return (
-    <div className="flex min-h-0 flex-1 overflow-auto">
-      <div className="flex min-w-0 flex-1 flex-col gap-stack-lg px-inset-lg py-inset-md">
-        <DescriptionList layout="stacked" className="flex-row flex-wrap gap-x-inline-xl gap-y-stack-sm">
-          <Fact term={t(($) => $.term.messagesTitle)}>{formatCount(s.messages)}</Fact>
-          <Fact term={t(($) => $.term.bytesTitle)}>{formatSize(s.bytes)}</Fact>
-          <Fact term={t(($) => $.field.first)}>{s.messages > 0 ? t(($) => $.stream.seqAt, { sequence: String(s.firstSequence), time: formatUs(s.firstUs) }) : t(($) => $.value.none)}</Fact>
-          <Fact term={t(($) => $.field.last)}>{s.lastSequence > 0 ? t(($) => $.stream.seqAt, { sequence: String(s.lastSequence), time: formatUs(s.lastUs) }) : t(($) => $.value.none)}</Fact>
-          <Fact term={t(($) => $.term.subjectsTitle)}>{formatCount(s.subjects)}</Fact>
-          <Fact term={t(($) => $.term.consumersTitle)}>{formatCount(s.consumers)}</Fact>
-          {s.deleted > 0 ? <Fact term={t(($) => $.stream.deletedInside)}>{formatCount(s.deleted)}</Fact> : null}
-        </DescriptionList>
-        <section aria-label={t(($) => $.field.limits)} className="flex max-w-panel-lg flex-col gap-stack-sm">
-          <h3 className="text-body-1-strong text-fg">{t(($) => $.field.limits)}</h3>
-          <Usage label={t(($) => $.term.bytesTitle)} used={s.bytes} limit={c.maxBytes} format={formatSize} />
-          <Usage label={t(($) => $.term.messagesTitle)} used={s.messages} limit={c.maxMessages} format={formatShortCount} />
-          <Usage label={t(($) => $.stream.age)} used={age} limit={c.maxAgeMs} format={formatDuration} />
-          <p className="text-body-1 text-fg-muted">{discardLine(info)}</p>
-        </section>
-        <div className="flex flex-wrap gap-inline-xl">
-          <DescriptionList aria-label={t(($) => $.stream.storageAndLimits)} className="min-w-panel-xs flex-1">
-            <Fact term={t(($) => $.field.storage)}>{c.compression === "s2" ? `${c.storage}, ${t(($) => $.value.s2Compression)}` : c.storage}</Fact>
-            <Fact term={t(($) => $.term.retention)}>{retentionName(c.retention)}</Fact>
-            <Fact term={t(($) => $.term.discardTitle)}>{c.discardNewPerSubject ? t(($) => $.stream.discardPerSubject, { discard: c.discard }) : c.discard}</Fact>
-            <Fact term={t(($) => $.stream.maxMessage)}>{c.maxMessageSize !== undefined ? formatSize(c.maxMessageSize) : t(($) => $.value.noLimit)}</Fact>
-            <Fact term={t(($) => $.streamForm.perSubject)}>{c.maxMessagesPerSubject !== undefined ? formatCount(c.maxMessagesPerSubject) : t(($) => $.value.noLimit)}</Fact>
-            <Fact term={t(($) => $.streamForm.maxConsumers)}>{c.maxConsumers !== undefined ? formatCount(c.maxConsumers) : t(($) => $.value.noLimit)}</Fact>
-          </DescriptionList>
-          <DescriptionList aria-label={t(($) => $.stream.replicationAndOptions)} className="min-w-panel-xs flex-1">
-            <Fact term={t(($) => $.field.replicas)}>{info.cluster?.leader ? t(($) => $.stream.replicasLeader, { n: String(c.replicas), leader: info.cluster.leader }) : String(c.replicas)}</Fact>
-            <Fact term={t(($) => $.stream.duplicates)}>{c.duplicateWindowMs !== undefined ? t(($) => $.stream.window, { duration: formatDuration(c.duplicateWindowMs) }) : t(($) => $.value.serverDefault)}</Fact>
-            <Fact term={t(($) => $.term.directGet)}>{c.allowDirect ? t(($) => $.value.allowed) : t(($) => $.value.off)}</Fact>
-            <Fact term={t(($) => $.term.rollup)}>{c.allowRollup ? t(($) => $.value.allowed) : t(($) => $.value.off)}</Fact>
-            <Fact term={t(($) => $.term.denyDelete)}>{yes(c.denyDelete)}</Fact>
-            <Fact term={t(($) => $.term.denyPurge)}>{yes(c.denyPurge)}</Fact>
-            <Fact term={t(($) => $.field.created)}>{formatUs(info.createdUs)}</Fact>
-          </DescriptionList>
-          <section aria-label={t(($) => $.stream.settings)} className="flex min-w-panel-xs flex-1 flex-col gap-stack-sm">
-            <h3 className="text-body-1-strong text-fg">{t(($) => $.stream.settings)}</h3>
-            <DescriptionList>
-              {labels.length > 0 ? (
-                <Fact term={t(($) => $.streamForm.metadata)}>
-                  <span className="font-mono">
-                    {labels
-                      .map(([k, v]) => `${k}=${v}`)
-                      .join(" · ")}
-                  </span>
-                </Fact>
-              ) : null}
-              {c.subjectTransform ? (
-                <Fact term={t(($) => $.streamForm.subjectTransform)}>
-                  <span className="font-mono">
-                    {c.subjectTransform.source || ">"} → {c.subjectTransform.destination}
-                  </span>
-                </Fact>
-              ) : null}
-              {c.republish ? (
-                <Fact term={t(($) => $.streamForm.republish)}>
-                  <span className="font-mono">
-                    {c.republish.source || ">"} → {c.republish.destination}
-                  </span>
-                  {c.republish.headersOnly ? ` · ${t(($) => $.stream.headersOnly)}` : ""}
-                </Fact>
-              ) : null}
-              {c.placement ? (
-                <Fact term={t(($) => $.streamForm.placement)}>
-                  {[c.placement.cluster ? t(($) => $.value.cluster, { name: c.placement!.cluster }) : "", c.placement.tags.join(", ")].filter(Boolean).join(" · ")}
-                </Fact>
-              ) : null}
-              {c.consumerInactiveThresholdMs !== undefined ? <Fact term={t(($) => $.streamForm.inactiveThreshold)}>{formatDuration(c.consumerInactiveThresholdMs)}</Fact> : null}
-              {c.consumerMaxAckPending !== undefined ? <Fact term={t(($) => $.streamForm.maxAckPending)}>{formatCount(c.consumerMaxAckPending)}</Fact> : null}
-              {(c.firstSequence ?? 0) > 1 ? <Fact term={t(($) => $.streamForm.firstSequence)}>{formatCount(c.firstSequence!)}</Fact> : null}
-              <Fact term={t(($) => $.streamForm.messageTtl)}>
-                {c.allowMessageTtl ? (c.subjectDeleteMarkerTtlMs !== undefined ? t(($) => $.streamForm.line.ttlMarker, { marker: formatDuration(c.subjectDeleteMarkerTtlMs!) }) : t(($) => $.streamForm.line.ttlOn)) : t(($) => $.streamForm.line.ttlOff)}
-              </Fact>
-              <Fact term={t(($) => $.streamForm.publishing)}>{publishingLine(c)}</Fact>
-            </DescriptionList>
-          </section>
-        </div>
-      </div>
-      <aside aria-label={t(($) => $.stream.clusterAndSubjects)} className="flex w-panel-sm shrink-0 flex-col gap-stack-lg border-s border-border-subtle px-inset-lg py-inset-md">
-        <section className="flex flex-col gap-stack-sm">
-          <h3 className="text-body-1-strong text-fg">{t(($) => $.term.clusterTitle)}</h3>
-          <ClusterPart info={info} {...cluster} />
-          {info.cluster?.name ? <p className="text-caption-1 text-fg-muted">{t(($) => $.value.cluster, { name: info.cluster.name })}</p> : null}
-        </section>
-        {info.mirror || info.sources.length > 0 ? (
-          <section className="flex flex-col gap-stack-sm">
-            <h3 className="text-body-1-strong text-fg">{info.mirror ? t(($) => $.stream.mirrorOfTitle) : t(($) => $.term.sourcesTitle)}</h3>
-            <DescriptionList>
-              {[...(info.mirror ? [info.mirror] : []), ...info.sources].map((m) => (
-                <Fact key={m.name} term={m.name}>
-                  {t(($) => $.value.lag, { n: formatCount(m.lag) })}
-                  {m.filterSubject ? ` · ${m.filterSubject}` : ""}
-                </Fact>
-              ))}
-            </DescriptionList>
-          </section>
-        ) : null}
-        <section className="flex flex-col gap-stack-sm">
-          <h3 className="text-body-1-strong text-fg">{t(($) => $.term.subjectsTitle)}</h3>
-          <p className="text-caption-1 text-fg-muted">{t(($) => $.stream.busiest)}</p>
-          {info.subjectCounts.length === 0 ? (
-            <p className="text-body-1 text-fg-muted">{t(($) => $.stream.noMessages)}</p>
-          ) : (
-            <ul className="flex flex-col gap-stack-sm">
-              {info.subjectCounts.map((sc) => (
-                <li key={sc.subject} className="flex flex-col gap-stack-xs">
-                  <div className="flex items-baseline justify-between gap-inline-md text-body-1">
-                    <LinkButton className="font-mono" onClick={() => onSubject(sc.subject)} title={t(($) => $.stream.messagesOn, { subject: sc.subject })}>
-                      {sc.subject}
-                    </LinkButton>
-                    <span className="tabular-nums text-fg-muted">{formatShortCount(sc.messages)}</span>
-                  </div>
-                  <Progress aria-label={sc.subject} value={maxCount > 0 ? (sc.messages / maxCount) * 100 : 0} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </aside>
-    </div>
-  );
 }
 
 type Dialog = "edit" | "purge" | "delete" | "message" | "consumer" | "editConsumer" | "stepDown" | "removePeer" | null;
@@ -300,8 +150,6 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
         profile.name,
         t(($) => $.stream.subjects, { subjects: c!.subjects.join(", ") || t(($) => $.value.none) }),
         info.cluster?.name ? t(($) => $.stream.onCluster, { replicas: t(($) => $.count.replicas, { count: c!.replicas }), cluster: info.cluster.name }) : t(($) => $.count.replicas, { count: c!.replicas }),
-        t(($) => $.count.messages, { count: info.state.messages }),
-        formatSize(info.state.bytes),
       ].join(" · ")
     : profile.name;
   const copyConfig = async () => {
@@ -330,6 +178,12 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
       .info({ connId: connId ?? "" })
       .then((out) => setServers(out.server.connectUrls.length > 0 ? out.server.connectUrls.length : null))
       .catch(() => undefined);
+  };
+  // Opens Publish to stream; a subject with a wildcard is a pattern, not one to publish to.
+  const concrete = c?.subjects.find((s) => !/(^|\.)[*>](\.|$)/.test(s));
+  const publish = () => {
+    const params = { mode: "stream", ...(concrete ? { subject: concrete } : {}) };
+    openTab({ kind: "nats.publish", params, title: publishTitle(params) });
   };
   const showSubject = (s: string) => {
     setSubject((x) => ({ value: s, key: x.key + 1 }));
@@ -417,11 +271,15 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
             <TabsTrigger value="consumers" count={consumers?.length ?? info.state.consumers} countLabel={[t(($) => $.term.consumerNoun, { count: 1 }), t(($) => $.term.consumerNoun, { count: 2 })]} showZero>
               {t(($) => $.term.consumersTitle)}
             </TabsTrigger>
+            <TabsTrigger value="config">{t(($) => $.field.configuration)}</TabsTrigger>
           </TabsList>
           <TabsContent value="info" className="flex min-h-0 flex-1 flex-col">
             <InfoView
               info={info}
+              near={nearLimitOf(profile.extras, { name, discard: info.config.discard })}
               onSubject={showSubject}
+              onView={setSection}
+              onPublish={info.config.sealed || info.config.mirror || info.config.subjects.length === 0 ? undefined : publish}
               cluster={{
                 stepGate: stepDownGate,
                 removeGate: removePeerGate,
@@ -509,6 +367,9 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
               stream={name}
               onOpen={(consumer, event) => go(consumerPlace(name, consumer), event)}
             />
+          </TabsContent>
+          <TabsContent value="config" className="flex min-h-0 flex-1 flex-col">
+            <ConfigView info={info} />
           </TabsContent>
         </Tabs>
       ) : null}

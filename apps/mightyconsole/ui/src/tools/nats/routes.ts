@@ -5,13 +5,13 @@
 //   subscribe?subjects=<a b>&queue=<group>        Subscribe (subjects joined by spaces, which a subject never holds)
 //   publish, request                              Publish, in its two modes (the form stays in the tab)
 //   streams                                       the streams
-//   streams/<stream>/<view>                       a stream at a view: info, messages, consumers
+//   streams/<stream>/<view>                       a stream at a view: info, counters, schedules, messages, consumers, config
 //   streams/<stream>/consumers/<consumer>/overview
 //                                                 a consumer (dead-letters: its Dead letters, DOC-28 §3.7)
 //   kv                                            the KV buckets
 //   kv/<bucket>/<view>                            a bucket at a view: keys, watch
 //   objects                                       the object stores
-//   objects/<bucket>/objects                      an object store's objects
+//   objects/<bucket>/<view>                       an object store at a view: objects, watch
 //   services, schemas                             Services and Schemas
 //
 // Every place ends with a view word, so a subject or a stream like `orders.created` never ends a URL
@@ -21,6 +21,7 @@ import { type SiblingContext, type SiblingList, SEARCH_MAX, levelRoute, path, pl
 import { viewOf } from "@/app/tab-view";
 import type { PlaceHref } from "../types";
 import { KV_VIEWS } from "./KvTab";
+import { OBJECT_VIEWS } from "./ObjectTab";
 import { STREAM_VIEWS } from "./StreamTab";
 import { isBackingStream } from "./tree-data";
 import { i18n } from "@/i18n/i18n";
@@ -104,7 +105,7 @@ export const natsHrefs: Record<string, (params: Record<string, unknown>) => Plac
     return { path: path("kv", bucket, viewOf(p, KV_VIEWS, viewOf({ view: p["section"] }, KV_VIEWS, "keys"))) };
   },
   "nats.objects": () => ({ path: "objects" }),
-  "nats.object": (p) => (str(p["bucket"]) ? { path: path("objects", str(p["bucket"]), "objects") } : null),
+  "nats.object": (p) => (str(p["bucket"]) ? { path: path("objects", str(p["bucket"]), viewOf(p, OBJECT_VIEWS, "objects")) } : null),
   "nats.services": () => ({ path: "services" }),
   "nats.schemas": () => ({ path: "schemas" }),
 };
@@ -121,9 +122,13 @@ function streamViewLabel(view: (typeof STREAM_VIEWS)[number]): string {
       return i18n.t(($) => $.term.messagesTitle, { ns: "nats" });
     case "consumers":
       return i18n.t(($) => $.term.consumersTitle, { ns: "nats" });
+    case "config":
+      return i18n.t(($) => $.field.configuration, { ns: "nats" });
   }
 }
 const kvViewLabel = (view: (typeof KV_VIEWS)[number]) => (view === "keys" ? i18n.t(($) => $.term.keysTitle, { ns: "nats" }) : i18n.t(($) => $.term.watchTitle, { ns: "nats" }));
+
+const objectViewLabel = (view: (typeof OBJECT_VIEWS)[number]) => (view === "objects" ? i18n.t(($) => $.term.objectsTitle, { ns: "nats" }) : i18n.t(($) => $.term.watchTitle, { ns: "nats" }));
 
 /** The routes giving those places back. */
 export function natsRoutes(parent: AnyRoute): AnyRoute[] {
@@ -182,7 +187,7 @@ export function natsRoutes(parent: AnyRoute): AnyRoute[] {
       ],
     }),
     placeRoute(parent, "objects", () => i18n.t(($) => $.term.objectStore, { ns: "nats" }), () => ({ kind: "nats.objects", params: {} }), {
-      children: (objects) => [levelRoute(objects, "$bucket", bucket, (level) => [placeRoute(level, "objects", () => i18n.t(($) => $.term.objectsTitle, { ns: "nats" }), (p) => ({ kind: "nats.object", params: { bucket: bucket(p) } }))], objectStoreSiblings)],
+      children: (objects) => [levelRoute(objects, "$bucket", bucket, (level) => OBJECT_VIEWS.map((view) => placeRoute(level, view, () => objectViewLabel(view), (p) => ({ kind: "nats.object", params: { bucket: bucket(p), view } }))), objectStoreSiblings)],
     }),
     placeRoute(parent, "services", () => i18n.t(($) => $.term.servicesTitle, { ns: "nats" }), () => ({ kind: "nats.services", params: {} })),
     placeRoute(parent, "schemas", () => i18n.t(($) => $.term.schemas, { ns: "nats" }), () => ({ kind: "nats.schemas", params: {} })),

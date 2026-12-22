@@ -22,11 +22,11 @@ import type { ConsumerRow } from "@/tools/nats/monitor/model";
 import { EMPTY_CONSUMER, consumerConfigOf, consumerDraftOf, consumerErrors } from "@/tools/nats/ConsumerSheet";
 import { DeleteMessageDialog, pauseUntilUs, purgeCount } from "@/tools/nats/JetStreamDialogs";
 import { browseStart, consumerlessNote, DEFAULT_BROWSE } from "@/tools/nats/StreamMessages";
-import { StreamTab, consumerKind, discardLine } from "@/tools/nats/StreamTab";
+import { StreamTab, consumerKind } from "@/tools/nats/StreamTab";
 import { Ago } from "@/tools/nats/parts";
 import { StreamsTab } from "@/tools/nats/StreamsTab";
 import { profile as schema } from "@/tools/nats/profile";
-import { EMPTY_STREAM, FIXED_AFTER_CREATE, configOf, deleteMessageReason, draftOf, exactSize, parseCount, parseSize, readOnlyReason, streamErrors } from "@/tools/nats/stream-form";
+import { EMPTY_STREAM, FIXED_AFTER_CREATE, configOf, deleteMessageReason, discardLine, draftOf, exactSize, parseCount, parseSize, readOnlyReason, streamErrors } from "@/tools/nats/stream-form";
 import { isBackingStream, natsTreeData, resetTreeData } from "@/tools/nats/tree-data";
 import type { TabProps } from "@/tools/types";
 import { messageCall, messageTable } from "./support/messages";
@@ -237,13 +237,11 @@ describe("Streams (spec §6.5 nats.js.streams.list, create)", () => {
     render(<StreamsTab {...props({ nats: { js: { streams: { list: streamsList } } } }, "nats.streams")} />);
     await waitFor(() => byRole("button", "ORDERS") !== null, "the list");
     await type(document.querySelector("input[aria-label='Streams that take a subject']") as HTMLInputElement, "nothing.here");
-    await waitFor(() => byText("No stream takes nothing.here.") !== null, "no match");
+    await waitFor(() => byText("No streams match nothing.here") !== null, "no match");
     // The header's own New stream is the only one left.
     expect([...document.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "New stream")).toHaveLength(1);
     await click(byRole("button", "Clear filters"));
     await waitFor(() => byRole("button", "ORDERS") !== null, "the list again");
-    // Created is relative, with the absolute time in its tooltip (§4.3).
-    expect(document.querySelector("tbody time")?.closest("[title]")?.getAttribute("title")).toMatch(/\d{4}/);
   });
 
   test("a stream deleted elsewhere shows the way back too", async () => {
@@ -358,17 +356,22 @@ describe("Stream (spec §6.3)", () => {
     return { nats: { monitor, js: { streams, consumers: { list: vi.fn(async () => [consumer()]), create: vi.fn() } } }, messaging: { filter: { check: vi.fn(async () => ({ ok: true, errors: [] })) }, schemas: { inspect: vi.fn() } } };
   };
 
-  test("Info: counts, limits as bars, the configuration, the cluster and the busiest subjects", async () => {
+  test("Info: summary cards, limits as meters, the cluster and the busiest subjects", async () => {
     const c = client();
     const p = props(c, "nats.stream", { stream: "ORDERS" });
     const { container } = await mountWithStore(<StreamTab {...p} />);
     await waitFor(() => byText("1,284,507") !== null, "the facts");
     expect(c.nats.js.streams.info).toHaveBeenCalledWith({ connId: "conn-1", stream: "ORDERS", subjectCounts: true });
-    expect(byText(/seq 1002113/)).not.toBeNull();
-    expect(byRole("progressbar", "Bytes")).not.toBeNull();
+    expect(byText("seq 1002113")).not.toBeNull();
+    // First and last are relative, with the absolute time in their tooltip (§4.3).
+    expect(byRole("group", "Summary")?.textContent).toContain("8 hr ago");
+    expect(byRole("meter", "Bytes")?.getAttribute("aria-valuetext")).toBe("812 MiB / 1 GiB");
+    // The header line does not say the cards' numbers again.
+    expect(byText(/edge-nats · subjects/)?.textContent).toBe("edge-nats · subjects orders.> · 3 replicas on cluster eu");
     expect(byText("812 MiB / 1 GiB")).not.toBeNull();
     expect(byText("Discard old: at a limit the oldest messages go first.")).not.toBeNull();
-    expect(byText("file, s2 compression")).not.toBeNull();
+    // The settings are in the Configuration tab.
+    expect(byText("file, s2 compression")).toBeNull();
     expect(byText("current · lag 12")).not.toBeNull();
     expect(byText(/file · limits/)).not.toBeNull();
     // A subject opens Messages filtered by it.

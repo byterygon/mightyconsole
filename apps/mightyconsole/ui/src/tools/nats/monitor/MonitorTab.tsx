@@ -13,17 +13,15 @@ import { linkTo } from "@/app/tab-view";
 import { liveTimeout } from "@/app/client";
 import { Page, PageBar, PageHeader, PageRegion, gutterTable, linkHandlers } from "@/app/page";
 import { Gated, useGateFor } from "@/app/access-ui";
-import { DisconnectedState, EmptyLine, ErrorState } from "@/app/states";
+import { DisconnectedState, ErrorState } from "@/app/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ChartSparkline } from "@/components/ui/chart";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { EmptyState, EmptyStateActions, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { InfoHint } from "@/components/ui/info-hint";
-import { Progress } from "@/components/ui/progress";
 import { SearchInput } from "@/components/ui/search-input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -36,10 +34,12 @@ import { Add, ArrowDownload, CheckmarkCircle, ChevronDown, ChevronRight, Clock, 
 import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabProps } from "../../types";
 import { parseLines } from "../../docker/format";
-import { fixed, fmt, formatCount, formatDuration, formatSize } from "../format";
+import { fixed, fmt, formatCount, formatDuration, formatLongCount, formatPercent, formatSize } from "../format";
+import { FirstUse, LimitMeter, NothingFound, limitTone, useNarrow } from "../parts";
 import { treeDataOf } from "../tree-data";
 import { EventsView } from "./EventsView";
 import { HealthRulesSheet } from "./HealthRulesSheet";
+import { type NearLimit, nearLimitOf } from "./rules";
 import { KpiSkeleton, LoadingGrid } from "./Loading";
 import { type ConsumerRow, type Finding, type GridStream, type Level, type Line, type MonitorState, type StreamRow, EMPTY_STATE, Groups, RANK, applyGroup, capturesDeadLetters, gridRows, worse } from "./model";
 
@@ -244,7 +244,7 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
           </>
         }
       >
-        {goodAt ? <Kpis state={state} level={level} onLevel={setLevel} /> : !error && !h ? <KpiSkeleton /> : null}
+        {goodAt ? <Kpis state={state} level={level} onLevel={setLevel} near={nearLimitOf(profile.extras)} /> : !error && !h ? <KpiSkeleton /> : null}
       </PageHeader>
       {h?.error && goodAt ? (
         <p role="status" className="px-inset-lg pt-stack-sm text-body-1 text-warning-fg">
@@ -300,24 +300,15 @@ export function MonitorTab({ tab, navigate, profile, connId, client, active, onL
             {/* With no filter bar the tab strip's own line is the only one. */}
             <PageRegion className={state.streams.size === 0 ? "mt-0 border-t-0" : ""}>
               {state.streams.size === 0 ? (
-                <EmptyState className="m-auto">
-                  <EmptyStateIcon>
-                    <Icon icon={Database} />
-                  </EmptyStateIcon>
-                  <EmptyStateTitle render={<p />}>{t(($) => $.monitor.noStreams, { profile: profile.name })}</EmptyStateTitle>
-                  <EmptyStateDescription>{t(($) => $.monitor.noStreamsHint)}</EmptyStateDescription>
-                  <EmptyStateActions>
-                    <Gated refusal={createGate}>
-                      <Button appearance="primary" onClick={() => openTab({ kind: "nats.streams", params: { create: true }, title: t(($) => $.term.streamsTitle) })}>
-                        <Icon icon={Add} /> {t(($) => $.streamForm.newTitle)}
-                      </Button>
-                    </Gated>
-                  </EmptyStateActions>
-                </EmptyState>
+                <FirstUse icon={Database} title={t(($) => $.streams.none, { profile: profile.name })} hint={t(($) => $.monitor.noStreamsHint)}>
+                  <Gated refusal={createGate}>
+                    <Button appearance="primary" onClick={() => openTab({ kind: "nats.streams", params: { create: true }, title: t(($) => $.term.streamsTitle) })}>
+                      <Icon icon={Add} /> {t(($) => $.streamForm.newTitle)}
+                    </Button>
+                  </Gated>
+                </FirstUse>
               ) : rows.length === 0 ? (
-                <div className="px-inset-sm">
-                  <EmptyLine action={<Button appearance="secondary" onClick={clearFilters}>{t(($) => $.action.clearFilters)}</Button>}>{t(($) => $.monitor.noMatch)}</EmptyLine>
-                </div>
+                <NothingFound title={text.trim() ? t(($) => $.monitor.noMatchFor, { filter: text.trim() }) : t(($) => $.monitor.noMatch)} onClear={clearFilters} />
               ) : (
                 <div ref={gridRef} className="@container flex min-h-0 flex-1 flex-col">
                   <Grid place={{ tab, navigate }} narrow={narrow} partial={h.leftOut.streams + h.leftOut.consumers > 0} rows={rows} expanded={expanded} onToggle={toggle} onPin={togglePin} onRules={openRules} onOpenStream={openStream} onOpenConsumer={openConsumer} captures={captures} now={now} />
@@ -380,7 +371,7 @@ function IntervalMenu({ value, onChange }: { value: number; onChange(ms: number)
   );
 }
 
-function Kpis({ state, level, onLevel }: { state: MonitorState; level: "warning" | "critical" | null; onLevel(l: "warning" | "critical" | null): void }) {
+function Kpis({ state, level, onLevel, near }: { near: NearLimit | null; state: MonitorState; level: "warning" | "critical" | null; onLevel(l: "warning" | "critical" | null): void }) {
   const { t } = useTranslation("nats");
   const h = state.header!;
   const a = h.account;
@@ -389,18 +380,18 @@ function Kpis({ state, level, onLevel }: { state: MonitorState; level: "warning"
   // Five tiles in one row (no Streams and Consumers counts: Uy Son, 2026-12-03, DOC-28 OQ 27), quiet borders, notes cut with an ellipsis.
   const tile = "flex min-w-0 flex-col gap-stack-xs rounded-lg border border-border-subtle px-inset-md py-inset-sm text-start text-caption-1";
   const value = "truncate text-subtitle-2 font-semibold";
-  const usage = (label: string, used: number, limit: number | undefined) => (
-    <div className={tile}>
-      <span className="truncate text-caption-1 text-fg-muted">{label}</span>
-      <span className={cn(value, "text-fg")}>{formatSize(used)}</span>
-      {limit !== undefined && limit > 0 ? (
-        <>
-          <Progress value={Math.min(100, (used / limit) * 100)} aria-label={label} />
-          <span className="truncate text-caption-1 text-fg-muted">{t(($) => $.monitor.ofLimit, { limit: formatSize(limit) })}</span>
-        </>
-      ) : null}
-    </div>
-  );
+  const usage = (label: string, used: number, limit: number | undefined) => {
+    const percent = limit !== undefined && limit > 0 ? (used / limit) * 100 : null;
+    const caption = percent === null ? t(($) => $.value.noLimit) : t(($) => $.monitor.ofLimit, { percent: formatPercent(percent), limit: formatSize(limit!) });
+    return (
+      <div className={tile}>
+        <span className="truncate text-caption-1 text-fg-muted">{label}</span>
+        <span className={cn(value, "text-fg")}>{formatSize(used)}</span>
+        {percent !== null ? <LimitMeter label={label} percent={percent} tone={limitTone(percent, near)} text={caption} /> : null}
+        <span className="truncate text-caption-1 text-fg-muted">{caption}</span>
+      </div>
+    );
+  };
   const press = (which: "warning" | "critical", count: number, icon: ReactNode, label: string) => (
     <button type="button" aria-pressed={level === which} onClick={() => onLevel(level === which ? null : which)} className={cn(tile, focusRing, "cursor-pointer hover:bg-layer-alt aria-pressed:border-accent aria-pressed:bg-accent-subtle")}>
       <span className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
@@ -428,28 +419,11 @@ function Kpis({ state, level, onLevel }: { state: MonitorState; level: "warning"
 
 type Item = { kind: "stream"; g: GridStream } | { kind: "head"; stream: string } | { kind: "consumer"; c: ConsumerRow; from: StreamRow["rulesFrom"] } | { kind: "hidden"; stream: string; n: number };
 
-/** A grid narrower than this (the tool list and the resource panel open) leaves its Wide columns out. */
-const NARROW_REM = 64;
-
-function useNarrow(): [(element: HTMLDivElement | null) => void, boolean] {
-  const [narrow, setNarrow] = useState(false);
-  const ref = useCallback((element: HTMLDivElement | null) => {
-    if (!element || typeof ResizeObserver === "undefined") return undefined;
-    const observer = new ResizeObserver(() => {
-      // 0 is a hidden tab: it keeps what it showed.
-      if (element.clientWidth > 0) setNarrow(element.clientWidth < NARROW_REM * Number.parseFloat(getComputedStyle(document.documentElement).fontSize || "16"));
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, narrow];
-}
-
 const NarrowContext = createContext(false);
 
 /**
  * A column left out while the grid is narrow: Bytes and Redelivered, Replicas and Waiting pulls,
- * the consumers' Last active. Not rendered rather than hidden, so a resized column's width stays
+ * the consumers' Last active, and the discard new badge. Not rendered rather than hidden, so a resized column's width stays
  * with its column. The tooltips still name what a finding measured.
  */
 function Wide({ children }: { children: ReactNode }) {
@@ -583,6 +557,7 @@ export function ruleName(rule: Finding["rule"]): string {
   return i18n.t(($) => $.monitor.rule[rule], { ns: "nats" });
 }
 
+/** A share of a limit as the findings write it, their own percent sign after it. */
 const pct = (n: number) => fixed(n, n >= 10 ? 0 : 1);
 
 /** The numbers behind a finding, in words (the tooltip's lines, §3.2). */
@@ -705,12 +680,10 @@ function LimitCell({ row }: { row: StreamRow }) {
   const tone = row.findings.find((f) => f.rule === "nearLimit")?.level ?? "ok";
   return (
     <span className="inline-flex items-center gap-inline-sm">
-      <span role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(l.percent)} aria-label={t(($) => $.monitor.col.highestLimit)} className="inline-block h-track w-control-sm overflow-hidden rounded-full bg-inset">
-        <span className={cn("block h-full rounded-full", tone === "critical" ? "bg-danger" : tone === "warning" ? "bg-warning" : "bg-chart-1")} style={{ width: `${Math.min(100, l.percent)}%` }} />
-      </span>
-      <span className="min-w-control-lg text-end tabular-nums">{pct(l.percent)} %</span>
-      <span className="text-caption-1 text-fg-muted @max-5xl:hidden">{measureWord(l.measure)}</span>
-      {row.discardNew ? <Badge size="sm">{t(($) => $.monitor.badge.discardNew)}</Badge> : null}
+      <LimitMeter className="w-control-sm shrink-0" label={t(($) => $.monitor.col.highestLimit)} percent={l.percent} tone={tone} text={`${formatPercent(l.percent)}, ${measureWord(l.measure)}`} />
+      <span className="min-w-control-lg text-end tabular-nums">{formatPercent(l.percent)}</span>
+      <span className="text-caption-1 text-fg-muted">{measureWord(l.measure)}</span>
+      <Wide>{row.discardNew ? <Badge size="sm">{t(($) => $.monitor.badge.discardNew)}</Badge> : null}</Wide>
     </span>
   );
 }
@@ -836,6 +809,7 @@ export function drainText(row: Pick<ConsumerRow, "drain" | "paused">): string {
 
 const ConsumerLine = memo(function ConsumerLine({ row, from, onRules, onOpen, now }: { row: ConsumerRow; from: StreamRow["rulesFrom"]; onRules(stream: string): void; onOpen(stream: string, consumer: string, e?: LinkEvent): void; now: number }) {
   const { t } = useTranslation("nats");
+  const narrow = useContext(NarrowContext);
   const full = row.maxAckPending > 0 && row.ackPending >= row.maxAckPending;
   return (
     <TableRow data-level={row.level}>
@@ -867,7 +841,7 @@ const ConsumerLine = memo(function ConsumerLine({ row, from, onRules, onOpen, no
       </Wide>
       <TableCell align="end" className={cn("tabular-nums", nested)}>
         <span className="inline-flex items-center gap-inline-sm">
-          {formatCount(row.pending)}
+          {narrow ? <span title={formatCount(row.pending)}>{formatLongCount(row.pending)}</span> : formatCount(row.pending)}
           <Spark values={row.series.map((p) => p[1])} level={row.level} label={t(($) => $.monitor.pendingOf, { consumer: row.name })} format={(v) => formatCount(Math.round(v))} />
         </span>
       </TableCell>
