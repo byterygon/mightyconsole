@@ -113,8 +113,8 @@ each with its own pattern (a detail page with a table of events is §4.4 plus §
 
 | The content is… | Pattern | Example |
 | --- | --- | --- |
-| Choices that change how the app or a thing behaves: switches, selects, numbers | **Settings page** §4.1 | Settings, a stream's settings, a consumer's limits |
-| What it takes to create or edit one thing: a connection, a stream, a role | **Form sheet** §4.2 | Add connection, New stream, Edit role |
+| Choices that change how the app or a thing behaves, each applied at once: switches, selects, numbers | **Settings page** §4.1 | Settings → Appearance, Settings → Live views |
+| What it takes to create or edit one thing: a connection, a stream, a role | **Form sheet** §4.2 | Add connection, New stream, a stream's settings, a consumer's limits, Edit role |
 | Many things of one kind, to scan, sort, filter and open | **Table** §4.3 | Pods, streams, messages, workflows, users |
 | One thing in depth: its facts, its parts, its history | **Detail page** §4.4 | A pod, a stream, a workflow, a container |
 | A stream of entries in time, read from the newest | **Log or timeline** §4.5 | Logs, events, audit, a workflow's history |
@@ -132,6 +132,9 @@ Decisions that come before the pattern:
   one). Creating or editing one thing and returning is a **sheet** from the right. A question with
   two or three answers is a **dialog**. Never put a page's content into a dialog because it is
   "small": Settings is a full page, not a dialog.
+- **Settings page or form sheet?** A settings page applies each change at once. A stream's settings
+  and a consumer's limits are form sheets, saved with Save, because some NATS settings cannot be
+  turned off once on.
 - **Table or cards?** Many things of one kind that a person compares → table. Fewer than about 12
   things that are each different (settings, tools, sections) → cards.
 - **Expand in place or open?** A sub-setting of one card expands under it (expander). A thing with
@@ -203,7 +206,8 @@ Authentication
   (`InfoHint`, in Mightyconsole `HintLabel`). One line of help at most.
 - Footer: secondary actions on the left (Test connection), Cancel and the one primary (Save,
   Create) on the right, primary last. Enter presses the primary, Escape is Cancel. A dangerous
-  action is never the one Enter presses.
+  action is never the one Enter presses, with one exception: in a typed-name confirmation, Enter may
+  press it once the typed name matches.
 - **When to check a field:**
   - A character that is not allowed, or a number that is too big: at once, while typing.
   - A value that is wrong as a whole (a name that is taken, a bad URL): when the field loses focus,
@@ -239,7 +243,9 @@ ORDERS            orders.>          1,204,551    2.1 GB    2 min ago
 - The first column is the thing's name and opens it (a link). Row actions are in a menu at the row's
   end (⋯), shown on hover and focus. A bulk action appears in the header only once rows are
   selected.
-- Columns: at most 6 visible by default, none narrower than about 64 px. Numbers are
+- Columns: at most 6 visible by default, none narrower than about 64 px. A monitoring table (live
+  numbers compared across rows: the NATS Monitor grid, a stream's Consumers) may have up to 9, not
+  counting the row actions, and its mockup names the columns that go when it is narrow. Numbers are
   right-aligned, everything else left-aligned. No vertical lines between cells. The header stays
   in place while the rows scroll. A cell truncates with an ellipsis and a tooltip. The name column takes the free space. Never wrap
   a cell to two lines.
@@ -256,7 +262,8 @@ ORDERS            orders.>          1,204,551    2.1 GB    2 min ago
   a red button in the header).
 - Under the header: **summary cards** (§4.11) or a fact list (`DescriptionList`, two columns, at
   most 8 facts). Then the thing's parts as **tabs** (Overview, Messages, Consumers, Settings) when
-  there are more than two. The Settings tab is a §4.1 page.
+  there are more than two. A Settings tab is a §4.1 page only when its changes apply at once;
+  settings saved together are edited in a form sheet (§3).
 - Stress: a missing fact shows "—", not an empty gap; a fact longer than its column truncates with a
   copy button; a thing that disappeared while open shows the State pattern ("ORDERS no longer
   exists") with a way back.
@@ -291,9 +298,10 @@ ORDERS            orders.>          1,204,551    2.1 GB    2 min ago
 ### 4.8 Dialog
 
 - A question, not a page. Title is the question ("Delete stream ORDERS?"). Body is at most two
-  sentences: what happens and what cannot be undone. Buttons name the action ("Delete stream",
-  not "OK") and Cancel. A destructive primary uses the danger appearance and, for Destructive calls,
-  the typed confirmation of DOC-25.
+  sentences: what happens and what cannot be undone. A destructive confirmation may add up to three
+  bullets saying what is lost. Buttons name the action ("Delete stream", not "OK") and Cancel. A
+  destructive primary uses the danger appearance and, for Destructive calls, the typed confirmation
+  of DOC-25.
 - Header, body and footer are set apart (the Byterygon dialog rule, `docs/agents/ui.md`).
 - Stress: a long name in the title truncates in the middle (`ORDERS-…-2026`), the full name is in
   the body.
@@ -362,7 +370,7 @@ none of them meets is an Open question (§8), not a one-off component. Names are
 
 | Item | Use for | Rules |
 | --- | --- | --- |
-| `Button` | An action with a label | One primary per view, last in its row. A specific verb, at most five words, sentence case. "…" when it opens more input. A dangerous action is never the one Enter presses |
+| `Button` | An action with a label | One primary per view, last in its row. A specific verb, at most five words, sentence case. "…" when it opens more input. A dangerous action is never the one Enter presses, except in a typed-name confirmation (§4.2) |
 | `IconButton` | A frequent action whose icon is enough | Its tooltip is its name and shortcut. Never the only way to a destructive action |
 | `SplitButton` | More than two related actions in little space, or a second action that is rare and dangerous | The menu never repeats the main action. A dangerous item sits between separators |
 | `ToggleButton`, `ToggleGroup` | A state on a toolbar (wrap lines, follow); 2–5 short options | Labels of one or two words |
@@ -552,5 +560,15 @@ decision to. They are now rules, written into the sections named:
 
 11. Two rows of the component table: `DataGrid` and `AutoRefreshControl` (DOC-33 OQ 22, Uy Son,
     2026-12-20).
+
+Recommended by Claude from the NATS review; Uy Son delegated their adoption on 2026-12-22
+(TSK-342):
+
+12. A stream's settings and a consumer's limits are form sheets, not settings pages (§3, §4.4).
+13. A monitoring table may have up to nine columns; all other tables keep six, which changes 5
+    (§4.3).
+14. In a typed-name confirmation, Enter may press the dangerous action once the name matches
+    (§4.2, §4.12).
+15. A destructive confirmation may add up to three bullets saying what is lost (§4.8).
 
 A later change to any of these is a change to this file, in a PR that says why.
