@@ -196,6 +196,36 @@ describe("the query tab", () => {
     expect(db.open).toHaveBeenCalledTimes(1);
   });
 
+  test("the chart opens beside the result, is kept in the tab's params and comes back from them", async () => {
+    vi.stubGlobal("Worker", class {
+      onmessage = null;
+      postMessage() {}
+      terminate() {}
+    });
+    try {
+      const first = await mount();
+      await badge("Read");
+      expect($("[data-testid=db-chart-toggle]")).toBeNull();
+      await click($("[data-testid=db-run]"));
+      await waitFor(() => $<HTMLButtonElement>("[data-testid=db-chart-toggle]")?.disabled === false, "the Chart toggle");
+      await click($("[data-testid=db-chart-toggle]"));
+      await waitFor(() => $("[data-testid=db-chart]") !== null, "the panel");
+      expect(vi.mocked(first.props.navigate!).mock.lastCall![0].params).toMatchObject({ n: 1, sql: "SELECT id, email FROM public.orders;", chart: { open: true, type: "line" } });
+      cleanup();
+      released("c1");
+      const again = setup();
+      again.props.tab.params["chart"] = { open: true, type: "bar" };
+      await dbTool.connect(again.client as MightyClient, record());
+      render(again.wrapIn(<QueryTab {...again.props} />));
+      await waitFor(() => $<HTMLButtonElement>("[data-testid=db-run]")?.disabled === false, "Run");
+      await click($("[data-testid=db-run]"));
+      await waitFor(() => $("[data-testid=db-chart]") !== null, "the panel again");
+      expect($("[data-testid=db-chart] [aria-pressed=true]")?.textContent).toBe("Bar");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   test("a Destructive statement: the server's challenge is answered with the typed name, then the same call goes again", async () => {
     const { db, container } = await mount({ sql: "DELETE FROM billing.invoices_archive;", wrap: true });
     const challenge = new RpcError("ApprovalRequired", "approval required", { details: { approval_id: "ap-1" } });

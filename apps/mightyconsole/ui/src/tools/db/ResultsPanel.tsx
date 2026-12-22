@@ -2,7 +2,8 @@
 // Mightyconsole's words: the status line first (a snapshot, never refreshed: it is re-run), Copy,
 // Copy with headers and Export at the end; then the data grid (packages/data-grid) reading the
 // run's Arrow stream, or what a statement without rows did, or the error; a footer with the counts
-// and the selected cell. Enter, F2 or a double click opens the cell viewer (a sheet, OQ 23).
+// and the selected cell; Chart opens a panel beside the grid (ChartPanel). Enter, F2 or a double click opens the cell viewer (a sheet, OQ 23).
+import type { ArrowField } from "@byterygon/ambidex/arrow";
 import { type CellPos, type ColumnFormat, columnFormat, DataGrid, type DataGridHandle, type ResultProgress, type SelectionInfo } from "@byterygon/data-grid";
 import type { ArrowStream } from "@byterygon/ambidex/arrow";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -21,6 +22,7 @@ import { EmptyState, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } fr
 import { Icon } from "@/components/ui/icon";
 import { Kbd } from "@/components/ui/kbd";
 import { Spinner } from "@/components/ui/spinner";
+import { ToggleButton } from "@/components/ui/toggle-button";
 import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator } from "@/components/ui/toolbar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { DbQueryError, DbQuerySummary } from "@/gen/api";
@@ -28,6 +30,8 @@ import { useFormat } from "@/i18n/format";
 import { useGridWords } from "@/i18n/provider";
 import { ArrowDownload, CheckmarkCircle, ChevronDown, Clock, Copy, DismissCircle, ErrorCircle, List, LockClosed, Play, PlugDisconnected } from "@/lib/icons";
 import type { DescribedError } from "../types";
+import { type ChartConfig } from "./chart-data";
+import { ChartPanel } from "./ChartPanel";
 import { CellSheet } from "./CellSheet";
 
 export type RunState =
@@ -45,6 +49,9 @@ export interface ResultsPanelProps {
   onRetry(): void;
   /** Moves the editor's cursor to a syntax error. */
   onShowError(): void;
+  /** The tab's chart choice. */
+  chart: ChartConfig;
+  onChart(chart: ChartConfig): void;
 }
 
 /** Elapsed time while a run goes, ticking. */
@@ -58,7 +65,7 @@ function useElapsed(since: number | null): number {
   return since === null ? 0 : Math.max(0, now - since);
 }
 
-export function ResultsPanel({ run, connection, onExport, onRetry, onShowError }: ResultsPanelProps) {
+export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, chart, onChart }: ResultsPanelProps) {
   const { t } = useTranslation("db");
   const f = useFormat();
   const gridWords = useGridWords();
@@ -67,7 +74,7 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError }
   const [selection, setSelection] = useState<SelectionInfo | null>(null);
   const [viewer, setViewer] = useState<CellPos | null>(null);
   const [copyMenu, setCopyMenu] = useState(false);
-  const [fields, setFields] = useState<readonly { name: string }[]>([]);
+  const [fields, setFields] = useState<readonly ArrowField[]>([]);
   const stream = run && "stream" in run ? run.stream : undefined;
   const elapsed = useElapsed(run?.status === "running" ? run.startedAt : null);
   // A new stream starts with nothing loaded.
@@ -82,7 +89,7 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError }
       live = false;
     };
   }, [stream]);
-  const formats = useMemo<ColumnFormat[]>(() => fields.map((x) => columnFormat(x as Parameters<typeof columnFormat>[0])), [fields]);
+  const formats = useMemo<ColumnFormat[]>(() => fields.map((x) => columnFormat(x)), [fields]);
   // The widths a person sets stay in this browser for results with the same columns, as the list tables' do.
   const widthsId = `db.results.${JSON.stringify(fields.map((x) => x.name))}`;
   const widthProps = useMemo(() => columnWidths(widthsId), [widthsId, stream]);
@@ -256,6 +263,10 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError }
         <span role="status" aria-live="polite" className="flex min-w-0 flex-1 items-center gap-inline-sm truncate text-body-1" data-testid="db-status">
           {status}
         </span>
+        <ToolbarButton render={<ToggleButton appearance="subtle" pressed={chart.open && fields.length > 0} onPressedChange={(open) => onChart({ ...chart, open })} />} disabled={fields.length === 0} data-testid="db-chart-toggle">
+          {t(($) => $.chart.title)}
+        </ToolbarButton>
+        <ToolbarSeparator />
         <ToolbarGroup>
           <ToolbarButton render={<Button appearance="subtle" />} disabled={!canCopy} onClick={() => copy("tsv", false)}>
             <Icon icon={Copy} /> {t(($) => $.result.copy)}
@@ -292,7 +303,8 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError }
         </Collapsible>
       ) : null}
       {stream && fields.length > 0 ? (
-        <>
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
           <div className="relative min-h-0 min-w-0 flex-1">
             <DataGrid
               ref={grid}
@@ -323,7 +335,19 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError }
             <span className="flex-1" />
             {cell && cellField ? <span>{t(($) => $.result.cell, { row: f.count(cell.row + 1), column: cellField.name, type: formats[cell.column]?.label ?? "" })}</span> : null}
           </div>
-        </>
+          </div>
+          {chart.open ? (
+            <ChartPanel
+              stream={stream}
+              fields={fields}
+              rows={rows}
+              streaming={run.status === "running"}
+              partial={run.status !== "done" || run.summary.truncated || progress?.state === "paused" || progress?.state === "cancelled"}
+              config={chart}
+              onConfig={onChart}
+            />
+          ) : null}
+        </div>
       ) : (
         body
       )}
