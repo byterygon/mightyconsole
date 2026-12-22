@@ -5,11 +5,11 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
@@ -17,7 +17,7 @@ import type { MightyClient } from "@/app/client";
 import { useSheetGuard } from "@/app/leave-guard";
 import { linkTo, useCreateRequest } from "@/app/tab-view";
 import { parseDuration } from "@/app/duration";
-import { Required } from "@/app/form-parts";
+import { FormSection, MarkedContext, Required, useFormMarks } from "@/app/form-parts";
 import { LinkButton, NoticeContext, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import type { NatsObjBucketInfo, NatsObjConfig, NatsStorage } from "@/gen/api";
@@ -84,13 +84,17 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
   const { t } = useTranslation("nats");
   const [d, setD] = useState<ObjectStoreDraft>(EMPTY_OBJECT_STORE);
   const releaseGuard = useSheetGuard(open, d);
-  const [tried, setTried] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const marks = useFormMarks(formRef);
+  // Bumped when the sheet opens: the form remounts, so its sections start from the new draft.
+  const [opened, setOpened] = useState(0);
   const [busy, setBusy] = useState(false);
   const [server, setServer] = useState<{ title: string; field: string | null } | null>(null);
   useEffect(() => {
     if (!open) return;
     setD(edit ? objectStoreDraftOf(edit) : EMPTY_OBJECT_STORE);
-    setTried(false);
+    setOpened((n) => n + 1);
+    marks.clear();
     setServer(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the draft is taken when the sheet opens
   }, [open]);
@@ -100,10 +104,11 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
   };
   const errors = objectStoreErrors(d);
   const map: Record<string, keyof ObjectStoreDraft> = { ttlMs: "ttl" };
-  const errorOf = (f: keyof ObjectStoreDraft): string | null => (server && (map[server.field ?? ""] ?? server.field) === f ? server.title : tried ? (errors[f] ?? null) : null);
+  const errorOf = (f: keyof ObjectStoreDraft): string | null => (server && (map[server.field ?? ""] ?? server.field) === f ? server.title : marks.has(f) ? (errors[f] ?? null) : null);
+  const wrong = (...fields: (keyof ObjectStoreDraft)[]) => fields.some((f) => errorOf(f) !== null);
+  const message = (f: keyof ObjectStoreDraft) => (errorOf(f) ? <FieldError match>{errorOf(f)}</FieldError> : null);
   const save = async () => {
-    setTried(true);
-    if (Object.keys(errors).length > 0) return;
+    if (busy || !marks.press(errors)) return;
     setBusy(true);
     try {
       const config = objectStoreConfigOf(d);
@@ -114,6 +119,7 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
     } catch (e) {
       const err = describeError(e);
       setServer({ title: err.title, field: err.field ?? null });
+      if (err.field) marks.focus();
     } finally {
       setBusy(false);
     }
@@ -129,18 +135,30 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
       {errorOf(f) ? <FieldError match>{errorOf(f)}</FieldError> : null}
     </Field>
   );
+  // What each section holds beside its defaults, for its header (guidelines §4.2).
+  const line = (...parts: (string | false)[]) => parts.filter((p) => p !== false && p !== "").join(" · ");
+  const replicas = d.replicas.trim();
+  const storageLine = line(
+    d.storage !== "file" && t(($) => $.field.memory),
+    replicas !== "" && replicas !== "1" && t(($) => $.streamForm.line.replicas, { count: 2, n: replicas }),
+    d.compression && t(($) => $.value.s2Compression),
+  );
   return (
-    <Sheet open={open} onOpenChange={onOpenChange} size="md">
-      <SheetContent>
+    <Sheet open={open} onOpenChange={onOpenChange} size="lg">
+      <SheetContent className="max-w-panel-sheet">
         <SheetHeader>
           <SheetTitle>{edit ? t(($) => $.objectForm.editTitle, { bucket: edit.bucket }) : t(($) => $.objectForm.title)}</SheetTitle>
           <SheetDescription>{profileName}</SheetDescription>
         </SheetHeader>
         <SheetBody>
           <form
+            key={opened}
+            ref={formRef}
             id="object-store-form"
+            noValidate
             aria-label={edit ? t(($) => $.objectForm.editTitle, { bucket: edit.bucket }) : t(($) => $.objectForm.title)}
             className="flex flex-col gap-stack-md"
+            onBlur={() => marks.settle(errors)}
             onSubmit={(e) => {
               e.preventDefault();
               void save();
@@ -151,29 +169,34 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
                 <Icon icon={LockClosed} size="sm" aria-hidden /> {t(($) => $.objectForm.lockLine)}
               </p>
             ) : null}
-            {text("bucket", t(($) => $.field.name), "", undefined, true, edit !== null)}
-            <Field>
-              <FieldLabel>{t(($) => $.field.description)}</FieldLabel>
-              <Input value={d.description} onValueChange={(description) => set({ description })} autoComplete="off" />
-            </Field>
-            <div className="grid grid-cols-2 gap-inline-md">
+            <MarkedContext.Provider value={marks.marked}>
+              {text("bucket", t(($) => $.field.name), "", undefined, true, edit !== null)}
+              <Field invalid={errorOf("description") !== null}>
+                <FieldLabel>{t(($) => $.field.description)}</FieldLabel>
+                <Input value={d.description} onValueChange={(description) => set({ description })} autoComplete="off" />
+                {message("description")}
+              </Field>
               {text("ttl", "TTL", t(($) => $.connection.none), t(($) => $.objectForm.ttlDescription))}
               {text("maxBytes", t(($) => $.field.maxBytes), t(($) => $.field.noLimit))}
-              {text("replicas", t(($) => $.field.replicas), "1")}
-              <Field>
-                <FieldLabel>{t(($) => $.field.storage)}</FieldLabel>
-                <ToggleGroup aria-label={t(($) => $.field.storage)} disabled={edit !== null} value={[d.storage]} onValueChange={(v) => v[0] && set({ storage: v[0] as NatsStorage })}>
-                  <ToggleGroupItem value="file">{t(($) => $.field.file)}</ToggleGroupItem>
-                  <ToggleGroupItem value="memory">{t(($) => $.field.memory)}</ToggleGroupItem>
-                </ToggleGroup>
-              </Field>
-            </div>
-            <Field>
-              <FieldLabel>
-                <Switch checked={d.compression} onCheckedChange={(compression) => set({ compression })} /> {t(($) => $.value.s2CompressionLabel)}
-              </FieldLabel>
-              <FieldDescription>{t(($) => $.streamForm.fileOnly)}</FieldDescription>
-            </Field>
+              <FormSection title={t(($) => $.kvBucketForm.storageReplicas)} changed={storageLine !== ""} summary={storageLine} invalid={wrong("storage", "replicas", "compression")}>
+                <Field invalid={errorOf("storage") !== null}>
+                  <FieldLabel>{t(($) => $.field.storage)}</FieldLabel>
+                  <ToggleGroup aria-label={t(($) => $.field.storage)} disabled={edit !== null} value={[d.storage]} onValueChange={(v) => v[0] && set({ storage: v[0] as NatsStorage })}>
+                    <ToggleGroupItem value="file">{t(($) => $.field.file)}</ToggleGroupItem>
+                    <ToggleGroupItem value="memory">{t(($) => $.field.memory)}</ToggleGroupItem>
+                  </ToggleGroup>
+                  {message("storage")}
+                </Field>
+                {text("replicas", t(($) => $.field.replicas), "1")}
+                <Field invalid={errorOf("compression") !== null}>
+                  <FieldLabel>
+                    <Checkbox checked={d.compression} onCheckedChange={(compression) => set({ compression })} /> {t(($) => $.value.s2CompressionLabel)}
+                  </FieldLabel>
+                  <FieldDescription>{t(($) => $.streamForm.fileOnly)}</FieldDescription>
+                  {message("compression")}
+                </Field>
+              </FormSection>
+            </MarkedContext.Provider>
           </form>
           {server ? (
             <Alert intent="danger" className="mt-stack-md">

@@ -1,8 +1,9 @@
 // Parts the tools' Write sheets share (Temporal's Start workflow and schedule sheets, TSK-92; NATS's
 // stream and consumer sheets, TSK-85): the required mark, a folded section that shows its value,
 // a duration field read as the servers read durations, and a label with the rest of the field's
-// hint behind an info icon (TSK-163); the sections of a connection sheet (TSK-305).
-import { createContext, useContext, useState, type ReactNode } from "react";
+// hint behind an info icon (TSK-163); the sections of a form sheet (TSK-305) and what its primary
+// does with wrong fields (TSK-344).
+import { createContext, useContext, useEffect, useState, type ReactNode, type RefObject } from "react";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
@@ -85,6 +86,50 @@ export function FormSection({ title, summary, changed, invalid = false, children
       <CollapsiblePanel keepMounted className="flex flex-col gap-stack-md pt-stack-md">{children}</CollapsiblePanel>
     </Collapsible>
   );
+}
+
+/** Moves focus to the first marked field of a form each time `marked` is bumped, once it has rendered (guidelines §4.2). */
+export function useFocusFirstInvalid(form: RefObject<HTMLElement | null>, marked: number): void {
+  useEffect(() => {
+    if (marked === 0) return;
+    const field = form.current?.querySelector("[data-slot=field][data-invalid]");
+    // The control, not the info icon beside its label.
+    const first = field?.querySelector<HTMLElement>("[aria-invalid=true]:not([type=hidden])") ?? field?.querySelector<HTMLElement>("input:not([type=hidden]), textarea, [role=combobox], [role=switch], [role=checkbox], [role=radio], button[aria-pressed]");
+    // A radio group takes focus on the choice made: focus on another radio could choose it.
+    const chosen = first?.getAttribute("role") === "radio" ? field?.querySelector<HTMLElement>("[role=radio][aria-checked=true]") : null;
+    (chosen ?? first)?.focus();
+  }, [form, marked]);
+}
+
+const NO_MARKS: ReadonlySet<string> = new Set();
+
+/**
+ * The fields a form's primary marked as wrong (guidelines §4.2). `press(errors)` marks every wrong
+ * field and moves focus to the first, or answers true when there is none; `has(field)` says whether
+ * to show a field's message; `settle(errors)`, on the form's blur, takes the marks off the fixed
+ * fields, so typing never marks one again. `focus()` is for a field the server refused. Give `marked`
+ * to MarkedContext, so a closed section with a wrong field opens.
+ */
+export function useFormMarks(form: RefObject<HTMLElement | null>) {
+  const [marks, setMarks] = useState(NO_MARKS);
+  const [marked, setMarked] = useState(0);
+  useFocusFirstInvalid(form, marked);
+  const focus = () => setMarked((n) => n + 1);
+  return {
+    marked,
+    has: (field: string) => marks.has(field),
+    focus,
+    press(errors: Partial<Record<string, unknown>>): boolean {
+      const wrong = Object.keys(errors);
+      setMarks(new Set(wrong));
+      if (wrong.length > 0) focus();
+      return wrong.length === 0;
+    },
+    settle(errors: Partial<Record<string, unknown>>) {
+      setMarks((m) => ([...m].every((f) => f in errors) ? m : new Set([...m].filter((f) => f in errors))));
+    },
+    clear: () => setMarks(NO_MARKS),
+  };
 }
 
 /** Why a duration text cannot be sent, or null. */

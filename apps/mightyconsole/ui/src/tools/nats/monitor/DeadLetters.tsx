@@ -11,6 +11,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { columnWidths } from "@/app/table-prefs";
+import { FormSection, MarkedContext, Required, useFormMarks } from "@/app/form-parts";
+import { useSheetGuard } from "@/app/leave-guard";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 import { CopyButton, gutterTable } from "@/app/page";
 import { ErrorState, LoadingRows } from "@/app/states";
@@ -23,6 +25,7 @@ import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { MessageRecord, NatsConsumerInfo, NatsDeadLetter, NatsDeadLettersList, NatsRedelivered, NatsStreamConfig, SchemaRef } from "@/gen/api";
@@ -30,6 +33,7 @@ import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { Add, ArrowCounterclockwise, ArrowDown, CheckmarkCircle, Database, Dismiss, DismissCircle, ErrorCircle, EyeOff, History, Info, Send, Warning } from "@/lib/icons";
 import type { MessageRow } from "@/messaging/arrow";
+import { describeError } from "@/messaging/compose-helpers";
 import { JSON_CODECS, MessageDetail } from "@/messaging/MessageDetail";
 import { subjectMatches } from "@/messaging/schemas/model";
 import { systemWords } from "@/messaging/words";
@@ -39,7 +43,7 @@ import { fmt, formatCount, formatDuration } from "../format";
 import { Fact, NewestFirstHead } from "../parts";
 import { i18n } from "@/i18n/i18n";
 import { validatePattern, validateSubject } from "../profile";
-import { EMPTY_STREAM, configOf, streamErrors } from "../stream-form";
+import { EMPTY_STREAM, configOf, draftField, streamErrors } from "../stream-form";
 import { reloadStreams } from "../tree-data";
 
 /** The two advisories a dead-letter stream takes (§3.7); each names only `<stream>.<consumer>`. */
@@ -289,7 +293,7 @@ export function DeadLettersView({ client, note, connId, profile, stream, consume
         </Table>
       )}
       {focused ? <MessagePane key={focused.streamSeq} client={client} note={note} connId={connId} stream={stream} row={focused} /> : null}
-      <CreateCaptureDialog key={`${stream}.${consumer}`} open={creating} onOpenChange={setCreating} client={client} note={note} connId={connId} replicas={streamConfig?.replicas ?? 1} servesStream={stream} consumer={consumer} onCreated={() => setAgain((n) => n + 1)} />
+      <CreateCaptureSheet key={`${stream}.${consumer}`} open={creating} onOpenChange={setCreating} client={client} note={note} connId={connId} replicas={streamConfig?.replicas ?? 1} servesStream={stream} consumer={consumer} onCreated={() => setAgain((n) => n + 1)} />
       {delivering ? (
         <DeliverAgainDialog
           rows={delivering}
@@ -402,137 +406,203 @@ function MessagePane({ client, note, connId, stream, row }: Pick<TabProps, "clie
   );
 }
 
-/** Create a dead-letter stream (§3.7, OQ 8, OQ 28): subjects for this stream (editable, one action
- *  narrows them to this consumer), named after them, file, limits, 7 days, 256 MiB. */
-function CreateCaptureDialog({ open, onOpenChange, client, note, connId, replicas, servesStream, consumer, onCreated }: Pick<TabProps, "client" | "note"> & { open: boolean; onOpenChange(open: boolean): void; connId: string; replicas: number; servesStream: string; consumer: string; onCreated(): void }) {
+/** A dead-letter stream's defaults (§3.7, OQ 8): 7 days, 256 MiB. */
+const CAPTURE = { maxAge: "7d", maxBytes: "256 MiB" };
+
+interface Line {
+  id: number;
+  text: string;
+}
+
+/** Create a dead-letter stream (§3.7, OQ 8, OQ 28), a form sheet (guidelines §4.2): subjects for this
+ *  stream (editable, one action narrows them to this consumer), named after them; file and the
+ *  stream's replicas behind Storage and replicas. */
+function CreateCaptureSheet({ open, onOpenChange, client, note, connId, replicas, servesStream, consumer, onCreated }: Pick<TabProps, "client" | "note"> & { open: boolean; onOpenChange(open: boolean): void; connId: string; replicas: number; servesStream: string; consumer: string; onCreated(): void }) {
   const { t } = useTranslation("nats");
-  const [subjects, setSubjects] = useState(() => captureSubjects(servesStream));
-  const [typedName, setTypedName] = useState<string | null>(null);
-  const [storage, setStorage] = useState<"file" | "memory">("file");
-  const [maxAge, setMaxAge] = useState("7d");
-  const [maxBytes, setMaxBytes] = useState("256 MiB");
-  const [reps, setReps] = useState(String(replicas));
+  const lastId = useRef(0);
+  const lineOf = (text: string): Line => ({ id: (lastId.current += 1), text });
+  // A name or a replica count not typed yet follows the subjects and the stream (null).
+  const fresh = () => ({ lines: captureSubjects(servesStream).map(lineOf), name: null as string | null, storage: "file" as "file" | "memory", ...CAPTURE, replicas: null as string | null });
+  const [d, setD] = useState(fresh);
+  const releaseGuard = useSheetGuard(open, d);
+  const formRef = useRef<HTMLFormElement>(null);
+  const marks = useFormMarks(formRef);
+  // Bumped when the sheet opens: the form remounts, so its section starts from the new draft.
+  const [opened, setOpened] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<DescribedError | null>(null);
-  useEffect(() => setReps(String(replicas)), [replicas]);
-  const name = typedName ?? captureName(subjects, servesStream, consumer);
-  const lineProblems = subjects.map((s, i) => captureSubjectProblem(s, subjects.filter((_, j) => j !== i)));
+  const [error, setError] = useState<{ said: DescribedError; field: string | null; title: string } | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    setD(fresh());
+    setOpened((n) => n + 1);
+    marks.clear();
+    setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the draft is taken when the sheet opens
+  }, [open]);
+  const set = (patch: Partial<typeof d>) => {
+    setD((x) => ({ ...x, ...patch }));
+    setError((e) => (e?.field && e.field in patch ? null : e));
+  };
+  const setLines = (change: (lines: Line[]) => Line[]) => setD((x) => ({ ...x, lines: change(x.lines) }));
+  const subjects = d.lines.map((l) => l.text);
+  const name = d.name ?? captureName(subjects, servesStream, consumer);
+  const reps = d.replicas ?? String(replicas);
   const wide = captureSubjects(servesStream);
   const narrow = captureSubjects(servesStream, consumer);
   const narrowed = narrow.every((s) => subjects.some((x) => x.trim() === s));
   // Swaps the stream's pair for the consumer's (or back) in place; the person's other lines stay.
-  const toggleScope = () =>
-    setSubjects((all) => {
-      const [from, to] = narrowed ? [narrow, wide] : [wide, narrow];
-      const out = all.map((x) => to[from.indexOf(x.trim())] ?? x);
-      return [...to.filter((s) => !out.includes(s)), ...out];
+  const toggleScope = () => {
+    const [from, to] = narrowed ? [narrow, wide] : [wide, narrow];
+    setLines((all) => {
+      const out = all.map((l) => ({ ...l, text: to[from.indexOf(l.text.trim())] ?? l.text }));
+      return [...to.filter((s) => !out.some((l) => l.text === s)).map(lineOf), ...out];
     });
-  const draft = { ...EMPTY_STREAM, name, subjects: subjects.map((s) => s.trim()), storage, maxAge, maxBytes, replicas: reps };
-  const problems = streamErrors(draft);
+  };
+  const draft = { ...EMPTY_STREAM, name, subjects: subjects.map((s) => s.trim()), storage: d.storage, maxAge: d.maxAge, maxBytes: d.maxBytes, replicas: reps };
+  // The subjects are checked line by line, by what an advisory's subject may be.
+  const { subjects: _subjects, ...problems } = streamErrors(draft);
+  const wrong: Record<string, string | undefined> = { ...problems };
+  d.lines.forEach((l, i) => {
+    const problem = captureSubjectProblem(l.text, subjects.filter((_, j) => j !== i));
+    if (problem !== null) wrong[`line.${l.id}`] = problem;
+  });
+  const errorOf = (f: string): string | null => (error?.field === f ? error.title : marks.has(f) ? (wrong[f] ?? null) : null);
+  const message = (f: string) => (errorOf(f) ? <FieldError match>{errorOf(f)}</FieldError> : null);
   const create = async () => {
+    if (busy || !marks.press(wrong)) return;
     setBusy(true);
     setError(null);
     try {
       await client.nats.js.streams.create({ connId, config: configOf(draft) });
       void reloadStreams(connId, client);
+      releaseGuard();
       onOpenChange(false);
       onCreated();
     } catch (e) {
-      const d = note(e);
-      if (d.remoteCode === "10065") {
+      const said = note(e);
+      if (said.remoteCode === "10065") {
         // NATS does not say which stream holds the subjects: find it.
         const all = await client.nats.js.streams.list({ connId }).catch(() => []);
         const other = all.find((s) => s.subjects.some((x) => draft.subjects.some((y) => subjectsCollide(x, y))));
-        setError({ ...d, title: other ? t(($) => $.deadLetters.overlapStream, { stream: other.name }) : t(($) => $.deadLetters.overlapAnother), description: d.title });
-      } else setError(d);
+        setError({ said: { ...said, title: other ? t(($) => $.deadLetters.overlapStream, { stream: other.name }) : t(($) => $.deadLetters.overlapAnother), description: said.title }, field: null, title: said.title });
+      } else {
+        const { field: named, title } = describeError(e);
+        const field = draftField(named);
+        setError({ said, field, title });
+        if (field) marks.focus();
+      }
     } finally {
       setBusy(false);
     }
   };
+  const changed = d.storage !== "file" || reps.trim() !== String(replicas);
+  const storageLine = [d.storage === "memory" ? t(($) => $.field.memory) : "", reps.trim() !== "" && reps.trim() !== String(replicas) ? t(($) => $.streamForm.line.replicas, { count: reps.trim() === "1" ? 1 : 2, n: reps }) : ""].filter((p) => p !== "").join(" · ");
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} size="lg">
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t(($) => $.deadLetters.createTitle)}</DialogTitle>
-          <DialogDescription>{t(($) => $.deadLetters.createLead)}</DialogDescription>
-        </DialogHeader>
-        <DialogBody className="flex flex-col gap-stack-md">
-          <Field invalid={problems.name !== undefined}>
-            <FieldLabel>{t(($) => $.field.name)}</FieldLabel>
-            <Input value={name} onValueChange={setTypedName} className="font-mono" />
-            {problems.name ? <FieldError>{problems.name}</FieldError> : null}
-          </Field>
-          <div className="flex flex-col gap-stack-xs">
-            <span className="text-body-1-strong">{t(($) => $.term.subjectsTitle)}</span>
-            <span className="text-caption-1 text-fg-muted">{t(($) => $.deadLetters.subjectsHint)}</span>
-            {subjects.map((s, i) => (
-              <Field key={i} invalid={lineProblems[i] !== null}>
-                <div className="flex items-center gap-inline-xs">
-                  <Input
-                    value={s}
-                    onValueChange={(v) => setSubjects((all) => all.map((x, j) => (j === i ? v : x)))}
-                    aria-label={t(($) => $.deadLetters.subjectLine, { n: i + 1 })}
-                    className="flex-1 font-mono"
-                  />
-                  <Button appearance="subtle" size="small" disabled={subjects.length === 1} aria-label={t(($) => $.deadLetters.removeSubject, { n: i + 1 })} onClick={() => setSubjects((all) => all.filter((_, j) => j !== i))}>
-                    <Icon icon={Dismiss} />
+    <Sheet open={open} onOpenChange={onOpenChange} size="lg">
+      <SheetContent className="max-w-panel-sheet">
+        <SheetHeader>
+          <SheetTitle>{t(($) => $.deadLetters.createTitle)}</SheetTitle>
+          <SheetDescription>{t(($) => $.deadLetters.createLead)}</SheetDescription>
+        </SheetHeader>
+        <SheetBody>
+          <form
+            key={opened}
+            ref={formRef}
+            id="capture-form"
+            noValidate
+            aria-label={t(($) => $.deadLetters.createTitle)}
+            className="flex flex-col gap-stack-md"
+            onBlur={() => marks.settle(wrong)}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void create();
+            }}
+          >
+            <MarkedContext.Provider value={marks.marked}>
+              <Field invalid={errorOf("name") !== null}>
+                <FieldLabel>
+                  {t(($) => $.field.name)}
+                  <Required />
+                </FieldLabel>
+                <Input value={name} onValueChange={(v) => set({ name: v })} autoComplete="off" spellCheck={false} className="font-mono" />
+                {message("name")}
+              </Field>
+              <div role="group" aria-label={t(($) => $.term.subjectsTitle)} className="flex flex-col gap-stack-xs">
+                <span className="text-body-1-strong">{t(($) => $.term.subjectsTitle)}</span>
+                <span className="text-caption-1 text-fg-muted">{t(($) => $.deadLetters.subjectsHint)}</span>
+                {d.lines.map((l, i) => (
+                  <Field key={l.id} invalid={errorOf(`line.${l.id}`) !== null}>
+                    <div className="flex items-center gap-inline-xs">
+                      <Input
+                        value={l.text}
+                        onValueChange={(text) => setLines((all) => all.map((x) => (x.id === l.id ? { ...x, text } : x)))}
+                        aria-label={t(($) => $.deadLetters.subjectLine, { n: i + 1 })}
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="flex-1 font-mono"
+                      />
+                      <Button appearance="subtle" size="small" disabled={d.lines.length === 1} aria-label={t(($) => $.deadLetters.removeSubject, { n: i + 1 })} onClick={() => setLines((all) => all.filter((x) => x.id !== l.id))}>
+                        <Icon icon={Dismiss} />
+                      </Button>
+                    </div>
+                    {message(`line.${l.id}`)}
+                  </Field>
+                ))}
+                <div className="flex flex-wrap gap-inline-sm">
+                  <Button appearance="outline" size="small" onClick={toggleScope}>
+                    {narrowed ? t(($) => $.deadLetters.everyConsumer, { stream: servesStream }) : t(($) => $.deadLetters.onlyConsumer, { consumer })}
+                  </Button>
+                  <Button appearance="subtle" size="small" onClick={() => setLines((all) => [...all, lineOf("")])}>
+                    <Icon icon={Add} /> {t(($) => $.deadLetters.addSubject)}
                   </Button>
                 </div>
-                {lineProblems[i] ? <FieldError>{lineProblems[i]}</FieldError> : null}
+              </div>
+              <Field invalid={errorOf("maxAge") !== null}>
+                <FieldLabel>{t(($) => $.deadLetters.maxAge)}</FieldLabel>
+                <Input value={d.maxAge} onValueChange={(maxAge) => set({ maxAge })} autoComplete="off" spellCheck={false} className="font-mono" />
+                {message("maxAge")}
               </Field>
-            ))}
-            <div className="flex flex-wrap gap-inline-sm">
-              <Button appearance="outline" size="small" onClick={toggleScope}>
-                {narrowed ? t(($) => $.deadLetters.everyConsumer, { stream: servesStream }) : t(($) => $.deadLetters.onlyConsumer, { consumer })}
-              </Button>
-              <Button appearance="subtle" size="small" onClick={() => setSubjects((all) => [...all, ""])}>
-                <Icon icon={Add} /> {t(($) => $.deadLetters.addSubject)}
-              </Button>
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-inline-lg">
-            <Field>
-              <FieldLabel>{t(($) => $.field.storage)}</FieldLabel>
-              <ToggleGroup value={[storage]} onValueChange={(v) => setStorage(v[0] === "memory" ? "memory" : "file")} aria-label={t(($) => $.field.storage)}>
-                <ToggleGroupItem value="file">{t(($) => $.deadLetters.file)}</ToggleGroupItem>
-                <ToggleGroupItem value="memory">{t(($) => $.field.memory)}</ToggleGroupItem>
-              </ToggleGroup>
-            </Field>
-            <Field>
-              <FieldLabel>{t(($) => $.deadLetters.retention)}</FieldLabel>
-              <span className="text-body-1">{t(($) => $.deadLetters.limits)}</span>
-            </Field>
-            <Field invalid={problems.maxAge !== undefined}>
-              <FieldLabel>{t(($) => $.deadLetters.maxAge)}</FieldLabel>
-              <Input value={maxAge} onValueChange={setMaxAge} className="font-mono" />
-              {problems.maxAge ? <FieldError>{problems.maxAge}</FieldError> : null}
-            </Field>
-            <Field invalid={problems.maxBytes !== undefined}>
-              <FieldLabel>{t(($) => $.deadLetters.maxSize)}</FieldLabel>
-              <Input value={maxBytes} onValueChange={setMaxBytes} className="font-mono" />
-              {problems.maxBytes ? <FieldError>{problems.maxBytes}</FieldError> : null}
-            </Field>
-            <Field invalid={problems.replicas !== undefined}>
-              <FieldLabel>{t(($) => $.field.replicas)}</FieldLabel>
-              <Input value={reps} onValueChange={setReps} inputMode="numeric" />
-              {problems.replicas ? <FieldError>{problems.replicas}</FieldError> : <FieldDescription>{t(($) => $.deadLetters.replicasHint, { count: replicas, stream: servesStream })}</FieldDescription>}
-            </Field>
-          </div>
-          <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
+              <Field invalid={errorOf("maxBytes") !== null}>
+                <FieldLabel>{t(($) => $.deadLetters.maxSize)}</FieldLabel>
+                <Input value={d.maxBytes} onValueChange={(maxBytes) => set({ maxBytes })} autoComplete="off" spellCheck={false} className="font-mono" />
+                {message("maxBytes")}
+              </Field>
+              <FormSection title={t(($) => $.kvBucketForm.storageReplicas)} changed={changed} summary={storageLine} invalid={errorOf("storage") !== null || errorOf("replicas") !== null}>
+                <Field invalid={errorOf("storage") !== null}>
+                  <FieldLabel>{t(($) => $.field.storage)}</FieldLabel>
+                  <ToggleGroup value={[d.storage]} onValueChange={(v) => set({ storage: v[0] === "memory" ? "memory" : "file" })} aria-label={t(($) => $.field.storage)}>
+                    <ToggleGroupItem value="file">{t(($) => $.deadLetters.file)}</ToggleGroupItem>
+                    <ToggleGroupItem value="memory">{t(($) => $.field.memory)}</ToggleGroupItem>
+                  </ToggleGroup>
+                  {message("storage")}
+                </Field>
+                <Field invalid={errorOf("replicas") !== null}>
+                  <FieldLabel>{t(($) => $.field.replicas)}</FieldLabel>
+                  <Input value={reps} onValueChange={(v) => set({ replicas: v })} inputMode="numeric" />
+                  <FieldDescription>{t(($) => $.deadLetters.replicasHint, { count: replicas, stream: servesStream })}</FieldDescription>
+                  {message("replicas")}
+                </Field>
+                <DescriptionList>
+                  <Fact term={t(($) => $.deadLetters.retention)}>{t(($) => $.deadLetters.limits)}</Fact>
+                </DescriptionList>
+              </FormSection>
+            </MarkedContext.Provider>
+          </form>
+          <p className="mt-stack-md flex items-center gap-inline-xs text-caption-1 text-fg-muted">
             <Icon icon={Info} size="sm" /> {t(($) => $.deadLetters.readFrom)}
           </p>
-          {error ? <ErrorState error={error} /> : null}
-        </DialogBody>
-        <DialogFooter>
+          {error ? <ErrorState error={error.said} /> : null}
+        </SheetBody>
+        <SheetFooter>
           <Button appearance="secondary" onClick={() => onOpenChange(false)}>
             {t(($) => $.action.cancel, { ns: "common" })}
           </Button>
-          <Button appearance="primary" loading={busy} disabled={Object.keys(problems).length > 0 || lineProblems.some((p) => p !== null)} onClick={() => void create()}>
+          <Button appearance="primary" type="submit" form="capture-form" loading={busy}>
             {t(($) => $.deadLetters.createButton)}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -586,6 +656,9 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
   const originals = [...new Set(rows.map((r) => r.subject).filter((s): s is string => s !== undefined))];
   const target = mode === "other" ? [subject.trim()] : originals;
   const subjectProblem = mode === "other" ? (subject.trim() === "" ? t(($) => $.deadLetters.subjectRequired) : validateSubject(subject.trim())) : null;
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const marks = useFormMarks(bodyRef);
+  const shownProblem = subjectProblem && marks.has("subject") ? subjectProblem : null;
   const others = subjectProblem ? [] : alsoReceive(consumers, consumer, target);
   const sequences = rows.map((r) => r.streamSeq).sort((a, b) => a - b);
   const denied = destroyGate ? deniedItem(destroyGate).title : null;
@@ -594,6 +667,7 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
   const deleting = deleteAfter && !denied && !many;
 
   const deliver = async () => {
+    if (!marks.press(subjectProblem ? { subject: subjectProblem } : {})) return;
     setBusy(true);
     setError(null);
     const done: NatsRedelivered[] = [];
@@ -678,7 +752,7 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
           <DialogTitle>{t(($) => $.deadLetters.deliverTitle, { count: rows.length })}</DialogTitle>
           <DialogDescription>{t(($) => $.deadLetters.deliverLead)}</DialogDescription>
         </DialogHeader>
-        <DialogBody className="flex flex-col gap-stack-md">
+        <DialogBody ref={bodyRef} className="flex flex-col gap-stack-md" onBlur={() => marks.settle(subjectProblem ? { subject: subjectProblem } : {})}>
           <DescriptionList className="rounded-md bg-inset px-inset-md py-inset-sm">
             <Fact term={t(($) => $.term.streamTitle)}>
               <b>{stream}</b> · {profile.name}
@@ -697,8 +771,10 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
                 <RadioGroupItem value="other" /> {t(($) => $.deadLetters.anotherSubject)}
               </label>
             </RadioGroup>
-            <Input value={subject} onValueChange={setSubject} disabled={mode !== "other"} aria-label={t(($) => $.deadLetters.anotherSubject)} className="ms-inset-lg max-w-panel-sm font-mono" />
-            {mode === "other" && subjectProblem && subject !== "" ? <FieldError>{subjectProblem}</FieldError> : null}
+          </Field>
+          <Field invalid={shownProblem !== null} className="ps-inset-lg">
+            <Input value={subject} onValueChange={setSubject} disabled={mode !== "other"} aria-label={t(($) => $.deadLetters.anotherSubject)} className="max-w-panel-sm font-mono" />
+            {shownProblem ? <FieldError match>{shownProblem}</FieldError> : null}
           </Field>
           {others.length > 0 ? (
             <Alert intent="warning" icon={<Icon icon={Warning} />}>
@@ -738,7 +814,7 @@ function DeliverAgainDialog({ rows, onClose, client, note, connId, profile, stre
           <Button appearance="secondary" onClick={onClose}>
             {t(($) => $.action.cancel, { ns: "common" })}
           </Button>
-          <Button appearance="primary" loading={busy} disabled={subjectProblem !== null} onClick={() => void deliver()}>
+          <Button appearance="primary" loading={busy} onClick={() => void deliver()}>
             <Icon icon={Send} /> {deleting ? t(($) => $.deadLetters.deliverAndDelete) : t(($) => $.deadLetters.deliverN, { count: rows.length })}
           </Button>
         </DialogFooter>

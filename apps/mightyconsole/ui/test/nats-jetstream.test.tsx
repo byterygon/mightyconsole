@@ -321,7 +321,7 @@ describe("Streams (spec §6.5 nats.js.streams.list, create)", () => {
     await click(byRole("button", "New stream"));
     await waitFor(() => document.querySelector("form[aria-label='New stream']") !== null, "the sheet");
     await waitFor(() => byText("Needs NATS 2.14. edge-nats runs 2.12.15.") !== null, "the level");
-    const sw = (name: string) => byRole("switch", new RegExp(`^${name.replace(/[()]/g, "\\$&")}`)) as HTMLElement;
+    const sw = (name: string) => byRole("checkbox", new RegExp(`^${name.replace(/[()]/g, "\\$&")}`)) as HTMLElement;
     expect(sw("Batch publish (fast ingest)").hasAttribute("data-disabled")).toBe(true);
     expect(sw("Atomic batch publish").hasAttribute("data-disabled")).toBe(false);
     // A counter stream sets limits and discard old and rules out message TTL and schedules.
@@ -732,7 +732,7 @@ describe("editing a consumer (TSK-253, DOC-21 Open question 141)", () => {
     expect((byRole("textbox", /^Name\*?$/, sheet) as HTMLInputElement).readOnly).toBe(true);
     expect(sheet.querySelectorAll('[aria-label="Fixed on an existing consumer"]').length).toBeGreaterThan(4);
     expect((byRole("textbox", "Max deliver", sheet) as HTMLInputElement).readOnly).toBe(false);
-    expect((byRole("button", "Save", sheet) as HTMLButtonElement).disabled).toBe(true);
+    expect((byRole("button", "Save", sheet) as HTMLButtonElement).disabled).toBe(false);
     expect(sheet.textContent).toContain("0 changes");
     // Max deliver 2 is not above the two waits: the field says so and nothing is sent.
     await type(byRole("textbox", "Max deliver", sheet) as HTMLInputElement, "2");

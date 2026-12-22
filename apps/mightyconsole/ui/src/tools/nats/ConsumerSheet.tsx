@@ -1,25 +1,25 @@
-// Create or edit a consumer (§6.4 "Consumer: create (Sheet)", §6.5 pull or push): the name, durable
-// or ephemeral, the filter subjects, where delivery starts, the ack policy and wait, the limits, the
-// backoff and the metadata, for a pull consumer the priority groups (TSK-258), and for a push
-// consumer the deliver subject and queue group. An edit
+// Create or edit a consumer (§6.4 "Consumer: create (Sheet)", §6.5 pull or push), a form sheet
+// (guidelines §4.2): the name, durable or ephemeral, the filter subjects and where delivery starts
+// first, then sections closed on their defaults: Acknowledgements, Delivery (pull or push, replay,
+// headers only), for a pull consumer the priority groups (TSK-258), Metadata. An edit
 // (TSK-253, Open question 141) keeps the consumer's place; what NATS cannot change on an existing
 // consumer is read only with a lock. The server's error marks its field.
 import { useSheetGuard } from "@/app/leave-guard";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { MightyClient } from "@/app/client";
 import { formatDurationText, parseDuration } from "@/app/duration";
 import { IconButton } from "@/components/ui/icon-button";
-import { Fold, HintLabel, Required } from "@/app/form-parts";
+import { FormSection, HintLabel, MarkedContext, Required, useFormMarks } from "@/app/form-parts";
 import type { NatsAckPolicy, NatsConsumerConfig, NatsConsumerInfo, NatsDeliverFrom, NatsPriorityPolicy, NatsReplayPolicy } from "@/gen/api";
 import { describeError } from "@/messaging/compose-helpers";
 import { Add, Dismiss, LockClosed, Save } from "@/lib/icons";
@@ -84,6 +84,9 @@ export const EMPTY_CONSUMER: ConsumerDraft = {
   priorityGroups: [],
   priorityTimeout: "",
 };
+
+/** What NATS gives a consumer made without them: in a section's header they say nothing. */
+const SERVER_DEFAULT = { ackWaitMs: 30_000, maxAckPending: 1000, maxWaiting: 512 } as const;
 
 /** What NATS cannot change on an existing consumer (DOC-21 Open question 141, checked in the lab). */
 const FIXED = ["name", "durable", "deliver", "startSequence", "startTimeUs", "ackPolicy", "replay", "maxWaiting"] as const;
@@ -164,6 +167,16 @@ const NAME = /^[^\s.*>/\\]+$/;
 const GROUP = /^[\w=/-]{1,16}$/;
 const groupError = (name: string) => (GROUP.test(name) ? null : i18n.t(($) => $.invalid.priorityGroupName, { ns: "nats" }));
 
+const wrongStep = (step: string) => {
+  const v = parseDuration(step);
+  return v === null || v === "invalid" || v === 0;
+};
+/** The rows whose label name is empty, NATS's own or taken by a row above. */
+const wrongLabelsOf = (rows: ConsumerDraft["metadata"]) => {
+  const keys = rows.map((r) => r.key.trim());
+  return keys.flatMap((k, i) => (k === "" || SERVER_LABEL.test(k) || keys.indexOf(k) !== i ? [i] : []));
+};
+
 export function consumerErrors(d: ConsumerDraft): Partial<Record<ConsumerField, string>> {
   const out: Partial<Record<ConsumerField, string>> = {};
   if (d.name.trim() === "") out.name = i18n.t(($) => $.invalid.consumerNameRequired, { ns: "nats" });
@@ -174,9 +187,10 @@ export function consumerErrors(d: ConsumerDraft): Partial<Record<ConsumerField, 
   }
   if (d.deliver === "byStartTime" && (d.startTime === "" || Number.isNaN(Date.parse(d.startTime)))) out.startTime = i18n.t(($) => $.invalid.dateTime, { ns: "nats" });
   const wait = parseDuration(d.ackWait);
-  if (d.ackPolicy !== "none" && (wait === null || wait === "invalid" || wait === 0)) out.ackWait = i18n.t(($) => $.invalid.ackWait, { ns: "nats" });
+  // With a backoff the ack wait is its first wait, and the field is not on screen.
+  if (d.ackPolicy !== "none" && d.backoff.length === 0 && (wait === null || wait === "invalid" || wait === 0)) out.ackWait = i18n.t(($) => $.invalid.ackWait, { ns: "nats" });
   for (const f of ["maxDeliver", "maxAckPending", "maxWaiting"] as const) {
-    const n = parseCount(d[f]);
+    const n = f === "maxWaiting" && d.kind === "push" ? null : parseCount(d[f]);
     if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = i18n.t(($) => $.invalid.countOrDefault, { ns: "nats" });
   }
   if (d.kind === "push") {
@@ -190,7 +204,7 @@ export function consumerErrors(d: ConsumerDraft): Partial<Record<ConsumerField, 
     const t = parseDuration(d.inactiveThreshold);
     if (t === "invalid" || t === 0) out.inactiveThreshold = i18n.t(($) => $.invalid.inactiveThreshold, { ns: "nats" });
   }
-  if (d.backoff.some((step) => { const v = parseDuration(step); return v === null || v === "invalid" || v === 0; })) out.backoff = i18n.t(($) => $.invalid.backoffStep, { ns: "nats" });
+  if (d.backoff.some(wrongStep)) out.backoff = i18n.t(($) => $.invalid.backoffStep, { ns: "nats" });
   // NATS refuses a backoff longer than Max deliver allows (server error 10116); a message is delivered once, then once after each wait.
   const max = parseCount(d.maxDeliver);
   if (!out.maxDeliver && d.backoff.length > 0 && max !== null && max <= d.backoff.length) out.maxDeliver = i18n.t(($) => $.invalid.maxDeliverBackoff, { ns: "nats", count: d.backoff.length });
@@ -293,13 +307,18 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
   const editing = consumer !== undefined;
   const [d, setD] = useState<ConsumerDraft>(EMPTY_CONSUMER);
   const releaseGuard = useSheetGuard(open, d);
-  const [tried, setTried] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const marks = useFormMarks(formRef);
+  const ids = useId();
+  // Bumped when the sheet opens: the form remounts, so its sections start from the new draft.
+  const [opened, setOpened] = useState(0);
   const [busy, setBusy] = useState(false);
   const [server, setServer] = useState<{ title: string; field: string | null } | null>(null);
   useEffect(() => {
     if (!open) return;
     setD(consumer ? consumerDraftOf(consumer.config) : EMPTY_CONSUMER);
-    setTried(false);
+    setOpened((n) => n + 1);
+    marks.clear();
     setServer(null);
     // Reset when it opens, not when a refresh of the consumer arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -319,10 +338,11 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
     const limit = /exceeds system limit of (\S+)/.exec(title)?.[1];
     return limit === undefined ? title : t(($) => $.invalid.aboveStreamLimit, { limit });
   };
-  const errorOf = (f: ConsumerField): string | null => (server?.field === f ? refusal(server.title) : tried ? (errors[f] ?? null) : null);
+  const errorOf = (f: ConsumerField): string | null => (server?.field === f ? refusal(server.title) : marks.has(f) ? (errors[f] ?? null) : null);
+  const wrong = (...fields: ConsumerField[]) => fields.some((f) => errorOf(f) !== null);
+  const message = (f: ConsumerField) => (errorOf(f) ? <FieldError match>{errorOf(f)}</FieldError> : null);
   const save = async () => {
-    setTried(true);
-    if (Object.keys(errors).length > 0) return;
+    if (busy || !marks.press(errors)) return;
     setBusy(true);
     setServer(null);
     try {
@@ -333,15 +353,17 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
       onOpenChange(false);
     } catch (e) {
       const err = describeError(e);
-      setServer({ title: err.title, field: fieldOf(err.field) });
+      const field = fieldOf(err.field);
+      setServer({ title: err.title, field });
+      if (field) marks.focus();
     } finally {
       setBusy(false);
     }
   };
   const fixed = (f: ConsumerField) => editing && (FIXED as readonly string[]).includes(f === "startTime" ? "startTimeUs" : f);
   const changes = consumer ? changesOf(editedConfig(d, consumer.config), editedConfig(consumerDraftOf(consumer.config), consumer.config)) : 0;
+  const wrongLabels = wrongLabelsOf(d.metadata);
   const serverLabels = Object.entries(consumer?.config.metadata ?? {}).filter(([key]) => SERVER_LABEL.test(key));
-  const labelCount = d.metadata.length + serverLabels.length;
   const text = (f: ConsumerField, label: string, placeholder: string, description?: string, extra: { mono?: boolean; numeric?: boolean } = {}) => (
     <Field invalid={errorOf(f) !== null}>
       <FieldLabel>{label}</FieldLabel>
@@ -376,12 +398,25 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
   };
   // Prioritized is not offered; a consumer that has it keeps it.
   const policies: ConsumerDraft["priorityPolicy"][] = ["none", "overflow", "pinnedClient", ...(consumer?.config.priorityPolicy === "prioritized" ? (["prioritized"] as const) : [])];
-  const groupsLine = d.priorityPolicy === "none" ? policyLabel.none : [policyLabel[d.priorityPolicy], d.priorityGroups.join(", ")].filter(Boolean).join(" · ");
-  const ackWait = d.ackWait || "30s";
-  const ackLine = d.ackPolicy === "none" ? t(($) => $.consumer.noAcks) : d.maxDeliver ? t(($) => $.consumerForm.ackLineMax, { policy: d.ackPolicy, wait: ackWait, max: d.maxDeliver }) : t(($) => $.consumerForm.ackLine, { policy: d.ackPolicy, wait: ackWait });
+  // What each section holds beside its defaults, for its header (guidelines §4.2).
+  const line = (...parts: (string | false)[]) => parts.filter((p) => p !== false && p !== "").join(" · ");
+  const other = (text: string, serverDefault: number) => text.trim() !== "" && parseCount(text) !== serverDefault;
+  const groupsLine = line(d.priorityPolicy !== "none" && policyLabel[d.priorityPolicy], d.priorityGroups.join(", "));
+  const acks = d.ackPolicy !== "none";
+  const ackLine = line(
+    d.ackPolicy !== "explicit" && (acks ? t(($) => $.consumerForm.line.policy, { policy: d.ackPolicy }) : t(($) => $.consumer.noAcks)),
+    acks && d.backoff.length === 0 && d.ackWait.trim() !== "" && parseDuration(d.ackWait) !== SERVER_DEFAULT.ackWaitMs && t(($) => $.consumerForm.line.wait, { wait: d.ackWait }),
+    d.maxDeliver.trim() !== "" && t(($) => $.consumerForm.line.maxDeliver, { max: d.maxDeliver }),
+    other(d.maxAckPending, SERVER_DEFAULT.maxAckPending) && t(($) => $.consumerForm.line.maxAckPending, { max: d.maxAckPending }),
+    d.backoff.length > 0 && t(($) => $.consumerForm.line.backoff, { waits: d.backoff.join(", ") }),
+  );
   const to = d.deliverSubject || "…";
-  const deliveryLine =
-    d.kind === "push" ? (d.deliverGroup ? t(($) => $.consumerForm.pushLineGroup, { subject: to, group: d.deliverGroup }) : t(($) => $.consumerForm.pushLine, { subject: to })) : d.maxWaiting ? t(($) => $.consumerForm.pullLineWaiting, { waiting: d.maxWaiting }) : t(($) => $.term.pull);
+  const deliveryLine = line(
+    d.kind === "push" && (d.deliverGroup ? t(($) => $.consumerForm.pushLineGroup, { subject: to, group: d.deliverGroup }) : t(($) => $.consumerForm.pushLine, { subject: to })),
+    d.kind === "pull" && other(d.maxWaiting, SERVER_DEFAULT.maxWaiting) && t(($) => $.consumerForm.pullLineWaiting, { waiting: d.maxWaiting }),
+    d.replay !== "instant" && t(($) => $.consumerForm.replayLine, { replay: d.replay }),
+    d.headersOnly && t(($) => $.consumerForm.line.headersOnly),
+  );
   return (
     <Sheet open={open} onOpenChange={onOpenChange} size="lg">
       <SheetContent className="max-w-panel-sheet">
@@ -391,9 +426,13 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
         </SheetHeader>
         <SheetBody>
           <form
+            key={opened}
+            ref={formRef}
             id="consumer-form"
+            noValidate
             aria-label={editing ? t(($) => $.consumerForm.editLabel) : t(($) => $.consumerForm.label)}
-            className="flex flex-col gap-stack-lg"
+            className="flex flex-col gap-stack-md"
+            onBlur={() => marks.settle(errors)}
             onSubmit={(e) => {
               e.preventDefault();
               void save();
@@ -409,7 +448,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
                 </p>
               </>
             ) : null}
-            <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
+            <MarkedContext.Provider value={marks.marked}>
               <Field invalid={errorOf("name") !== null}>
                 <FieldLabel>
                   {t(($) => $.field.name)}
@@ -422,18 +461,18 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
                 {fixed("name") ? <FieldDescription>{t(($) => $.consumerForm.fixedDescription)}</FieldDescription> : null}
                 {errorOf("name") ? <FieldError match>{errorOf("name")}</FieldError> : null}
               </Field>
-              <Field>
+              <Field invalid={errorOf("durable") !== null}>
                 <FieldLabel>
-                  <Switch checked={d.durable} onCheckedChange={(durable) => set({ durable })} disabled={fixed("durable")} /> {t(($) => $.term.durableLabel)}
+                  <Checkbox checked={d.durable} onCheckedChange={(durable) => set({ durable })} disabled={fixed("durable")} /> {t(($) => $.term.durableLabel)}
                   <Locked on={fixed("durable")} />
                 </FieldLabel>
                 <FieldDescription>{fixed("durable") ? t(($) => $.consumerForm.fixedDescription) : d.durable ? t(($) => $.consumerForm.durableOn) : t(($) => $.consumerForm.durableOff)}</FieldDescription>
+                {message("durable")}
               </Field>
-              <div className="col-span-2">{text("description", t(($) => $.field.description), "")}</div>
-              <div className="col-span-2">
-                <SubjectsInput label={t(($) => $.consumerForm.filterSubjects)} value={d.filterSubjects} onChange={(filterSubjects) => set({ filterSubjects })} placeholder={t(($) => $.consumerForm.allSubjects)} />
-              </div>
-              <Field>
+              {!d.durable ? <div className="ps-inline-xl">{text("inactiveThreshold", t(($) => $.field.inactiveThreshold), formatDurationText(300_000), t(($) => $.consumerForm.inactiveDescription))}</div> : null}
+              {text("description", t(($) => $.field.description), "")}
+              <SubjectsInput label={t(($) => $.consumerForm.filterSubjects)} value={d.filterSubjects} onChange={(filterSubjects) => set({ filterSubjects })} placeholder={t(($) => $.consumerForm.allSubjects)} error={errorOf("filterSubjects")} />
+              <Field invalid={errorOf("deliver") !== null}>
                 <FieldLabel>{t(($) => $.field.deliver)}</FieldLabel>
                 <div className="flex items-center gap-inline-sm">
                   <Select<NatsDeliverFrom> items={DELIVER.map((v) => ({ value: v, label: deliverLabel(v) }))} value={d.deliver} onValueChange={(deliver) => set({ deliver: deliver ?? "all" })} disabled={fixed("deliver")}>
@@ -446,19 +485,18 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
                   <Locked on={fixed("deliver")} />
                 </div>
                 {fixed("deliver") ? <FieldDescription>{t(($) => $.consumerForm.fixedDescription)}</FieldDescription> : null}
+                {message("deliver")}
               </Field>
-              {d.deliver === "byStartSequence" ? text("startSequence", t(($) => $.consumerForm.startSequence), "", undefined, { mono: true, numeric: true }) : null}
+              {d.deliver === "byStartSequence" ? <div className="ps-inline-xl">{text("startSequence", t(($) => $.consumerForm.startSequence), "", undefined, { mono: true, numeric: true })}</div> : null}
               {d.deliver === "byStartTime" ? (
-                <Field invalid={errorOf("startTime") !== null}>
+                <Field invalid={errorOf("startTime") !== null} className="ps-inline-xl">
                   <FieldLabel>{t(($) => $.consumerForm.startTime)}</FieldLabel>
                   <Input type="datetime-local" step={1} value={d.startTime} onValueChange={(startTime) => set({ startTime })} readOnly={fixed("startTime")} />
                   {errorOf("startTime") ? <FieldError match>{errorOf("startTime")}</FieldError> : null}
                 </Field>
               ) : null}
-            </div>
-            <Fold title={t(($) => $.consumerForm.acknowledgements)} value={ackLine} open>
-              <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
-                <Field>
+              <FormSection title={t(($) => $.consumerForm.acknowledgements)} changed={ackLine !== ""} summary={ackLine} invalid={wrong("ackPolicy", "ackWait", "maxDeliver", "maxAckPending", "backoff")}>
+                <Field invalid={errorOf("ackPolicy") !== null}>
                   <FieldLabel>{t(($) => $.term.ackPolicy)}</FieldLabel>
                   <div className="flex items-center gap-inline-sm">
                     <Select<NatsAckPolicy> items={ACK.map((v) => ({ value: v, label: ackLabel(v) }))} value={d.ackPolicy} onValueChange={(ackPolicy) => set({ ackPolicy: ackPolicy ?? "explicit" })} disabled={fixed("ackPolicy")}>
@@ -471,26 +509,27 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
                     <Locked on={fixed("ackPolicy")} />
                   </div>
                   {fixed("ackPolicy") ? <FieldDescription>{t(($) => $.consumerForm.fixedDescription)}</FieldDescription> : null}
+                  {message("ackPolicy")}
                 </Field>
-                {d.ackPolicy === "none" ? (
-                  <span />
-                ) : d.backoff.length > 0 ? (
-                  <Field>
+                {d.ackPolicy === "none" ? null : d.backoff.length > 0 ? (
+                  <Field invalid={errorOf("ackWait") !== null}>
                     <FieldLabel>{t(($) => $.term.ackWait)}</FieldLabel>
                     <Input value={d.backoff[0]!} readOnly className="font-mono" />
                     <FieldDescription>{t(($) => $.consumerForm.ackWaitFromBackoff)}</FieldDescription>
+                    {message("ackWait")}
                   </Field>
                 ) : (
                   text("ackWait", t(($) => $.term.ackWait), "30s", t(($) => $.consumerForm.ackWaitDescription))
                 )}
                 {text("maxDeliver", t(($) => $.term.maxDeliver), t(($) => $.field.noLimit), t(($) => $.consumerForm.maxDeliverDescription), { numeric: true })}
                 {text("maxAckPending", t(($) => $.term.maxAckPending), t(($) => $.duration.serverDefault, { ns: "common" }), t(($) => $.consumerForm.maxAckPendingDescription), { numeric: true })}
-                <Field invalid={errorOf("backoff") !== null} className="col-span-2">
+                <Field invalid={errorOf("backoff") !== null}>
                   <HintLabel hint={t(($) => $.consumerForm.backoffHint)}>{t(($) => $.consumerForm.backoff)}</HintLabel>
-                  <div className="flex flex-wrap items-center gap-inline-sm">
+                  {/* A field of its own, so only the wrong wait is marked and takes focus. */}
+                  <Field invalid={false} className="flex-row flex-wrap items-center gap-inline-sm">
                     {d.backoff.map((step, i) => (
                       <div key={i} className="flex items-center gap-inline-xs">
-                        <Input aria-label={t(($) => $.consumerForm.backoffStep, { n: i + 1 })} value={step} onValueChange={(v) => set({ backoff: d.backoff.map((x, j) => (j === i ? v : x)) })} autoComplete="off" spellCheck={false} className="w-24 font-mono" />
+                        <Input aria-label={t(($) => $.consumerForm.backoffStep, { n: i + 1 })} value={step} aria-invalid={errorOf("backoff") !== null && (wrongStep(step) || !d.backoff.some(wrongStep))} aria-describedby={errorOf("backoff") ? `${ids}-backoff` : undefined} onValueChange={(v) => set({ backoff: d.backoff.map((x, j) => (j === i ? v : x)) })} autoComplete="off" spellCheck={false} className="w-24 font-mono" />
                         <IconButton appearance="subtle" aria-label={t(($) => $.consumerForm.removeWait, { n: i + 1 })} onClick={() => set({ backoff: d.backoff.filter((_, j) => j !== i) })}>
                           <Icon icon={Dismiss} size="sm" />
                         </IconButton>
@@ -499,57 +538,24 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
                     <Button appearance="subtle" type="button" onClick={() => set({ backoff: [...d.backoff, d.backoff.length > 0 ? d.backoff[d.backoff.length - 1]! : "10s"] })}>
                       <Icon icon={Add} size="sm" /> {t(($) => $.consumerForm.addWait)}
                     </Button>
-                  </div>
+                  </Field>
                   <FieldDescription>{d.backoff.length > 0 ? t(($) => $.consumerForm.backoffLine, { count: d.backoff.length, last: d.backoff[d.backoff.length - 1] ?? "" }) : t(($) => $.consumerForm.noBackoff)}</FieldDescription>
-                  {errorOf("backoff") ? <FieldError match>{errorOf("backoff")}</FieldError> : null}
+                  {errorOf("backoff") ? <FieldError id={`${ids}-backoff`} match>{errorOf("backoff")}</FieldError> : null}
                 </Field>
-              </div>
-            </Fold>
-            <Fold title={t(($) => $.consumerForm.delivery)} value={deliveryLine} open={d.kind === "push"}>
-              <div className="flex items-center gap-inline-sm">
-                <ToggleGroup aria-label={t(($) => $.consumerForm.pullOrPush)} value={[d.kind]} onValueChange={(v) => v[0] && set({ kind: v[0] as ConsumerDraft["kind"] })} disabled={editing}>
-                  <ToggleGroupItem value="pull">{t(($) => $.term.pullChoice)}</ToggleGroupItem>
-                  <ToggleGroupItem value="push">{t(($) => $.term.pushChoice)}</ToggleGroupItem>
-                </ToggleGroup>
-                <Locked on={editing} />
-                {editing ? <span className="text-caption-1 text-fg-muted">{t(($) => $.consumerForm.kindFixed)}</span> : null}
-              </div>
-              <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
+              </FormSection>
+              <FormSection title={t(($) => $.consumerForm.delivery)} changed={deliveryLine !== ""} summary={deliveryLine} invalid={wrong("maxWaiting", "deliverSubject", "deliverGroup", "replay", "headersOnly")}>
+                <div className="flex items-center gap-inline-sm">
+                  <ToggleGroup aria-label={t(($) => $.consumerForm.pullOrPush)} value={[d.kind]} onValueChange={(v) => v[0] && set({ kind: v[0] as ConsumerDraft["kind"] })} disabled={editing}>
+                    <ToggleGroupItem value="pull">{t(($) => $.term.pullChoice)}</ToggleGroupItem>
+                    <ToggleGroupItem value="push">{t(($) => $.term.pushChoice)}</ToggleGroupItem>
+                  </ToggleGroup>
+                  <Locked on={editing} />
+                  {editing ? <span className="text-caption-1 text-fg-muted">{t(($) => $.consumerForm.kindFixed)}</span> : null}
+                </div>
                 {d.kind === "pull" ? text("maxWaiting", t(($) => $.consumerForm.maxWaiting), t(($) => $.duration.serverDefault, { ns: "common" }), undefined, { numeric: true }) : null}
                 {d.kind === "push" ? text("deliverSubject", t(($) => $.field.deliverSubject), "", t(($) => $.consumerForm.deliverSubjectDescription), { mono: true }) : null}
                 {d.kind === "push" ? text("deliverGroup", t(($) => $.term.queueGroup), t(($) => $.connection.none), t(($) => $.consumerForm.deliverGroupDescription), { mono: true }) : null}
-                {!d.durable ? text("inactiveThreshold", t(($) => $.field.inactiveThreshold), formatDurationText(300_000), t(($) => $.consumerForm.inactiveDescription)) : null}
-              </div>
-            </Fold>
-            {d.kind === "pull" ? (
-              <Fold title={t(($) => $.priority.title)} value={groupsLine} open={d.priorityPolicy !== "none"}>
-                <RadioGroup aria-label={t(($) => $.priority.title)} value={d.priorityPolicy} onValueChange={(v) => set({ priorityPolicy: v as ConsumerDraft["priorityPolicy"] })} className="flex flex-col gap-stack-sm">
-                  {policies.map((p) => (
-                    <label key={p} className="flex items-start gap-inline-sm text-body-1">
-                      <RadioGroupItem value={p} />
-                      <span>
-                        {policyLabel[p]}
-                        <span className="block text-caption-1 text-fg-muted">{policyDescription[p]}</span>
-                      </span>
-                    </label>
-                  ))}
-                </RadioGroup>
-                {errorOf("priorityPolicy") ? <p className="text-caption-1 text-danger-fg">{errorOf("priorityPolicy")}</p> : null}
-                {d.priorityPolicy !== "none" ? (
-                  <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
-                    <div className="flex flex-col gap-stack-xs">
-                      <SubjectsInput label={t(($) => $.priority.groups)} value={d.priorityGroups} onChange={(priorityGroups) => set({ priorityGroups })} placeholder={t(($) => $.priority.groupPlaceholder)} validate={groupError} />
-                      <p className="text-caption-1 text-fg-muted">{t(($) => $.priority.groupsDescription)}</p>
-                      {errorOf("priorityGroups") ? <p className="text-caption-1 text-danger-fg">{errorOf("priorityGroups")}</p> : null}
-                    </div>
-                    {d.priorityPolicy === "pinnedClient" ? text("priorityTimeout", t(($) => $.priority.timeout), "2m", t(($) => $.priority.timeoutDescription), { mono: true }) : null}
-                  </div>
-                ) : null}
-              </Fold>
-            ) : null}
-            <Fold title={t(($) => $.field.options)} value={d.headersOnly ? t(($) => $.consumerForm.replayLineHeaders, { replay: d.replay }) : t(($) => $.consumerForm.replayLine, { replay: d.replay })}>
-              <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
-                <Field>
+                <Field invalid={errorOf("replay") !== null}>
                   <FieldLabel>{t(($) => $.term.replay)}</FieldLabel>
                   <div className="flex items-center gap-inline-sm">
                     <ToggleGroup aria-label={t(($) => $.term.replay)} value={[d.replay]} onValueChange={(v) => v[0] && set({ replay: v[0] as NatsReplayPolicy })} disabled={fixed("replay")}>
@@ -559,44 +565,70 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
                     <Locked on={fixed("replay")} />
                   </div>
                   {fixed("replay") ? <FieldDescription>{t(($) => $.consumerForm.fixedDescription)}</FieldDescription> : null}
+                  {message("replay")}
                 </Field>
-                <Field>
+                <Field invalid={errorOf("headersOnly") !== null}>
                   <FieldLabel>
-                    <Switch checked={d.headersOnly} onCheckedChange={(headersOnly) => set({ headersOnly })} /> {t(($) => $.consumerForm.headersOnly)}
+                    <Checkbox checked={d.headersOnly} onCheckedChange={(headersOnly) => set({ headersOnly })} /> {t(($) => $.consumerForm.headersOnly)}
                   </FieldLabel>
                   <FieldDescription>{t(($) => $.consumerForm.headersOnlyDescription)}</FieldDescription>
+                  {message("headersOnly")}
                 </Field>
-              </div>
-            </Fold>
-            <Fold title={t(($) => $.consumerForm.metadata)} value={labelCount > 0 ? t(($) => $.consumerForm.labelsLine, { count: labelCount }) : t(($) => $.connection.none)} open={d.metadata.length > 0 || errorOf("metadata") !== null}>
-              <Field invalid={errorOf("metadata") !== null}>
-                <FieldDescription>{t(($) => $.consumerForm.metadataDescription)}</FieldDescription>
-                <div className="flex flex-col gap-stack-sm">
-                  {d.metadata.map((row, i) => (
-                    <div key={i} className="flex items-center gap-inline-md">
-                      <Input aria-label={t(($) => $.consumerForm.labelName)} value={row.key} onValueChange={(key) => set({ metadata: d.metadata.map((x, j) => (j === i ? { ...x, key } : x)) })} autoComplete="off" spellCheck={false} className="flex-1 font-mono" />
-                      <Input aria-label={t(($) => $.consumerForm.labelValue)} value={row.value} onValueChange={(value) => set({ metadata: d.metadata.map((x, j) => (j === i ? { ...x, value } : x)) })} autoComplete="off" spellCheck={false} className="flex-1 font-mono" />
-                      <IconButton appearance="subtle" aria-label={t(($) => $.consumerForm.removeLabel, { name: row.key || String(i + 1) })} onClick={() => set({ metadata: d.metadata.filter((_, j) => j !== i) })}>
-                        <Icon icon={Dismiss} size="sm" />
-                      </IconButton>
+              </FormSection>
+              {d.kind === "pull" ? (
+                <FormSection title={t(($) => $.priority.title)} changed={d.priorityPolicy !== "none"} summary={groupsLine} invalid={wrong("priorityPolicy", "priorityGroups", "priorityTimeout")}>
+                  <Field invalid={errorOf("priorityPolicy") !== null}>
+                    <RadioGroup aria-label={t(($) => $.priority.title)} value={d.priorityPolicy} onValueChange={(v) => set({ priorityPolicy: v as ConsumerDraft["priorityPolicy"] })} className="flex flex-col gap-stack-sm">
+                      {policies.map((p) => (
+                        <label key={p} className="flex items-start gap-inline-sm text-body-1">
+                          <RadioGroupItem value={p} />
+                          <span>
+                            {policyLabel[p]}
+                            <span className="block text-caption-1 text-fg-muted">{policyDescription[p]}</span>
+                          </span>
+                        </label>
+                      ))}
+                    </RadioGroup>
+                    {message("priorityPolicy")}
+                  </Field>
+                  {d.priorityPolicy !== "none" ? (
+                    <div className="flex flex-col gap-stack-md ps-inline-xl">
+                      <SubjectsInput label={t(($) => $.priority.groups)} value={d.priorityGroups} onChange={(priorityGroups) => set({ priorityGroups })} placeholder={t(($) => $.priority.groupPlaceholder)} validate={groupError} description={t(($) => $.priority.groupsDescription)} error={errorOf("priorityGroups")} />
+                      {d.priorityPolicy === "pinnedClient" ? text("priorityTimeout", t(($) => $.priority.timeout), "2m", t(($) => $.priority.timeoutDescription), { mono: true }) : null}
                     </div>
-                  ))}
-                  {serverLabels.map(([key, value]) => (
-                    <div key={key} className="flex items-center gap-inline-md">
-                      <Input aria-label={t(($) => $.consumerForm.labelName)} value={key} readOnly className="flex-1 font-mono" />
-                      <Input aria-label={t(($) => $.consumerForm.labelValue)} value={value} readOnly className="flex-1 font-mono" />
-                      <span className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
-                        <Icon icon={LockClosed} size="sm" /> {t(($) => $.consumerForm.setByServer)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                <Button appearance="subtle" type="button" className="self-start" onClick={() => set({ metadata: [...d.metadata, { key: "", value: "" }] })}>
-                  <Icon icon={Add} size="sm" /> {t(($) => $.consumerForm.addLabel)}
-                </Button>
-                {errorOf("metadata") ? <FieldError match>{errorOf("metadata")}</FieldError> : null}
-              </Field>
-            </Fold>
+                  ) : null}
+                </FormSection>
+              ) : null}
+              <FormSection title={t(($) => $.consumerForm.metadata)} changed={d.metadata.length > 0} summary={t(($) => $.consumerForm.labelsLine, { count: d.metadata.length })} invalid={wrong("metadata")}>
+                <Field invalid={errorOf("metadata") !== null}>
+                  <FieldDescription>{t(($) => $.consumerForm.metadataDescription)}</FieldDescription>
+                  <Field invalid={false} className="gap-stack-sm">
+                    {d.metadata.map((row, i) => (
+                      <div key={i} className="flex items-center gap-inline-md">
+                        <Input aria-label={t(($) => $.consumerForm.labelName)} value={row.key} aria-invalid={errorOf("metadata") !== null && (wrongLabels.length === 0 || wrongLabels.includes(i))} aria-describedby={errorOf("metadata") ? `${ids}-metadata` : undefined} onValueChange={(key) => set({ metadata: d.metadata.map((x, j) => (j === i ? { ...x, key } : x)) })} autoComplete="off" spellCheck={false} className="flex-1 font-mono" />
+                        <Input aria-label={t(($) => $.consumerForm.labelValue)} value={row.value} onValueChange={(value) => set({ metadata: d.metadata.map((x, j) => (j === i ? { ...x, value } : x)) })} autoComplete="off" spellCheck={false} className="flex-1 font-mono" />
+                        <IconButton appearance="subtle" aria-label={t(($) => $.consumerForm.removeLabel, { name: row.key || String(i + 1) })} onClick={() => set({ metadata: d.metadata.filter((_, j) => j !== i) })}>
+                          <Icon icon={Dismiss} size="sm" />
+                        </IconButton>
+                      </div>
+                    ))}
+                    {serverLabels.map(([key, value]) => (
+                      <div key={key} className="flex items-center gap-inline-md">
+                        <Input aria-label={t(($) => $.consumerForm.labelName)} value={key} readOnly className="flex-1 font-mono" />
+                        <Input aria-label={t(($) => $.consumerForm.labelValue)} value={value} readOnly className="flex-1 font-mono" />
+                        <span className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
+                          <Icon icon={LockClosed} size="sm" /> {t(($) => $.consumerForm.setByServer)}
+                        </span>
+                      </div>
+                    ))}
+                  </Field>
+                  <Button appearance="subtle" type="button" className="self-start" onClick={() => set({ metadata: [...d.metadata, { key: "", value: "" }] })}>
+                    <Icon icon={Add} size="sm" /> {t(($) => $.consumerForm.addLabel)}
+                  </Button>
+                  {errorOf("metadata") ? <FieldError id={`${ids}-metadata`} match>{errorOf("metadata")}</FieldError> : null}
+                </Field>
+              </FormSection>
+            </MarkedContext.Provider>
           </form>
           {server ? (
             <Alert intent="danger" className="mt-stack-md">
@@ -610,7 +642,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
         <SheetFooter>
           {editing ? <span className="me-auto text-caption-1 text-fg-muted">{t(($) => $.consumerForm.changes, { count: changes })}</span> : null}
           <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
-          <Button appearance="primary" type="submit" form="consumer-form" loading={busy} disabled={editing && changes === 0}>
+          <Button appearance="primary" type="submit" form="consumer-form" loading={busy}>
             <Icon icon={editing ? Save : Add} /> {editing ? t(($) => $.action.save) : t(($) => $.consumerForm.create)}
           </Button>
         </SheetFooter>

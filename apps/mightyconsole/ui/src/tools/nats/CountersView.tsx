@@ -5,6 +5,7 @@
 // Auto refresh is the stream tab's (Off by default); this view reads again when that one does.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormMarks } from "@/app/form-parts";
 import { Gated, deniedItem, type Refusal } from "@/app/access-ui";
 import type { MightyClient } from "@/app/client";
 import { namedByDialog } from "@/app/confirmations";
@@ -258,8 +259,14 @@ function AddDialog({ client, connId, stream, profileName, start, note, onClose, 
   const [done, setDone] = useState<(NatsCounterAdded & { subject: string }) | null>(null);
   // The id of an attempt: pressing Add again after a lost answer sends the same one, so it counts once.
   const attempt = useRef<{ key: string; id: string } | null>(null);
-  const problem = increment.trim() !== "" && !isIncrement(increment) ? t(($) => $.counters.incrementProblem) : null;
-  const ready = subject.trim() !== "" && isIncrement(increment);
+  const formRef = useRef<HTMLFormElement>(null);
+  const marks = useFormMarks(formRef);
+  const wrong = {
+    ...(subject.trim() === "" ? { subject: t(($) => $.invalid.subjectRequired) } : {}),
+    ...(isIncrement(increment) ? {} : { increment: t(($) => $.counters.incrementProblem) }),
+  };
+  const noSubject = marks.has("subject") ? wrong.subject : undefined;
+  const problem = marks.has("increment") ? wrong.increment : undefined;
 
   const send = async () => {
     const key = `${subject.trim()}|${increment.trim()}`;
@@ -281,10 +288,12 @@ function AddDialog({ client, connId, stream, profileName, start, note, onClose, 
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <form
+          ref={formRef}
           className="contents"
+          onBlur={() => marks.settle(wrong)}
           onSubmit={(e) => {
             e.preventDefault();
-            if (ready && !busy) void send();
+            if (!busy && marks.press(wrong)) void send();
           }}
         >
           <DialogHeader>
@@ -292,11 +301,12 @@ function AddDialog({ client, connId, stream, profileName, start, note, onClose, 
             <DialogDescription>{t(($) => $.counters.addLead, { stream, profile: profileName })}</DialogDescription>
           </DialogHeader>
           <DialogBody className="flex flex-col gap-stack-md">
-            <Field>
+            <Field invalid={noSubject !== undefined}>
               <FieldLabel>{t(($) => $.counters.subject)}</FieldLabel>
               <Input value={subject} onValueChange={setSubject} className="font-mono" spellCheck={false} autoComplete="off" />
+              {noSubject ? <FieldError match>{noSubject}</FieldError> : null}
             </Field>
-            <Field invalid={problem !== null}>
+            <Field invalid={problem !== undefined}>
               <FieldLabel>{t(($) => $.counters.increment)}</FieldLabel>
               <Input value={increment} onValueChange={setIncrement} className="font-mono" spellCheck={false} autoComplete="off" />
               <FieldDescription>{t(($) => $.counters.incrementHint)}</FieldDescription>
@@ -317,7 +327,7 @@ function AddDialog({ client, connId, stream, profileName, start, note, onClose, 
             <Button type="button" appearance="secondary" onClick={onClose}>
               {t(($) => $.counters.close)}
             </Button>
-            <Button type="submit" appearance="primary" loading={busy} disabled={!ready}>
+            <Button type="submit" appearance="primary" loading={busy}>
               <Icon icon={Add} /> {done ? t(($) => $.counters.addAgain) : t(($) => $.counters.addButton)}
             </Button>
           </DialogFooter>

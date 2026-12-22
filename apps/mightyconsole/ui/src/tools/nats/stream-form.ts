@@ -51,6 +51,9 @@ export interface StreamDraft {
   firstSequence: string;
 }
 
+/** The duplicate window NATS gives a stream made without one. */
+export const DEFAULT_WINDOW_MS = 120_000;
+
 export type StreamField = keyof StreamDraft;
 
 /** Fixed once the stream exists (nats-server refuses to change them). */

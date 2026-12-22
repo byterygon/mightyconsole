@@ -4,7 +4,7 @@
 import { useId, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
@@ -22,12 +22,17 @@ export interface SubjectsInputProps {
   placeholder?: string;
   /** Why an entry cannot be added, or null; a subject pattern by default. */
   validate?(entry: string): string | null;
+  /** One line of help under the field. */
+  description?: string;
+  /** What the form or the server says is wrong with the list. */
+  error?: string | null;
 }
 
-export function SubjectsInput({ label, value, onChange, suggestions = [], disabled = false, placeholder, validate = validatePattern }: SubjectsInputProps) {
+export function SubjectsInput({ label, value, onChange, suggestions = [], disabled = false, placeholder, validate = validatePattern, description, error = null }: SubjectsInputProps) {
   const { t } = useTranslation("nats");
   const [draft, setDraft] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  const wrong = problem ?? error;
   const listId = useId();
   const add = (raw: string) => {
     const subject = raw.trim();
@@ -43,10 +48,10 @@ export function SubjectsInput({ label, value, onChange, suggestions = [], disabl
   };
   const offered = suggestions.filter((s) => !value.includes(s));
   return (
-    <Field invalid={problem !== null} className="min-w-0 flex-1">
+    <Field invalid={wrong !== null} className="min-w-0 flex-1">
       <FieldLabel>{label}</FieldLabel>
       <div className="flex min-w-0 flex-wrap items-center gap-inline-sm">
-        <ul aria-label={label} className="flex flex-wrap items-center gap-inline-xs">
+        <ul aria-label={label} className="flex flex-wrap items-center gap-inline-xs empty:hidden">
           {value.map((s) => (
             <li key={s}>
               <Badge appearance="tint" variant="neutral" className="gap-inline-xs font-mono">
@@ -94,7 +99,8 @@ export function SubjectsInput({ label, value, onChange, suggestions = [], disabl
           ))}
         </div>
       ) : null}
-      {problem ? <FieldError match>{problem}</FieldError> : null}
+      {description ? <FieldDescription>{description}</FieldDescription> : null}
+      {wrong ? <FieldError match>{wrong}</FieldError> : null}
     </Field>
   );
 }
