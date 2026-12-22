@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:dfbeeed53dd9cc6945f7c85efd352772ec4512ab89b3c6d23c674577ce669b4a";
+export const SCHEMA_HASH = "sha256:bc92ccfd50a18d59c12cb9ffc5aced4da72905771441dd8f6a8e3f5b12ed01fa";
 
 // ---- Types
 
@@ -2308,7 +2308,15 @@ export type DbChange = "added" | "removed" | "changed";
 
 export type DbClassifyInput = { connId: string, sql: string, };
 
-export type DbColumnInfo = { name: string, typeName: string, nullable: boolean, };
+export type DbColumnInfo = { name: string, typeName: string, nullable: boolean, 
+/**
+ * Part of the table's primary key.
+ */
+primaryKey: boolean, 
+/**
+ * The table a foreign key of this column references (the first by name, if several do).
+ */
+references?: DbTableRef, };
 
 export type DbColumnModel = { name: string, typeName: string, nullable: boolean, 
 /**
@@ -2361,7 +2369,11 @@ unencrypted: boolean,
 /**
  * The profile's row limit for a query tab, when it sets one.
  */
-defaultRowLimit?: number, };
+defaultRowLimit?: number, 
+/**
+ * The server's version number (`16.4`), when it says one.
+ */
+serverVersion?: string, };
 
 export type DbConstraintKind = "primaryKey" | "foreignKey" | "unique" | "check" | "exclusion";
 
@@ -2466,7 +2478,16 @@ export type DbPostgisKind = "geometry" | "geography";
 /**
  * Typed errors of `db.query.read` / `write` / `destroy` (DOC-18's `QueryError`).
  */
-export type DbQueryError = { "kind": "Syntax", message: string, position: number | null, sqlstate: string | null, } | { "kind": "Database", message: string, sqlstate: string | null, vendorCode: string | null, } | { "kind": "Connection", message: string, } | { "kind": "Cancelled" } | { "kind": "Unsupported", message: string, } | { "kind": "NeedsProcedure", procedure: string, risk: SqlRisk, statementKind: string, } | { "kind": "OneStatement", statements: number, } | { "kind": "WrongConnectionName" } | { "kind": "StandardStringsOff" } | { "kind": "ExportNeedsRead", risk: SqlRisk, statementKind: string, } | { "kind": "TooLarge", maxBytes: number, } | { "kind": "NotFound" };
+export type DbQueryError = { "kind": "Syntax", message: string, position: number | null, sqlstate: string | null, } | { "kind": "Database", message: string, sqlstate: string | null, vendorCode: string | null, 
+/**
+ * The table (`schema.table`) and the constraint the error is about: names, never
+ * values. The server's detail can quote a row, so it is not sent (DOC-33 OQ 60).
+ */
+table?: string, constraint?: string, } | { "kind": "Connection", message: string, 
+/**
+ * The hop of the connection's path that failed, when a dial did (DOC-33 OQ 60).
+ */
+hop?: ErrorHop, } | { "kind": "Cancelled" } | { "kind": "Unsupported", message: string, } | { "kind": "NeedsProcedure", procedure: string, risk: SqlRisk, statementKind: string, } | { "kind": "OneStatement", statements: number, } | { "kind": "WrongConnectionName" } | { "kind": "StandardStringsOff" } | { "kind": "ExportNeedsRead", risk: SqlRisk, statementKind: string, } | { "kind": "TooLarge", maxBytes: number, } | { "kind": "NotFound" };
 
 /**
  * Input of `db.query.read` and `db.query.write`.
@@ -2561,9 +2582,13 @@ name: string, };
 
 export type DbTableInfo = { schema: string | null, name: string, 
 /**
- * The driver's kind: `table`, `view`, `materialized view`, …
+ * `table`, `view`, `materialized view`, …
  */
-kind: string, };
+kind: string, 
+/**
+ * PostgreSQL's estimate of its rows; absent for a view, or before the table was analysed.
+ */
+rows?: number, };
 
 export type DbTableModel = { name: string, 
 /**

@@ -4,11 +4,18 @@ interface db-types {
     type operation-id = string;
     /// Request status only; the terminal stream outcome confirms cancellation.
     enum cancel-outcome { requested, not-running }
+    /// What an error is about: names, never values.
+    record error-object {
+        /// `schema.table`.
+        table: option<string>,
+        constraint: option<string>,
+    }
     record query-error {
         message: string,
         position: option<u64>,
         sqlstate: option<string>,
         vendor-code: option<string>,
+        object: option<error-object>,
     }
     variant db-error {
         permission-denied,

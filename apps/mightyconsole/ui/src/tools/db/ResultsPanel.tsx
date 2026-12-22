@@ -28,6 +28,7 @@ import { ToggleButton } from "@/components/ui/toggle-button";
 import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator } from "@/components/ui/toolbar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { DbQueryError, DbQuerySummary } from "@/gen/api";
+import { hopTitle } from "@/profiles/proxies";
 import { useFormat } from "@/i18n/format";
 import { useGridWords } from "@/i18n/provider";
 import { ArrowDownload, CheckmarkCircle, ChevronDown, Clock, Copy, DismissCircle, ErrorCircle, List, LockClosed, Play, PlugDisconnected } from "@/lib/icons";
@@ -254,10 +255,12 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
           {e?.kind === "Database" || e?.kind === "Syntax"
             ? facts([
                 ...(e.sqlstate ? ([["SQLSTATE", <span className="font-mono">{e.sqlstate}</span>]] as [string, ReactNode][]) : []),
+                ...(e.kind === "Database" && e.table ? ([[t(($) => $.error.table), <span className="font-mono">{e.table}</span>]] as [string, ReactNode][]) : []),
+                ...(e.kind === "Database" && e.constraint ? ([[t(($) => $.error.constraint), <span className="font-mono">{e.constraint}</span>]] as [string, ReactNode][]) : []),
                 [t(($) => $.result.changed), t(($) => $.error.nothingChanged)],
               ])
-            : e?.kind === "Connection"
-              ? facts([[t(($) => $.result.statement), t(($) => $.error.notSent)]])
+            : e?.kind === "Connection" || run.described.hop
+              ? facts([...(run.described.hop ? ([[t(($) => $.error.failedAt), hopTitle(run.described.hop)]] as [string, ReactNode][]) : []), [t(($) => $.result.statement), t(($) => $.error.notSent)]])
               : null}
         </div>
       );

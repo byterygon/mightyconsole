@@ -116,25 +116,41 @@ export function useAutoRefresh(options: {
   return { ms, setMs, defaultMs, paused, togglePause: () => setPaused((p) => !p), updatedAt, failure };
 }
 
-/** The control for a page header: the interval menu, Pause while it runs, the update time or the failure. */
-export function AutoRefreshControl({ auto }: { auto: AutoRefresh }) {
+/**
+ * The control for a page header: the interval menu, Pause while it runs, the update time or the failure.
+ * `compact` is for a narrow place (a tree's first row): the interval alone, and a failure as its icon
+ * and the time, with the words in the title and for a screen reader.
+ */
+export function AutoRefreshControl({ auto, compact = false }: { auto: AutoRefresh; compact?: boolean }) {
   const { t } = useTranslation("common");
   const f = useFormat();
   const label = (ms: number) => (ms === 0 ? t(($) => $.autoRefresh.off) : t(($) => $.autoRefresh.every, { interval: f.duration(ms) }));
+  const time = auto.updatedAt ? f.time(new Date(auto.updatedAt)) : "—";
+  const failed = t(($) => $.autoRefresh.failed, { time });
+  const chosen = !compact ? label(auto.ms) : auto.ms === 0 ? t(($) => $.autoRefresh.offShort) : f.duration(auto.ms);
+  const size = compact ? "small" : "medium";
   // A screen that polled before offers its own interval, even one under 5 s.
   const choices = [...new Set([...REFRESH_INTERVALS, auto.ms, auto.defaultMs])].sort((a, b) => a - b);
   return (
     <span className="flex items-center gap-inline-xs">
       {auto.failure ? (
-        <span className="flex items-center gap-inline-xs text-caption-1 text-warning-fg" role="status" title={auto.failure.description}>
-          <Icon icon={Warning} size="xs" /> {t(($) => $.autoRefresh.failed, { time: auto.updatedAt ? f.time(new Date(auto.updatedAt)) : "—" })}
+        <span className="flex items-center gap-inline-xs text-caption-1 text-warning-fg" role="status" title={compact ? [failed, auto.failure.description].filter(Boolean).join(". ") : auto.failure.description}>
+          <Icon icon={Warning} size="xs" />
+          {compact ? (
+            <>
+              <span aria-hidden="true">{time}</span>
+              <span className="sr-only">{failed}</span>
+            </>
+          ) : (
+            failed
+          )}
         </span>
       ) : auto.updatedAt !== null ? (
-        <span className="text-caption-1 text-fg-muted">{t(($) => $.autoRefresh.updated, { time: f.time(new Date(auto.updatedAt)) })}</span>
+        <span className="text-caption-1 text-fg-muted">{t(($) => $.autoRefresh.updated, { time })}</span>
       ) : null}
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button appearance="subtle" aria-label={t(($) => $.autoRefresh.menu)} />}>
-          <Icon icon={Clock} /> {auto.paused && auto.ms > 0 ? t(($) => $.autoRefresh.pausedLabel) : label(auto.ms)} <Icon icon={ChevronDown} size="xs" />
+        <DropdownMenuTrigger render={<Button appearance="subtle" size={size} aria-label={t(($) => $.autoRefresh.menu)} />}>
+          {compact ? null : <Icon icon={Clock} />} {auto.paused && auto.ms > 0 ? t(($) => $.autoRefresh.pausedLabel) : chosen} <Icon icon={ChevronDown} size="xs" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuGroup>
@@ -151,7 +167,7 @@ export function AutoRefreshControl({ auto }: { auto: AutoRefresh }) {
         </DropdownMenuContent>
       </DropdownMenu>
       {auto.ms > 0 ? (
-        <IconButton appearance="subtle" aria-label={auto.paused ? t(($) => $.autoRefresh.resume) : t(($) => $.autoRefresh.pause)} aria-pressed={auto.paused} onClick={auto.togglePause}>
+        <IconButton appearance="subtle" size={size} aria-label={auto.paused ? t(($) => $.autoRefresh.resume) : t(($) => $.autoRefresh.pause)} aria-pressed={auto.paused} onClick={auto.togglePause}>
           <Icon icon={auto.paused ? Play : Pause} />
         </IconButton>
       ) : null}

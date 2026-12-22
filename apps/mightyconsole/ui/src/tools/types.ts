@@ -67,6 +67,8 @@ export interface ResourceNode {
   keywords?: string;
   icon?: ReactNode;
   meta?: ReactNode;
+  /** A text meta that is cut before the label is (a column's long type). */
+  metaShrinks?: boolean;
   /** The tab this node opens on Enter or double-click. */
   open?: { kind: string; params: Record<string, unknown>; title: string };
   children?: readonly ResourceNode[];

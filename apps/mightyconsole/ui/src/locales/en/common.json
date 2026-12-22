@@ -26,6 +26,7 @@
     "hint": "Never under 5 s. A hidden tab stops asking.",
     "menu": "Auto refresh",
     "off": "Refresh off",
+    "offShort": "Off",
     "pause": "Pause auto refresh",
     "pausedLabel": "Paused",
     "resume": "Resume auto refresh",

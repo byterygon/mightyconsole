@@ -142,7 +142,9 @@
   "error": {
     "connection": "Unable to connect to {{name}}",
     "connectionShort": "Unable to connect",
+    "constraint": "Constraint",
     "database": "PostgreSQL reported an error",
+    "failedAt": "Failed at",
     "nothingChanged": "Nothing. The statement was rolled back.",
     "notSent": "Not sent. The editor keeps it.",
     "oneStatement_one": "A run takes one statement; this selection holds {{count}}",
@@ -150,6 +152,7 @@
     "showInEditor": "Show in the editor",
     "standardStrings": "standard_conforming_strings is off in this session",
     "syntax": "Syntax error",
+    "table": "Table",
     "tryAgain": "Try again"
   },
   "export": {
@@ -354,9 +357,13 @@
     "label": "Databases"
   },
   "tree": {
+    "about_one": "About {{n}} row",
+    "about_other": "About {{n}} rows",
     "noTables": "No tables in {{schema}}",
     "notNull": "{{type}} · not null",
     "nullable": "{{type}} · nullable",
+    "primaryKey": "Primary key",
+    "references": "References {{table}}",
     "refresh": "Read the schema again",
     "schema": "Schema",
     "tables": "Tables",

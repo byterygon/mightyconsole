@@ -22,6 +22,14 @@ pub enum CancelOutcome {
     NotRunning,
 }
 
+/// What an error is about: names, never values.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ErrorObject {
+    /// `schema.table`.
+    pub table: Option<String>,
+    pub constraint: Option<String>,
+}
+
 /// Structured database diagnostic. Position is a one-based Unicode scalar offset.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct QueryError {
@@ -29,6 +37,8 @@ pub struct QueryError {
     pub position: Option<u64>,
     pub sqlstate: Option<String>,
     pub vendor_code: Option<String>,
+    /// Boxed: every result of a driver call carries this type.
+    pub object: Option<Box<ErrorObject>>,
 }
 
 /// Stable error categories shared with WIT. Messages must not contain secrets.

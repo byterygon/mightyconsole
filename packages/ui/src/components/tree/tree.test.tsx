@@ -279,6 +279,13 @@ describe("Tree", () => {
     expect(strong()).toEqual(["idbigint"]);
   });
 
+  test("a long meta gives way to the label only where the node says so", () => {
+    render(<Tree nodes={[{ id: "a", label: "shape", meta: "geometry(Point,4326)", metaShrinks: true }, { id: "b", label: "id", meta: "bigint" }]} aria-label="Columns" />);
+    const [long, short] = $$('[data-slot="tree-meta"]');
+    expect([long!.className.includes("truncate"), long!.className.includes("shrink-0")]).toEqual([true, false]);
+    expect([short!.className.includes("truncate"), short!.className.includes("shrink-0")]).toEqual([false, true]);
+  });
+
   test("honours reduced motion", () => {
     render(<Tree nodes={nodes} defaultExpanded={["public"]} aria-label="Schema" />);
     expect(honoursReducedMotion($$("[data-slot^='tree']"))).toEqual([]);

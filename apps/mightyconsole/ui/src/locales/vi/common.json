@@ -26,6 +26,7 @@
     "hint": "Không dưới 5 giây. Tab bị ẩn thì dừng.",
     "menu": "Tự làm mới",
     "off": "Tắt làm mới",
+    "offShort": "Tắt",
     "pause": "Tạm dừng tự làm mới",
     "pausedLabel": "Đã tạm dừng",
     "resume": "Tiếp tục tự làm mới",

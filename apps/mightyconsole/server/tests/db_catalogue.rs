@@ -329,6 +329,78 @@ async fn relations_read_every_shape_of_key_and_name() {
 }
 
 /// The metadata of the only column of a result.
+#[tokio::test]
+async fn the_tree_has_row_estimates_and_marks_keys() {
+    let Some(c) = cluster() else { return };
+    let _own = database(
+        c,
+        "mc_tree",
+        &[
+            "CREATE SCHEMA \"o'dd\"",
+            "GRANT USAGE ON SCHEMA \"o'dd\" TO PUBLIC",
+            "CREATE TABLE \"o'dd\".\"c\\ust\" (region int, id int, PRIMARY KEY (region, id)) \
+             PARTITION BY RANGE (region)",
+            "CREATE TABLE \"o'dd\".part PARTITION OF \"o'dd\".\"c\\ust\" DEFAULT",
+            "CREATE TABLE \"o'dd\".orders (id int PRIMARY KEY, region int, cust int, note text NOT NULL, \
+             gone int, FOREIGN KEY (region, cust) REFERENCES \"o'dd\".\"c\\ust\")",
+            "ALTER TABLE \"o'dd\".orders DROP COLUMN gone",
+            "INSERT INTO \"o'dd\".orders (id, note) SELECT n, 'x' FROM generate_series(1, 1234) n",
+            "ANALYZE \"o'dd\".orders",
+            "CREATE TABLE \"o'dd\".fresh ()",
+            "CREATE VIEW \"o'dd\".seen AS SELECT id FROM \"o'dd\".orders",
+        ],
+    )
+    .await;
+    let t = start_with(None, StartOptions::default()).await;
+    let mut me = t.tab(&t.browser().await).await;
+    let profile = my_profile(&mut me, "tree", on(c, "mc_tree")).await;
+    let out = ask(&mut me, "db.connect", json!({ "profileId": profile })).await;
+    let version = out["serverVersion"].as_str().unwrap_or_default();
+    assert!(
+        version.starts_with(|c: char| c.is_ascii_digit()) && !version.contains(' '),
+        "{out}"
+    );
+    let conn = out["connId"].clone();
+
+    let tables = done(
+        &mut me,
+        "db.schema.tables",
+        json!({ "connId": conn, "schema": "o'dd" }),
+    )
+    .await;
+    assert_eq!(
+        tables,
+        json!([
+            { "schema": "o'dd", "name": "c\\ust", "kind": "partitioned table" },
+            { "schema": "o'dd", "name": "fresh", "kind": "table" },
+            { "schema": "o'dd", "name": "orders", "kind": "table", "rows": 1234 },
+            { "schema": "o'dd", "name": "part", "kind": "table" },
+            { "schema": "o'dd", "name": "seen", "kind": "view" },
+        ])
+    );
+    // Without a schema: the search path's, never the system's.
+    let visible = done(&mut me, "db.schema.tables", json!({ "connId": conn })).await;
+    assert_eq!(visible, json!([]));
+
+    let columns = async |me: &mut Tab, table: &str| {
+        let input = json!({ "connId": conn, "schema": "o'dd", "table": table });
+        ask(me, "db.schema.columns", input).await
+    };
+    let to = json!({ "schema": "o'dd", "name": "c\\ust" });
+    assert_eq!(
+        columns(&mut me, "orders").await,
+        json!([
+            { "name": "id", "typeName": "integer", "nullable": false, "primaryKey": true },
+            { "name": "region", "typeName": "integer", "nullable": true, "primaryKey": false, "references": to },
+            { "name": "cust", "typeName": "integer", "nullable": true, "primaryKey": false, "references": to },
+            { "name": "note", "typeName": "text", "nullable": false, "primaryKey": false },
+        ])
+    );
+    assert_eq!(columns(&mut me, "fresh").await, json!([]));
+    let missing = columns(&mut me, "orders'; --").await;
+    assert_eq!(missing["remote"]["code"], "42P01", "{missing}");
+}
+
 fn header(chunks: &[Vec<u8>]) -> std::collections::HashMap<String, String> {
     let reader = StreamReader::try_new(std::io::Cursor::new(chunks.concat()), None).unwrap();
     let schema = reader.schema();

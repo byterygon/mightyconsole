@@ -55,7 +55,7 @@ use super::introspect::headers;
 use super::sessions::{StringsCheck, check_standard_strings};
 use super::{DbConnection, TOOL};
 use crate::audit::Note;
-use crate::core::{Hub, ToolResult};
+use crate::core::{ErrorHop, Hub, ToolError, ToolResult};
 
 /// Arrow chunks sent to the client are at most this large (the frame limit when it is lower).
 pub const CHUNK_BYTES: usize = 4 * 1024 * 1024;
@@ -169,10 +169,22 @@ pub enum DbQueryError {
         message: String,
         sqlstate: Option<String>,
         vendor_code: Option<String>,
+        /// The table (`schema.table`) and the constraint the error is about: names, never
+        /// values. The server's detail can quote a row, so it is not sent (DOC-33 OQ 60).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        table: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        constraint: Option<String>,
     },
     /// The database session is gone, or the statement could not be sent.
     Connection {
         message: String,
+        /// The hop of the connection's path that failed, when a dial did (DOC-33 OQ 60).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        hop: Option<ErrorHop>,
     },
     Cancelled,
     Unsupported {
@@ -228,7 +240,7 @@ impl DomainError for DbQueryError {
         match self {
             DbQueryError::Syntax { message, .. }
             | DbQueryError::Database { message, .. }
-            | DbQueryError::Connection { message }
+            | DbQueryError::Connection { message, .. }
             | DbQueryError::Unsupported { message } => message.clone(),
             DbQueryError::Cancelled => "cancelled".into(),
             DbQueryError::NeedsProcedure { procedure, .. } => {
@@ -279,10 +291,12 @@ pub fn refusal(e: &DbQueryError) -> Option<&'static str> {
     }
 }
 
-/// The typed error of a driver failure during a statement.
-fn query_error(e: DbError) -> RpcError<DbQueryError> {
+/// The typed error of a driver failure during a statement; `dial` is why the session's broker
+/// could not dial since the statement began (the socket of a cancel, at its deadline), if it did.
+fn query_error(e: DbError, dial: Option<ToolError>) -> RpcError<DbQueryError> {
     let connection = |message: &str| DbQueryError::Connection {
         message: message.into(),
+        hop: dial.and_then(|e| e.hop),
     };
     match e {
         DbError::InvalidQuery(q) => DbQueryError::Syntax {
@@ -290,11 +304,16 @@ fn query_error(e: DbError) -> RpcError<DbQueryError> {
             position: q.position,
             sqlstate: q.sqlstate,
         },
-        DbError::DatabaseError(q) => DbQueryError::Database {
-            message: q.message,
-            sqlstate: q.sqlstate,
-            vendor_code: q.vendor_code,
-        },
+        DbError::DatabaseError(q) => {
+            let object = q.object.map(|o| *o).unwrap_or_default();
+            DbQueryError::Database {
+                message: q.message,
+                sqlstate: q.sqlstate,
+                vendor_code: q.vendor_code,
+                table: object.table,
+                constraint: object.constraint,
+            }
+        }
         DbError::Cancelled => DbQueryError::Cancelled,
         DbError::PermissionDenied => connection("the connection was refused"),
         DbError::ConnectionLost | DbError::AuthenticationFailed | DbError::TlsFailed => {
@@ -628,11 +647,14 @@ impl DbQueryApi {
             return Err(DbQueryError::WrongConnectionName.into());
         }
         let _turn = session.turn.lock().await;
+        // What an earlier statement's cancel failed with is not this one's.
+        session.broker.take_failure();
+        let failed = |e| query_error(e, session.broker.take_failure());
         if session.access == AccessMode::ReadWrite && !TRANSACTION_END.contains(&c.kind.as_str()) {
             match check_standard_strings(&session).await {
                 Ok(()) => {}
                 Err(StringsCheck::Off) => return Err(DbQueryError::StandardStringsOff.into()),
-                Err(StringsCheck::Failed(e)) => return Err(query_error(e)),
+                Err(StringsCheck::Failed(e)) => return Err(failed(e)),
             }
         }
         let op = session.next_operation();
@@ -645,7 +667,7 @@ impl DbQueryApi {
             .conn
             .execute(&op, run.sql, opts)
             .await
-            .map_err(query_error)?;
+            .map_err(failed)?;
         let mut decoder = IpcDecoder::new();
         // The result's schema with the names of its types, for the grid's headers.
         let mut named: Option<SchemaRef> = None;
@@ -675,7 +697,7 @@ impl DbQueryApi {
                     }
                 }
             };
-            let item = item.map_err(query_error)?;
+            let item = item.map_err(failed)?;
             let batches = match &item {
                 Some(NextItem::Chunk(chunk)) => decoder.push(chunk).map_err(|_| undecodable())?,
                 _ => Vec::new(),
@@ -720,6 +742,7 @@ impl DbQueryApi {
                 None => {
                     return Err(DbQueryError::Connection {
                         message: "the driver ended the result early".into(),
+                        hop: None,
                     }
                     .into());
                 }
@@ -819,6 +842,25 @@ impl DbQueryApi {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::ToolErrorKind;
+
+    #[test]
+    fn a_connection_error_names_the_hop_a_dial_failed_at_and_no_other_error_does() {
+        let dial = || {
+            let mut e = ToolError::new(ToolErrorKind::Connect, TOOL, "refused");
+            e.hop = Some(ErrorHop {
+                index: 0,
+                kind: "ssh".into(),
+                label: "jump:22".into(),
+            });
+            Some(e)
+        };
+        let details = |e, dial| serde_json::to_value(query_error(e, dial).details).unwrap();
+        let timeout = details(DbError::Timeout, dial());
+        assert_eq!(timeout["hop"]["label"], "jump:22", "{timeout}");
+        assert!(details(DbError::ConnectionLost, None).get("hop").is_none());
+        assert!(details(DbError::Cancelled, dial()).get("hop").is_none());
+    }
 
     #[test]
     fn each_risk_names_its_procedure_and_the_digest_is_hex() {
