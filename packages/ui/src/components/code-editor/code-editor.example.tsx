@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CodeEditor, type CodeCompletion, type CodeDiagnostic } from "@/components/code-editor/code-editor";
+import { CodeEditor, type CodeCompletion, type CodeDiagnostic, type CodeMarker } from "@/components/code-editor/code-editor";
 
 /** The smallest useful CodeEditor: a JSON value. */
 export function CodeEditorMinimal() {
@@ -16,6 +16,9 @@ const orderSchema = {
   required: ["id", "status"],
   additionalProperties: false,
 };
+
+// Outside the component: a new list on every render would set the markers again every time.
+const imageMarkers: CodeMarker[] = [{ line: 2, column: 8, endColumn: 16, message: "Image not found in the registry", severity: "warning" }];
 
 const FIELDS = ["status", "total", "customer"];
 
@@ -63,7 +66,7 @@ export function CodeEditorRealistic() {
         language="yaml"
         diff={{ original: "replicas: 2\nimage: shop:1.4\n" }}
         defaultValue={"replicas: 3\nimage: shop:1.5\n"}
-        markers={[{ line: 2, column: 8, endColumn: 16, message: "Image not found in the registry", severity: "warning" }]}
+        markers={imageMarkers}
         readOnly
         className="h-panel-xs"
       />

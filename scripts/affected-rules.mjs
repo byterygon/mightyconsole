@@ -70,7 +70,9 @@ export const EDGES = [
   // TSK-235: test files other projects' tests read by path (scripts/affected.test.mjs finds them):
   // Byterygon UI's stand-ins for Monaco and xterm.js (the vite configs alias them for tests), the
   // data grid's IPC chunks, the codecs' schema fixtures.
-  { files: ["packages/ui/test/fakes/**"], affects: { packages: ["@byterygon/mightyconsole", "@byterygon/theme-studio"] }, tests: true },
+  { files: ["packages/ui/test/fakes/**"], affects: { packages: ["@byterygon/mightyconsole", "@byterygon/theme-studio", "@byterygon/ui-site"] }, tests: true },
+  // TSK-357: the UI site's rules pages and component table are generated from the guidelines.
+  { files: ["docs/design/guidelines.md"], affects: { packages: ["@byterygon/ui-site"] } },
   { files: ["packages/data-grid/test/support.ts"], affects: { packages: ["@byterygon/mightyconsole"] }, tests: true },
   { files: ["crates/message-codecs/tests/fixtures/**"], affects: { crates: ["mightyconsole-server"] }, tests: true },
 ];

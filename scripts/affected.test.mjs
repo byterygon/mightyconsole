@@ -151,7 +151,7 @@ test("pnpm-lock.yaml: one line of one importer affects that package and its depe
   assert.equal(diff.all, false);
   assert.deepEqual([...diff.importers], ["packages/theme-studio"]);
   const r = affected(["pnpm-lock.yaml"], { pnpmLock: { old: pnpmLockText, new: edited } });
-  assert.deepEqual(r.packages, ["@byterygon/theme-studio"]);
+  assert.deepEqual(r.packages, ["@byterygon/theme-studio", "@byterygon/ui-site"]);
   assert.deepEqual(r.crates, []);
 
   const ui = affected(["pnpm-lock.yaml"], { pnpmLock: { old: pnpmLockText, new: editImporterVersion(pnpmLockText, "packages/ui") } });
@@ -291,7 +291,7 @@ test("a package's or crate's own tests run alone: no dependents, no embedding cr
 
 test("test files other projects' tests import, and files only tests read, follow test-only edges", () => {
   const fakes = affected(["packages/ui/test/fakes/monaco.ts"]);
-  assert.deepEqual(fakes.packages, ["@byterygon/mightyconsole", "@byterygon/theme-studio", "@byterygon/ui"]);
+  assert.deepEqual(fakes.packages, ["@byterygon/mightyconsole", "@byterygon/theme-studio", "@byterygon/ui", "@byterygon/ui-site"]);
   assert.deepEqual(fakes.crates, []);
   assert.deepEqual(affected(["packages/data-grid/test/support.ts"]).packages, ["@byterygon/data-grid", "@byterygon/mightyconsole"]);
   // The conformance cases' generated TypeScript is still drift-checked by the Rust crate.

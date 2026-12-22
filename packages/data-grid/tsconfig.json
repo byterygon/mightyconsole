@@ -14,5 +14,5 @@
       "@byterygon/ambidex/arrow-decoder": ["../ambidex/src/arrow-decoder.ts"]
     }
   },
-  "include": ["src", "test", "demo", "scripts", "vite.config.ts"]
+  "include": ["src", "test", "demo", "example", "scripts", "vite.config.ts"]
 }

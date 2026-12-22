@@ -17,6 +17,8 @@ src/widths.ts        initial widths from the type and the first 200 rows
 src/renderer.ts      CellLayer: the body's rows and cells as plain divs, recycled; frame sampling
 src/DataGrid.tsx     the React shell: role="grid" scroller, header, sizer, probe, keyboard, pointer, live region
 src/data-grid.css    token roles only (test/conventions.test.ts)
+data-grid.manifest.json  what the grid is for, its props and keys: its page on the UI site (packages/ui-site)
+example/             the smallest and a streamed example, shown on that page
 demo/                a 1,000,000 x 10 synthetic stream built in a Worker (`pnpm --filter @byterygon/data-grid demo`)
 scripts/frame-check.ts  the demo in Chromium over CDP: frame intervals while streaming, heap, network
 test/                Vitest in jsdom; fixtures written as Arrow IPC and read back through decodeArrow
