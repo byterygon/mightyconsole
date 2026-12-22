@@ -2,14 +2,17 @@
 // profile with its line in the connection tree; the server keeps its password and decides what a
 // statement may do. The rail has a group of its own, Databases, between Messaging and
 // Infrastructure (OQ 14), with Fluent's database icon. Under an open connection, the schema tree
-// (tree.tsx); the tab is a query tab (QueryTab.tsx), opened from a table (Enter) or the palette.
+// (tree.tsx); the tabs are a query tab (QueryTab.tsx), opened from a table (Enter) or the
+// palette, and the ER diagram (DiagramTab.tsx), from the menu of a schema or a table.
 import { i18n } from "@/i18n/i18n";
 import { Database } from "@/lib/icons";
 import type { ToolModule } from "../types";
 import { ConnectionForm } from "./ConnectionForm";
+import { diagramPlace, diagramTitle } from "./diagram-place";
+import { DiagramTab } from "./DiagramTab";
 import { profile, unencrypted } from "./profile";
 import { QueryTab, queryTitle } from "./QueryTab";
-import { connectOf, connected, dbTreeData, released, nextQuery } from "./state";
+import { connectOf, connected, dbTreeData, nextQuery, released, treeOf } from "./state";
 import { dbTree, lineageOf } from "./tree";
 
 export const dbTool: ToolModule = {
@@ -30,6 +33,7 @@ export const dbTool: ToolModule = {
   nodeOfTab: ({ params }, p) => lineageOf(p, params),
   tabKinds: {
     "db.query": { title: queryTitle, renderTitle: queryTitle, Component: QueryTab },
+    "db.diagram": { title: diagramTitle, renderTitle: diagramTitle, Component: DiagramTab },
   },
   actions: [
     {
@@ -41,6 +45,17 @@ export const dbTool: ToolModule = {
       run({ openTab }) {
         const n = nextQuery();
         openTab({ kind: "db.query", params: { n }, title: queryTitle({ n }) });
+      },
+    },
+    {
+      id: "show-diagram",
+      get label() {
+        return i18n.t(($) => $.action.showDiagram, { ns: "db" });
+      },
+      keywords: ["er", "relations", "foreign key", "schema"],
+      run({ openTab, connId }) {
+        const schemas = treeOf(connId).schemas ?? [];
+        openTab(diagramPlace({ schema: schemas.length === 0 || schemas.includes("public") ? "public" : schemas[0]! }));
       },
     },
   ],

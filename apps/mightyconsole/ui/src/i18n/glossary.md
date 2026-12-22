@@ -203,3 +203,6 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | read only | chỉ đọc |
 | Read / Write / Destructive (a statement's risk) | Đọc / Ghi / Phá huỷ |
 | row limit | giới hạn hàng |
+| diagram | sơ đồ |
+| foreign key | khoá ngoại |
+| relation (between tables) | quan hệ |

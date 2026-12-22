@@ -10,11 +10,17 @@ import type { DbTableInfo } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import { ArrowClockwise, ColumnTriple, Eye, Folder, List, Subtract } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
-import type { ResourceNode } from "../types";
+import type { ResourceAction, ResourceNode } from "../types";
+import { diagramPlace } from "./diagram-place";
 import { quoteIdent } from "./sql";
 import { autoOf, columnsKey, loadColumns, refresh, treeOf } from "./state";
 
 const t = i18n.t;
+
+const showDiagram = (schema: string, table?: string): ResourceAction => ({
+  label: t(($) => $.diagram.showDiagram, { ns: "db" }),
+  run: ({ openTab }) => openTab(diagramPlace({ schema, ...(table !== undefined ? { table } : {}) })),
+});
 
 /** The node ids under a profile; the tabs map back to them (`nodeOfTab`). */
 export const node = {
@@ -86,6 +92,8 @@ function tableNode(p: string, connId: string, info: DbTableInfo, schema: string)
     load: () => loadColumns(connId, schema, info.name),
     retry: () => loadColumns(connId, schema, info.name, true),
   };
+  // Views have no keys to draw.
+  if (info.kind === "table" || info.kind === "partitioned table") out.actions = [showDiagram(schema, info.name)];
   if (cols?.loading) out.loading = true;
   if (cols?.error) out.error = cols.error;
   if (cols?.items) {
@@ -129,14 +137,17 @@ export function dbTree(p: ProfileRecord, connId: string): readonly ResourceNode[
         label: s,
         icon: <Icon icon={Folder} />,
         meta: count(all.length),
+        actions: [showDiagram(s)],
         children: [group(node.tables(p.id, s), t(($) => $.tree.tables, { ns: "db" }), ColumnTriple, tables, t(($) => $.tree.noTables, { ns: "db", schema: s })), ...(views.length > 0 ? [group(node.views(p.id, s), t(($) => $.tree.views, { ns: "db" }), Eye, views, "")] : [])],
       };
     }),
   ];
 }
 
-/** The tree node a tab opened from a table names. */
+/** The tree node a tab names: a query tab's table, a diagram's schema or table. */
 export function lineageOf(p: ProfileRecord, params: Record<string, unknown>): readonly string[] {
+  const schema = params["schema"];
+  if (typeof schema === "string") return [node.schema(p.id, schema), ...(typeof params["table"] === "string" ? [node.tables(p.id, schema), node.table(p.id, schema, params["table"])] : [])];
   const table = typeof params["table"] === "string" ? params["table"] : null;
   if (!table) return [];
   const dot = table.indexOf(".");

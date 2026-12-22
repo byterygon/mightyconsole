@@ -87,7 +87,7 @@ export interface ResourceNode {
 
 /**
  * A context-menu item of a resource node. The shell asks first when the item says so (a name in a
- * dialog, or a confirmation), then calls `run` with the answer and a way to change the profile.
+ * dialog, or a confirmation), then calls `run` with the answer and ways to change the profile and to open a tab.
  */
 export interface ResourceAction {
   label: string;
@@ -96,7 +96,7 @@ export interface ResourceAction {
   prompt?: { title: string; label: string; value: string; submit: string; validate?: (value: string) => string | null };
   /** A confirmation before `run` (Delete). */
   confirm?: { title: string; description: string; submit: string };
-  run(context: { value: string; updateProfile(change: (record: ProfileRecord) => ProfileRecord): Promise<void> }): Promise<void> | void;
+  run(context: { value: string; updateProfile(change: (record: ProfileRecord) => ProfileRecord): Promise<void>; openTab(open: NonNullable<ResourceNode["open"]>): void }): Promise<void> | void;
 }
 
 /**
@@ -179,6 +179,8 @@ export interface DescribedError {
   kind?: string;
   /** For `NotFound`: what is missing (`stream`, `bucket`, …; `connection` when the handle is closed). */
   resource?: string;
+  /** The server says the same call may work later (a lock not had in time). */
+  retryable?: true;
   remoteCode?: string;
   /** For `HostKey`: the key the host presented (spec §10.2), for the trust dialog. */
   hostKey?: HostKeyDetails;

@@ -12,6 +12,7 @@ export function describeError(error: unknown): DescribedError {
     if (error.correlation_id) out.correlationId = error.correlation_id;
     if (details?.kind) out.kind = details.kind;
     if (details?.resource) out.resource = details.resource;
+    if (details?.retryable) out.retryable = true;
     if (details?.remote?.code) out.remoteCode = details.remote.code;
     if (details?.hostKey) out.hostKey = details.hostKey;
     if (details?.hop) out.hop = details.hop;
@@ -48,7 +49,7 @@ export function remedyOf(error: DescribedError): "retry" | "editProfile" | "trus
     case "NotFound":
       return "refresh";
     default:
-      return error.code === "Unavailable" ? "retry" : null;
+      return error.code === "Unavailable" || error.retryable ? "retry" : null;
   }
 }
 

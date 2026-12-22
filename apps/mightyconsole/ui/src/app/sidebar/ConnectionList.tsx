@@ -410,7 +410,7 @@ export function ConnectionList(props: ConnectionListProps) {
   const resourceActions =
     profile && selectedProfile?.resource && selectedConn?.status === "connected" && selectedConn.connId ? (findResource(tool.sidebarTree({ profile, connId: selectedConn.connId }), selectedProfile.resource)?.actions ?? []) : [];
   const [asking, setAsking] = useState<{ profileId: string; action: ResourceAction } | null>(null);
-  const runAction = (profileId: string, item: ResourceAction, value: string) => Promise.resolve(item.run({ value, updateProfile: (change) => props.onUpdateProfile(profileId, change) }));
+  const runAction = (profileId: string, item: ResourceAction, value: string) => Promise.resolve(item.run({ value, updateProfile: (change) => props.onUpdateProfile(profileId, change), openTab: (open) => props.onOpenResource(profileId, { id: "", label: open.title, open }) }));
   const pick = (item: ResourceAction) => {
     if (!profile) return;
     if (item.prompt || item.confirm) setAsking({ profileId: profile.id, action: item });
@@ -752,7 +752,7 @@ export function ConnectionList(props: ConnectionListProps) {
         </ContextMenuContent>
       </ContextMenu>
       <ResourceActionDialog action={asking?.action ?? null} onClose={() => setAsking(null)} onRun={(item, value) => (asking ? runAction(asking.profileId, item, value) : Promise.resolve())} />
-      <ResourceActionDialog action={folderAsk} onClose={() => setFolderAsk(null)} onRun={(item, value) => Promise.resolve(item.run({ value, updateProfile: async () => undefined }))} />
+      <ResourceActionDialog action={folderAsk} onClose={() => setFolderAsk(null)} onRun={(item, value) => Promise.resolve(item.run({ value, updateProfile: async () => undefined, openTab: () => undefined }))} />
     </div>
   );
 }

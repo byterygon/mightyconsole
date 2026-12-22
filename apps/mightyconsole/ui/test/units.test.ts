@@ -86,6 +86,10 @@ describe("messages and states", () => {
     expect(remedyOf(d)).toBe("editProfile");
     expect(remedyOf({ title: "x", kind: "Connect" })).toBe("retry");
     expect(remedyOf({ title: "x", kind: "NotFound" })).toBe("refresh");
+    // A target's own error is final, unless the server says the same call may work later.
+    const remote = (retryable: boolean) => describeError(new RpcError("Internal", "locked", { details: { kind: "Remote", system: "db", message: "x", retryable, remote: { code: "55P03" } } }));
+    expect(remedyOf(remote(true))).toBe("retry");
+    expect(remedyOf(remote(false))).toBeNull();
     expect(describeError(new Error("boom"))).toEqual({ title: "boom" });
   });
 
