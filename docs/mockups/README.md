@@ -39,6 +39,12 @@ here is built or tested by CI (`docs/mockups/**` is in `NO_TARGETS` of
 | `mightyconsole/nats-info-tables` | NATS within the guidelines' limits: a stream's Info as summary cards, meters and lists with its settings on a Configuration tab, Streams and buckets at 6 columns, the Monitor and a stream's Consumers wide and narrow, Watch as a tab in Key-Value and Object Store, empty states; English and Vietnamese | TSK-345; guidelines §4.3, §4.4, §4.10 to §4.12 | Approved 2026-12-22 (PR #522) | `?solo=<id>&size=1280\|1920&theme=&density=&lang=en\|vi` |
 | `mightyconsole/combined.json` | The all-in-one page: shell-and-tools with the other three as sections 12 to 14, each in its own iframe | TSK-185 | Artifact v21 with section 14 now the workspaces round (TSK-168, not republished) | |
 
+## Byterygon UI
+
+| Folder | What | Task, spec | Status | Frame links |
+| --- | --- | --- | --- | --- |
+| `byterygon-ui/theme-studio` | Theme Studio for a person who is not a designer: looks drawn as they are, a basic panel in everyday words, eight whole sample screens (light and dark, before and after), undo and reset, the design rules beside the controls and as marks on the samples, one readable check with its fix, Advanced with today's features, taking a theme away, a proposal for Mightyconsole; four Vietnamese frames. The frames run the real token engine, bundled as `script/00-engine.js` by `generate/generate.mjs`; `generate/check-rules.mjs` checks each rule against the guidelines | TSK-339; DOC-17 §5 | Approved 2026-12-22 (PR #527) | `?solo=<id>&theme=&density=` |
+
 Each folder's `mockup.json` holds the same facts, the artifact it was published as, and the order of
 its parts.
 

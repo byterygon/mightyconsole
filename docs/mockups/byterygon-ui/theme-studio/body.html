@@ -1,0 +1,109 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Byterygon UI mockup · TSK-339 · DOC-17 §5 · in review</p>
+    <h1>Theme Studio for a person who is not a designer</h1>
+    <p class="lead">Pick a look, change it, see it on whole screens, undo, keep it and take it away. Every frame is live: press the controls and the sample screens change. The colours, the check and the fix come from the real token engine, bundled in this page, so what you see is what the theme gives, and nothing needs a network.</p>
+    <p class="lead"><b>Three things to try in the first frame of section 2:</b> make the theme green, make the corners rounder, take the theme away.</p>
+    <p class="lead"><b>Decided by Uy Son on 2026-12-22:</b> the Studio is for people building with Byterygon UI and for people using Mightyconsole, the preview shows whole sample screens, and the design rules are in the Studio. Everything else is Claude's proposal and is listed under <a href="#decisions">Decisions and open points</a>.</p>
+  </header>
+  <div class="controls win" style="height:auto;flex-direction:row;overflow:visible;width:auto" role="group" aria-label="Frame settings">
+    <div class="ctl"><span class="cap mut">Theme</span><div class="tg sm" data-ctl="theme"><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span class="cap mut">Studio density</span><div class="tg sm" data-ctl="density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span class="cap mut">Window</span><div class="tg sm" data-ctl="size"><button type="button" data-v="1280">1280 × 720</button><button type="button" data-v="1920">1920 × 1080</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+  <div id="parts" style="display:contents"></div>
+  <div id="map-slot" style="display:contents"></div>
+
+  <section class="part" id="map">
+    <div class="part-head"><h2 class="s">Where today's features went</h2><p class="lead">From the running Studio and its code (<code>packages/theme-studio/src</code>). Nothing a person can do is dropped; two small texts are (the size of an export and the Open mark). Two things merge: Contrast with Problems, and Themes with New theme.</p></div>
+    <table class="map"><thead><tr><th>Today</th><th>New place</th><th>Changes</th></tr></thead><tbody>
+      <tr><td>New theme dialog; Themes dialog, presets</td><td>The start page (Themes in the header)</td><td>Each look is drawn in the scheme it opens in. Today the gallery follows the Studio's scheme, so Midnight and Terminal look light.</td></tr>
+      <tr><td>Themes dialog: Save and Update saved, saved themes with their date, the Open mark on the current one, Open, Duplicate, Export, Delete with Undo; the notice that the browser keeps nothing</td><td>Start page, My themes and its ⋯ menu</td><td>No Save: a theme is kept by itself. No Open mark: the start page is another page. Export of a built-in look: use it, then Use this theme….</td></tr>
+      <tr><td>Theme name (header, New theme, Import)</td><td>Header</td><td>One place: an opened theme takes the name in its file and is renamed in the header. Any name is accepted. The file gets a name of letters, digits and dashes.</td></tr>
+      <tr><td>Brand: palette, colour plane, Paste a colour</td><td>Main colour, More colours…</td><td>The same colours, hex instead of hue and chroma.</td></tr>
+      <tr><td>Brand and every other ramp: exact Hue and Chroma, More colours, Paste a colour, "default" and "edited" marks, warning for a colour screens cannot show, Reset</td><td>Advanced › Colours</td><td>One list of ten, marked only when edited. The palette and the colour field open there too; this mockup draws them for the main colour only.</td></tr>
+      <tr><td>Neutral, Tint, "follows the brand hue"</td><td>Background tone; exact values in Advanced › Colours</td><td>Five choices instead of three numbers.</td></tr>
+      <tr><td>Follow the brand seed (a warning with a button)</td><td>Done with the colour change</td><td>One step in Undo.</td></tr>
+      <tr><td>Radius 0 to 32</td><td>Corners 0 to 16; the full range in Advanced › Sizes and fonts</td><td>Cards and dialogs follow too. Today Byterygon and Aurora keep theirs at 8 px.</td></tr>
+      <tr><td>Body font size, Default density, Default colour scheme; Reset per section</td><td>Text size, Spacing, Opens in; also in Advanced › Sizes and fonts</td><td>An arrow resets each control instead of each section.</td></tr>
+      <tr><td>Interface font, Code font (family lists)</td><td>Font, three choices; the lists in Advanced › Sizes and fonts</td><td></td></tr>
+      <tr><td>Contrast level AA, AAA</td><td>Advanced › Sizes and fonts</td><td></td></tr>
+      <tr><td>Header: Light or Dark, Comfortable or Compact (view)</td><td>Light, Dark, Light and dark above the preview; Spacing in the panel</td><td>The sample follows the theme's own spacing.</td></tr>
+      <tr><td>Tokens: search, tier, Edited only, groups, Reset group, light and dark swatch</td><td>Advanced › Tokens</td><td>The swatch follows the preview's light or dark. Reset group stays, not drawn.</td></tr>
+      <tr><td>One token: value and OKLCH numbers in every mode, alias chain, list of colours to alias, lightness, chroma and hue sliders, value as written, Reset token, its problems, every contrast pair with WCAG and APCA</td><td>Advanced › Tokens, one token</td><td>Opens in the panel, not above the preview. The list, the sliders, the OKLCH numbers and its problems stay, not drawn; the first 12 pairs are drawn, without APCA.</td></tr>
+      <tr><td>"536 contrast checks pass"</td><td>The line at the foot of the panel</td><td>"Text is easy to read".</td></tr>
+      <tr><td>Contrast: pairs per role and mode combination, a sample of each pair, WCAG and APCA, Show passing pairs, Apply fix and alternatives, Fix all; the message of what was applied, with Undo; colours screens cannot show</td><td>Advanced › Checks; Make readable outside Advanced</td><td>Light and dark only: density never changes a colour. Each role shows its worst background and the number of pairs; the list of every background with Show all stays, not drawn. Undo is the one in the header.</td></tr>
+      <tr><td>Problems: every rule, its token and its fix</td><td>Advanced › Checks, Other rules</td><td></td></tr>
+      <tr><td>Components</td><td>All components, after the eight sample screens</td><td></td></tr>
+      <tr><td>Swatches: ramps and roles</td><td>Advanced, Swatches above the preview</td><td></td></tr>
+      <tr><td>Import: text or file, Format, Theme name</td><td>Open a theme file or link…; Format with Advanced on</td><td>Also reads a share link.</td></tr>
+      <tr><td>Import: Read, then the result: format found, how many values, the notes, the theme file it becomes, the by-tokens import command</td><td>The same dialog with Advanced on</td><td>One step outside Advanced. The result step and the command stay in Advanced, not drawn.</td></tr>
+      <tr><td>An imported theme that breaks a rule opens on Contrast</td><td>With Advanced on, it opens on Checks</td><td>Otherwise the line at the foot of the panel says it, with Make readable.</td></tr>
+      <tr><td>"Opened with changes": a link or a kept theme from a newer or damaged version</td><td>A banner under the header</td><td>Stays, not drawn. Its text needs everyday words outside Advanced.</td></tr>
+      <tr><td>Export: nine formats, contents, size, install note, command, Copy and Download; nothing for a theme that breaks a rule</td><td>Use this theme… › In an app</td><td>Five formats in everyday words. All nine, the contents and the command with Advanced on. The size is dropped.</td></tr>
+      <tr><td>Share link, warning above 2,000 characters, none above 32,000</td><td>Use this theme… › Share a link</td><td></td></tr>
+      <tr><td>State in the address bar and the browser; the headless commands</td><td>Unchanged</td><td></td></tr>
+      <tr><td>None</td><td>The design rules: info icons in the panel and in Advanced, Show rules above the preview</td><td>New. Advice only.</td></tr>
+    </tbody></table>
+  </section>
+
+  <section class="part" id="patterns">
+    <div class="part-head"><h2 class="s">Patterns and components</h2></div>
+    <ol class="choices">
+      <li><b>Start:</b> <code>Card</code>, <code>Button</code>, <code>DropdownMenu</code>, <code>Toast</code>, <code>Alert</code> as a banner. Cards because the looks are few and each different (§3).</li>
+      <li><b>Basic panel:</b> settings applied at once, as §4.1, but in a narrow pane with the label above its control. <code>Input</code>, <code>Slider</code>, <code>ToggleGroup</code>, <code>IconButton</code>, <code>Switch</code>. New: a colour picker and tone tiles, app code as the colour picker is today.</li>
+      <li><b>Preview:</b> <code>Tabs</code> with eight labels, the most §4.12 allows, so the component list is a button beside them. <code>ToggleGroup</code> for the comparison. Each sample uses its own pattern of §4.</li>
+      <li><b>Rules:</b> <code>InfoHint</code> beside a control, <code>Switch</code> for Show rules, <code>Popover</code> for the text of a mark. New: the numbered mark on a sample screen, with an outline round every place the rule applies to. It is placed where it covers no words.</li>
+      <li><b>Check:</b> <code>Alert</code> wording with <code>Button</code>; the detail is a <code>Dialog</code>.</li>
+      <li><b>Use this theme, Open a theme:</b> <code>Dialog</code>, a short task that blocks (§4.12).</li>
+      <li><b>Pattern needed for:</b> a live editor with a preview (a pane of controls beside a stage). The guidelines have none; this mockup uses the closest parts.</li>
+    </ol>
+  </section>
+
+  <section class="part" id="decisions">
+    <div class="part-head"><h2 class="s">Decisions and open points</h2></div>
+    <h3 class="s">Decided by Uy Son, 2026-12-22</h3>
+    <ol class="choices">
+      <li>The Studio is for both people building with Byterygon UI and people using Mightyconsole who want their own theme.</li>
+      <li>The preview shows whole sample screens.</li>
+      <li>The design rules are in the Studio (<a href="?solo=rule-hint">rule-hint</a>, <a href="?solo=rules-table">rules-table</a>). Asked for by Uy Son, proposed by Claude and agreed by Uy Son:
+        <br>Beside a control, one short rule from <code>docs/design/guidelines.md</code> where it matters.
+        <br>On each sample screen, Show rules marks the places a rule applies to.
+        <br>A warning only for what a theme can break and the engine can measure. A rule about layout or words is advice and never blocks a download.
+        <br>The rules come from the guidelines, never a second copy written in the Studio.</li>
+      <li><b>A light company colour stays on buttons.</b> Only the parts that are hard to see with it get a darker shade: a button while pressed and, in light, the outlines of selected fields, items and cells, and switches, checkboxes and radio buttons (<a href="?solo=colour-yellow">colour-yellow</a>). Most colours need nothing: navy #1e3a8a is used as entered (<a href="?solo=colour-dark">colour-dark</a>). A few cannot stay, such as #808080, and move to the closest readable colour (<a href="?solo=colour-moved">colour-moved</a>). The engine needs its own task for this.</li>
+      <li><b>A theme is kept by itself,</b> from its first change, with no Save button. Two themes made from the same look get different names (Byterygon copy, Byterygon copy 2), and renaming renames the same theme. A look opened and left unchanged is not kept, also when every change was undone. <a href="?solo=start-mine">start-mine</a></li>
+      <li><b>A red main colour gets one grey line,</b> because Save and Delete then look alike (<a href="?solo=colour-red">colour-red</a>). It blocks nothing. The guidelines get a sentence about it. How near to red counts was chosen by eye: dark reds such as #8b0000 get no line.</li>
+      <li><b>The guidelines get a table of short rules,</b> in English and Vietnamese, and the Studio reads it, so there are never two versions. In this mockup the texts are still written by hand.</li>
+    </ol>
+    <h3 class="s">Claude's proposals, kept as drawn unless Uy Son says otherwise</h3>
+    <p class="lead">Uy Son has answered the main questions above. None of these is decided.</p>
+    <ol class="choices">
+      <li><b>Which screens are hard to picture?</b> Drawn: table, detail page, SQL editor, logs and terminal, settings, form, delete dialog, empty and failed. Which are missing, and which can go? <a href="?solo=p-table">p-table</a></li>
+      <li><b>Start on the looks, and seven controls.</b> Is anything missing from the basic panel, or not needed? <a href="?solo=start">start</a>, <a href="?solo=edit">edit</a></li>
+      <li><b>Not readable, not given out.</b> As today, downloads and links wait until the check passes. Alternative: allow it with a warning. <a href="?solo=use-blocked">use-blocked</a></li>
+      <li><b>How a Mightyconsole user applies their theme.</b> Drawn as Add theme… in Settings › Appearance. It does not exist today. Its own spec task decides it: for one person or the whole server, who may add one, how the file is checked. <a href="?solo=mc-settings">mc-settings</a></li>
+      <li><b>Vietnamese.</b> Should the Studio have both languages, as Mightyconsole does? Four frames show it; dialogs, Advanced and every sample but the table stay in English. <a href="?solo=edit-vi">edit-vi</a>, <a href="?solo=rules-vi">rules-vi</a></li>
+      <li><b>The Studio keeps its own look.</b> The controls stay in Byterygon while the samples change, so a theme that is hard to read never hides its own fix, and before and after can stand side by side. Today the whole Studio takes the edited theme. <a href="?solo=check-fail">check-fail</a></li>
+      <li><b>The word Advanced.</b> The guidelines avoid it for tabs and form sections because it says nothing. Here it is one switch for the whole Studio, as the task names it. Alternative: Exact values. <a href="?solo=adv-colours">adv-colours</a></li>
+      <li><b>How the rules are drawn.</b> On a sample, should the text of one rule show at a time, or of all at once? <br>(a) One: numbers on the screen, and the text of the one you point at. This is drawn. <br>(b) All at once, in a list beside the sample, which then gets less room. <br>Details drawn for (a): Show rules is off at first; four to eight numbers per screen; in the panel, rules wait behind an info icon and only the main colour shows its line. Advanced has them under Colours and under Sizes and fonts. <a href="?solo=rule-hint">rule-hint</a>, <a href="?solo=adv-rules">adv-rules</a></li>
+      <li><b>A name in use.</b> The Studio adds a number and says so: a second Shop green becomes Shop green 2. Alternative: an error at the name until it is changed.</li>
+    </ol>
+    <h3 class="s">For the build task</h3>
+    <ol class="choices">
+      <li><b>The table of short rules in the guidelines:</b> one row per rule with an id, the section, the title and text in both languages, changed in the same PR as the rule. A script writes the Studio's file from it and CI fails when the two differ, as for the other generated files. The Studio keeps only where a rule points on its own samples. Today the texts are in <code>script/02-rules.js</code>, each with its section and the guideline's own sentence, and <code>generate/check-rules.mjs</code> fails when that sentence is no longer in that section.</li>
+      <li><b>Rules the guidelines do not have.</b> Nothing in them helps to choose corners, the text size, the font or opening in light or dark, so those controls have no hint. A new rule starts in the guidelines, not here.</li>
+      <li><b>Where the starting look is recorded.</b> Reset needs it. Proposed: beside the theme in the browser's own storage, and as an optional field of the share link, so the theme file does not change. A file opened without it resets to the file as it was opened. This changes the link's format, so it needs a decision in DOC-17.</li>
+      <li><b>A free name.</b> Today the name is the key of a kept theme, so two themes with one name replace each other: kept themes need an id. The theme file accepts only lower-case letters, digits and dashes. The name a person types needs a place of its own, or it is lost when the file is opened again.</li>
+      <li><b>Shades of a light main colour.</b> The mockup writes them into the theme as values of the parts that fail (<code>keepMain</code> in <code>script/01-core.js</code>). In the build the engine makes them, so they follow when the main colour changes and the theme file stays short. Here a theme opened again from a file keeps its old shades.</li>
+      <li><b>An exact colour</b> uses the <code>solid</code> value the engine already has. The engine's own Fix all does not clear every failure of a very light main colour, so Make readable first adds the shades above, or drops <code>solid</code> when the colour cannot stay. That fix belongs in the engine: the Studio never makes its own.</li>
+      <li><b>Corners</b> removes the radius values a preset pins (<code>radius.lg</code>), or cards would not follow. That rule belongs in the engine too.</li>
+      <li><b>File names.</b> Files are named after the theme (<code>shop-green.css</code>, not <code>tokens.css</code>), so a person does not meet the word token. Install notes and <code>by-tokens</code> need the same names.</li>
+      <li><b>The samples</b> are built from <code>packages/ui</code> with sample data. Popups in a sample need a container inside it, or they take the Studio's look.</li>
+      <li><b>rgb() and colour names.</b> The engine's <code>parseColor</code> reads only #rgb, #rrggbb and oklch(). Today's Studio says it accepts rgb() and then refuses it. Either the engine learns both, or the message changes; this mockup promises only what works.</li>
+      <li><b>Colours the engine cannot give exactly.</b> Its solid lightness goes from 0.2 to 0.95, so #000000 and #101010 become #161616, and #000080 becomes #001372. The panel says it is the closest a theme can have. The nearest to #ffffff is #eeeeee, which fails the check, so white is moved to #717171 to stay readable. None of these offers Use exactly.</li>
+      <li><b>Not drawn, stays:</b> Reset group; a token's list of colours, three sliders, OKLCH numbers and problems; every background of a contrast pair with Show all; the palette for the other nine colours; the import result, notes, preview and command; the "Opened with changes" banner. Also not drawn: windows narrower than 1280 px. Downloads other than CSS and the theme file show a message only.</li>
+    </ol>
+  </section>
+</div>
