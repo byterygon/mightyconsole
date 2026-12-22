@@ -4485,7 +4485,11 @@ startTimeUs?: number, ackPolicy: NatsAckPolicy, ackWaitMs: number,
 /**
  * Absent: no limit.
  */
-maxDeliver?: number, maxAckPending?: number, 
+maxDeliver?: number, 
+/**
+ * -1: no limit. Absent: the server's default (1,000, or the stream's consumer limit).
+ */
+maxAckPending?: number, 
 /**
  * Pull: pull requests that may wait at once.
  */
@@ -5389,7 +5393,8 @@ metadata?: { [key in string]: string }, subjectTransform?: NatsSubjectTransform,
  */
 consumerInactiveThresholdMs?: number, 
 /**
- * The most max ack pending a consumer of this stream may ask, and its default.
+ * The most max ack pending a consumer of this stream may ask, and its default. -1: no
+ * limit. Absent: the server's default.
  */
 consumerMaxAckPending?: number, 
 /**

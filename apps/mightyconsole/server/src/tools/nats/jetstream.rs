@@ -206,7 +206,8 @@ pub struct NatsStreamConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub consumer_inactive_threshold_ms: Option<u64>,
-    /// The most max ack pending a consumer of this stream may ask, and its default.
+    /// The most max ack pending a consumer of this stream may ask, and its default. -1: no
+    /// limit. Absent: the server's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub consumer_max_ack_pending: Option<i64>,
@@ -603,6 +604,7 @@ pub struct NatsConsumerConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub max_deliver: Option<i64>,
+    /// -1: no limit. Absent: the server's default (1,000, or the stream's consumer limit).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub max_ack_pending: Option<i64>,
@@ -978,6 +980,25 @@ pub(super) fn limit<T: Into<i64> + Copy>(v: T) -> Option<T> {
     (v.into() > 0).then_some(v)
 }
 
+/// Max ack pending as the server has it: -1 (no limit) is kept apart from 0 (not set). Unlike
+/// the other limits, the server reads a 0 sent back as its default, not as no limit (TSK-361).
+fn ack_pending_of(v: i64) -> Option<i64> {
+    (v != 0).then_some(v.max(-1))
+}
+
+/// The form's max ack pending as the server reads it.
+fn ack_pending(field: &str, v: Option<i64>) -> Result<i64, ToolError> {
+    match v {
+        None => Ok(0),
+        Some(n) if n == -1 || n > 0 => Ok(n),
+        Some(_) => Err(ToolError::invalid(
+            TOOL,
+            field,
+            "more than 0, -1 for no limit, or empty for the server's default",
+        )),
+    }
+}
+
 fn source_of(s: &stream::Source) -> NatsStreamSource {
     NatsStreamSource {
         name: s.name.clone(),
@@ -1059,7 +1080,7 @@ impl From<&stream::Config> for NatsStreamConfig {
             consumer_max_ack_pending: c
                 .consumer_limits
                 .as_ref()
-                .and_then(|l| limit(l.max_ack_pending)),
+                .and_then(|l| ack_pending_of(l.max_ack_pending)),
             first_sequence: c.first_sequence.filter(|n| *n > 0),
             sealed: c.sealed,
             mirror: c.mirror.as_ref().map(source_of),
@@ -1324,11 +1345,11 @@ fn apply(target: &mut stream::Config, c: &NatsStreamConfig) -> Result<(), ToolEr
         "consumerInactiveThresholdMs",
         c.consumer_inactive_threshold_ms,
     )?;
-    let ack_pending = positive("consumerMaxAckPending", c.consumer_max_ack_pending)?;
+    let max_ack_pending = ack_pending("consumerMaxAckPending", c.consumer_max_ack_pending)?;
     target.consumer_limits =
-        (inactive.is_some() || ack_pending.is_some()).then(|| stream::ConsumerLimits {
+        (inactive.is_some() || max_ack_pending != 0).then(|| stream::ConsumerLimits {
             inactive_threshold: Duration::from_millis(inactive.unwrap_or(0)),
-            max_ack_pending: ack_pending.unwrap_or(0),
+            max_ack_pending,
         });
     Ok(())
 }
@@ -1384,7 +1405,7 @@ impl From<&consumer::Config> for NatsConsumerConfig {
             },
             ack_wait_ms: ms(c.ack_wait),
             max_deliver: limit(c.max_deliver),
-            max_ack_pending: limit(c.max_ack_pending),
+            max_ack_pending: ack_pending_of(c.max_ack_pending),
             max_waiting: limit(c.max_waiting),
             replay: match c.replay_policy {
                 ReplayPolicy::Instant => NatsReplayPolicy::Instant,
@@ -1533,7 +1554,7 @@ fn consumer_config(c: &NatsConsumerConfig) -> Result<consumer::Config, ToolError
         },
         ack_wait: Duration::from_millis(c.ack_wait_ms),
         max_deliver: positive("maxDeliver", c.max_deliver)?.unwrap_or(-1),
-        max_ack_pending: positive("maxAckPending", c.max_ack_pending)?.unwrap_or(0),
+        max_ack_pending: ack_pending("maxAckPending", c.max_ack_pending)?,
         replay_policy: match c.replay {
             NatsReplayPolicy::Instant => ReplayPolicy::Instant,
             NatsReplayPolicy::Original => ReplayPolicy::Original,
@@ -3287,6 +3308,41 @@ mod tests {
         assert_eq!(e.kind, ToolErrorKind::Invalid);
         assert_eq!(e.field.as_deref(), Some("sequence"));
         assert_eq!(e.message, "invalid reset: below start seq");
+    }
+
+    #[test]
+    fn max_ack_pending_keeps_no_limit_apart_from_the_default() {
+        for (stored, shown) in [(-1, Some(-1)), (0, None), (20, Some(20))] {
+            let consumer = consumer::Config {
+                durable_name: Some("c".into()),
+                max_ack_pending: stored,
+                ack_wait: Duration::from_secs(30),
+                ..consumer::Config::default()
+            };
+            let form = NatsConsumerConfig::from(&consumer);
+            assert_eq!(form.max_ack_pending, shown);
+            assert_eq!(consumer_config(&form).unwrap().max_ack_pending, stored);
+
+            let stream = stream::Config {
+                name: "S".into(),
+                subjects: vec!["s.>".into()],
+                num_replicas: 1,
+                consumer_limits: (stored != 0).then_some(stream::ConsumerLimits {
+                    inactive_threshold: Duration::ZERO,
+                    max_ack_pending: stored,
+                }),
+                ..stream::Config::default()
+            };
+            let form = NatsStreamConfig::from(&stream);
+            assert_eq!(form.consumer_max_ack_pending, shown);
+            let mut back = stream.clone();
+            apply(&mut back, &form).unwrap();
+            assert_eq!(back.consumer_limits, stream.consumer_limits);
+        }
+        for wrong in [0, -2] {
+            let e = ack_pending("maxAckPending", Some(wrong)).unwrap_err();
+            assert_eq!(e.field.as_deref(), Some("maxAckPending"));
+        }
     }
 
     #[test]

@@ -74,7 +74,7 @@ export function ConfigView({ info }: { info: NatsStreamInfo }) {
                 { term: t(($) => $.streamForm.perSubject), value: count(c.maxMessagesPerSubject) },
                 { term: t(($) => $.streamForm.maxMessageSize), value: size(c.maxMessageSize) },
                 { term: t(($) => $.streamForm.maxConsumers), value: count(c.maxConsumers) },
-                { term: t(($) => $.streamForm.maxAckPending), value: count(c.consumerMaxAckPending) },
+                { term: t(($) => $.streamForm.maxAckPending), value: c.consumerMaxAckPending === -1 ? t(($) => $.value.noLimit) : count(c.consumerMaxAckPending) },
                 { term: t(($) => $.streamForm.inactiveThreshold), value: duration(c.consumerInactiveThresholdMs) },
               ]}
             />

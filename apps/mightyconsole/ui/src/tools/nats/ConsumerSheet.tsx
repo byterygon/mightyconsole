@@ -25,6 +25,8 @@ import { describeError } from "@/messaging/compose-helpers";
 import { Add, Dismiss, LockClosed, Save } from "@/lib/icons";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
+import { NO_LIMIT, ackPendingOf, ackPendingText, wrongAckPending } from "./ack-pending";
+import { AckPendingField } from "./AckPendingField";
 import { ChangedMeanwhile } from "./parts";
 import { SubjectsInput, pendingErrors } from "./SubjectsInput";
 import { validateSubject } from "./profile";
@@ -114,7 +116,7 @@ export function consumerDraftOf(c: NatsConsumerConfig): ConsumerDraft {
     ackPolicy: c.ackPolicy,
     ackWait: formatDurationText(c.ackWaitMs),
     maxDeliver: text(c.maxDeliver),
-    maxAckPending: text(c.maxAckPending),
+    maxAckPending: ackPendingText(c.maxAckPending),
     kind: c.deliverSubject === undefined ? "pull" : "push",
     maxWaiting: text(c.maxWaiting),
     deliverSubject: c.deliverSubject ?? "",
@@ -192,7 +194,7 @@ export function consumerErrors(d: ConsumerDraft): Partial<Record<ConsumerField, 
   if (d.ackPolicy !== "none" && d.backoff.length === 0 && (wait === null || wait === "invalid" || wait === 0)) out.ackWait = i18n.t(($) => $.invalid.ackWait, { ns: "nats" });
   for (const f of ["maxDeliver", "maxAckPending", "maxWaiting"] as const) {
     const n = f === "maxWaiting" && d.kind === "push" ? null : parseCount(d[f]);
-    if (n !== null && (Number.isNaN(n) || n <= 0)) out[f] = i18n.t(($) => $.invalid.countOrDefault, { ns: "nats" });
+    if (f === "maxAckPending" ? wrongAckPending(d[f]) : n !== null && (Number.isNaN(n) || n <= 0)) out[f] = i18n.t(($) => $.invalid.countOrDefault, { ns: "nats" });
   }
   if (d.kind === "push") {
     if (d.deliverSubject.trim() === "") out.deliverSubject = i18n.t(($) => $.invalid.deliverSubject, { ns: "nats" });
@@ -248,7 +250,7 @@ export function consumerConfigOf(d: ConsumerDraft): NatsConsumerConfig {
   if (d.deliver === "byStartSequence") set("startSequence", n(d.startSequence));
   if (d.deliver === "byStartTime") set("startTimeUs", Number.isNaN(Date.parse(d.startTime)) ? undefined : Date.parse(d.startTime) * 1000);
   set("maxDeliver", n(d.maxDeliver));
-  set("maxAckPending", n(d.maxAckPending));
+  set("maxAckPending", ackPendingOf(d.maxAckPending));
   if (d.kind === "pull") set("maxWaiting", n(d.maxWaiting));
   if (d.kind === "pull" && d.priorityPolicy !== "none") {
     set("priorityPolicy", d.priorityPolicy);
@@ -429,7 +431,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
     d.ackPolicy !== "explicit" && (acks ? t(($) => $.consumerForm.line.policy, { policy: d.ackPolicy }) : t(($) => $.consumer.noAcks)),
     acks && d.backoff.length === 0 && d.ackWait.trim() !== "" && parseDuration(d.ackWait) !== SERVER_DEFAULT.ackWaitMs && t(($) => $.consumerForm.line.wait, { wait: d.ackWait }),
     d.maxDeliver.trim() !== "" && t(($) => $.consumerForm.line.maxDeliver, { max: d.maxDeliver }),
-    other(d.maxAckPending, SERVER_DEFAULT.maxAckPending) && t(($) => $.consumerForm.line.maxAckPending, { max: d.maxAckPending }),
+    other(d.maxAckPending, SERVER_DEFAULT.maxAckPending) && (d.maxAckPending === NO_LIMIT ? t(($) => $.consumerForm.line.noAckPendingLimit) : t(($) => $.consumerForm.line.maxAckPending, { max: d.maxAckPending })),
     d.backoff.length > 0 && t(($) => $.consumerForm.line.backoff, { waits: d.backoff.join(", ") }),
   );
   const to = d.deliverSubject || "…";
@@ -545,7 +547,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
                   text("ackWait", t(($) => $.term.ackWait), "30s", t(($) => $.consumerForm.ackWaitDescription))
                 )}
                 {text("maxDeliver", t(($) => $.term.maxDeliver), t(($) => $.field.noLimit), t(($) => $.consumerForm.maxDeliverDescription), { numeric: true })}
-                {text("maxAckPending", t(($) => $.term.maxAckPending), t(($) => $.duration.serverDefault, { ns: "common" }), t(($) => $.consumerForm.maxAckPendingDescription), { numeric: true })}
+                <AckPendingField label={t(($) => $.term.maxAckPending)} value={d.maxAckPending} onChange={(maxAckPending) => set({ maxAckPending })} error={errorOf("maxAckPending")} description={t(($) => $.consumerForm.maxAckPendingDescription)} />
                 <Field invalid={errorOf("backoff") !== null}>
                   <HintLabel hint={t(($) => $.consumerForm.backoffHint)}>{t(($) => $.consumerForm.backoff)}</HintLabel>
                   {/* A field of its own, so only the wrong wait is marked and takes focus. */}

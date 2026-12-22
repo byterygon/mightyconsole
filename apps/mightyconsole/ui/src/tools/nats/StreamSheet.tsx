@@ -25,6 +25,8 @@ import { describeError } from "@/messaging/compose-helpers";
 import { Code, LockClosed, Save } from "@/lib/icons";
 import { ChangedMeanwhile } from "./parts";
 import { SubjectsInput, pendingErrors } from "./SubjectsInput";
+import { NO_LIMIT } from "./ack-pending";
+import { AckPendingField } from "./AckPendingField";
 import { EMPTY_STREAM, FIXED_AFTER_CREATE, SERVER_LABEL, DEFAULT_WINDOW_MS, configOf, draftField, draftOf, publishingLine, streamErrors, type StreamDraft, type StreamField } from "./stream-form";
 import { levelReason, useServerLevel, type NatsVersion } from "./api-level";
 import { useTranslation } from "react-i18next";
@@ -167,7 +169,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
   );
   const consumersLine = line(
     value("consumerInactiveThreshold") && t(($) => $.streamForm.line.inactive, { value: d.consumerInactiveThreshold }),
-    value("consumerMaxAckPending") && t(($) => $.streamForm.line.ackPending, { value: d.consumerMaxAckPending }),
+    value("consumerMaxAckPending") && (d.consumerMaxAckPending === NO_LIMIT ? t(($) => $.consumerForm.line.noAckPendingLimit) : t(($) => $.streamForm.line.ackPending, { value: d.consumerMaxAckPending })),
   );
 
   // Message TTL cannot be turned off once on (DOC-21 OQ 144, checked in the lab: 10052).
@@ -404,7 +406,7 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
               </FormSection>
               <FormSection title={t(($) => $.streamForm.consumerLimits)} changed={consumersLine !== ""} summary={consumersLine} invalid={wrong("consumerInactiveThreshold", "consumerMaxAckPending")}>
                 {text("consumerInactiveThreshold", t(($) => $.streamForm.inactiveThreshold), t(($) => $.field.noLimit), t(($) => $.streamForm.inactiveThresholdDescription))}
-                {text("consumerMaxAckPending", t(($) => $.streamForm.maxAckPending), t(($) => $.field.noLimit), t(($) => $.streamForm.maxAckPendingDescription))}
+                <AckPendingField label={t(($) => $.streamForm.maxAckPending)} value={d.consumerMaxAckPending} onChange={(consumerMaxAckPending) => set({ consumerMaxAckPending })} error={errorOf("consumerMaxAckPending")} description={t(($) => $.streamForm.maxAckPendingDescription)} />
               </FormSection>
               <FormSection title={t(($) => $.streamForm.metadata)} changed={d.metadata.length > 0} summary={t(($) => $.consumerForm.labelsLine, { count: d.metadata.length })} invalid={wrong("metadata")}>
                 <Field invalid={errorOf("metadata") !== null}>

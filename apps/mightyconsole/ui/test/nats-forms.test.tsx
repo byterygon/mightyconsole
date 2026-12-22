@@ -6,7 +6,7 @@ import { act, useState, type ReactNode } from "react";
 import { RpcError } from "@byterygon/ambidex";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { MightyClient } from "@/app/client";
-import type { NatsConsumerInfo, NatsKvBucketInfo, NatsObjBucketInfo, NatsStreamConfig } from "@/gen/api";
+import type { NatsConsumerConfig, NatsConsumerInfo, NatsKvBucketInfo, NatsObjBucketInfo, NatsStreamConfig } from "@/gen/api";
 import { ConsumerSheet } from "@/tools/nats/ConsumerSheet";
 import { BucketSheet } from "@/tools/nats/KvBuckets";
 import { ObjectStoreSheet } from "@/tools/nats/ObjectBuckets";
@@ -306,6 +306,13 @@ describe("the stream sheet", () => {
     await press("Save");
     expect(update.mock.calls[0]![0]).toEqual({ connId: "c1", config: { ...STREAM, maxMessages: 2000 } });
   });
+
+  test("an edit keeps a consumer limit of no limit for max ack pending", async () => {
+    const { update } = await edit({ ...STREAM, consumerMaxAckPending: -1 });
+    await type(field("Max messages"), "2000");
+    await press("Save");
+    expect(update.mock.calls[0]![0]).toEqual({ connId: "c1", config: { ...STREAM, consumerMaxAckPending: -1, maxMessages: 2000 } });
+  });
 });
 
 const CONSUMER = {
@@ -441,10 +448,25 @@ describe("the consumer sheet", () => {
     return { update, ...(await showLive(first, (c, close) => <ConsumerSheet open onOpenChange={close} stream="ORDERS" profileName="edge" connId="c1" client={client} consumer={c} />)) };
   };
 
-  test("Save with nothing changed closes without a request: an unlimited max ack pending stays so", async () => {
-    // The server gives an unlimited max ack pending (-1) as no value.
-    const { maxAckPending: _, ...config } = CONSUMER.config;
-    const { update, closed } = await edit({ ...CONSUMER, config });
+  test("an unlimited max ack pending stays so through an edit; the default and a number can be chosen", async () => {
+    const unlimited = { ...CONSUMER, config: { ...CONSUMER.config, maxAckPending: -1 } };
+    const sent = async (change: () => Promise<void>) => {
+      const { update } = await edit(unlimited);
+      expect(box("No limit")!.getAttribute("aria-checked")).toBe("true");
+      expect(field("Max ack pending").disabled).toBe(true);
+      await change();
+      await press("Save");
+      return (update.mock.calls[0]![0] as { config: NatsConsumerConfig }).config;
+    };
+    expect((await sent(() => type(field("Description"), "typed"))).maxAckPending).toBe(-1);
+    await cleanup();
+    expect(await sent(() => click(box("No limit")!))).not.toHaveProperty("maxAckPending");
+    await cleanup();
+    expect((await sent(async () => (await click(box("No limit")!), await type(field("Max ack pending"), "20")))).maxAckPending).toBe(20);
+  });
+
+  test("Save with nothing changed on an unlimited consumer closes without a request", async () => {
+    const { update, closed } = await edit({ ...CONSUMER, config: { ...CONSUMER.config, maxAckPending: -1 } });
     expect(byText("0 changes")).not.toBeNull();
     await press("Save");
     expect(update).not.toHaveBeenCalled();

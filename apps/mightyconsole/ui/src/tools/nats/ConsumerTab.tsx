@@ -302,7 +302,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
                     <Fact term={t(($) => $.field.deliver)}>{c.deliver === "byStartSequence" ? t(($) => $.consumer.fromSequence, { sequence: String(c.startSequence ?? 0) }) : c.deliver === "byStartTime" ? t(($) => $.consumer.fromTime, { time: formatUs(c.startTimeUs) }) : c.deliver}</Fact>
                     <Fact term={t(($) => $.term.ack)}>{c.ackPolicy === "none" ? "none" : t(($) => $.consumer.policyWait, { policy: c.ackPolicy, wait: formatDuration(c.ackWaitMs) })}</Fact>
                     <Fact term={t(($) => $.term.maxDeliver)}>{c.maxDeliver !== undefined ? formatCount(c.maxDeliver) : t(($) => $.value.noLimit)}</Fact>
-                    <Fact term={t(($) => $.term.maxAckPending)}>{c.maxAckPending !== undefined ? formatCount(c.maxAckPending) : t(($) => $.value.serverDefault)}</Fact>
+                    <Fact term={t(($) => $.term.maxAckPending)}>{c.maxAckPending === undefined ? t(($) => $.value.serverDefault) : c.maxAckPending === -1 ? t(($) => $.value.noLimit) : formatCount(c.maxAckPending)}</Fact>
                     <Fact term={t(($) => $.term.replay)}>{c.replay}</Fact>
                     {c.deliverSubject ? <Fact term={t(($) => $.field.deliverSubject)}>{[c.deliverSubject, c.deliverGroup ? t(($) => $.consumer.group, { group: c.deliverGroup }) : null, info.pushBound ? t(($) => $.consumer.listens) : t(($) => $.consumer.noListener)].filter(Boolean).join(" · ")}</Fact> : null}
                     {c.pauseUntilUs !== undefined && info.paused ? <Fact term={t(($) => $.consumer.pausedUntil)}>{formatUs(c.pauseUntilUs)}</Fact> : null}

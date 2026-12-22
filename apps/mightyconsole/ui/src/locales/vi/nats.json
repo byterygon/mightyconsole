@@ -202,6 +202,7 @@
       "headersOnly": "chỉ header",
       "maxAckPending": "tối đa {{max}} message chờ ack",
       "maxDeliver": "phát tối đa {{max}} lần",
+      "noAckPendingLimit": "không giới hạn message chờ ack",
       "policy": "ack {{policy}}",
       "wait": "chờ {{wait}}"
     },
