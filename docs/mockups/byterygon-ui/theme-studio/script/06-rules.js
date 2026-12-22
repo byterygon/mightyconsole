@@ -4,7 +4,7 @@
    Rules are advice. They never look like the check at the foot of the panel and never stop a download. */
 /* Where each rule points: [rule, selector in the sample, "all" when its places are one area,
    "first" when they are one area and the mark belongs at the first of them]. */
-const TABLE_RULES = [["main-colour", ".side .nav.on"], ["one-main", ".page .btn.pri"], ["numbers-right", ".c3", "first"], ["six-columns", "thead tr"], ["name-opens", "tbody tr:first-child .lnk"], ["status-colour", "tbody .bdg"]];
+const TABLE_RULES = [["main-colour", ".side .nav.on"], ["one-main", ".page .btn.pri"], ["numbers-right", "th.c3, td.c3", "first"], ["six-columns", "thead tr"], ["name-opens", "tbody tr:first-child .lnk"], ["status-colour", "tbody .bdg"]];
 const PLACES = {
   table: TABLE_RULES,
   detail: [["status-by-name", ".page .bdg"], ["one-main", ".page .btn.pri"], ["danger-in-menu", ".page .ib"], ["summary-cards", ".stats"], ["short-tabs", ".page .tabs"], ["chart-colour", ".chart .key"]],
@@ -97,7 +97,7 @@ Object.assign(Studio.prototype, {
       let best = null;
       const weigh = (x, y, i) => {
         const r = { x, y, w: m, h: m }, off = x < 2 || y < 2 || x + m > W - 2 || y + m > H - 2;
-        const cost = (off ? 1e6 : 0) + solid.reduce((n, o) => n + hit(r, o), 0) * 10 + taken.reduce((n, o) => n + hit({ x: x - 3, y: y - 3, w: m + 6, h: m + 6 }, o), 0) * 40 + i;
+        const cost = (off ? 1e6 : 0) + solid.reduce((n, o) => n + hit(r, o), 0) * 100 + taken.reduce((n, o) => n + hit({ x: x - 3, y: y - 3, w: m + 6, h: m + 6 }, o), 0) * 400 + i;
         if (!best || cost < best.cost) best = { x, y, cost };
       };
       spots.forEach(([x, y], i) => weigh(x, y, i));
@@ -121,7 +121,7 @@ Object.assign(Studio.prototype, {
     LANG = s.lang;
     win.querySelector(".rulecard.on-mark")?.remove();
     for (const n of win.querySelectorAll(".spot")) n.hidden = n.dataset.for !== id;
-    const marks = [...win.querySelectorAll(".mark")], mark = from ?? marks.find((n) => n.dataset.rule === id && n === document.activeElement) ?? marks.find((n) => n.dataset.rule === id);
+    const marks = [...win.querySelectorAll(".mark")], mark = id && (from ?? marks.find((n) => n.dataset.rule === id && n === document.activeElement) ?? marks.find((n) => n.dataset.rule === id));
     for (const n of marks) n.classList.toggle("on", n.dataset.rule === id);
     s.mark = mark ? id : id && s.rules && !marks.length ? id : null;
     if (!mark) return;
@@ -159,6 +159,8 @@ Object.assign(Studio.prototype, {
     /* A second press on the open mark closes it. */
     this.el.addEventListener("pointerdown", (e) => { const m = mark(e); this.wasOpen = m && this.s.mark === m.dataset.rule && m === document.activeElement; if (!m && this.s.mark && !e.target.closest(".rulecard")) this.openMark(null); });
     this.el.addEventListener("scroll", (e) => { if (e.target.matches?.(".smp .page") && this.s.rules) { this.s.mark = null; this.placeMarks(); } }, true);
+    /* A mark lies over the page, not in it: the wheel goes through. */
+    this.el.addEventListener("wheel", (e) => { mark(e)?.closest(".box").querySelector(".smp .page")?.scrollBy(0, e.deltaY); }, { passive: true });
     document.fonts.addEventListener("loadingdone", () => { if (this.s.rules && this.el.isConnected) this.placeMarks(); });
   },
 });

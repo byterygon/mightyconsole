@@ -73,8 +73,10 @@ class Studio {
   /** "Byterygon copy", then "Byterygon copy 2": a new theme never takes a name in use. */
   freshName(name, id = null) {
     const plain = (x) => x.trim().toLocaleLowerCase(), taken = new Set(this.s.mine.filter((m) => m.id !== id).map((m) => plain(m.name)));
+    /* After "Shop green 2" comes "Shop green 3". */
+    const [, stem, at] = /^(.*\S) ([2-9])$/.exec(name) ?? [0, name, 1];
     let out = name;
-    for (let n = 2; taken.has(plain(out)); n += 1) out = `${name} ${n}`;
+    for (let n = Number(at) + 1; taken.has(plain(out)); n += 1) out = `${stem} ${n}`;
     return out;
   }
 
