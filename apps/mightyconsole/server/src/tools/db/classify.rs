@@ -169,8 +169,10 @@ pub const SIGNAL_FUNCTIONS: &[&str] = &["pg_terminate_backend", "pg_cancel_backe
 /// `pg_event_trigger_*` (only meaningful inside DDL); `like` and `text` (words this classifier
 /// already reads as syntax or an object kind). Added by hand: the grammar forms that look like
 /// calls but are not in `pg_proc` (COALESCE, NULLIF, GREATEST, LEAST, TRIM, GROUPING,
-/// CURRENT_TIME(STAMP), LOCALTIME(STAMP), the SQL/JSON and XML constructors). Volatile functions
-/// stay out even when harmless (`random`, `clock_timestamp`, `pg_relation_size`).
+/// CURRENT_TIME(STAMP), LOCALTIME(STAMP), the SQL/JSON and XML constructors), and five volatile
+/// functions whose result changes but which change nothing (`random`, `random_normal`,
+/// `gen_random_uuid`, `clock_timestamp`, `timeofday`; DOC-33 OQ 56). Other volatile functions stay
+/// out even when they only read (`pg_relation_size` reads file metadata; `setseed` changes state).
 ///
 /// Sorted (byte order) for `binary_search`; a test keeps it so.
 pub const PURE_FUNCTIONS: &[&str] = &[
@@ -233,6 +235,7 @@ pub const PURE_FUNCTIONS: &[&str] = &[
     "CHR",
     "CIDR",
     "CIRCLE",
+    "CLOCK_TIMESTAMP",
     "COALESCE",
     "COL_DESCRIPTION",
     "CONCAT",
@@ -296,6 +299,7 @@ pub const PURE_FUNCTIONS: &[&str] = &[
     "GCD",
     "GENERATE_SERIES",
     "GENERATE_SUBSCRIPTS",
+    "GEN_RANDOM_UUID",
     "GETDATABASEENCODING",
     "GETPGUSERNAME",
     "GET_BIT",
@@ -694,6 +698,8 @@ pub const PURE_FUNCTIONS: &[&str] = &[
     "QUOTE_NULLABLE",
     "RADIANS",
     "RADIUS",
+    "RANDOM",
+    "RANDOM_NORMAL",
     "RANGE_AGG",
     "RANGE_INTERSECT_AGG",
     "RANGE_MERGE",
@@ -766,6 +772,7 @@ pub const PURE_FUNCTIONS: &[&str] = &[
     "TANH",
     "TEXTLEN",
     "TIME",
+    "TIMEOFDAY",
     "TIMESTAMP",
     "TIMESTAMPTZ",
     "TIMETZ",
@@ -1748,7 +1755,8 @@ mod tests {
             "select pg_advisory_lock(1)",
             "select lo_unlink(1)",
             "select set_config('search_path', 'x', false)",
-            "select random(), pg_relation_size('t')",
+            "select pg_relation_size('t')",
+            "select setseed(0.5)",
             "select * from pg_available_extensions()",
         ] {
             assert_eq!(risk(sql), SqlRisk::Write, "{sql}");
@@ -1757,6 +1765,19 @@ mod tests {
             risk("select pg_terminate_backend(pid), lower(usename) from pg_stat_activity"),
             SqlRisk::Destructive
         );
+    }
+
+    /// DOC-33 OQ 56: volatile, but they change nothing outside the statement.
+    #[test]
+    fn harmless_volatile_functions_are_reads() {
+        for sql in [
+            "select random()",
+            "select random_normal(0, 1)",
+            "select gen_random_uuid()",
+            "select clock_timestamp(), timeofday()",
+        ] {
+            assert_eq!(risk(sql), SqlRisk::Read, "{sql}");
+        }
     }
 
     /// The list stays sorted for `binary_search`, upper case, without duplicates, and apart from

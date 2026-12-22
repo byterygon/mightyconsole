@@ -447,6 +447,12 @@ new chain that names it). Beyond that:
   as a role with no write grants and without `pg_signal_backend`. Viewers' sessions are read
   only, and statements that write or destroy are refused before they are sent, but the login is
   what the database itself enforces.
+  The functions a read may call are checked by name, so the login should not be able to create
+  objects that other people's statements would reach: give viewers' logins no `CREATE` on any
+  schema in anyone's `search_path` (PostgreSQL 15 and later already deny it on `public`), and
+  remember that an installed extension adds functions of its own. Functions such as
+  `pg_stat_get_activity` and `pg_config` count as reads, so the login's own grants decide who sees
+  other sessions' statements and the server's paths.
 - **Limits.** Sign-in is limited per account (5 wrong passwords lock it for 15 minutes) and per
   client address; Test connection with typed credentials is limited to 20 a minute per person;
   a person keeps at most 200 personal profiles (64 MiB). Behind a reverse proxy every request
