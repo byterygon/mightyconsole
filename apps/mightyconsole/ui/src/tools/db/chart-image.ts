@@ -78,8 +78,10 @@ export async function pngOf(svg: { text: string; width: number; height: number }
     image.src = url;
     await image.decode();
     const canvas = document.createElement("canvas");
-    canvas.width = svg.width * 2;
-    canvas.height = svg.height * 2;
+    // Twice the size, less for a drawing past what a browser's canvas holds.
+    const scale = Math.min(2, 16_000 / Math.max(svg.width, svg.height), Math.sqrt(100_000_000 / (svg.width * svg.height)));
+    canvas.width = Math.ceil(svg.width * scale);
+    canvas.height = Math.ceil(svg.height * scale);
     canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
     return await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob"))), "image/png"));
   } finally {

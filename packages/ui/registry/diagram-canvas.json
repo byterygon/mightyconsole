@@ -1,0 +1,285 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "diagram-canvas",
+  "type": "registry:ui",
+  "title": "DiagramCanvas",
+  "description": "Nodes the caller places and draws, joined by edges, with pan, zoom, fit, a minimap and keyboard movement between the nodes.",
+  "dependencies": [],
+  "registryDependencies": [
+    "@byterygon/cn",
+    "@byterygon/control",
+    "@byterygon/icon",
+    "@byterygon/icon-button",
+    "@byterygon/icons",
+    "@byterygon/pan-zoom",
+    "@byterygon/ui-strings"
+  ],
+  "files": [
+    {
+      "path": "ui/diagram-canvas.tsx",
+      "type": "registry:ui",
+      "content": "import { useEffect, useId, useMemo, useRef, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from \"react\";\nimport { Icon } from \"@/components/ui/icon\";\nimport { IconButton } from \"@/components/ui/icon-button\";\nimport { cn } from \"@/lib/cn\";\nimport { focusRing } from \"@/lib/control\";\nimport { Add, ArrowReset, Subtract } from \"@/lib/icons\";\nimport { usePanZoom, type PanZoomBox } from \"@/lib/pan-zoom\";\nimport { useUiStrings } from \"@/lib/ui-strings\";\n\n// A diagram whose nodes the caller has placed and draws itself (an ER diagram's tables, a query\n// plan's steps); GraphView lays out and draws small labelled nodes on its own. Both pan and zoom\n// with @/lib/pan-zoom. Base UI has no diagram primitive: the edges are SVG, the nodes are buttons.\n\n/** Classes per variant prop. The manifest's `variants` lists the same keys; a test compares them. */\nexport const diagramCanvasVariants = {} as const;\n\n/** How an edge meets its node: a bar for one, a crow's foot for many. */\nexport type DiagramEnd = \"one\" | \"many\";\n\n/** The ends as SVG paths in a 12 x 12 box whose right edge touches the node (for an export). */\nexport const DIAGRAM_ENDS: Record<DiagramEnd, string> = { one: \"M6 1V11\", many: \"M0 6L12 1M0 6L12 11\" };\n\n/** A node, placed (px at zoom 1). */\nexport interface DiagramCanvasNode extends PanZoomBox {\n  id: string;\n  /** Its accessible name. */\n  label: string;\n  /** A dashed border: a node that is not itself part of what the diagram shows. */\n  dashed?: boolean;\n}\n\nexport interface DiagramCanvasEdge {\n  id: string;\n  source: string;\n  target: string;\n  /** The SVG path from the source to the target. */\n  path: string;\n  sourceEnd?: DiagramEnd;\n  targetEnd?: DiagramEnd;\n  /** The edge in words, for the text list; \"source to target\" when missing. */\n  label?: string;\n}\n\nexport interface DiagramCanvasProps<N extends DiagramCanvasNode = DiagramCanvasNode> {\n  nodes?: readonly N[];\n  edges?: readonly DiagramCanvasEdge[];\n  /** Draws a node's content (its label when missing); keep the function between renders. No control inside: the node is a button. */\n  renderNode?: (node: N) => ReactNode;\n  /** The selected node: its edges are drawn in the accent. */\n  selectedId?: string | null;\n  /** A click or Space on a node; `null` for Escape. */\n  onNodeSelect?: (id: string | null) => void;\n  /** Enter or a double-click on a node. */\n  onNodeOpen?: (id: string) => void;\n  /** The map of the whole diagram at the bottom right. */\n  minimap?: boolean;\n  /** More controls after the zoom buttons. */\n  tools?: ReactNode;\n  /** A view the person moved stays when the nodes change; when this changes, the diagram is fitted in view again. */\n  fitKey?: string;\n  /** The part of the diagram in view, each time it changes (px at zoom 1). */\n  onViewChange?: (view: PanZoomBox) => void;\n  /** The diagram's accessible name. */\n  \"aria-label\"?: string;\n  /** Extra classes on the root; give it a height. */\n  className?: string;\n  ref?: Ref<HTMLDivElement>;\n}\n\n/** Exported for tests. */\nexport const DIAGRAM = { margin: 24, underTools: 8, minZoom: 0.05, maxZoom: 2, mapWidth: 168, mapHeight: 104 } as const;\n\nconst classes = {\n  root: \"relative isolate min-h-panel-xs w-full overflow-clip bg-canvas font-sans text-body-1 text-fg select-none\",\n  // Clipped, not hidden: a hidden box scrolls when a node outside it takes the focus.\n  viewport: \"absolute inset-0 cursor-grab touch-none overflow-clip data-panning:cursor-grabbing\",\n  canvas: \"absolute top-0 left-0 origin-top-left\",\n  svg: \"pointer-events-none absolute top-0 left-0 overflow-visible\",\n  edge: \"fill-none stroke-border-strong data-active:stroke-accent-compound\",\n  end: \"fill-none stroke-fg-muted\",\n  endOn: \"fill-none stroke-accent-compound\",\n  node: [\n    \"absolute block cursor-pointer overflow-hidden rounded-md border border-border bg-surface text-start text-caption-1 text-fg shadow-layer\",\n    \"data-dashed:border-dashed data-dashed:bg-canvas data-dashed:shadow-none\",\n    \"data-selected:border-accent-compound data-selected:shadow-flyout\",\n    focusRing,\n  ],\n  tools: \"absolute top-0 left-0 m-inset-sm flex max-w-full flex-wrap items-center gap-inline-xs rounded-lg border border-border-subtle bg-surface p-inset-xs shadow-flyout\",\n  zoom: \"min-w-control-lg text-center text-caption-1 text-fg-muted tabular-nums\",\n  map: \"absolute right-0 bottom-0 m-inset-sm cursor-pointer overflow-hidden rounded-md border border-border-subtle bg-surface shadow-layer\",\n  mapNode: \"fill-border-strong data-selected:fill-accent-compound\",\n  mapView: \"fill-none stroke-accent-compound\",\n  empty: \"flex h-full min-h-panel-xs items-center justify-center p-inset-md text-body-1 text-fg-muted\",\n  hidden: \"sr-only\",\n} as const;\n\nconst ARROWS: Record<string, readonly [number, number]> = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };\nconst NONE: readonly never[] = [];\nconst labelOf = (n: DiagramCanvasNode): ReactNode => n.label;\n\n/** The node an arrow key goes to: of those joined to `id`, the nearest one on that side. Exported for tests. */\nexport function nodeTowards(nodes: readonly DiagramCanvasNode[], edges: readonly DiagramCanvasEdge[], id: string, key: string): string | undefined {\n  const way = ARROWS[key];\n  const from = nodes.find((n) => n.id === id);\n  if (!way || !from) return undefined;\n  const joined = new Set(edges.flatMap((e) => (e.source === id ? [e.target] : e.target === id ? [e.source] : [])));\n  let best: { id: string; cost: number } | undefined;\n  for (const n of nodes) {\n    if (n.id === id || !joined.has(n.id)) continue;\n    const dx = n.x + n.width / 2 - from.x - from.width / 2;\n    const dy = n.y + n.height / 2 - from.y - from.height / 2;\n    const along = dx * way[0] + dy * way[1];\n    if (along <= 0) continue;\n    const cost = along + 2 * Math.abs(dx * way[1] + dy * way[0]);\n    if (!best || cost < best.cost) best = { id: n.id, cost };\n  }\n  return best?.id;\n}\n\n/** Placed nodes joined by edges, with pan, zoom, a minimap and keyboard navigation between the nodes. */\nexport function DiagramCanvas<N extends DiagramCanvasNode = DiagramCanvasNode>({ nodes = NONE, edges = NONE, renderNode = labelOf, selectedId = null, onNodeSelect, onNodeOpen, minimap = false, tools, fitKey, onViewChange, \"aria-label\": ariaLabelProp, className, ref }: DiagramCanvasProps<N>) {\n  const { s } = useUiStrings();\n  const ariaLabel = ariaLabelProp ?? s.diagram;\n  const markerId = useId().replace(/:/g, \"\");\n  const nodeRefs = useRef(new Map<string, HTMLButtonElement>());\n  const width = Math.max(0, ...nodes.map((n) => n.x + n.width)) + DIAGRAM.margin;\n  const height = Math.max(0, ...nodes.map((n) => n.y + n.height)) + DIAGRAM.margin;\n  const toolsRef = useRef<HTMLDivElement>(null);\n  const coveredTop = () => (toolsRef.current ? toolsRef.current.offsetTop + toolsRef.current.offsetHeight + DIAGRAM.underTools : 0);\n  const { viewportRef, view, size, panning, fit, zoomBy, centreOn, reveal, drag } = usePanZoom({ width, height, minZoom: DIAGRAM.minZoom, maxZoom: DIAGRAM.maxZoom, drawing: nodes, keepMoved: true, fitKey, coveredTop });\n\n  const inView = useMemo<PanZoomBox>(() => ({ x: -view.x / view.k, y: -view.y / view.k, width: size.width / view.k, height: size.height / view.k }), [view, size]);\n  const latest = useRef({ onViewChange, onNodeSelect, onNodeOpen });\n  latest.current = { onViewChange, onNodeSelect, onNodeOpen };\n  useEffect(() => {\n    latest.current.onViewChange?.(inView);\n  }, [inView]);\n\n  const pressable = onNodeSelect !== undefined;\n  // Panning and zooming only move the canvas: hundreds of nodes are not rendered again for it.\n  const drawing = useMemo(() => {\n    const names = new Map(nodes.map((n) => [n.id, n.label]));\n    const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, id: string) => {\n      if (event.key === \"Enter\" && latest.current.onNodeOpen) latest.current.onNodeOpen(id);\n      else if (event.key === \"Escape\" && latest.current.onNodeSelect) latest.current.onNodeSelect(null);\n      else if (event.key in ARROWS) {\n        const next = nodeTowards(nodes, edges, id, event.key);\n        if (next !== undefined) nodeRefs.current.get(next)?.focus({ preventScroll: true });\n      } else return;\n      event.preventDefault();\n    };\n    const marker = (end: DiagramEnd, on: boolean) => (\n      <marker key={`${end}${on}`} id={`${markerId}-${end}${on ? \"-on\" : \"\"}`} viewBox=\"0 0 12 12\" refX=\"12\" refY=\"6\" markerWidth=\"12\" markerHeight=\"12\" markerUnits=\"userSpaceOnUse\" orient=\"auto-start-reverse\">\n        <path d={DIAGRAM_ENDS[end]} strokeWidth={1.5} className={on ? classes.endOn : classes.end} />\n      </marker>\n    );\n    const end = (kind: DiagramEnd | undefined, on: boolean) => (kind ? `url(#${markerId}-${kind}${on ? \"-on\" : \"\"})` : undefined);\n    return {\n      canvas: (\n        <>\n          <svg className={classes.svg} width={width} height={height} aria-hidden=\"true\" focusable=\"false\">\n            <defs>{([\"one\", \"many\"] as const).flatMap((kind) => [marker(kind, false), marker(kind, true)])}</defs>\n            {edges.map((e) => {\n              const on = selectedId !== null && (e.source === selectedId || e.target === selectedId);\n              return <path key={e.id} data-slot=\"diagram-canvas-edge\" d={e.path} data-active={on ? \"\" : undefined} strokeWidth={on ? 2 : 1.25} markerStart={end(e.sourceEnd, on)} markerEnd={end(e.targetEnd, on)} className={classes.edge} />;\n            })}\n          </svg>\n          {nodes.map((n) => (\n            <button\n              key={n.id}\n              type=\"button\"\n              ref={(el) => {\n                if (el) nodeRefs.current.set(n.id, el);\n                else nodeRefs.current.delete(n.id);\n              }}\n              data-slot=\"diagram-canvas-node\"\n              data-node={n.id}\n              data-selected={selectedId === n.id ? \"\" : undefined}\n              data-dashed={n.dashed ? \"\" : undefined}\n              aria-pressed={pressable ? selectedId === n.id : undefined}\n              aria-label={n.label}\n              className={cn(classes.node)}\n              style={{ left: n.x, top: n.y, width: n.width, height: n.height }}\n              onFocus={(event) => event.currentTarget.matches(\":focus-visible\") && reveal(n)}\n              onClick={() => latest.current.onNodeSelect?.(n.id)}\n              onDoubleClick={() => latest.current.onNodeOpen?.(n.id)}\n              onKeyDown={(event) => onKeyDown(event, n.id)}\n            >\n              {renderNode(n)}\n            </button>\n          ))}\n        </>\n      ),\n      list: (\n        <ul className={classes.hidden} aria-label={s.graphEdges(ariaLabel)}>\n          {edges.map((e) => (\n            <li key={e.id}>{e.label ?? s.graphEdge(names.get(e.source) ?? e.source, names.get(e.target) ?? e.target)}</li>\n          ))}\n        </ul>\n      ),\n    };\n  }, [nodes, edges, renderNode, selectedId, pressable, width, height, markerId, reveal, s, ariaLabel]);\n\n  const onViewportKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {\n    if (event.ctrlKey || event.metaKey || event.altKey) return;\n    if (event.key === \"+\" || event.key === \"=\") zoomBy(1.2);\n    else if (event.key === \"-\" || event.key === \"_\") zoomBy(1 / 1.2);\n    else if (event.key === \"0\") fit();\n    else return;\n    event.preventDefault();\n  };\n\n  const scale = Math.min(DIAGRAM.mapWidth / width, DIAGRAM.mapHeight / height);\n  const onMap = (event: PointerEvent<SVGSVGElement>) => {\n    if (event.type === \"pointermove\" && event.buttons !== 1) return;\n    const box = event.currentTarget.getBoundingClientRect();\n    centreOn((event.clientX - box.left) / scale, (event.clientY - box.top) / scale);\n  };\n\n  if (nodes.length === 0) {\n    return (\n      <div ref={ref} data-slot=\"diagram-canvas\" data-empty=\"\" className={cn(classes.root, className)} role=\"group\" aria-label={ariaLabel}>\n        <p className={classes.empty}>{s.noNodes}</p>\n      </div>\n    );\n  }\n\n  return (\n    <div ref={ref} data-slot=\"diagram-canvas\" className={cn(classes.root, className)} role=\"group\" aria-roledescription={s.diagramRole} aria-label={ariaLabel}>\n      {/* Before the nodes, so that Tab reaches the tools first. */}\n      <div ref={toolsRef} data-slot=\"diagram-canvas-tools\" role=\"group\" aria-label={s.diagramTools} className={cn(classes.tools, \"z-10\")}>\n        <IconButton aria-label={s.fit} title={`${s.fit} · 0`} size=\"small\" onClick={fit}>\n          <Icon icon={ArrowReset} />\n        </IconButton>\n        <IconButton aria-label={s.zoomOut} title={`${s.zoomOut} · −`} size=\"small\" onClick={() => zoomBy(1 / 1.2)}>\n          <Icon icon={Subtract} />\n        </IconButton>\n        <span data-slot=\"diagram-canvas-zoom\" className={classes.zoom}>\n          {Math.round(view.k * 100)} %\n        </span>\n        <IconButton aria-label={s.zoomIn} title={`${s.zoomIn} · +`} size=\"small\" onClick={() => zoomBy(1.2)}>\n          <Icon icon={Add} />\n        </IconButton>\n        {tools}\n      </div>\n      <div ref={viewportRef} data-slot=\"diagram-canvas-viewport\" data-panning={panning ? \"\" : undefined} className={cn(classes.viewport)} {...drag} onKeyDown={onViewportKeyDown}>\n        <div data-slot=\"diagram-canvas-canvas\" className={classes.canvas} style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>\n          {drawing.canvas}\n        </div>\n      </div>\n      {drawing.list}\n      {minimap ? (\n        <svg data-slot=\"diagram-canvas-map\" aria-hidden=\"true\" focusable=\"false\" width={width * scale} height={height * scale} viewBox={`0 0 ${width} ${height}`} className={classes.map} onPointerDown={onMap} onPointerMove={onMap}>\n          {nodes.map((n) => (\n            <rect key={n.id} x={n.x} y={n.y} width={n.width} height={n.height} rx={2 / scale} data-selected={selectedId === n.id ? \"\" : undefined} className={classes.mapNode} />\n          ))}\n          <rect data-slot=\"diagram-canvas-map-view\" x={inView.x} y={inView.y} width={inView.width} height={inView.height} strokeWidth={2 / scale} className={classes.mapView} />\n        </svg>\n      ) : null}\n    </div>\n  );\n}\n"
+    }
+  ],
+  "meta": {
+    "manifest": {
+      "schemaVersion": 1,
+      "name": "diagram-canvas",
+      "title": "DiagramCanvas",
+      "description": "Nodes the caller places and draws, joined by edges, with pan, zoom, fit, a minimap and keyboard movement between the nodes.",
+      "usage": "Use DiagramCanvas when the nodes are more than a label: an ER diagram's tables, a query plan's steps. The caller lays the nodes out (dagre in a Worker, say), gives each its box and each edge its SVG path, and draws a node's content with renderNode (a stable function; the node is a button, so no control goes inside). sourceEnd and targetEnd draw a bar (one) or a crow's foot (many). For small labelled nodes that need a layout use GraphView. Give it a height (h-panel-md, h-full in a sized panel). It fits the diagram on first draw, and again when it changes unless the person has moved it. Put the app's own controls in tools, the selected node's details in a pane beside the canvas, and always offer the diagram as a list or a table one click away.",
+      "status": "experimental",
+      "base": null,
+      "dependencies": [],
+      "props": [
+        {
+          "name": "nodes",
+          "type": "{ id: string; label: string; x: number; y: number; width: number; height: number; dashed?: boolean }[]",
+          "description": "The placed nodes (px at zoom 1), in Tab order; label is the accessible name, dashed marks one that is not itself part of what is shown."
+        },
+        {
+          "name": "edges",
+          "type": "{ id: string; source: string; target: string; path: string; sourceEnd?: \"one\" | \"many\"; targetEnd?: \"one\" | \"many\"; label?: string }[]",
+          "default": "[]",
+          "description": "The edges: path is SVG path data from the source to the target; label is the edge in words for the text list."
+        },
+        {
+          "name": "renderNode",
+          "type": "(node) => ReactNode",
+          "description": "Draws a node's content (its label when missing); keep the function between renders."
+        },
+        {
+          "name": "selectedId",
+          "type": "string | null",
+          "default": "null",
+          "description": "The selected node; its edges are drawn in the accent."
+        },
+        {
+          "name": "onNodeSelect",
+          "type": "(id: string | null) => void",
+          "description": "A click or Space on a node; null for Escape."
+        },
+        {
+          "name": "onNodeOpen",
+          "type": "(id: string) => void",
+          "description": "Enter or a double-click on a node."
+        },
+        {
+          "name": "minimap",
+          "type": "boolean",
+          "default": false,
+          "description": "A map of the whole diagram at the bottom right; a press or a drag on it moves the view."
+        },
+        {
+          "name": "tools",
+          "type": "ReactNode",
+          "description": "The app's controls, after fit and zoom."
+        },
+        {
+          "name": "fitKey",
+          "type": "string",
+          "description": "When it changes, the diagram is fitted in view again, also when the person moved it."
+        },
+        {
+          "name": "onViewChange",
+          "type": "(view: { x: number; y: number; width: number; height: number }) => void",
+          "description": "The part of the diagram in view, each time it changes."
+        },
+        {
+          "name": "aria-label",
+          "type": "string",
+          "default": "Diagram",
+          "description": "The diagram's accessible name."
+        },
+        {
+          "name": "className",
+          "type": "string",
+          "description": "Extra classes on the root; give it a height."
+        },
+        {
+          "name": "ref",
+          "type": "Ref<HTMLDivElement>",
+          "description": "Reaches the root."
+        }
+      ],
+      "variants": {},
+      "slots": [
+        {
+          "name": "root",
+          "element": "div",
+          "description": "role=\"group\" with aria-roledescription=\"diagram\"; data-slot=\"diagram-canvas\", data-empty."
+        },
+        {
+          "name": "tools",
+          "element": "div",
+          "description": "Fit, zoom and the app's tools, floating at the top left; data-slot=\"diagram-canvas-tools\"."
+        },
+        {
+          "name": "viewport",
+          "element": "div",
+          "description": "Takes the wheel and the drag; data-slot=\"diagram-canvas-viewport\", data-panning while dragged."
+        },
+        {
+          "name": "canvas",
+          "element": "div",
+          "description": "Translated and scaled by pan and zoom; data-slot=\"diagram-canvas-canvas\"."
+        },
+        {
+          "name": "node",
+          "element": "button",
+          "description": "A node around the caller's content; data-slot=\"diagram-canvas-node\", data-node (its id), data-selected, data-dashed."
+        },
+        {
+          "name": "edge",
+          "element": "path",
+          "description": "An edge (hidden from assistive technology: the edges are a visually hidden list); data-slot=\"diagram-canvas-edge\", data-active."
+        },
+        {
+          "name": "map",
+          "element": "svg",
+          "description": "The minimap, hidden from assistive technology; data-slot=\"diagram-canvas-map\"."
+        }
+      ],
+      "states": [
+        {
+          "name": "selected",
+          "variant": "data-selected",
+          "props": {
+            "nodes": [
+              {
+                "id": "a",
+                "label": "orders",
+                "x": 24,
+                "y": 24,
+                "width": 120,
+                "height": 40
+              },
+              {
+                "id": "b",
+                "label": "customers",
+                "x": 224,
+                "y": 24,
+                "width": 120,
+                "height": 40
+              }
+            ],
+            "selectedId": "a"
+          },
+          "description": "The selected node: accent border and a deeper shadow; its edges in the accent."
+        },
+        {
+          "name": "dashed",
+          "variant": "data-dashed",
+          "props": {
+            "nodes": [
+              {
+                "id": "a",
+                "label": "orders",
+                "x": 24,
+                "y": 24,
+                "width": 120,
+                "height": 40,
+                "dashed": true
+              }
+            ]
+          },
+          "description": "A node that is not itself part of what is shown."
+        },
+        {
+          "name": "active",
+          "variant": "data-active",
+          "props": {
+            "nodes": [
+              {
+                "id": "a",
+                "label": "orders",
+                "x": 24,
+                "y": 24,
+                "width": 120,
+                "height": 40
+              },
+              {
+                "id": "b",
+                "label": "customers",
+                "x": 224,
+                "y": 24,
+                "width": 120,
+                "height": 40
+              }
+            ],
+            "selectedId": "a",
+            "edges": [
+              {
+                "id": "e",
+                "source": "a",
+                "target": "b",
+                "path": "M144 44L224 44"
+              }
+            ]
+          },
+          "description": "An edge of the selected node."
+        },
+        {
+          "name": "focus-visible",
+          "variant": "focus-visible",
+          "description": "Keyboard focus: Fluent's double ring (focusRing from @/lib/control)."
+        }
+      ],
+      "tokens": [
+        "color.accent.compound",
+        "color.accent.subtle-fg",
+        "color.bg.canvas",
+        "color.bg.surface",
+        "color.border.default",
+        "color.border.strong",
+        "color.border.subtle",
+        "color.fg.default",
+        "color.fg.disabled",
+        "color.fg.muted",
+        "color.interactive.active",
+        "color.interactive.hover",
+        "color.ring",
+        "color.ring-inner",
+        "elevation.flyout.shadow",
+        "elevation.layer.shadow",
+        "font.sans",
+        "motion.duration.faster",
+        "motion.easing.easy-ease",
+        "radius.lg",
+        "radius.md",
+        "ring.inner-width",
+        "ring.width",
+        "size.control.lg",
+        "size.control.sm",
+        "size.icon.md",
+        "size.panel.xs",
+        "space.inline.sm",
+        "space.inline.xs",
+        "space.inset.md",
+        "space.inset.sm",
+        "space.inset.xs",
+        "text.body-1.leading",
+        "text.body-1.size",
+        "text.body-1.tracking",
+        "text.body-1.weight",
+        "text.caption-1.leading",
+        "text.caption-1.size",
+        "text.caption-1.tracking",
+        "text.caption-1.weight"
+      ],
+      "examples": {
+        "minimal": "DiagramCanvasMinimal",
+        "realistic": "DiagramCanvasRealistic"
+      },
+      "accessibility": [
+        "The root is a named group (aria-roledescription \"diagram\"); every node is a button named by its label and a tab stop of its own, in the order given. Tab brings a node into view.",
+        "Arrow keys go to the nearest joined node on that side; Space selects, Enter opens, Escape clears the selection; + and - zoom, 0 fits.",
+        "The edges are a visually hidden list in words. The node's content is not read (the label names the button): give the whole diagram as a list or a table too.",
+        "An edge's ends differ by shape (a bar, a crow's foot), never by colour alone.",
+        "Focus shows the double ring: ring.width in color.ring around ring.inner-width in color.ring-inner (3:1 on every surface)."
+      ]
+    },
+    "example": "import { useState } from \"react\";\nimport { Button } from \"@/components/button/button\";\nimport { DiagramCanvas, type DiagramCanvasEdge, type DiagramCanvasNode } from \"@/components/diagram-canvas/diagram-canvas\";\n\nconst STEPS: DiagramCanvasNode[] = [\n  { id: \"scan\", label: \"Seq Scan\", x: 24, y: 24, width: 120, height: 40 },\n  { id: \"sort\", label: \"Sort\", x: 224, y: 24, width: 120, height: 40 },\n];\nconst STEP_EDGES: DiagramCanvasEdge[] = [{ id: \"scan-sort\", source: \"scan\", target: \"sort\", path: \"M144 44L224 44\" }];\nconst stepOf = (n: DiagramCanvasNode) => <span className=\"flex h-full items-center px-inset-sm\">{n.label}</span>;\n\n/** The smallest useful DiagramCanvas: two placed nodes and the edge between them. */\nexport function DiagramCanvasMinimal() {\n  return <DiagramCanvas aria-label=\"Plan\" nodes={STEPS} edges={STEP_EDGES} renderNode={stepOf} className=\"h-panel-xs\" />;\n}\n\ninterface TableNode extends DiagramCanvasNode {\n  columns: readonly string[];\n}\nconst TABLES: TableNode[] = [\n  { id: \"customers\", label: \"customers, 2 columns\", x: 24, y: 72, width: 160, height: 80, columns: [\"id\", \"email\"] },\n  { id: \"orders\", label: \"orders, 3 columns\", x: 264, y: 72, width: 160, height: 104, columns: [\"id\", \"customer_id\", \"placed_at\"] },\n  { id: \"audit\", label: \"log.events, another schema\", x: 504, y: 72, width: 160, height: 32, columns: [], dashed: true },\n];\nconst KEYS: DiagramCanvasEdge[] = [\n  { id: \"orders_customer\", source: \"orders\", target: \"customers\", path: \"M264 140C224 140 224 116 184 116\", sourceEnd: \"many\", targetEnd: \"one\", label: \"orders.customer_id references customers.id\" },\n  { id: \"events_order\", source: \"audit\", target: \"orders\", path: \"M504 88C464 88 464 116 424 116\", sourceEnd: \"many\", targetEnd: \"one\" },\n];\nconst tableOf = (n: TableNode) => (\n  <span className=\"flex flex-col px-inset-sm\">\n    <span className=\"truncate text-body-1-strong\">{n.id}</span>\n    {n.columns.map((c) => (\n      <span key={c} className=\"truncate\">\n        {c}\n      </span>\n    ))}\n  </span>\n);\n\n/** Tables joined by foreign keys, with a minimap, a tool of the app's own and a selected node. */\nexport function DiagramCanvasRealistic() {\n  const [selected, setSelected] = useState<string | null>(\"orders\");\n  return (\n    <DiagramCanvas\n      aria-label=\"Diagram of public\"\n      nodes={TABLES}\n      edges={KEYS}\n      renderNode={tableOf}\n      selectedId={selected}\n      onNodeSelect={setSelected}\n      minimap\n      tools={\n        <Button size=\"small\" appearance=\"subtle\">\n          Export…\n        </Button>\n      }\n      className=\"h-panel-sm\"\n    />\n  );\n}\n",
+    "dependencyVersions": {}
+  }
+}

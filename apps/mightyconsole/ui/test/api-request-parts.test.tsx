@@ -103,15 +103,15 @@ describe("the tree's actions", () => {
     const { calls } = await loaded();
     const tree = apiTool.sidebarTree({ profile: p, connId: "c1" });
     const folders = find(tree, "01API/folders")!;
-    await folders.actions!.find((a) => a.label === "New folder")!.run({ value: " Refunds ", updateProfile: async () => undefined });
+    await folders.actions!.find((a) => a.label === "New folder")!.run({ value: " Refunds ", updateProfile: async () => undefined, openTab: () => undefined });
     expect(calls.at(-1)).toEqual(["save", expect.objectContaining({ request: expect.objectContaining({ kind: "folder", name: "Refunds", parent: null }), etag: null })]);
     const folder = find(tree, "01API/fd/f1")!;
     expect(folder.actions!.map((a) => a.label)).toEqual(["New folder", "Rename", "Delete"]);
     expect(folder.actions![1]!.prompt!.validate!(" ")).toBe("Type a name");
-    await folder.actions![1]!.run({ value: "Checkout", updateProfile: async () => undefined });
+    await folder.actions![1]!.run({ value: "Checkout", updateProfile: async () => undefined, openTab: () => undefined });
     expect(calls.at(-1)).toEqual(["save", expect.objectContaining({ request: expect.objectContaining({ id: "f1", name: "Checkout" }), etag: "e1" })]);
     expect(folder.actions![2]!.confirm?.title).toBe("Delete Checkout flow?");
-    await folder.actions![2]!.run({ value: "", updateProfile: async () => undefined });
+    await folder.actions![2]!.run({ value: "", updateProfile: async () => undefined, openTab: () => undefined });
     expect(calls.at(-1)).toEqual(["delete", { connId: "c1", id: "f1" }]);
   });
 });

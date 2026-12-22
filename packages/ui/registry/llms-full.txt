@@ -1619,6 +1619,83 @@ export function DescriptionListRealistic() {
 }
 ```
 
+### DiagramCanvas
+
+[diagram-canvas.json](diagram-canvas.json): Nodes the caller places and draws, joined by edges, with pan, zoom, fit, a minimap and keyboard movement between the nodes.
+
+Usage: Use DiagramCanvas when the nodes are more than a label: an ER diagram's tables, a query plan's steps. The caller lays the nodes out (dagre in a Worker, say), gives each its box and each edge its SVG path, and draws a node's content with renderNode (a stable function; the node is a button, so no control goes inside). sourceEnd and targetEnd draw a bar (one) or a crow's foot (many). For small labelled nodes that need a layout use GraphView. Give it a height (h-panel-md, h-full in a sized panel). It fits the diagram on first draw, and again when it changes unless the person has moved it. Put the app's own controls in tools, the selected node's details in a pane beside the canvas, and always offer the diagram as a list or a table one click away.
+
+- Wraps: no Base UI part
+- Props: nodes ({ id: string; label: string; x: number; y: number; width: number; height: number; dashed?: boolean }[]); edges ({ id: string; source: string; target: string; path: string; sourceEnd?: "one" | "many"; targetEnd?: "one" | "many"; label?: string }[], default "[]"); renderNode ((node) => ReactNode); selectedId (string | null, default "null"); onNodeSelect ((id: string | null) => void); onNodeOpen ((id: string) => void); minimap (boolean, default false); tools (ReactNode); fitKey (string); onViewChange ((view: { x: number; y: number; width: number; height: number }) => void); aria-label (string, default "Diagram"); className (string); ref (Ref<HTMLDivElement>)
+- States: selected (data-selected), dashed (data-dashed), active (data-active), focus-visible (focus-visible)
+- Tokens: color.accent.compound, color.accent.subtle-fg, color.bg.canvas, color.bg.surface, color.border.default, color.border.strong, color.border.subtle, color.fg.default, color.fg.disabled, color.fg.muted, color.interactive.active, color.interactive.hover, color.ring, color.ring-inner, elevation.flyout.shadow, elevation.layer.shadow, font.sans, motion.duration.faster, motion.easing.easy-ease, radius.lg, radius.md, ring.inner-width, ring.width, size.control.lg, size.control.sm, size.icon.md, size.panel.xs, space.inline.sm, space.inline.xs, space.inset.md, space.inset.sm, space.inset.xs, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, text.caption-1.leading, text.caption-1.size, text.caption-1.tracking, text.caption-1.weight
+- Accessibility: The root is a named group (aria-roledescription "diagram"); every node is a button named by its label and a tab stop of its own, in the order given. Tab brings a node into view. Arrow keys go to the nearest joined node on that side; Space selects, Enter opens, Escape clears the selection; + and - zoom, 0 fits. The edges are a visually hidden list in words. The node's content is not read (the label names the button): give the whole diagram as a list or a table too. An edge's ends differ by shape (a bar, a crow's foot), never by colour alone. Focus shows the double ring: ring.width in color.ring around ring.inner-width in color.ring-inner (3:1 on every surface).
+
+Examples (DiagramCanvasMinimal, DiagramCanvasRealistic):
+
+```tsx
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { DiagramCanvas, type DiagramCanvasEdge, type DiagramCanvasNode } from "@/components/ui/diagram-canvas";
+
+const STEPS: DiagramCanvasNode[] = [
+  { id: "scan", label: "Seq Scan", x: 24, y: 24, width: 120, height: 40 },
+  { id: "sort", label: "Sort", x: 224, y: 24, width: 120, height: 40 },
+];
+const STEP_EDGES: DiagramCanvasEdge[] = [{ id: "scan-sort", source: "scan", target: "sort", path: "M144 44L224 44" }];
+const stepOf = (n: DiagramCanvasNode) => <span className="flex h-full items-center px-inset-sm">{n.label}</span>;
+
+/** The smallest useful DiagramCanvas: two placed nodes and the edge between them. */
+export function DiagramCanvasMinimal() {
+  return <DiagramCanvas aria-label="Plan" nodes={STEPS} edges={STEP_EDGES} renderNode={stepOf} className="h-panel-xs" />;
+}
+
+interface TableNode extends DiagramCanvasNode {
+  columns: readonly string[];
+}
+const TABLES: TableNode[] = [
+  { id: "customers", label: "customers, 2 columns", x: 24, y: 72, width: 160, height: 80, columns: ["id", "email"] },
+  { id: "orders", label: "orders, 3 columns", x: 264, y: 72, width: 160, height: 104, columns: ["id", "customer_id", "placed_at"] },
+  { id: "audit", label: "log.events, another schema", x: 504, y: 72, width: 160, height: 32, columns: [], dashed: true },
+];
+const KEYS: DiagramCanvasEdge[] = [
+  { id: "orders_customer", source: "orders", target: "customers", path: "M264 140C224 140 224 116 184 116", sourceEnd: "many", targetEnd: "one", label: "orders.customer_id references customers.id" },
+  { id: "events_order", source: "audit", target: "orders", path: "M504 88C464 88 464 116 424 116", sourceEnd: "many", targetEnd: "one" },
+];
+const tableOf = (n: TableNode) => (
+  <span className="flex flex-col px-inset-sm">
+    <span className="truncate text-body-1-strong">{n.id}</span>
+    {n.columns.map((c) => (
+      <span key={c} className="truncate">
+        {c}
+      </span>
+    ))}
+  </span>
+);
+
+/** Tables joined by foreign keys, with a minimap, a tool of the app's own and a selected node. */
+export function DiagramCanvasRealistic() {
+  const [selected, setSelected] = useState<string | null>("orders");
+  return (
+    <DiagramCanvas
+      aria-label="Diagram of public"
+      nodes={TABLES}
+      edges={KEYS}
+      renderNode={tableOf}
+      selectedId={selected}
+      onNodeSelect={setSelected}
+      minimap
+      tools={
+        <Button size="small" appearance="subtle">
+          Export…
+        </Button>
+      }
+      className="h-panel-sm"
+    />
+  );
+}
+```
+
 ### Dialog
 
 [dialog.json](dialog.json): A modal dialog on Base UI's Dialog: a trigger, a scrim, a centred popup in four widths with a title, a description, a scrolling body, a footer of actions and a close button.
@@ -6668,6 +6745,7 @@ export function TypeBadgeRealistic() {
 - [monaco-theme.json](monaco-theme.json): which token role colours each Monaco colour id and SQL token type; the monaco helper depends on it.
 - [icons.json](icons.json): Fluent UI System Icons as path data, one export per icon (ChevronDown, Database); the Icon component depends on it.
 - [motion.json](motion.json): looping animations through the Web Animations API, off under reduced motion; Spinner, Progress and Skeleton depend on it.
+- [pan-zoom.json](pan-zoom.json): pan, zoom and fit of a drawing in a viewport; GraphView and DiagramCanvas depend on it.
 - [ui-strings.json](ui-strings.json): the components' words in the app's language (UiStringsProvider, useUiStrings); English without a provider.
 
 ## Tokens

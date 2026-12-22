@@ -32,12 +32,12 @@ describe("saved query helpers", () => {
     };
     const [rename, remove] = savedQueryActions("Failed today", SAVED);
     expect(rename!.prompt?.validate?.("Slow orders")).not.toBeNull();
-    await rename!.run({ value: "Failures", updateProfile });
+    await rename!.run({ value: "Failures", updateProfile, openTab: () => undefined });
     expect(savedQueriesOf(record.extras).map((s) => s.name)).toEqual(["Failures", "Slow orders"]);
-    await remove!.run({ value: "", updateProfile });
+    await remove!.run({ value: "", updateProfile, openTab: () => undefined });
     // "Failed today" is gone already (renamed), so Delete leaves the list as it is.
     expect(savedQueriesOf(record.extras).map((s) => s.name)).toEqual(["Failures", "Slow orders"]);
-    await savedQueryActions("Slow orders", SAVED)[1]!.run({ value: "", updateProfile });
+    await savedQueryActions("Slow orders", SAVED)[1]!.run({ value: "", updateProfile, openTab: () => undefined });
     expect(savedQueriesOf(record.extras).map((s) => s.name)).toEqual(["Failures"]);
   });
 });

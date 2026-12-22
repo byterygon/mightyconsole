@@ -449,6 +449,28 @@
       ]
     },
     {
+      "name": "diagram-canvas",
+      "type": "registry:ui",
+      "title": "DiagramCanvas",
+      "description": "Nodes the caller places and draws, joined by edges, with pan, zoom, fit, a minimap and keyboard movement between the nodes.",
+      "dependencies": [],
+      "registryDependencies": [
+        "@byterygon/cn",
+        "@byterygon/control",
+        "@byterygon/icon",
+        "@byterygon/icon-button",
+        "@byterygon/icons",
+        "@byterygon/pan-zoom",
+        "@byterygon/ui-strings"
+      ],
+      "files": [
+        {
+          "path": "ui/diagram-canvas.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
       "name": "dialog",
       "type": "registry:ui",
       "title": "Dialog",
@@ -610,6 +632,7 @@
         "@byterygon/icon",
         "@byterygon/icon-button",
         "@byterygon/icons",
+        "@byterygon/pan-zoom",
         "@byterygon/ui-strings"
       ],
       "files": [
@@ -1925,6 +1948,19 @@
       "files": [
         {
           "path": "lib/motion.ts",
+          "type": "registry:lib"
+        }
+      ]
+    },
+    {
+      "name": "pan-zoom",
+      "type": "registry:lib",
+      "title": "pan-zoom",
+      "description": "Pan and zoom of a drawing inside a clipped viewport: drag or wheel to pan, Ctrl or Cmd and the wheel to zoom at the pointer, fit, and bringing a box into view. GraphView and DiagramCanvas import it from @/lib/pan-zoom.",
+      "dependencies": [],
+      "files": [
+        {
+          "path": "lib/pan-zoom.ts",
           "type": "registry:lib"
         }
       ]

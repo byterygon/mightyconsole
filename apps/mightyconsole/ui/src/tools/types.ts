@@ -87,7 +87,7 @@ export interface ResourceNode {
 
 /**
  * A context-menu item of a resource node. The shell asks first when the item says so (a name in a
- * dialog, or a confirmation), then calls `run` with the answer and a way to change the profile.
+ * dialog, or a confirmation), then calls `run` with the answer and ways to change the profile and to open a tab.
  */
 export interface ResourceAction {
   label: string;
@@ -96,7 +96,7 @@ export interface ResourceAction {
   prompt?: { title: string; label: string; value: string; submit: string; validate?: (value: string) => string | null };
   /** A confirmation before `run` (Delete). */
   confirm?: { title: string; description: string; submit: string };
-  run(context: { value: string; updateProfile(change: (record: ProfileRecord) => ProfileRecord): Promise<void> }): Promise<void> | void;
+  run(context: { value: string; updateProfile(change: (record: ProfileRecord) => ProfileRecord): Promise<void>; openTab(open: NonNullable<ResourceNode["open"]>): void }): Promise<void> | void;
 }
 
 /**

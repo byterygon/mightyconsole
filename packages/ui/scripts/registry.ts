@@ -103,6 +103,11 @@ export const LIBS: Record<string, { dependencies: string[]; description: string;
     description: "Looping animations without CSS keyframes (the token theme has none): the Web Animations API, periods derived from the motion tokens, never started under prefers-reduced-motion. Spinner, Progress and Skeleton import it from @/lib/motion.",
     llms: "looping animations through the Web Animations API, off under reduced motion; Spinner, Progress and Skeleton depend on it.",
   },
+  "pan-zoom": {
+    dependencies: [],
+    description: "Pan and zoom of a drawing inside a clipped viewport: drag or wheel to pan, Ctrl or Cmd and the wheel to zoom at the pointer, fit, and bringing a box into view. GraphView and DiagramCanvas import it from @/lib/pan-zoom.",
+    llms: "pan, zoom and fit of a drawing in a viewport; GraphView and DiagramCanvas depend on it.",
+  },
   "ui-strings": {
     dependencies: [],
     description: "The components' words in the app's language (DOC-26 §3.8): UiStringsProvider takes the app's strings and the locale its numbers and dates are formatted in, useUiStrings() reads them, and without a provider every component reads today's English. Plain strings and small functions for counted words; no translation library comes into the components. A component's label prop still wins.",

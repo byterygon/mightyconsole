@@ -94,6 +94,12 @@
       { "path": "fluent/arrow-redo-24-regular.svg", "size": 24, "style": "regular", "sha256": "2aa6c4374bed63c03bda4077ec04ed4a186e8e00ea69c418bfa4ef9d677114b6", "upstreamSha256": "ff3915082dd494c7952ca8571a01615e701698b1ca940f0889489a2514fff635" },
       { "path": "fluent/arrow-redo-24-filled.svg", "size": 24, "style": "filled", "sha256": "51d3a1abb4e06897cd425dd02e232104573e330e46f2ff1572abc3897be3a2dd", "upstreamSha256": "fcceb966b490fb1a6e590cc8cceeda87392ec07ef5f6ebf183c66921854b48ed" }
     ] },
+    { "name": "arrow-reset", "files": [
+      { "path": "fluent/arrow-reset-20-regular.svg", "size": 20, "style": "regular", "sha256": "23615e9286506d5700f6f5212eac030fa93d2d16d600c46bbc90f045a0509cb5", "upstreamSha256": "0b1fff894154d44bdf4a6e2645f3a2dfa9d1389ff8b1deb8f973095fe37532a1" },
+      { "path": "fluent/arrow-reset-20-filled.svg", "size": 20, "style": "filled", "sha256": "8c773af2f1807cb3a50f4d30a913ca68ad733aaeab6c6ecd89bbc6c0676edebb", "upstreamSha256": "0a879d66405c835af68e9b0f1cdf0c09e4a9b8de604ac99a525915881cb24836" },
+      { "path": "fluent/arrow-reset-24-regular.svg", "size": 24, "style": "regular", "sha256": "7f8aa03f00657416958c850868e17a8d39be6387f9409483d049dd49c4a098df", "upstreamSha256": "e219c6b4371fef74e3bc9dafefb0ff36b38cc66137ecdeb0e791c305e88c08f9" },
+      { "path": "fluent/arrow-reset-24-filled.svg", "size": 24, "style": "filled", "sha256": "079e08bf50cddfe2e9f7e222a7353b55c939c98cc1f24cbeb942c75f7db99d6a", "upstreamSha256": "4dda880479328f46053aa42fd9aae0d0eb10cbb5211e4f401437bfc7b9dc7b99" }
+    ] },
     { "name": "arrow-right", "files": [
       { "path": "fluent/arrow-right-16-regular.svg", "size": 16, "style": "regular", "sha256": "34a1e679b3156dd368b48ac51acd476a32db670f0f07af443fbde4eb26ceb081", "upstreamSha256": "a9686f723a5c81098dedaea7fc82d6f5b2e5e41aa43f4feb8614b93c3eea7a05" },
       { "path": "fluent/arrow-right-16-filled.svg", "size": 16, "style": "filled", "sha256": "2f004693ef51bcf8a92c00b3f0390d3abcf89160133e174a688c45acac5e3282", "upstreamSha256": "6d451da4d7a4b10799ef72a976b5291c2e823c56563d7bfdd69ab78e50fa728d" },
@@ -301,6 +307,12 @@
       { "path": "fluent/delete-20-filled.svg", "size": 20, "style": "filled", "sha256": "a31f8db2993d81ab682747d7ac226eefa819c8b7e20d8254950851f96af87d72", "upstreamSha256": "e32470d54289dd2bbb11926136d6bc0282e2edbe87d74fb481a78aacdc30826d" },
       { "path": "fluent/delete-24-regular.svg", "size": 24, "style": "regular", "sha256": "7863863c11e605ed62207cc843c9bc88566ba1a7616d3e02857f79a2ed3f32ce", "upstreamSha256": "04c0fc28e66541a55699e32de594c7d50cec3ce5f6f09173d0ce8e2ea685c97d" },
       { "path": "fluent/delete-24-filled.svg", "size": 24, "style": "filled", "sha256": "ff39ff71dcc1a95f56b11e520b8bb0b514cce839afe3aabe3a9f4f485fa098b9", "upstreamSha256": "f5378329bbebcaaa48eb043396bfaea0d309c0d7624492ba83d96b74077d9c05" }
+    ] },
+    { "name": "diagram", "files": [
+      { "path": "fluent/diagram-20-regular.svg", "size": 20, "style": "regular", "sha256": "73b7471f6aa8f4bddc3c8fc767c76394bc4ac6a8e08d13df49a09718052fb4e4", "upstreamSha256": "f524949ac84cb9ed62b421ed435a7ce879df4d73146acbbc474448fe0a997d27" },
+      { "path": "fluent/diagram-20-filled.svg", "size": 20, "style": "filled", "sha256": "86974ba883f1aaad18db59eee41c86d537b786afb5915b23fed3f924e28318d7", "upstreamSha256": "249b3c38d3553d2af7ed41ae06bbeb9dd363912122326301fb8d3803075ca9b5" },
+      { "path": "fluent/diagram-24-regular.svg", "size": 24, "style": "regular", "sha256": "2a8f46aaf78e6932f158752fa8efe6b9a3c88d0c448f81d10a1d5e7d7d384594", "upstreamSha256": "8eaf947739434916592968ff47a4b674ef6bc5e93c2de2638f19630dbb79fab8" },
+      { "path": "fluent/diagram-24-filled.svg", "size": 24, "style": "filled", "sha256": "aaf8e598b7efa3d8bb0f674e3e461f91876e9229e9034d09ff78cee1f617886f", "upstreamSha256": "b2bfaaf0e1bd4399c11c1ba43bae4ad661c4e060188ea0cf21079bbe09905a26" }
     ] },
     { "name": "dismiss", "files": [
       { "path": "fluent/dismiss-16-regular.svg", "size": 16, "style": "regular", "sha256": "1eff0ed9f625ec5f7f9051fcb592dc6112671211dfd641d0e4b6760d70104d5e", "upstreamSha256": "16ad1ebc24e77252d69c5b2a8c036ce428621d4045cc3ac64599267c604dd0c6" },

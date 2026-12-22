@@ -99,6 +99,10 @@ export interface UiStrings {
   graphConditionalEdge(from: string, to: string): string;
   graphRunning(node: string): string;
   graphDone(node: string): string;
+  diagram: string;
+  diagramRole: string;
+  /** Names the diagram's own controls (zoom, fit and the app's). */
+  diagramTools: string;
   zoom: string;
   zoomIn: string;
   zoomOut: string;
@@ -297,6 +301,9 @@ export const DEFAULT_UI_STRINGS: UiStrings = {
   graphConditionalEdge: (from, to) => `${from} to ${to} (conditional)`,
   graphRunning: (node) => `${node}, running`,
   graphDone: (node) => `${node}, done`,
+  diagram: "Diagram",
+  diagramRole: "diagram",
+  diagramTools: "Diagram tools",
   zoom: "Zoom",
   zoomIn: "Zoom in",
   zoomOut: "Zoom out",

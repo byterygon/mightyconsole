@@ -1,0 +1,258 @@
+{
+  "$schema": "../../../component.manifest.schema.json",
+  "schemaVersion": 1,
+  "name": "diagram-canvas",
+  "title": "DiagramCanvas",
+  "description": "Nodes the caller places and draws, joined by edges, with pan, zoom, fit, a minimap and keyboard movement between the nodes.",
+  "usage": "Use DiagramCanvas when the nodes are more than a label: an ER diagram's tables, a query plan's steps. The caller lays the nodes out (dagre in a Worker, say), gives each its box and each edge its SVG path, and draws a node's content with renderNode (a stable function; the node is a button, so no control goes inside). sourceEnd and targetEnd draw a bar (one) or a crow's foot (many). For small labelled nodes that need a layout use GraphView. Give it a height (h-panel-md, h-full in a sized panel). It fits the diagram on first draw, and again when it changes unless the person has moved it. Put the app's own controls in tools, the selected node's details in a pane beside the canvas, and always offer the diagram as a list or a table one click away.",
+  "status": "experimental",
+  "base": null,
+  "dependencies": [],
+  "props": [
+    {
+      "name": "nodes",
+      "type": "{ id: string; label: string; x: number; y: number; width: number; height: number; dashed?: boolean }[]",
+      "description": "The placed nodes (px at zoom 1), in Tab order; label is the accessible name, dashed marks one that is not itself part of what is shown."
+    },
+    {
+      "name": "edges",
+      "type": "{ id: string; source: string; target: string; path: string; sourceEnd?: \"one\" | \"many\"; targetEnd?: \"one\" | \"many\"; label?: string }[]",
+      "default": "[]",
+      "description": "The edges: path is SVG path data from the source to the target; label is the edge in words for the text list."
+    },
+    {
+      "name": "renderNode",
+      "type": "(node) => ReactNode",
+      "description": "Draws a node's content (its label when missing); keep the function between renders."
+    },
+    {
+      "name": "selectedId",
+      "type": "string | null",
+      "default": "null",
+      "description": "The selected node; its edges are drawn in the accent."
+    },
+    {
+      "name": "onNodeSelect",
+      "type": "(id: string | null) => void",
+      "description": "A click or Space on a node; null for Escape."
+    },
+    {
+      "name": "onNodeOpen",
+      "type": "(id: string) => void",
+      "description": "Enter or a double-click on a node."
+    },
+    {
+      "name": "minimap",
+      "type": "boolean",
+      "default": false,
+      "description": "A map of the whole diagram at the bottom right; a press or a drag on it moves the view."
+    },
+    {
+      "name": "tools",
+      "type": "ReactNode",
+      "description": "The app's controls, after fit and zoom."
+    },
+    {
+      "name": "fitKey",
+      "type": "string",
+      "description": "When it changes, the diagram is fitted in view again, also when the person moved it."
+    },
+    {
+      "name": "onViewChange",
+      "type": "(view: { x: number; y: number; width: number; height: number }) => void",
+      "description": "The part of the diagram in view, each time it changes."
+    },
+    {
+      "name": "aria-label",
+      "type": "string",
+      "default": "Diagram",
+      "description": "The diagram's accessible name."
+    },
+    {
+      "name": "className",
+      "type": "string",
+      "description": "Extra classes on the root; give it a height."
+    },
+    {
+      "name": "ref",
+      "type": "Ref<HTMLDivElement>",
+      "description": "Reaches the root."
+    }
+  ],
+  "variants": {},
+  "slots": [
+    {
+      "name": "root",
+      "element": "div",
+      "description": "role=\"group\" with aria-roledescription=\"diagram\"; data-slot=\"diagram-canvas\", data-empty."
+    },
+    {
+      "name": "tools",
+      "element": "div",
+      "description": "Fit, zoom and the app's tools, floating at the top left; data-slot=\"diagram-canvas-tools\"."
+    },
+    {
+      "name": "viewport",
+      "element": "div",
+      "description": "Takes the wheel and the drag; data-slot=\"diagram-canvas-viewport\", data-panning while dragged."
+    },
+    {
+      "name": "canvas",
+      "element": "div",
+      "description": "Translated and scaled by pan and zoom; data-slot=\"diagram-canvas-canvas\"."
+    },
+    {
+      "name": "node",
+      "element": "button",
+      "description": "A node around the caller's content; data-slot=\"diagram-canvas-node\", data-node (its id), data-selected, data-dashed."
+    },
+    {
+      "name": "edge",
+      "element": "path",
+      "description": "An edge (hidden from assistive technology: the edges are a visually hidden list); data-slot=\"diagram-canvas-edge\", data-active."
+    },
+    {
+      "name": "map",
+      "element": "svg",
+      "description": "The minimap, hidden from assistive technology; data-slot=\"diagram-canvas-map\"."
+    }
+  ],
+  "states": [
+    {
+      "name": "selected",
+      "variant": "data-selected",
+      "props": {
+        "nodes": [
+          {
+            "id": "a",
+            "label": "orders",
+            "x": 24,
+            "y": 24,
+            "width": 120,
+            "height": 40
+          },
+          {
+            "id": "b",
+            "label": "customers",
+            "x": 224,
+            "y": 24,
+            "width": 120,
+            "height": 40
+          }
+        ],
+        "selectedId": "a"
+      },
+      "description": "The selected node: accent border and a deeper shadow; its edges in the accent."
+    },
+    {
+      "name": "dashed",
+      "variant": "data-dashed",
+      "props": {
+        "nodes": [
+          {
+            "id": "a",
+            "label": "orders",
+            "x": 24,
+            "y": 24,
+            "width": 120,
+            "height": 40,
+            "dashed": true
+          }
+        ]
+      },
+      "description": "A node that is not itself part of what is shown."
+    },
+    {
+      "name": "active",
+      "variant": "data-active",
+      "props": {
+        "nodes": [
+          {
+            "id": "a",
+            "label": "orders",
+            "x": 24,
+            "y": 24,
+            "width": 120,
+            "height": 40
+          },
+          {
+            "id": "b",
+            "label": "customers",
+            "x": 224,
+            "y": 24,
+            "width": 120,
+            "height": 40
+          }
+        ],
+        "selectedId": "a",
+        "edges": [
+          {
+            "id": "e",
+            "source": "a",
+            "target": "b",
+            "path": "M144 44L224 44"
+          }
+        ]
+      },
+      "description": "An edge of the selected node."
+    },
+    {
+      "name": "focus-visible",
+      "variant": "focus-visible",
+      "description": "Keyboard focus: Fluent's double ring (focusRing from @/lib/control)."
+    }
+  ],
+  "tokens": [
+    "color.accent.compound",
+    "color.accent.subtle-fg",
+    "color.bg.canvas",
+    "color.bg.surface",
+    "color.border.default",
+    "color.border.strong",
+    "color.border.subtle",
+    "color.fg.default",
+    "color.fg.disabled",
+    "color.fg.muted",
+    "color.interactive.active",
+    "color.interactive.hover",
+    "color.ring",
+    "color.ring-inner",
+    "elevation.flyout.shadow",
+    "elevation.layer.shadow",
+    "font.sans",
+    "motion.duration.faster",
+    "motion.easing.easy-ease",
+    "radius.lg",
+    "radius.md",
+    "ring.inner-width",
+    "ring.width",
+    "size.control.lg",
+    "size.control.sm",
+    "size.icon.md",
+    "size.panel.xs",
+    "space.inline.sm",
+    "space.inline.xs",
+    "space.inset.md",
+    "space.inset.sm",
+    "space.inset.xs",
+    "text.body-1.leading",
+    "text.body-1.size",
+    "text.body-1.tracking",
+    "text.body-1.weight",
+    "text.caption-1.leading",
+    "text.caption-1.size",
+    "text.caption-1.tracking",
+    "text.caption-1.weight"
+  ],
+  "examples": {
+    "minimal": "DiagramCanvasMinimal",
+    "realistic": "DiagramCanvasRealistic"
+  },
+  "accessibility": [
+    "The root is a named group (aria-roledescription \"diagram\"); every node is a button named by its label and a tab stop of its own, in the order given. Tab brings a node into view.",
+    "Arrow keys go to the nearest joined node on that side; Space selects, Enter opens, Escape clears the selection; + and - zoom, 0 fits.",
+    "The edges are a visually hidden list in words. The node's content is not read (the label names the button): give the whole diagram as a list or a table too.",
+    "An edge's ends differ by shape (a bar, a crow's foot), never by colour alone.",
+    "Focus shows the double ring: ring.width in color.ring around ring.inner-width in color.ring-inner (3:1 on every surface)."
+  ]
+}
