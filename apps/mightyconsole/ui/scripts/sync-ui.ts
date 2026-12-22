@@ -49,6 +49,8 @@ export const ITEMS = [
   "collapsible",
   // TSK-316 (Databases): the query tab's editor.
   "sql-editor",
+  // TSK-67 (Databases): the ER diagram.
+  "diagram-canvas",
 ];
 
 interface Item {

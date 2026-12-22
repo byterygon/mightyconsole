@@ -30,6 +30,7 @@ export const gallery: GalleryEntry[] = [
   { name: "context-menu", load: () => import("@/components/context-menu/context-menu.example") },
   { name: "date-picker", load: () => import("@/components/date-picker/date-picker.example") },
   { name: "description-list", load: () => import("@/components/description-list/description-list.example") },
+  { name: "diagram-canvas", load: () => import("@/components/diagram-canvas/diagram-canvas.example") },
   { name: "dialog", load: () => import("@/components/dialog/dialog.example") },
   { name: "dropdown-menu", load: () => import("@/components/dropdown-menu/dropdown-menu.example") },
   { name: "empty-state", load: () => import("@/components/empty-state/empty-state.example") },

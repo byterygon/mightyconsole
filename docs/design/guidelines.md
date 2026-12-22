@@ -445,6 +445,7 @@ none of them meets is an Open question (§8), not a one-off component. Names are
 | `LogViewer` | Lines as they arrive | §4.5 |
 | `Timeline` | Spans and events over time | §4.5 |
 | `GraphView` | Nodes and edges | §4.7, with a text alternative |
+| `DiagramCanvas` | Placed nodes with content of their own (an ER diagram's tables, a plan's steps) | §4.7, with a text alternative |
 | `Terminal` | An interactive shell | Fills its region |
 | `Chart` | Values over time or across categories | Chart colours only (§2.1). Axis labels and units |
 | `Avatar` | A person | With their name beside it |

@@ -1,11 +1,12 @@
 import dagre from "@dagrejs/dagre";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type Ref, type WheelEvent } from "react";
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { Button } from "@/components/button/button";
 import { Icon } from "@/components/icon/icon";
 import { IconButton } from "@/components/icon-button/icon-button";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import { Add, Subtract } from "@/lib/icons";
+import { usePanZoom } from "@/lib/pan-zoom";
 import { useUiStrings } from "@/lib/ui-strings";
 
 // A read-only directed graph: a LangGraph assistant's nodes and edges, a workflow, a pipeline.
@@ -212,14 +213,6 @@ export function edgePath(points: readonly { x: number; y: number }[]): string {
   return `${d} L${last.x},${last.y}`;
 }
 
-interface View {
-  x: number;
-  y: number;
-  k: number;
-}
-
-const clampZoom = (k: number) => Math.min(GEOMETRY.maxZoom, Math.max(GEOMETRY.minZoom, k));
-
 const NONE: readonly never[] = [];
 
 /** A read-only directed graph laid out in layers, with pan, zoom and keyboard navigation along its edges. */
@@ -231,76 +224,13 @@ export function GraphView({ nodes = NONE, edges = NONE, groups = NONE, direction
   const key = JSON.stringify([nodes, edges, groups, direction]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` stands for nodes, edges, groups and direction
   const layout = useMemo(() => layoutGraph(nodes, edges, groups, direction), [key]);
-  const viewportRef = useRef<HTMLDivElement | null>(null);
-  const [view, setView] = useState<View>({ x: 0, y: 0, k: 1 });
+  const { viewportRef, view, panning, fit, zoomBy, reveal, drag } = usePanZoom({ width: layout.width, height: layout.height, minZoom: GEOMETRY.minZoom, maxZoom: GEOMETRY.maxZoom, drawing: layout });
   const [focused, setFocused] = useState<string | null>(null);
-  const [panning, setPanning] = useState(false);
-  const pan = useRef<{ x: number; y: number; vx: number; vy: number; id: number } | null>(null);
   const nodeRefs = useRef(new Map<string, HTMLButtonElement>());
   const markerId = useId().replace(/:/g, "");
   const active = useMemo(() => new Set(activeIds), [activeIds]);
   const visited = useMemo(() => new Set(visitedIds), [visitedIds]);
   const byId = useMemo(() => new Map(layout.nodes.map((n) => [n.node.id, n])), [layout]);
-
-  const size = () => {
-    const el = viewportRef.current;
-    return { width: el?.clientWidth ?? 0, height: el?.clientHeight ?? 0 };
-  };
-
-  const fit = useCallback(() => {
-    const { width, height } = size();
-    if (width === 0 || height === 0 || layout.width === 0) {
-      setView({ x: 0, y: 0, k: 1 });
-      return;
-    }
-    const k = clampZoom(Math.min(1, width / layout.width, height / layout.height));
-    setView({ x: (width - layout.width * k) / 2, y: (height - layout.height * k) / 2, k });
-  }, [layout]);
-
-  // Fit when the graph changes and when the viewport gets its size.
-  useLayoutEffect(() => fit(), [fit]);
-  useEffect(() => {
-    const el = viewportRef.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => fit());
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [fit]);
-
-  const zoomBy = (factor: number, at?: { x: number; y: number }) => {
-    setView((v) => {
-      const k = clampZoom(v.k * factor);
-      const { width, height } = size();
-      const cx = at?.x ?? width / 2;
-      const cy = at?.y ?? height / 2;
-      return { k, x: cx - ((cx - v.x) * k) / v.k, y: cy - ((cy - v.y) * k) / v.k };
-    });
-  };
-
-  const onWheel = (event: WheelEvent<HTMLDivElement>) => {
-    if (event.ctrlKey || event.metaKey) {
-      const rect = event.currentTarget.getBoundingClientRect();
-      zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1, { x: event.clientX - rect.left, y: event.clientY - rect.top });
-    } else {
-      setView((v) => ({ ...v, x: v.x - event.deltaX, y: v.y - event.deltaY }));
-    }
-  };
-
-  const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || (event.target as HTMLElement).closest("button")) return;
-    pan.current = { x: event.clientX, y: event.clientY, vx: view.x, vy: view.y, id: event.pointerId };
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    setPanning(true);
-  };
-  const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    const p = pan.current;
-    if (!p || p.id !== event.pointerId) return;
-    setView((v) => ({ ...v, x: p.vx + event.clientX - p.x, y: p.vy + event.clientY - p.y }));
-  };
-  const endPan = () => {
-    pan.current = null;
-    setPanning(false);
-  };
 
   // The roving tab stop: the focused node, else the selected one, else the first in order.
   const tabStop = focused && byId.has(focused) ? focused : selectedId && byId.has(selectedId) ? selectedId : (layout.order[0] ?? null);
@@ -310,16 +240,7 @@ export function GraphView({ nodes = NONE, edges = NONE, groups = NONE, direction
     setFocused(id);
     nodeRefs.current.get(id)?.focus({ preventScroll: true });
     const n = byId.get(id);
-    const { width, height } = size();
-    if (!n || width === 0) return;
-    setView((v) => {
-      const left = v.x + n.x * v.k;
-      const top = v.y + n.y * v.k;
-      const right = left + n.width * v.k;
-      const bottom = top + n.height * v.k;
-      if (left >= 0 && top >= 0 && right <= width && bottom <= height) return v;
-      return { ...v, x: width / 2 - (n.x + n.width / 2) * v.k, y: height / 2 - (n.y + n.height / 2) * v.k };
-    });
+    if (n) reveal(n);
   };
 
   const neighbours = (id: string, forward: boolean): string[] => {
@@ -382,11 +303,7 @@ export function GraphView({ nodes = NONE, edges = NONE, groups = NONE, direction
         data-slot="graph-view-viewport"
         data-panning={panning ? "" : undefined}
         className={cn(classes.viewport)}
-        onWheel={onWheel}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endPan}
-        onPointerCancel={endPan}
+        {...drag}
         onKeyDown={onViewportKeyDown}
       >
         <div data-slot="graph-view-canvas" className={classes.canvas} style={{ width: layout.width, height: layout.height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
