@@ -8580,7 +8580,7 @@
         },
         {
           "const": "table",
-          "description": "Changed: another kind, or a partition of another table.",
+          "description": "Changed: another kind, other tables it is a partition of or inherits from, another\npartition key or bound.",
           "type": "string"
         }
       ]
@@ -9192,12 +9192,33 @@
           },
           "type": "array"
         },
+        "inherits": {
+          "description": "The tables it inherits from (`INHERITS`), in that order; a partition has none.",
+          "items": {
+            "$ref": "#/$defs/DbTableRef"
+          },
+          "type": "array"
+        },
         "kind": {
           "description": "As the schema tree names it: `table`, `partitioned table`, `view`, …",
           "type": "string"
         },
         "name": {
           "type": "string"
+        },
+        "partitionBound": {
+          "description": "Which of its rows a partition holds: `FOR VALUES FROM (…) TO (…)`, `DEFAULT`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "partitionKey": {
+          "description": "How a partitioned table is divided: `RANGE (placed_at)`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "partitionOf": {
           "anyOf": [
@@ -9214,6 +9235,7 @@
       "required": [
         "name",
         "kind",
+        "inherits",
         "columns",
         "constraints",
         "indexes"
@@ -31697,7 +31719,7 @@
       },
       "perm": "db.read",
       "redact": [],
-      "risk": "Read",
+      "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
@@ -31739,7 +31761,7 @@
       },
       "perm": "db.read",
       "redact": [],
-      "risk": "Read",
+      "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
@@ -38026,5 +38048,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:e1c271b3040af936158b748530b1f3dff3f7b76c1ac62c198f4f591538a7ec77"
+  "schema_hash": "sha256:dfbeeed53dd9cc6945f7c85efd352772ec4512ab89b3c6d23c674577ce669b4a"
 }

@@ -652,7 +652,7 @@ pub(crate) async fn stream(
 }
 
 /// The first cell of the Arrow IPC stream in `chunks`, as text.
-fn first_text(chunks: &[Vec<u8>]) -> String {
+pub(crate) fn first_text(chunks: &[Vec<u8>]) -> String {
     use arrow_array::Array as _;
     use arrow_array::cast::AsArray as _;
     let reader =

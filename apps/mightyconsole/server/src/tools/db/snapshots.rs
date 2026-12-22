@@ -7,8 +7,9 @@
 //! connection it was taken on (`mine`): one they may no longer read is missing from the list and
 //! not found by its id, though it still counts (`kept`), and shows again with the role.
 //!
-//! No call here is audited beyond an ordinary read's: nothing changes in the database, and the
-//! names in a schema stay out of the audit log.
+//! A rename and a delete are Write, so they are audited, with the snapshot's id; they need only
+//! `db.read`, because they change the caller's own rows here and nothing in the database. Taking
+//! one and listing them are Read. No name, of a snapshot or in a schema, reaches the audit log.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -218,6 +219,13 @@ impl DbSnapshotsApi {
             .get::<DbConnection>(&ctx.session().id, TOOL, conn_id)
             .map(|_| ())
     }
+
+    /// Names the snapshot, known to be the caller's, in the call's audit entry.
+    fn note(&self, ctx: &Ctx, id: &str) {
+        self.0
+            .audit_notes()
+            .add(ctx, vec![("snapshot", id.to_owned())]);
+    }
 }
 
 #[rpc::router(namespace = "db.snapshots")]
@@ -255,11 +263,12 @@ impl DbSnapshotsApi {
     }
 
     /// Renames one of my snapshots.
-    #[rpc::mutation(perm = "db.read", risk = Risk::Read)]
+    #[rpc::mutation(perm = "db.read", risk = Risk::Write)]
     async fn rename(&self, ctx: Ctx, input: DbSnapshotRenameInput) -> ToolResult<DbSnapshotInfo> {
         self.live(&ctx, &input.conn_id)?;
         let name = check_name(&input.name)?;
         mine(&self.0, &ctx, &input.id).await?;
+        self.note(&ctx, &input.id);
         Ok(with_store(&self.0, &ctx, move |store, user| {
             let row = store
                 .rename_db_snapshot(user, &input.id, &name)
@@ -271,10 +280,11 @@ impl DbSnapshotsApi {
     }
 
     /// Deletes one of my snapshots.
-    #[rpc::mutation(perm = "db.read", risk = Risk::Read)]
+    #[rpc::mutation(perm = "db.read", risk = Risk::Write)]
     async fn delete(&self, ctx: Ctx, input: DbSnapshotIdInput) -> ToolResult<Empty> {
         self.live(&ctx, &input.conn_id)?;
         mine(&self.0, &ctx, &input.id).await?;
+        self.note(&ctx, &input.id);
         with_store(&self.0, &ctx, move |store, user| {
             if store
                 .delete_db_snapshot(user, &input.id)

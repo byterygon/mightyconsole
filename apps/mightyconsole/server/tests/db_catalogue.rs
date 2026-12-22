@@ -4,6 +4,7 @@
 //! from `template0`. The PostGIS cases are in `db_lab.rs`.
 
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use crate::db::*;
 use crate::support::*;
@@ -227,6 +228,14 @@ async fn relations_read_every_shape_of_key_and_name() {
         json!({ "schema": "a", "name": "part" })
     );
     assert!(table(&a, "part").get("partitionOf").is_none());
+    assert_eq!(table(&a, "part")["partitionKey"], "RANGE (d)");
+    assert_eq!(
+        table(&a, "part1")["partitionBound"],
+        "FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')"
+    );
+    assert_eq!(table(&a, "uses1")["partitionBound"], "FOR VALUES IN (1)");
+    // A partition does not say it inherits.
+    assert_eq!(table(&a, "part1")["inherits"], json!([]));
     assert_eq!(table(&a, "part")["indexes"][0]["definition"], "btree (d)");
     for uses in ["uses", "uses1"] {
         assert_eq!(
@@ -745,6 +754,17 @@ async fn snapshots_are_their_person_s_alone_and_compare_finds_what_changed() {
     .await;
     assert_eq!(e["kind"], "NotFound", "{e}");
 
+    // With db.read alone, on a read-only connection, she renames and deletes one of her own.
+    let session = done(&mut v, "db.sessions.open", json!({ "connId": vc })).await;
+    assert_eq!(session["readOnly"], json!(true));
+    let brief = done(&mut v, "db.snapshot", take(&vc, "brief")).await;
+    let id = json!({ "connId": vc, "id": brief["id"], "name": "secret name" });
+    let renamed = done(&mut v, "db.snapshots.rename", id.clone()).await;
+    assert_eq!(renamed["name"], "secret name");
+    done(&mut v, "db.snapshots.delete", id).await;
+    let seen = ask(&mut v, "db.snapshots.list", list(&vc)).await;
+    assert_eq!(names(&seen["snapshots"]), ["hers"]);
+
     // Without db.read on the connection her snapshot of it is out of reach, though she may still
     // call the tool on a connection of her own; it still counts, and is back with the role.
     let own_profile = my_profile(&mut v, "hers alone", on(c, "mc_compare")).await;
@@ -837,9 +857,254 @@ async fn snapshots_are_their_person_s_alone_and_compare_finds_what_changed() {
             .is_none()
     );
 
-    // The audit log says who connected where, and no name or definition of a schema or a snapshot.
+    // The audit log has each rename and delete, by the snapshot's id; one that was refused does not
+    // name it. It says who connected where, and no name or definition of a schema or a snapshot.
     completions_written(|| Some(log.entries())).await;
+    for procedure in ["db.snapshots.rename", "db.snapshots.delete"] {
+        let entries = log.entries();
+        let of: Vec<_> = entries
+            .iter()
+            .filter(|e| e.action.name == procedure && e.is_completion())
+            .collect();
+        let snapshot = |e: &security_types::AuditEntry| {
+            let detail = e.detail.as_ref()?;
+            let found = detail.iter().find(|(k, _)| *k == "snapshot")?;
+            Some(found.1.to_owned())
+        };
+        let named: Vec<_> = of.iter().filter_map(|e| snapshot(e)).collect();
+        assert_eq!(
+            named,
+            [&brief["id"], &hers["id"]].map(|id| id.as_str().unwrap()),
+            "{procedure}"
+        );
+        assert!(of.len() > named.len(), "{procedure}: the refused ones");
+        assert!(of.iter().all(|e| e.risk == security_types::Risk::Write));
+    }
     let text = format!("{:?}", log.entries());
     assert!(text.contains("db.connect") && text.contains(&shared));
     assert!(!text.contains("secret"), "a schema reached the audit log");
+}
+
+#[tokio::test]
+async fn compare_does_not_depend_on_the_login_s_settings() {
+    let Some(c) = cluster() else { return };
+    let own = database(
+        c,
+        "mc_settings",
+        &[
+            "CREATE SCHEMA s",
+            "GRANT USAGE ON SCHEMA s TO app",
+            "CREATE TABLE s.\"t\" (at timestamptz DEFAULT '2024-01-02 03:04:05+00', \
+               d date DEFAULT '2024-02-03', i interval DEFAULT '1 day 02:03:04', \
+               f float8 DEFAULT '0.12345678901234567'::float8, b bytea DEFAULT '\\x00ff'::bytea, \
+               w text DEFAULT E'a\\\\b', \
+               CONSTRAINT late CHECK (at > '2020-01-02 03:04:05+00' AND i < '3 days 04:05:06'))",
+            "CREATE INDEX recent ON s.t (d) WHERE at > '2023-01-02 03:04:05+00'",
+            "CREATE TABLE s.p (at timestamptz) PARTITION BY RANGE (at)",
+            "CREATE TABLE s.p1 PARTITION OF s.p \
+               FOR VALUES FROM ('2024-01-02 03:04:05+00') TO ('2025-01-02 03:04:05+00')",
+        ],
+    )
+    .await;
+    let t = start_with(None, StartOptions::default()).await;
+    let mut me = t.tab(&t.browser().await).await;
+    let profile = my_profile(&mut me, "settings", on(c, "mc_settings")).await;
+    let conn = connected(&mut me, &profile).await;
+    let taken = done(
+        &mut me,
+        "db.snapshot",
+        json!({ "connId": conn, "schema": "s", "name": "before" }),
+    )
+    .await;
+
+    // Each on its own, so that every one of them is seen to matter.
+    for (name, value, shown) in [
+        ("TimeZone", "'Asia/Ho_Chi_Minh'", "Asia/Ho_Chi_Minh"),
+        ("DateStyle", "'SQL, DMY'", "SQL, DMY"),
+        ("IntervalStyle", "'iso_8601'", "iso_8601"),
+        ("extra_float_digits", "0", "0"),
+        ("bytea_output", "'escape'", "escape"),
+        ("standard_conforming_strings", "off", "off"),
+        ("quote_all_identifiers", "on", "on"),
+    ] {
+        let role = "ALTER ROLE app IN DATABASE mc_settings";
+        run(&*own, &format!("{role} SET {name} = {value}"))
+            .await
+            .unwrap();
+        let conn = connected(&mut me, &profile).await;
+        let session = ask(&mut me, "db.sessions.open", json!({ "connId": conn })).await;
+        if name == "standard_conforming_strings" {
+            // It does apply: no query tab opens with it off, and the catalogue is read all the same.
+            assert_eq!(session["kind"], "Conflict", "{session}");
+        } else {
+            let show = query(&conn, &session["sessionId"], &format!("SHOW {name}"));
+            me.call(78, "db.query.read", show).await;
+            let (chunks, _) = stream(&mut me, 78).await.unwrap();
+            assert_eq!(first_text(&chunks), shown, "{name} does not apply");
+        }
+        let out = done(
+            &mut me,
+            "db.compare",
+            json!({ "connId": conn, "from": { "kind": "snapshot", "id": taken["id"] },
+                    "to": { "kind": "live", "connId": conn, "schema": "s" } }),
+        )
+        .await;
+        assert_eq!(out["differences"], json!([]), "{name}: {out}");
+        assert_eq!(out["from"], out["to"], "{name}");
+        assert_eq!(names(&out["from"]["tables"]), ["p", "p1", "t"]);
+        run(&*own, &format!("{role} RESET {name}")).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn compare_finds_another_partitioning_and_another_parent() {
+    let Some(c) = cluster() else { return };
+    let mut setup = Vec::new();
+    for (schema, key, bound, parent) in [
+        (
+            "one",
+            "RANGE (n)",
+            "FROM (1) TO (10)",
+            "INHERITS (one.base)",
+        ),
+        ("two", "RANGE (m)", "FROM (1) TO (20)", ""),
+    ] {
+        setup.extend([
+            format!("CREATE SCHEMA {schema}"),
+            format!("GRANT USAGE ON SCHEMA {schema} TO app"),
+            format!("CREATE TABLE {schema}.base (n int)"),
+            format!("CREATE TABLE {schema}.child (n int) {parent}"),
+            format!("CREATE TABLE {schema}.keyed (n int, m int) PARTITION BY {key}"),
+            format!("CREATE TABLE {schema}.p (n int) PARTITION BY RANGE (n)"),
+            format!("CREATE TABLE {schema}.p1 PARTITION OF {schema}.p FOR VALUES {bound}"),
+            format!("CREATE TABLE {schema}.rest PARTITION OF {schema}.p DEFAULT"),
+        ]);
+    }
+    let setup: Vec<&str> = setup.iter().map(String::as_str).collect();
+    let _own = database(c, "mc_partitions", &setup).await;
+    let t = start_with(None, StartOptions::default()).await;
+    let mut me = t.tab(&t.browser().await).await;
+    let profile = my_profile(&mut me, "partitions", on(c, "mc_partitions")).await;
+    let conn = connected(&mut me, &profile).await;
+    // From a snapshot, so what is told apart is what is stored.
+    let taken = done(
+        &mut me,
+        "db.snapshot",
+        json!({ "connId": conn, "schema": "one", "name": "one" }),
+    )
+    .await;
+    let out = done(
+        &mut me,
+        "db.compare",
+        json!({ "connId": conn, "from": { "kind": "snapshot", "id": taken["id"] },
+                "to": { "kind": "live", "connId": conn, "schema": "two" } }),
+    )
+    .await;
+    let changed =
+        |name: &str| json!({ "change": "changed", "kind": "table", "table": name, "name": name });
+    assert_eq!(
+        out["differences"],
+        json!([changed("child"), changed("keyed"), changed("p1")]),
+        "{out}"
+    );
+    assert_eq!(
+        table(&out["from"], "child")["inherits"],
+        json!([{ "schema": "one", "name": "base" }])
+    );
+    assert_eq!(table(&out["to"], "rest")["partitionBound"], "DEFAULT");
+}
+
+#[tokio::test]
+async fn another_session_s_lock_holds_up_neither_the_schema_tree_nor_a_query() {
+    let Some(c) = cluster() else { return };
+    let own = database(
+        c,
+        "mc_locked",
+        &[
+            "CREATE TYPE public.mood AS ENUM ('x')",
+            "CREATE TABLE public.t (id int CHECK (id > 0))",
+        ],
+    )
+    .await;
+    let t = start_with(None, StartOptions::default()).await;
+    let mut me = t.tab(&t.browser().await).await;
+    let profile = my_profile(&mut me, "locked", on(c, "mc_locked")).await;
+    let conn = connected(&mut me, &profile).await;
+    let session = done(&mut me, "db.sessions.open", json!({ "connId": conn })).await;
+    let sql = "SELECT 'x'::public.mood AS m";
+    let enum_query = query(&conn, &session["sessionId"], sql);
+    let whole = json!({ "connId": conn, "schema": "public" });
+
+    run(&*own, "BEGIN").await.unwrap();
+    run(&*own, "LOCK TABLE public.t IN ACCESS EXCLUSIVE MODE")
+        .await
+        .unwrap();
+    // While the relations wait for the lock a query with a user's type does not wait for them.
+    let started = Instant::now();
+    me.call(1, "db.relations", whole.clone()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    me.call(2, "db.query.read", enum_query.clone()).await;
+    let (chunks, _) = stream(&mut me, 2).await.unwrap();
+    assert!(!header(&chunks).contains_key("pg.type_name"));
+    let queried = started.elapsed();
+    assert!(queried < Duration::from_millis(1500), "{queried:?}");
+    // The relations end with an error that says why, and the schema tree goes on.
+    let e = answer(&mut me, 1).await;
+    assert_eq!(
+        (&e["kind"], &e["remote"]["code"], &e["retryable"]),
+        (&json!("Remote"), &json!("55P03"), &json!(true)),
+        "{e}"
+    );
+    assert!(started.elapsed() < Duration::from_secs(8));
+    done(&mut me, "db.schema.schemas", json!({ "connId": conn })).await;
+    run(&*own, "ROLLBACK").await.unwrap();
+    let after = done(&mut me, "db.relations", whole).await;
+    assert_eq!(names(&after["tables"]), ["t"]);
+
+    // A lookup of a type that is itself too slow: a cancel does not wait for it, and it costs one
+    // result its two seconds, not each.
+    run(&*own, "BEGIN").await.unwrap();
+    run(
+        &*own,
+        "LOCK TABLE pg_catalog.pg_extension IN ACCESS EXCLUSIVE MODE",
+    )
+    .await
+    .unwrap();
+    let started = Instant::now();
+    me.call(3, "db.query.read", enum_query.clone()).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    me.cancel(3).await;
+    let ended = stream(&mut me, 3).await;
+    assert!(ended.is_err(), "{ended:?}");
+    // The statement is over on the server too: the session takes the next one.
+    let next = query(&conn, &session["sessionId"], "SELECT 1");
+    me.call(8, "db.query.read", next).await;
+    stream(&mut me, 8).await.unwrap();
+    let cancelled = started.elapsed();
+    assert!(cancelled < Duration::from_millis(1200), "{cancelled:?}");
+    // Without TLS and with it: the read the deadline ends leaves the connection usable.
+    let mut with_tls = fields(c, true);
+    with_tls["database"] = json!("mc_locked");
+    let with_tls = my_profile(&mut me, "locked, TLS", with_tls).await;
+    for profile in [&profile, &with_tls] {
+        let conn = connected(&mut me, profile).await;
+        let session = done(&mut me, "db.sessions.open", json!({ "connId": conn })).await;
+        let enum_query = query(&conn, &session["sessionId"], sql);
+        let mut took = Vec::new();
+        for id in 4..7 {
+            let started = Instant::now();
+            me.call(id, "db.query.read", enum_query.clone()).await;
+            let (chunks, _) = stream(&mut me, id).await.unwrap();
+            assert!(!header(&chunks).contains_key("pg.type_name"));
+            took.push(started.elapsed());
+            // Until the browser session is free again: the next result could look the type up.
+            done(&mut me, "db.schema.schemas", json!({ "connId": conn })).await;
+        }
+        assert!(took[0] >= Duration::from_millis(1900), "{took:?}");
+        assert!(
+            took[1..].iter().all(|t| *t < Duration::from_millis(1200)),
+            "{took:?}"
+        );
+    }
+    run(&*own, "ROLLBACK").await.unwrap();
 }

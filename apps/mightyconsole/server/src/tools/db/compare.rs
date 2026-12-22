@@ -7,7 +7,7 @@
 //! session's and one the caller may read now, a snapshot must be the caller's own and of a
 //! connection they may read now ([`super::snapshots`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ambidex::Ctx;
@@ -15,7 +15,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::introspect::{DbSchemaModel, DbTableModel, model, too_large};
+use super::introspect::{DbSchemaModel, DbTableModel, DbTableRef, model, too_large};
 use super::{DbConnection, READ, TOOL, snapshots};
 use crate::core::{Hub, ToolError};
 
@@ -58,7 +58,8 @@ pub enum DbChange {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum DbObjectKind {
-    /// Changed: another kind, or a partition of another table.
+    /// Changed: another kind, other tables it is a partition of or inherits from, another
+    /// partition key or bound.
     Table,
     Column,
     Constraint,
@@ -86,13 +87,19 @@ pub struct DbComparison {
 }
 
 /// What of a table's own differs, without its schema's name: a partition of a table of its own
-/// schema reads the same in another schema.
+/// schema reads the same in another schema. The order it inherits in does not count.
 fn table_of<'a>(model: &'a DbSchemaModel, t: &'a DbTableModel) -> impl PartialEq + use<'a> {
-    let parent = t.partition_of.as_ref().map(|p| {
-        let schema = (p.schema != model.schema).then_some(p.schema.as_str());
-        (schema, p.name.as_str())
-    });
-    (t.kind.as_str(), parent)
+    let other = |t: &'a DbTableRef| {
+        let schema = (t.schema != model.schema).then_some(t.schema.as_str());
+        (schema, t.name.as_str())
+    };
+    (
+        t.kind.as_str(),
+        t.partition_of.as_ref().map(other),
+        &t.partition_bound,
+        &t.partition_key,
+        t.inherits.iter().map(other).collect::<BTreeSet<_>>(),
+    )
 }
 
 /// Things of both sides by name, with what each side has under it.
@@ -249,6 +256,9 @@ mod tests {
             name: name.into(),
             kind: "table".into(),
             partition_of: None,
+            partition_bound: None,
+            partition_key: None,
+            inherits: vec![],
             columns: vec![column("id", "integer"), column("at", "date")],
             constraints: vec![DbConstraintModel {
                 name: "pk".into(),
@@ -298,6 +308,34 @@ mod tests {
             found(&a, &schema("b", vec![table("t"), part("c")])),
             ["Changed Table t1.t1"]
         );
+    }
+
+    #[test]
+    fn a_table_s_partitioning_and_parents_count() {
+        let parent = |schema: &str, name: &str| DbTableRef {
+            schema: schema.into(),
+            name: name.into(),
+        };
+        let own = |change: fn(&mut DbTableModel)| {
+            let mut t = table("t");
+            t.inherits = vec![parent("a", "p"), parent("z", "q")];
+            change(&mut t);
+            schema("a", vec![t])
+        };
+        let from = own(|_| {});
+        for change in [
+            (|t| t.partition_bound = Some("DEFAULT".into())) as fn(&mut DbTableModel),
+            |t| t.partition_key = Some("RANGE (at)".into()),
+            |t| t.inherits.truncate(1),
+            |t| t.inherits[1].schema = "y".into(),
+        ] {
+            assert_eq!(found(&from, &own(change)), ["Changed Table t.t"]);
+        }
+        assert_eq!(found(&from, &own(|t| t.inherits.reverse())), [""; 0]);
+        // The parent of its own schema is the same one in another schema.
+        let mut moved = own(|t| t.inherits[0].schema = "b".into());
+        moved.schema = "b".into();
+        assert_eq!(found(&from, &moved), [""; 0]);
     }
 
     #[test]

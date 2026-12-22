@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:e1c271b3040af936158b748530b1f3dff3f7b76c1ac62c198f4f591538a7ec77";
+export const SCHEMA_HASH = "sha256:dfbeeed53dd9cc6945f7c85efd352772ec4512ab89b3c6d23c674577ce669b4a";
 
 // ---- Types
 
@@ -2574,6 +2574,18 @@ kind: string,
  * The table this is a partition of.
  */
 partitionOf?: DbTableRef, 
+/**
+ * Which of its rows a partition holds: `FOR VALUES FROM (…) TO (…)`, `DEFAULT`.
+ */
+partitionBound?: string, 
+/**
+ * How a partitioned table is divided: `RANGE (placed_at)`.
+ */
+partitionKey?: string, 
+/**
+ * The tables it inherits from (`INHERITS`), in that order; a partition has none.
+ */
+inherits: Array<DbTableRef>, 
 /**
  * In table order.
  */
@@ -10624,7 +10636,7 @@ export const procedures: Api = {
         name: "db.snapshots.delete",
         kind: "mutation",
         perm: "db.read",
-        risk: "Read",
+        risk: "Write",
         agent: "hidden",
         deprecated: false,
         timeoutDefaultMs: 30000,
@@ -10644,7 +10656,7 @@ export const procedures: Api = {
         name: "db.snapshots.rename",
         kind: "mutation",
         perm: "db.read",
-        risk: "Read",
+        risk: "Write",
         agent: "hidden",
         deprecated: false,
         timeoutDefaultMs: 30000,

@@ -10,6 +10,7 @@ use mightyconsole_server::tools::db::open;
 use security_types::TargetRef;
 use serde_json::{Value, json};
 
+use crate::db::answer;
 use crate::db_catalogue::{done, header_of};
 use crate::support::*;
 
@@ -140,6 +141,7 @@ async fn lab_postgis_in_an_oddly_named_schema() {
         r#"GRANT USAGE ON SCHEMA "Bản đồ.X" TO lab_ro"#,
         r#"GRANT SELECT ON ALL TABLES IN SCHEMA "Bản đồ.X", public TO lab_ro"#,
         "REVOKE ALL ON public.closed FROM lab_ro",
+        r#"CREATE TABLE public.checked (g "Bản đồ.X".geometry CHECK (g IS NOT NULL))"#,
     ] {
         run(&*odd, sql).await;
     }
@@ -159,7 +161,7 @@ async fn lab_postgis_in_an_oddly_named_schema() {
         { "schema": "public", "table": "closed", "column": "g", "kind": "geometry",
           "type": "POINT", "srid": 4326 }
     ));
-    let mut found = done(&mut me, "db.map.detect", detect).await["columns"].clone();
+    let mut found = done(&mut me, "db.map.detect", detect.clone()).await["columns"].clone();
     let by_table = |c: &Value| c["table"].as_str().unwrap().to_owned();
     found.as_array_mut().unwrap().sort_by_key(by_table);
     expected.as_array_mut().unwrap().sort_by_key(by_table);
@@ -173,6 +175,19 @@ async fn lab_postgis_in_an_oddly_named_schema() {
     let header = header_of(&mut me, &conn, r#"SELECT own FROM public."Điểm""#).await;
     assert_eq!(header["pg.type_name"], "geometry");
     assert!(!header.contains_key("pg.postgis"), "{header:?}");
+
+    // PostGIS's views print the check constraints of a table with such a column that the login may
+    // read: one that is locked ends the read soon, with an error that says why.
+    run(&*odd, "GRANT SELECT ON public.checked TO lab_ro").await;
+    run(&*odd, "BEGIN").await;
+    run(&*odd, "LOCK TABLE public.checked IN ACCESS EXCLUSIVE MODE").await;
+    let started = std::time::Instant::now();
+    me.call(9, "db.map.detect", detect.clone()).await;
+    let e = answer(&mut me, 9).await;
+    assert_eq!(e["remote"]["code"], "55P03", "{e}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(8));
+    run(&*odd, "ROLLBACK").await;
+    done(&mut me, "db.map.detect", detect).await;
 
     drop_after(odd, me, &*own, &drop).await;
 }

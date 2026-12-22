@@ -7,9 +7,12 @@
 //!   TRANSACTION READ ONLY` … `ROLLBACK`. Names go in as string literals (`literal`); the one
 //!   identifier, the schema PostGIS is installed in, is quoted (`identifier`).
 //! - **One statement, one moment.** The schema model is one statement, so a table never comes
-//!   without the columns it had then. Its `search_path` is the schema itself, set for that
-//!   transaction: names of the schema come bare and all others qualified, so the same schema reads
-//!   the same on two connections, whatever their logins' paths.
+//!   without the columns it had then. For that transaction the `search_path` is the schema itself
+//!   (names of the schema come bare and all others qualified) and the settings PostgreSQL prints
+//!   constants with are fixed (`PRINTED_WITH`), so the same schema reads the same on two
+//!   connections, whatever their logins' settings.
+//! - **No long wait for a lock.** Printing a definition locks its table, so a table another session
+//!   has locked ends the read after `LOCK_WAIT_MS`: the schema tree waits for the same session.
 //! - **The server is not trusted.** Rows come as one JSON text each and are decoded strictly: an
 //!   answer that does not read is an error, never a partial model. An answer is at most
 //!   [`MAX_ANSWER_BYTES`] and 30 seconds long.
@@ -26,7 +29,7 @@ use std::time::{Duration, Instant};
 use ambidex::{Ctx, rpc};
 use arrow_array::cast::AsArray as _;
 use arrow_schema::{Field, Schema, SchemaRef};
-use db_driver::{ExecuteOptions, NextItem, OperationId};
+use db_driver::{Connection, DbError, ExecuteOptions, NextItem, OperationId};
 use db_driver_postgres::{TYPE_MODIFIER_METADATA, TYPE_OID_METADATA};
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
@@ -41,6 +44,20 @@ use crate::core::{Hub, RemoteError, ToolError, ToolErrorKind, ToolResult, random
 pub const MAX_ANSWER_BYTES: usize = 6 * 1024 * 1024;
 /// One catalogue read, at most.
 const DEADLINE_MS: u64 = 30_000;
+/// A catalogue read waits at most this long for a table another session has locked.
+const LOCK_WAIT_MS: u64 = 2_000;
+/// What `pg_get_expr`, `pg_get_constraintdef` and `pg_get_indexdef` print constants and names
+/// with, set to PostgreSQL's own defaults (and UTC): a login or a database may have others.
+const PRINTED_WITH: [(&str, &str); 8] = [
+    ("TimeZone", "UTC"),
+    ("DateStyle", "ISO, MDY"),
+    ("IntervalStyle", "postgres"),
+    ("extra_float_digits", "1"),
+    ("bytea_output", "hex"),
+    ("lc_monetary", "C"),
+    ("standard_conforming_strings", "on"),
+    ("quote_all_identifiers", "off"),
+];
 /// Tables one `db.relations` may name.
 pub const MAX_TABLES: usize = 1000;
 
@@ -119,6 +136,16 @@ pub struct DbTableModel {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub partition_of: Option<DbTableRef>,
+    /// Which of its rows a partition holds: `FOR VALUES FROM (…) TO (…)`, `DEFAULT`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub partition_bound: Option<String>,
+    /// How a partitioned table is divided: `RANGE (placed_at)`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub partition_key: Option<String>,
+    /// The tables it inherits from (`INHERITS`), in that order; a partition has none.
+    pub inherits: Vec<DbTableRef>,
     /// In table order.
     pub columns: Vec<DbColumnModel>,
     /// By name.
@@ -232,6 +259,12 @@ fn identifier(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
+/// SQLSTATE `lock_not_available`: `lock_timeout` passed.
+const LOCK_NOT_AVAILABLE: &str = "55P03";
+
+/// The browser session, held.
+type BrowserSession = tokio::sync::OwnedMutexGuard<Box<dyn Connection>>;
+
 fn unreadable() -> ToolError {
     ToolError::new(
         ToolErrorKind::Remote,
@@ -255,28 +288,49 @@ pub fn too_large(narrow: &str) -> ToolError {
     remote(message, "54000")
 }
 
-/// Runs one fixed statement whose single column is a JSON text, one `T` per row, on the browser
-/// session. It runs as its own task: a caller that goes away does not leave the session's wire in
-/// the middle of a message.
+/// The error of a catalogue statement: a lock not had in time says so.
+fn read_error(e: DbError) -> ToolError {
+    match e {
+        DbError::DatabaseError(q) if q.sqlstate.as_deref() == Some(LOCK_NOT_AVAILABLE) => remote(
+            "another session has locked a table this reads: try again when it is done".into(),
+            LOCK_NOT_AVAILABLE,
+        )
+        .retryable(true),
+        e => db_error(e),
+    }
+}
+
+/// [`rows_on`] the browser session, after the reads before it.
 async fn rows<T: DeserializeOwned + Send + 'static>(
     c: &DbConnection,
     sql: String,
     narrow: &'static str,
 ) -> Result<Vec<T>, ToolError> {
     let session = Arc::clone(&c.browser).lock_owned().await;
+    rows_on(session, sql, narrow, DEADLINE_MS).await
+}
+
+/// Runs one fixed statement whose single column is a JSON text, one `T` per row. It runs as its
+/// own task: a caller that goes away does not leave the session's wire in the middle of a message.
+async fn rows_on<T: DeserializeOwned + Send + 'static>(
+    session: BrowserSession,
+    sql: String,
+    narrow: &'static str,
+    deadline_ms: u64,
+) -> Result<Vec<T>, ToolError> {
     let read = async move {
         let op = OperationId(format!("catalogue-{}", random_id()));
         let opts = ExecuteOptions {
             max_rows: None,
-            deadline_ms: Some(DEADLINE_MS),
+            deadline_ms: Some(deadline_ms),
             batch_size_hint: None,
         };
-        let mut stream = session.execute(&op, &sql, opts).await.map_err(db_error)?;
+        let mut stream = session.execute(&op, &sql, opts).await.map_err(read_error)?;
         let mut decoder = IpcDecoder::new();
         let mut out = Vec::new();
         let mut size = 0;
         loop {
-            match stream.next().await.map_err(db_error)? {
+            match stream.next().await.map_err(read_error)? {
                 Some(NextItem::Chunk(chunk)) => {
                     for batch in decoder.push(&chunk).map_err(|_| unreadable())? {
                         let texts = batch
@@ -316,6 +370,9 @@ enum Row {
         name: String,
         kind: String,
         partition_of: Option<DbTableRef>,
+        partition_bound: Option<String>,
+        partition_key: Option<String>,
+        inherits: Vec<DbTableRef>,
     },
     Column {
         table: String,
@@ -345,8 +402,15 @@ fn column_names(numbers: &str, table: &str) -> String {
     )
 }
 
+/// Sets `name` for the transaction, as SQL.
+fn set_local(name: &str, value: &str) -> String {
+    format!("pg_catalog.set_config('{name}', '{value}', true)")
+}
+
 /// The one statement of a schema's model.
 ///
+/// - The settings are made in `s`, which every other part reads from, so before any definition is
+///   printed.
 /// - PostgreSQL keeps extra foreign keys for its own use, one per partition of a referenced
 ///   partitioned table, on the same referencing table as the key they come from: those are left
 ///   out (`f`), and an incoming key is listed once, as declared.
@@ -369,16 +433,33 @@ fn model_sql(schema: &str, tables: Option<&[String]>) -> Result<String, ToolErro
             )
         }
     };
+    let settings = PRINTED_WITH
+        .iter()
+        .map(|(name, value)| set_local(name, value))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let lock_wait = set_local("lock_timeout", &LOCK_WAIT_MS.to_string());
+    let parents = |of: &str| {
+        format!(
+            "SELECT pg_catalog.json_build_object('schema', n.nspname, 'name', p.relname) AS parent, \
+               i.inhseqno \
+             FROM pg_catalog.pg_inherits i JOIN pg_catalog.pg_class p ON p.oid = i.inhparent \
+             JOIN pg_catalog.pg_namespace n ON n.oid = p.relnamespace \
+             WHERE i.inhrelid = r.oid AND {of}"
+        )
+    };
+    let (partition_of, inherits) = (parents("r.relispartition"), parents("NOT r.relispartition"));
     let own = column_names("c.conkey", "c.conrelid");
     let other = column_names("c.confkey", "c.confrelid");
     Ok(format!(
         r#"
 WITH s AS MATERIALIZED (
   SELECT n.oid, n.nspname,
-         pg_catalog.set_config('search_path', pg_catalog.quote_ident(n.nspname), true) AS path
+         pg_catalog.concat({lock_wait}, {settings},
+           pg_catalog.set_config('search_path', pg_catalog.quote_ident(n.nspname), true)) AS settings
   FROM pg_catalog.pg_namespace n WHERE n.nspname::text = {schema}
 ), r AS MATERIALIZED (
-  SELECT c.oid, c.relname, c.relkind, c.relispartition, s.nspname, s.path
+  SELECT c.oid, c.relname, c.relkind, c.relispartition, c.relpartbound, s.nspname, s.settings
   FROM s JOIN pg_catalog.pg_class c ON c.relnamespace = s.oid
   WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') {only}
 ), f AS (
@@ -393,11 +474,11 @@ UNION ALL
 SELECT pg_catalog.json_build_object('k', 'table', 'name', r.relname,
   'kind', CASE r.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned table' WHEN 'v' THEN 'view'
                          WHEN 'm' THEN 'materialized view' ELSE 'foreign table' END,
-  'partitionOf', (
-    SELECT pg_catalog.json_build_object('schema', n.nspname, 'name', p.relname)
-    FROM pg_catalog.pg_inherits i JOIN pg_catalog.pg_class p ON p.oid = i.inhparent
-    JOIN pg_catalog.pg_namespace n ON n.oid = p.relnamespace
-    WHERE i.inhrelid = r.oid AND r.relispartition))::text
+  'partitionOf', (SELECT o.parent FROM ({partition_of}) o),
+  'partitionBound', pg_catalog.pg_get_expr(r.relpartbound, r.oid),
+  'partitionKey', pg_catalog.pg_get_partkeydef(r.oid),
+  'inherits', (SELECT COALESCE(pg_catalog.json_agg(o.parent ORDER BY o.inhseqno), '[]')
+               FROM ({inherits}) o))::text
 FROM r
 UNION ALL
 SELECT pg_catalog.json_build_object('k', 'column', 'table', r.relname, 'n', a.attnum,
@@ -479,11 +560,17 @@ pub async fn relations(
                 name,
                 kind,
                 partition_of,
+                partition_bound,
+                partition_key,
+                inherits,
             } => {
                 let table = DbTableModel {
                     name: name.clone(),
                     kind,
                     partition_of,
+                    partition_bound,
+                    partition_key,
+                    inherits,
                     columns: Vec::new(),
                     constraints: Vec::new(),
                     indexes: Vec::new(),
@@ -603,6 +690,9 @@ async fn detect(c: &DbConnection, schema: Option<&str>) -> Result<DbMapDetectOut
         None => String::new(),
     };
     let installed = identifier(&postgis.schema);
+    // Its views print check constraints, so they wait for a locked table with a PostGIS column: the
+    // setting is a condition on no row, which PostgreSQL evaluates before it reads one.
+    let lock_wait = set_local("lock_timeout", &LOCK_WAIT_MS.to_string());
     // PostGIS's views take any type of that name, so the column's own type is checked too.
     let select = |kind: &str| -> Result<String, ToolError> {
         let ty = literal("schema", &format!("{installed}.{kind}"))?;
@@ -615,7 +705,7 @@ async fn detect(c: &DbConnection, schema: Option<&str>) -> Result<DbMapDetectOut
                AND c.relname::text = v.f_table_name::text \
              JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid \
                AND a.attname::text = v.f_{kind}_column::text \
-             WHERE a.atttypid = {ty}::pg_catalog.regtype {only}"
+             WHERE (SELECT {lock_wait}) IS NOT NULL AND a.atttypid = {ty}::pg_catalog.regtype {only}"
         ))
     };
     let sql = format!("{} UNION ALL {}", select("geometry")?, select("geography")?);
@@ -642,8 +732,12 @@ const TYPES_KEPT: Duration = Duration::from_secs(5 * 60);
 const MAX_TYPES: usize = 4096;
 /// A longer type name is the server's mischief: the header then says what it would without one.
 const MAX_TYPE_NAME: usize = 1024;
-/// A result waits at most this long for the names of its types.
-const TYPES_WAIT: Duration = Duration::from_secs(2);
+/// A result waits at most this long for the names of its types,
+const TYPES_WAIT_MS: u64 = 2_000;
+/// of which this for the browser session, when something else is read on it.
+const TYPES_TURN: Duration = Duration::from_millis(100);
+/// After a lookup that failed or took too long, no other is made for this long.
+const TYPES_PAUSE: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 struct PgType {
@@ -659,6 +753,8 @@ struct PgType {
 pub struct TypeCache {
     since: Option<Instant>,
     known: HashMap<(u32, i32), PgType>,
+    /// No lookup before this.
+    paused: Option<Instant>,
 }
 
 impl TypeCache {
@@ -676,16 +772,15 @@ impl TypeCache {
 }
 
 /// `schema` with the names of its user-defined types in the fields' metadata, from the
-/// connection's cache or the catalogue. The header is worth no failed statement: a lookup that
-/// fails, or takes too long, leaves the fields as they were, and the next result asks again.
+/// connection's cache or the catalogue. The header is worth no failed statement and no long wait:
+/// a type that is not found in time leaves its field as it was, and a later result asks again.
+/// Nothing is lost when the caller stops waiting.
 pub async fn headers(c: &DbConnection, schema: &SchemaRef) -> SchemaRef {
     let wanted: BTreeSet<(u32, i32)> = schema.fields().iter().filter_map(|f| type_of(f)).collect();
     if wanted.is_empty() {
         return Arc::clone(schema);
     }
-    let Ok(Ok(types)) = tokio::time::timeout(TYPES_WAIT, types(c, wanted)).await else {
-        return Arc::clone(schema);
-    };
+    let types = types(c, wanted).await;
     let fields: Vec<Field> = schema
         .fields()
         .iter()
@@ -717,10 +812,8 @@ fn type_of(field: &Field) -> Option<(u32, i32)> {
     (oid >= FIRST_USER_OID).then_some((oid, modifier))
 }
 
-async fn types(
-    c: &DbConnection,
-    wanted: BTreeSet<(u32, i32)>,
-) -> Result<HashMap<(u32, i32), PgType>, ToolError> {
+/// What is known of the types `wanted`, after looking up the others.
+async fn types(c: &DbConnection, wanted: BTreeSet<(u32, i32)>) -> HashMap<(u32, i32), PgType> {
     #[derive(Deserialize)]
     struct Found {
         oid: u32,
@@ -728,23 +821,28 @@ async fn types(
         #[serde(flatten)]
         ty: PgType,
     }
-    let known = || c.types.lock().unwrap_or_else(|e| e.into_inner());
-    let mut out: HashMap<(u32, i32), PgType> = {
-        let mut cache = known();
-        let have = cache.at(Instant::now());
-        wanted
+    let cache = || c.types.lock().unwrap_or_else(|e| e.into_inner());
+    let (mut out, paused) = {
+        let (mut cache, now) = (cache(), Instant::now());
+        let have = cache.at(now);
+        let out: HashMap<(u32, i32), PgType> = wanted
             .iter()
             .filter_map(|key| have.get(key).map(|t| (*key, t.clone())))
-            .collect()
+            .collect();
+        (out, cache.paused.is_some_and(|until| now < until))
     };
     let missing: Vec<String> = wanted
         .iter()
         .filter(|key| !out.contains_key(*key))
         .map(|(oid, modifier)| format!("({oid}::int8, {modifier}::int4)"))
         .collect();
-    if missing.is_empty() {
-        return Ok(out);
+    if missing.is_empty() || paused {
+        return out;
     }
+    let turn = Arc::clone(&c.browser).lock_owned();
+    let Ok(session) = tokio::time::timeout(TYPES_TURN, turn).await else {
+        return out;
+    };
     let sql = format!(
         "SELECT pg_catalog.json_build_object('oid', w.oid, 'modifier', w.modifier, \
            'name', pg_catalog.format_type(t.oid, w.modifier), \
@@ -757,15 +855,22 @@ async fn types(
          FROM (VALUES {}) w(oid, modifier) JOIN pg_catalog.pg_type t ON t.oid = w.oid::oid",
         missing.join(", ")
     );
-    for found in rows::<Found>(c, sql, "fewer columns").await? {
+    let lookup = rows_on::<Found>(session, sql, "fewer columns", TYPES_WAIT_MS);
+    // The statement's own deadline ends it on the server; this one holds whatever that does.
+    let wait = Duration::from_millis(TYPES_WAIT_MS);
+    let Ok(Ok(rows)) = tokio::time::timeout(wait, lookup).await else {
+        cache().paused = Some(Instant::now() + TYPES_PAUSE);
+        return out;
+    };
+    for found in rows {
         let key = (found.oid, found.modifier);
         // Only what was asked for: an answer about another type is not remembered.
         if wanted.contains(&key) && found.ty.name.len() <= MAX_TYPE_NAME {
-            known().at(Instant::now()).insert(key, found.ty.clone());
+            cache().at(Instant::now()).insert(key, found.ty.clone());
             out.insert(key, found.ty);
         }
     }
-    Ok(out)
+    out
 }
 
 #[cfg(test)]

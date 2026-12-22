@@ -643,7 +643,7 @@ impl DbQueryApi {
         loop {
             // Pull the driver only when the client has room.
             out.ready().await?;
-            let cancelled = async {
+            let cancelled = async || {
                 tokio::select! {
                     () = ctx.cancelled() => {}
                     () = handle.token.cancelled() => {}
@@ -658,7 +658,7 @@ impl DbQueryApi {
                 tokio::select! {
                     biased;
                     item = &mut next => item,
-                    () = cancelled => {
+                    () = cancelled() => {
                         let _ = session.conn.cancel(&op).await;
                         let _ = tokio::time::timeout(CANCEL_SETTLE, &mut next).await;
                         return Err(DbQueryError::Cancelled.into());
@@ -674,7 +674,11 @@ impl DbQueryApi {
                 && let Some(schema) = decoder.schema()
             {
                 named = Some(match out {
-                    Output::Arrow(_) => headers(&handle.value, schema).await,
+                    // Without the names on a cancel: the next pull ends the statement.
+                    Output::Arrow(_) => tokio::select! {
+                        named = headers(&handle.value, schema) => named,
+                        () = cancelled() => Arc::clone(schema),
+                    },
                     // A file's header is the columns' names alone.
                     Output::File(_) => Arc::clone(schema),
                 });
