@@ -535,34 +535,40 @@ pub struct LimitUse {
     pub percent: f64,
 }
 
-/// The limits the stream has, with how much of each is used.
-pub fn limit_use(s: &StreamFacts, now_ms: i64) -> Vec<LimitUse> {
-    let mut out = Vec::new();
-    let mut push = |measure: &str, used: f64, limit: f64| {
-        if limit > 0.0 {
-            out.push(LimitUse {
-                measure: measure.to_owned(),
-                used,
-                limit,
-                percent: used / limit * 100.0,
-            });
-        }
-    };
-    push("messages", s.messages as f64, s.max_msgs as f64);
-    push("bytes", s.bytes as f64, s.max_bytes as f64);
-    if let Some(first) = s.first_ms.filter(|_| s.messages > 0) {
-        push(
-            "age",
-            now_ms.saturating_sub(first).max(0) as f64,
-            s.max_age_ms as f64,
-        );
-    }
-    out
+fn use_of(measure: &str, used: f64, limit: f64) -> Option<LimitUse> {
+    (limit > 0.0).then(|| LimitUse {
+        measure: measure.to_owned(),
+        used,
+        limit,
+        percent: used / limit * 100.0,
+    })
+}
+
+/// The limits a stream can be near, with how much of each is used: messages and bytes. Max age is
+/// not one (DOC-28): with steady traffic the oldest message is always close to it.
+pub fn limit_use(s: &StreamFacts) -> Vec<LimitUse> {
+    [
+        use_of("messages", s.messages as f64, s.max_msgs as f64),
+        use_of("bytes", s.bytes as f64, s.max_bytes as f64),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// The highest limit used, if the stream has one.
 pub fn highest(uses: &[LimitUse]) -> Option<&LimitUse> {
     uses.iter().max_by(|a, b| a.percent.total_cmp(&b.percent))
+}
+
+/// What the grid's "highest limit" shows: of messages and bytes, or the age of the oldest message
+/// against max age when the stream has neither.
+pub fn shown_limit(s: &StreamFacts, now_ms: i64) -> Option<LimitUse> {
+    highest(&limit_use(s)).cloned().or_else(|| {
+        let first = s.first_ms.filter(|_| s.messages > 0)?;
+        let age = now_ms.saturating_sub(first).max(0);
+        use_of("age", age as f64, s.max_age_ms as f64)
+    })
 }
 
 fn replica_findings(cluster: Option<&Cluster>, replicas: usize, out: &mut Vec<Finding>) {
@@ -606,7 +612,7 @@ pub fn stream_findings(rules: &Rules, s: &StreamFacts, now_ms: i64) -> Vec<Findi
         } else {
             n.critical
         };
-        if let Some(u) = highest(&limit_use(s, now_ms)) {
+        if let Some(u) = highest(&limit_use(s)) {
             let (level, at) = if u.percent >= f64::from(critical) {
                 (Level::Critical, critical)
             } else if u.percent >= f64::from(n.warning) {
@@ -959,19 +965,37 @@ mod tests {
             (f[0].measure.as_str(), f[0].level),
             ("bytes", Level::Critical)
         );
-        // The age of the oldest message against max age.
-        let s = StreamFacts {
+        let mut off = Rules::default();
+        off.near_limit.on = false;
+        assert!(stream_findings(&off, &s, 0).is_empty());
+    }
+
+    #[test]
+    fn max_age_is_never_near_a_limit() {
+        let r = Rules::default();
+        // The oldest message is exactly at max age, with either discard policy.
+        let mut s = StreamFacts {
             messages: 1,
             first_ms: Some(0),
-            last_ms: Some(0),
+            last_ms: Some(10 * MIN),
             max_age_ms: 10 * MIN as u64,
             ..StreamFacts::default()
         };
-        assert_eq!(stream_findings(&r, &s, 9 * MIN)[0].measure, "age");
-        assert!(stream_findings(&r, &s, 7 * MIN).is_empty());
-        let mut off = Rules::default();
-        off.near_limit.on = false;
-        assert!(stream_findings(&off, &s, 9 * MIN).is_empty());
+        for discard_new in [false, true] {
+            s.discard_new = discard_new;
+            assert!(stream_findings(&r, &s, 10 * MIN).is_empty());
+        }
+        // Age is shown when it is the only limit.
+        let shown = shown_limit(&s, 10 * MIN).unwrap();
+        assert_eq!((shown.measure.as_str(), shown.percent), ("age", 100.0));
+        // Messages or bytes, when set, are shown even if age is higher.
+        s.max_msgs = 10;
+        let shown = shown_limit(&s, 10 * MIN).unwrap();
+        assert_eq!((shown.measure.as_str(), shown.percent), ("messages", 10.0));
+        s.bytes = 500;
+        s.max_bytes = 1000;
+        let shown = shown_limit(&s, 10 * MIN).unwrap();
+        assert_eq!((shown.measure.as_str(), shown.percent), ("bytes", 50.0));
     }
 
     #[test]

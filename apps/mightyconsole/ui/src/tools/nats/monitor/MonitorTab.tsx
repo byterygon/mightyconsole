@@ -565,9 +565,8 @@ export function findingText(f: Finding): string {
   const n = (v: number | undefined) => formatCount(Math.round(v ?? 0));
   switch (f.measure) {
     case "messages":
-    case "bytes":
-    case "age": {
-      const show = f.measure === "bytes" ? formatSize : f.measure === "age" ? formatDuration : n;
+    case "bytes": {
+      const show = f.measure === "bytes" ? formatSize : n;
       const percent = f.limit ? pct((f.value / f.limit) * 100) : "";
       return i18n.t(($) => $.monitor.finding.nearLimit, { ns: "nats", measure: measureWord(f.measure), used: show(f.value), limit: show(f.limit ?? 0), percent, threshold: n(f.threshold) });
     }
@@ -672,7 +671,10 @@ function Spark({ values, level, label, format }: { values: number[]; level: Leve
   return <ChartSparkline area className={cn("w-12", SPARK_TONE[level])} values={values} aria-label={label} valueFormat={format} />;
 }
 
-/** The highest limit: a short bar in the rule's tone, the percentage and what it measures. */
+/**
+ * The highest limit: a short bar in the rule's tone, the percentage and what it measures. Age is
+ * shown only for a stream with no other limit, and no rule fires for it, so its bar stays neutral.
+ */
 function LimitCell({ row }: { row: StreamRow }) {
   const { t } = useTranslation("nats");
   const l = row.limit;

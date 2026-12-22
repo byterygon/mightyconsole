@@ -259,7 +259,8 @@ pub struct StreamRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub inflow: Option<f64>,
-    /// The highest limit in use; absent without limits.
+    /// The highest of messages and bytes in use, or max age when it is the only limit; absent
+    /// without limits.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub limit: Option<LimitUse>,
@@ -1041,7 +1042,7 @@ fn evaluate(state: &mut State, thresholds: &Thresholds, now: i64) {
             bytes: facts.bytes,
             last_seq: s.state.last_sequence,
             inflow: k.ring.rate(|x| x.last_seq),
-            limit: rules::highest(&rules::limit_use(&facts, now)).cloned(),
+            limit: rules::shown_limit(&facts, now),
             discard_new: facts.discard_new,
             last_ms: facts.last_ms,
             replicas: facts.replicas,

@@ -310,6 +310,16 @@ describe("the Monitor tab", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  test("an age-only row is OK and its bar neutral, however near max age (TSK-360)", async () => {
+    const aged = stream("AGED", { limit: { measure: "age", used: 99, limit: 100, percent: 99 } });
+    const { client } = fakeClient([{ t: "begin", full: true, header: header() }, aged, { t: "end", version: 1 }]);
+    render(<MonitorTab {...props(client)} />);
+    await waitFor(() => row("AGED") !== null, "rows");
+    expect(row("AGED")!.getAttribute("data-level")).toBe("ok");
+    expect(row("AGED")!.textContent).toContain("99 %age");
+    expect(row("AGED")!.querySelector('[role="meter"]')!.getAttribute("data-intent")).toBe("accent");
+  });
+
   test("sorting stays in its tree level: streams under the pinned ones, consumers inside their stream (TSK-218)", async () => {
     localStorage.setItem("mightyconsole.natsMonitor.pinned.01N", JSON.stringify(["PAYMENTS"]));
     const { client } = fakeClient();
