@@ -28,15 +28,15 @@ use serde_json::{Value, json};
 const SERVER_NAME: &str = "db.test";
 
 /// The login the tests connect with: it may write in `public`.
-const APP: (&str, &str) = ("app", "db-test-6b1f");
+pub(crate) const APP: (&str, &str) = ("app", "db-test-6b1f");
 
-struct Cluster {
-    port: u16,
-    ca_pem: String,
+pub(crate) struct Cluster {
+    pub port: u16,
+    pub ca_pem: String,
 }
 
 /// The cluster of this test process, started and set up on first use; `None` to skip.
-fn cluster() -> Option<&'static Cluster> {
+pub(crate) fn cluster() -> Option<&'static Cluster> {
     static CLUSTER: OnceLock<Option<Cluster>> = OnceLock::new();
     CLUSTER
         .get_or_init(|| {
@@ -247,12 +247,12 @@ fn set_up(cluster: Cluster) -> Result<Cluster, String> {
     Ok(cluster)
 }
 
-fn target() -> TargetRef {
+pub(crate) fn target() -> TargetRef {
     TargetRef::new("profile", "P1")
 }
 
 /// A connect profile for `login` on the cluster, with TLS against its CA when `tls`.
-fn profile(cluster: &Cluster, login: (&str, &str), tls: bool) -> ConnectDbProfile {
+pub(crate) fn profile(cluster: &Cluster, login: (&str, &str), tls: bool) -> ConnectDbProfile {
     serde_json::from_value(json!({
         "name": "pg",
         "engine": "postgresql",
@@ -268,7 +268,7 @@ fn profile(cluster: &Cluster, login: (&str, &str), tls: bool) -> ConnectDbProfil
 }
 
 /// Runs one statement to its end: the rows it changed.
-async fn run(conn: &dyn Connection, sql: &str) -> Result<Option<u64>, DbError> {
+pub(crate) async fn run(conn: &dyn Connection, sql: &str) -> Result<Option<u64>, DbError> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let id = OperationId(format!(
         "op-{}",
@@ -366,7 +366,7 @@ async fn tls_is_checked_against_the_profile_and_a_wrong_password_is_auth() {
     assert!(!e.message.contains("wrong"), "{e:?}");
 }
 
-fn admin_id(t: &TestServer) -> String {
+pub(crate) fn admin_id(t: &TestServer) -> String {
     t.server
         .store()
         .account_by_username("admin")
@@ -376,13 +376,13 @@ fn admin_id(t: &TestServer) -> String {
 }
 
 /// The fields of a stored profile on the cluster.
-fn fields(c: &Cluster, tls: bool) -> Value {
+pub(crate) fn fields(c: &Cluster, tls: bool) -> Value {
     json!({ "engine": "postgresql", "host": "127.0.0.1", "port": c.port, "database": "postgres",
             "user": APP.0, "tls": { "enabled": tls, "caPem": c.ca_pem, "serverName": SERVER_NAME } })
 }
 
 /// The answer of call `id`: its result, or its error's details.
-async fn answer(tab: &mut Tab, id: u32) -> Value {
+pub(crate) async fn answer(tab: &mut Tab, id: u32) -> Value {
     let frame = tab.frame(id).await;
     let v: Value = serde_json::from_slice(&frame.payload).unwrap();
     match v.get("details") {
@@ -627,7 +627,10 @@ async fn connect_and_test_are_audited_with_the_profile_and_never_the_password() 
 
 /// What stream call `id` answered: its chunks and summary, or its error's code and details. One
 /// credit goes back per chunk.
-async fn stream(tab: &mut Tab, id: u32) -> Result<(Vec<Vec<u8>>, Value), (ambidex::Code, Value)> {
+pub(crate) async fn stream(
+    tab: &mut Tab,
+    id: u32,
+) -> Result<(Vec<Vec<u8>>, Value), (ambidex::Code, Value)> {
     let mut chunks = Vec::new();
     loop {
         let frame = tab.frame(id).await;
@@ -670,7 +673,7 @@ fn first_text(chunks: &[Vec<u8>]) -> String {
 }
 
 /// A query tab's session on a new connection to `profile`: (connId, sessionId, readOnly).
-async fn session_on(tab: &mut Tab, profile: &str) -> (Value, Value, Value) {
+pub(crate) async fn session_on(tab: &mut Tab, profile: &str) -> (Value, Value, Value) {
     tab.call(90, "db.connect", json!({ "profileId": profile }))
         .await;
     let conn = tab.result(90).await["connId"].clone();
@@ -680,7 +683,7 @@ async fn session_on(tab: &mut Tab, profile: &str) -> (Value, Value, Value) {
     (conn, out["sessionId"].clone(), out["readOnly"].clone())
 }
 
-fn query(conn: &Value, session: &Value, sql: &str) -> Value {
+pub(crate) fn query(conn: &Value, session: &Value, sql: &str) -> Value {
     json!({ "connId": conn, "sessionId": session, "sql": sql })
 }
 

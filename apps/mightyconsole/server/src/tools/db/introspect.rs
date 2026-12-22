@@ -13,9 +13,11 @@
 //! - **The server is not trusted.** Rows come as one JSON text each and are decoded strictly: an
 //!   answer that does not read is an error, never a partial model. An answer is at most
 //!   [`MAX_ANSWER_BYTES`] and [`DEADLINE_MS`] long.
-//! - **What a login may not see.** `pg_catalog` shows every login the definition of every object,
-//!   with or without rights on it, as in the schema tree. PostGIS's own views list only the columns
-//!   of tables the login may SELECT from.
+//! - **What a login may not see.** `pg_catalog` shows every login the definition of every object, as
+//!   in the schema tree, so a table the login may not SELECT from is in the model. A schema it has no
+//!   USAGE on is refused: PostgreSQL leaves such a schema out of the `search_path`, so its model
+//!   would read differently from the same schema's elsewhere. PostGIS's own views list only the
+//!   columns of tables the login may SELECT from.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
@@ -238,18 +240,19 @@ fn unreadable() -> ToolError {
     )
 }
 
-/// The refusal of an answer over a size limit; `narrow` says how to ask for less.
-pub fn too_large(narrow: &str) -> ToolError {
-    ToolError::new(
-        ToolErrorKind::Remote,
-        TOOL,
-        format!("the answer is too large to show: {narrow}"),
-    )
-    .with_remote(RemoteError {
-        code: "54000".into(),
+/// An error with the SQLSTATE the server would give for it.
+fn remote(message: String, sqlstate: &str) -> ToolError {
+    ToolError::new(ToolErrorKind::Remote, TOOL, message).with_remote(RemoteError {
+        code: sqlstate.into(),
         name: None,
         detail: None,
     })
+}
+
+/// The refusal of an answer over a size limit; `narrow` says how to ask for less.
+pub fn too_large(narrow: &str) -> ToolError {
+    let message = format!("the answer is too large to show: {narrow}");
+    remote(message, "54000")
 }
 
 /// Runs one fixed statement whose single column is a JSON text, one `T` per row, on the browser
@@ -305,8 +308,10 @@ async fn rows<T: DeserializeOwned + Send + 'static>(
 #[derive(Deserialize)]
 #[serde(tag = "k", rename_all = "camelCase", rename_all_fields = "camelCase")]
 enum Row {
-    /// The schema exists.
-    Schema,
+    /// The schema exists; whether the login has USAGE on it.
+    Schema {
+        usable: bool,
+    },
     Table {
         name: String,
         kind: String,
@@ -381,7 +386,9 @@ WITH s AS MATERIALIZED (
   LEFT JOIN pg_catalog.pg_constraint p ON p.oid = c.conparentid
   WHERE p.oid IS NULL OR p.conrelid <> c.conrelid
 )
-SELECT pg_catalog.json_build_object('k', 'schema')::text FROM s
+SELECT pg_catalog.json_build_object('k', 'schema',
+  'usable', pg_catalog.has_schema_privilege(s.oid, 'USAGE'))::text
+FROM s
 UNION ALL
 SELECT pg_catalog.json_build_object('k', 'table', 'name', r.relname,
   'kind', CASE r.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned table' WHEN 'v' THEN 'view'
@@ -461,13 +468,13 @@ pub async fn relations(
         ));
     }
     let sql = model_sql(schema, tables)?;
-    let mut exists = false;
+    let mut usable = None;
     let mut found: BTreeMap<String, DbTableModel> = BTreeMap::new();
     let mut parts = Vec::new();
     let mut referenced_by = Vec::new();
     for row in rows::<Row>(c, sql, "choose fewer tables, or a smaller schema").await? {
         match row {
-            Row::Schema => exists = true,
+            Row::Schema { usable: may } => usable = Some(may),
             Row::Table {
                 name,
                 kind,
@@ -491,12 +498,16 @@ pub async fn relations(
             }
         }
     }
-    if !exists {
-        return Err(ToolError::not_found(
-            TOOL,
-            "schema",
-            format!("no schema {schema}"),
-        ));
+    match usable {
+        Some(true) => {}
+        Some(false) => {
+            let message = format!("the login has no USAGE on the schema {schema}");
+            return Err(remote(message, "42501"));
+        }
+        None => {
+            let message = format!("no schema {schema}");
+            return Err(ToolError::not_found(TOOL, "schema", message));
+        }
     }
     if let Some(missing) = tables
         .unwrap_or_default()
@@ -525,7 +536,7 @@ pub async fn relations(
             Row::Column { column, .. } => of.columns.push(column),
             Row::Constraint { constraint, .. } => of.constraints.push(constraint),
             Row::Index { index, .. } => of.indexes.push(index),
-            Row::Schema | Row::Table { .. } | Row::Incoming(_) => {}
+            Row::Schema { .. } | Row::Table { .. } | Row::Incoming(_) => {}
         }
     }
     let mut tables: Vec<DbTableModel> = found.into_values().collect();
