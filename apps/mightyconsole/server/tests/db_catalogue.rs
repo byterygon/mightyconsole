@@ -71,7 +71,7 @@ async fn ask(tab: &mut Tab, procedure: &str, input: Value) -> Value {
 }
 
 /// The result of a call that must succeed.
-async fn done(tab: &mut Tab, procedure: &str, input: Value) -> Value {
+pub(crate) async fn done(tab: &mut Tab, procedure: &str, input: Value) -> Value {
     let id = next_call();
     tab.call(id, procedure, input).await;
     tab.result(id).await
@@ -332,7 +332,8 @@ fn header(chunks: &[Vec<u8>]) -> std::collections::HashMap<String, String> {
         .collect()
 }
 
-async fn header_of(
+/// The metadata of the only column of `sql`'s result, on a query tab of its own.
+pub(crate) async fn header_of(
     tab: &mut Tab,
     conn: &Value,
     sql: &str,

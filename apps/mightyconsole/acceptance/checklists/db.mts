@@ -26,6 +26,9 @@ const walk = command("the lab walk: an administrator and a viewer, directly and 
 /** A server test that returns early without PostgreSQL: here that is a failure, never a pass. */
 const pg = (filter: string) => cargo(filter, { env: { BYTERYGON_REQUIRE_POSTGRES: "1" } });
 
+/** A server test against the lab's database (the `lab-tests` feature): it has PostGIS. */
+const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
+
 export default {
   id: "db",
   task: "TSK-61",
@@ -144,6 +147,19 @@ export default {
         vitest("test/db.test.tsx", "a syntax error is marked"),
         vitest("test/db.test.tsx", "a database error shows its correlation id"),
         walk,
+      ],
+    },
+    {
+      id: "catalogue",
+      text: "The relations of a schema, my snapshots, the comparison of two schemas, the PostGIS columns and the names of a result's types are read from the catalogue, read only; a snapshot is its person's alone, 50 at most, and goes with the account and the connection (TSK-66).",
+      lab: true,
+      checks: [
+        pg("db_catalogue::"),
+        lab("db_lab::"),
+        cargo("tools::db::introspect::"),
+        cargo("tools::db::compare::"),
+        cargo("a_snapshot_is_kept_within_the_limits_and_only_while_its_connection_exists"),
+        cargo("deleting_an_account"),
       ],
     },
     {

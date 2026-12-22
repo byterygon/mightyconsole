@@ -599,21 +599,26 @@ async fn detect(c: &DbConnection, schema: Option<&str>) -> Result<DbMapDetectOut
         });
     };
     let only = match schema {
-        Some(schema) => format!(
-            "WHERE f_table_schema::text = {}",
-            literal("schema", schema)?
-        ),
+        Some(schema) => format!("AND n.nspname::text = {}", literal("schema", schema)?),
         None => String::new(),
     };
-    let views = identifier(&postgis.schema);
-    let select = |kind: &str| {
-        format!(
-            "SELECT pg_catalog.json_build_object('schema', f_table_schema, 'table', f_table_name, \
-             'column', f_{kind}_column, 'kind', '{kind}', 'type', type, 'srid', srid)::text \
-             FROM {views}.{kind}_columns {only}"
-        )
+    let installed = identifier(&postgis.schema);
+    // PostGIS's views take any type of that name, so the column's own type is checked too.
+    let select = |kind: &str| -> Result<String, ToolError> {
+        let ty = literal("schema", &format!("{installed}.{kind}"))?;
+        Ok(format!(
+            "SELECT pg_catalog.json_build_object('schema', n.nspname, 'table', c.relname, \
+               'column', a.attname, 'kind', '{kind}', 'type', v.type, 'srid', v.srid)::text \
+             FROM {installed}.{kind}_columns v \
+             JOIN pg_catalog.pg_namespace n ON n.nspname::text = v.f_table_schema::text \
+             JOIN pg_catalog.pg_class c ON c.relnamespace = n.oid \
+               AND c.relname::text = v.f_table_name::text \
+             JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid \
+               AND a.attname::text = v.f_{kind}_column::text \
+             WHERE a.atttypid = {ty}::pg_catalog.regtype {only}"
+        ))
     };
-    let sql = format!("{} UNION ALL {}", select("geometry"), select("geography"));
+    let sql = format!("{} UNION ALL {}", select("geometry")?, select("geography")?);
     let mut columns = rows::<DbMapColumn>(c, sql, NARROW).await?;
     columns.sort_by(|a, b| (&a.schema, &a.table, &a.column).cmp(&(&b.schema, &b.table, &b.column)));
     Ok(DbMapDetectOutput {

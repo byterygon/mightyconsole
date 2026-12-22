@@ -95,7 +95,8 @@ Where the spec was silent, TSK-39 chose:
    (`bigint`, `timestamptz`, `jsonb`; `PG_TYPE_NAMES` in `src/cells.ts`), else a name derived from the
    Arrow type (`integer`, `text`, `timestamptz`); a type the grid does not know keeps its Arrow name
    (`List<Int32>`). The Arrow type (`ColumnFormat.arrowType`) is in the header's tooltip. Extension
-   types such as PostGIS geometry have per-database OIDs and fall back to the Arrow-derived name.
+   types such as PostGIS geometry have per-database OIDs: Mightyconsole's server sends their
+   `pg.type_name`; without it they fall back to the Arrow-derived name.
 3. **Family from the OID** the driver already sends (`byterygon.pg.type_oid`): 114 / 3802 (json,
    jsonb) are `json`, 1700 (numeric) is `decimal` and right-aligned, although all three arrive as
    Utf8.

@@ -18,7 +18,7 @@ use db_driver::{
     CancelOutcome, ColumnInfo, Connection, DbError, Driver, ExecuteOptions, NextItem, QueryError,
     TableInfo,
 };
-use db_driver_postgres::{PostgresDriver, TYPE_OID_METADATA};
+use db_driver_postgres::{PostgresDriver, TYPE_MODIFIER_METADATA, TYPE_OID_METADATA};
 use plugin_host::{BrokerConfig, BrokerLimits};
 use security_types::Outcome;
 use support::*;
@@ -108,6 +108,14 @@ async fn rows_stream_as_arrow_with_types_nulls_and_binary() {
         assert_eq!(field.data_type(), &ty, "{name}");
         assert!(field.is_nullable());
         assert_eq!(field.metadata()[TYPE_OID_METADATA], oid, "{name}");
+        // `note varchar(20)` and `price numeric(10,2)` were declared with a modifier.
+        let modifier = field.metadata().get(TYPE_MODIFIER_METADATA);
+        let expected = match name {
+            "note" => Some((20 + 4).to_string()),
+            "price" => Some(((10 << 16) + 2 + 4).to_string()),
+            _ => None,
+        };
+        assert_eq!(modifier.map(|m| m.to_string()), expected, "{name}");
     }
     assert_eq!(
         schema.field_with_name("uid").unwrap().metadata()["ARROW:extension:name"],

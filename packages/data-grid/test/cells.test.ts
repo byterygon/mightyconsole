@@ -145,7 +145,10 @@ describe("other columns", () => {
   });
 
   test("pg.type_name, when the driver sends it, is the header label", () => {
-    expect(columnFormat(field("Utf8", 5, { "pg.type_name": "numeric(12,2)" })).label).toBe("numeric(12,2)");
+    const named = (name: string) => columnFormat(field("Utf8", 5, { "pg.type_name": name }));
+    expect([named("numeric(12,2)").label, named("numeric(12,2)").family]).toEqual(["numeric(12,2)", "decimal"]);
+    // A person's own type is not a number for its name.
+    expect([named("numeric_code").label, named("numeric_code").family]).toEqual(["numeric_code", "text"]);
   });
 
   test("a built-in PostgreSQL type OID names the type; the Arrow type stays for the tooltip", () => {

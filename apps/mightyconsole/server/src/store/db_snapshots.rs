@@ -247,3 +247,57 @@ pub(crate) fn people_in(write: &redb::WriteTransaction) -> Result<BTreeSet<Strin
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profiles::table::{Ownership, StoredProfile};
+
+    #[test]
+    fn a_snapshot_is_kept_within_the_limits_and_only_while_its_connection_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_tests(dir.path());
+        let profile: StoredProfile = super::super::tests::owned_row("p", "db", Ownership::Shared);
+        store.put_profile(profile, None, |_, _| Ok(())).unwrap();
+        let row = |profile: &str, bytes: u64| SnapshotRow {
+            name: "n".into(),
+            profile_id: profile.into(),
+            schema: "public".into(),
+            taken_at: 1,
+            bytes,
+        };
+        assert_eq!(
+            store.add_db_snapshot("u", "1", &row("gone", 2), b"{}"),
+            Err(KeepError::ConnectionGone)
+        );
+        // All but three bytes of what one person may keep, by the size the rows give.
+        store
+            .add_db_snapshot("u", "1", &row("p", MAX_USAGE - 3), b"{}")
+            .unwrap();
+        assert_eq!(
+            store.add_db_snapshot("u", "2", &row("p", 4), b"{12}"),
+            Err(KeepError::TooLarge)
+        );
+        store
+            .add_db_snapshot("u", "2", &row("p", 3), b"{1}")
+            .unwrap();
+        // Another person's snapshots count for nobody else, not even one whose id starts alike.
+        store
+            .add_db_snapshot("u2", "1", &row("p", 2), b"{}")
+            .unwrap();
+        assert_eq!(store.db_snapshots("u").unwrap().len(), 2);
+        assert_eq!(store.db_snapshot("u2", "2").unwrap(), None);
+        assert_eq!(store.db_snapshot_model("u2", "2").unwrap(), None);
+        assert_eq!(store.rename_db_snapshot("u2", "2", "x").unwrap(), None);
+        assert!(!store.delete_db_snapshot("u2", "2").unwrap());
+        assert_eq!(
+            store.db_snapshot_model("u", "2").unwrap().as_deref(),
+            Some(&b"{1}"[..])
+        );
+        // An id cannot name another person's row, and nobody is nobody.
+        assert!(store.db_snapshots("").is_err() && store.db_snapshots("u\u{1f}2").is_err());
+        assert!(store.delete_db_snapshot("u", "2").unwrap());
+        assert_eq!(store.db_snapshot_model("u", "2").unwrap(), None);
+        assert_eq!(store.db_snapshots("u").unwrap().len(), 1);
+    }
+}

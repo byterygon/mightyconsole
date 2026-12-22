@@ -1675,7 +1675,7 @@ mod tests {
     use super::*;
 
     /// A row of the profile shape owned by `owner`, for the forget tests.
-    fn owned_row(
+    pub(super) fn owned_row(
         id: &str,
         tool: &str,
         owner: crate::profiles::table::Ownership,

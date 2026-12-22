@@ -217,11 +217,17 @@ pub async fn compare(
         to,
         differences,
     };
-    let size = serde_json::to_vec(&out).map_or(usize::MAX, |v| v.len());
+    fits(&out)?;
+    Ok(out)
+}
+
+/// Refuses an answer that would not fit a frame.
+fn fits(out: &DbComparison) -> Result<(), ToolError> {
+    let size = serde_json::to_vec(out).map_or(usize::MAX, |v| v.len());
     if size > MAX_OUTPUT_BYTES {
         return Err(too_large("compare smaller schemas"));
     }
-    Ok(out)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -324,6 +330,22 @@ mod tests {
         );
         assert!(back.contains(&"Added Column t.at".to_owned()), "{back:?}");
         assert_eq!(back.len(), 8);
+    }
+
+    #[test]
+    fn an_answer_that_would_not_fit_a_frame_is_refused() {
+        let out = |bytes: usize| {
+            let mut t = table("t");
+            t.constraints[0].definition = "x".repeat(bytes);
+            DbComparison {
+                from: schema("a", vec![t]),
+                to: schema("a", vec![]),
+                differences: vec![],
+            }
+        };
+        assert!(fits(&out(MAX_OUTPUT_BYTES - 1024)).is_ok());
+        let e = fits(&out(MAX_OUTPUT_BYTES)).unwrap_err();
+        assert_eq!(e.remote.unwrap().code, "54000");
     }
 
     #[test]
