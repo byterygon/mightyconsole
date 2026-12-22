@@ -92,6 +92,32 @@ describe("Chart", () => {
     expect(empty.container.querySelector('[data-slot="chart-empty"]')!.getAttribute("aria-label")).toBe("Locks: no data");
   });
 
+  test("a null is a gap, NaN is skipped over, and a lone point keeps a marker", () => {
+    const rows = [1, 2, null, 4, NaN, 6].map((v, i) => ({ t: i, v }));
+    const { container } = render(<Chart type="line" aria-label="Gaps" data={rows} x="t" series={[{ key: "v", label: "V" }]} />);
+    const d = container.querySelector('svg path[fill="none"]')!.getAttribute("d")!;
+    expect(d.match(/M/g)).toHaveLength(2);
+    expect(d.match(/L/g)).toHaveLength(2);
+    expect(container.querySelectorAll("svg circle")).toHaveLength(4);
+    expect(container.querySelectorAll("tbody td")[2]!.textContent).toBe("—");
+  });
+
+  test("scatter draws one element per series and places numeric x by value", () => {
+    const rows = [{ t: 0, v: 1 }, { t: 1, v: 2 }, { t: 10, v: 3 }];
+    const { container } = render(<Chart type="scatter" aria-label="Points" data={rows} x="t" series={[{ key: "v", label: "V" }]} />);
+    const d = container.querySelector('[data-slot="chart-points"]')!.getAttribute("d")!;
+    const at = [...d.matchAll(/M([\d.]+) /g)].map((m) => Number(m[1]));
+    expect(at).toHaveLength(3);
+    expect((at[2]! - at[1]!) / (at[1]! - at[0]!)).toBeCloseTo(9, 0);
+  });
+
+  test("a long series with no number says so, a long one with many does not overflow, and ticks may be shorter", () => {
+    const rows = Array.from({ length: 200_000 }, (_, i) => ({ t: i, v: i % 2, gap: null }));
+    const { container } = render(<Chart type="line" aria-label="Long" data={rows} x="t" series={[{ key: "v", label: "V" }, { key: "gap", label: "Gap" }]} tickFormat={() => "tick"} />);
+    expect(container.textContent).not.toContain("∞");
+    expect(container.textContent).toContain("tick");
+  });
+
   test("ChartSparkline is an image whose label states the range", () => {
     const { container } = render(<ChartSparkline aria-label="Inserts" values={[3, 9, 1, 7]} />);
     const svg = container.querySelector('[data-slot="chart-sparkline"]')!;

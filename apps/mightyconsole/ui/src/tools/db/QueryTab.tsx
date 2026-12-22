@@ -35,6 +35,7 @@ import { i18n } from "@/i18n/i18n";
 import { CheckmarkCircle, Eye, Play, Stop } from "@/lib/icons";
 import type { Monaco, MonacoEditor } from "@/lib/monaco";
 import type { TabProps } from "../types";
+import { type ChartConfig, readChartConfig } from "./chart-data";
 import { ConfirmDialog, type Confirming } from "./ConfirmDialog";
 import { ExportDialog } from "./ExportDialog";
 import { DEFAULT_PORT } from "./profile";
@@ -111,6 +112,14 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
     }, 800);
     return () => clearTimeout(id);
   }, [sql]);
+
+  // The chart's choice is kept with the tab, as the SQL is (DOC-19 §4.1).
+  const [chart, setChart] = useState(() => readChartConfig(tab.params["chart"]));
+  const keepChart = (next: ChartConfig) => {
+    setChart(next);
+    const { tab: now, navigate: go } = latest.current;
+    go?.({ kind: now.kind, params: { ...now.params, sql, chart: next }, title: now.title }, { replace: true });
+  };
 
   // The row limit: the profile's default until the person changes it.
   const [limit, setLimit] = useState<number | null | undefined>(() => (typeof tab.params["maxRows"] === "number" ? (tab.params["maxRows"] as number) : undefined));
@@ -367,7 +376,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
         <ResizableHandle withGrip aria-label={t(($) => $.query.resize)} />
         <ResizablePanel minSize={15}>
           <section aria-label={t(($) => $.result.label)} className="flex h-full min-h-0 flex-col border-t border-border-subtle">
-            <ResultsPanel run={run} connection={profile.name} onExport={() => setExporting(true)} onRetry={() => void runNow()} onShowError={showError} />
+            <ResultsPanel run={run} connection={profile.name} onExport={() => setExporting(true)} onRetry={() => void runNow()} onShowError={showError} chart={chart} onChart={keepChart} />
           </section>
         </ResizablePanel>
       </Resizable>

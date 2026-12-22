@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "name": "chart",
   "title": "Chart",
-  "description": "Bar, line and area charts drawn as SVG from data in the colour-blind-safe chart.cat roles, with axes, legend, keyboard-readable tooltip, a hidden data table, decimation for long series, and an inline sparkline.",
+  "description": "Bar, line, area and scatter charts drawn as SVG from data in the colour-blind-safe chart.cat roles, with axes, legend, keyboard-readable tooltip, a hidden data table, decimation for long series, and an inline sparkline.",
   "usage": "Use Chart for a small set of series over categories or time: statements per hour (bar), connections by state (stacked area), latency over the last N statements (line). Pass data (one object per category), x (the category field) and series ({ key, label, color? }); aria-label says what the chart shows. stacked stacks bars or areas; valueFormat and xFormat format numbers and categories. Long series are decimated to the plot width. ChartSparkline is a tiny trend line for a table cell or a Stat. For one number use Stat; for exact values use Table. Charts are built here on SVG (Base UI has none; the project adds no chart library).",
   "status": "experimental",
   "base": null,
@@ -11,14 +11,14 @@
   "props": [
     {
       "name": "type",
-      "type": "\"bar\" | \"line\" | \"area\"",
+      "type": "\"bar\" | \"line\" | \"area\" | \"scatter\"",
       "default": "bar",
       "description": "The mark."
     },
     {
       "name": "data",
       "type": "Record<string, unknown>[]",
-      "description": "One object per category."
+      "description": "One object per category. A null value is a gap and NaN is no point; a scatter chart places numeric x values by value."
     },
     {
       "name": "x",
@@ -41,6 +41,11 @@
       "name": "valueFormat",
       "type": "(value: number) => string",
       "description": "Formats values (axis, tooltip, table)."
+    },
+    {
+      "name": "tickFormat",
+      "type": "(value: number) => string",
+      "description": "Formats the axis ticks only, when shorter than valueFormat."
     },
     {
       "name": "xFormat",

@@ -191,7 +191,7 @@
       "name": "chart",
       "type": "registry:ui",
       "title": "Chart",
-      "description": "Bar, line and area charts drawn as SVG from data in the colour-blind-safe chart.cat roles, with axes, legend, keyboard-readable tooltip, a hidden data table, decimation for long series, and an inline sparkline.",
+      "description": "Bar, line, area and scatter charts drawn as SVG from data in the colour-blind-safe chart.cat roles, with axes, legend, keyboard-readable tooltip, a hidden data table, decimation for long series, and an inline sparkline.",
       "dependencies": [],
       "registryDependencies": [
         "@byterygon/cn",

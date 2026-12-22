@@ -27,6 +27,7 @@ import type { DbExportSummary, ExportFormat, LineEnding, SqlRisk } from "@/gen/a
 import * as api from "@/gen/api";
 import { useFormat } from "@/i18n/format";
 import { ArrowDownload } from "@/lib/icons";
+import { download } from "./download";
 import type { DescribedError } from "../types";
 import { queryErrorOf } from "./run";
 
@@ -49,19 +50,6 @@ export interface ExportDialogProps {
 }
 
 type Phase = { kind: "form" } | { kind: "running"; bytes: number } | { kind: "cap" } | { kind: "error"; title: string; described: DescribedError };
-
-/** Saves `parts` as a download named `name`. */
-function download(parts: Uint8Array[], name: string, type: string) {
-  const url = URL.createObjectURL(new Blob(parts as BlobPart[], { type }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.rel = "noopener";
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
 
 export function ExportDialog({ open, onOpenChange, services, connId, sql, classified, ensureSession }: ExportDialogProps) {
   const { t } = useTranslation("db");
@@ -94,7 +82,7 @@ export function ExportDialog({ open, onOpenChange, services, connId, sql, classi
       }
       const summary: DbExportSummary = await call.result;
       const name = `result.${EXT[format]}`;
-      download(parts, name, MIME[format]);
+      download(parts as BlobPart[], name, MIME[format]);
       toast.add({ title: t(($) => $.export.done, { count: summary.rows, n: f.count(summary.rows), file: name }), type: "success" });
       setPhase({ kind: "form" });
       onOpenChange(false);
