@@ -49,12 +49,31 @@ const SECTIONS = [
     ["before", "Before and after", "Typical", "The look it started from, and the theme now.", { edit: GREEN, state: { ...changed, cmp: "changes", sample: "detail" } }],
     ["p-long", "A sample with long names", "Long names", "Every sample has its long version. The build decides whether a person can switch it on.", { edit: GREEN, state: { ...changed, sample: "sql", long: true } }],
   ] },
-  { id: "check", title: "4. One readable check", lead: "Always at the foot of the panel. It passes, or it says which parts are hard to read and when, with the fix beside it. The numbers and rules stay in Advanced › Checks. The passing state is in every frame of section 2.", frames: [
+  { id: "rules", title: "4. The design rules", lead: "Asked for by Uy Son. A rule is advice: a grey round mark or an info icon, one or a few short sentences, and the section of the guidelines it comes from. It never blocks a download. Only what the engine measures is a warning, at the foot of the panel. Show rules stays on from one sample screen to the next. A mark opens on focus or a click; Escape closes it.", frames: [
+    ["rule-hint", "Beside a control", "Typical", "The main colour has its rule in the panel, as it matters most. Background tone, Text size and Spacing have theirs behind the info icon. Corners, Font and Opens in have none, because the guidelines have none.", { edit: GREEN, state: { ...changed, pop: "hint-three-sizes" } }],
+    ["rules-table", "Show rules: table", "Typical", "Table §4.3. The open rule outlines every place it applies to.", { edit: GREEN, state: { ...changed, rules: true, mark: "status-colour" } }],
+    ["rules-detail", "Show rules: detail page", "Typical", "Detail page §4.4.", { edit: GREEN, state: { ...changed, rules: true, sample: "detail", mark: "danger-in-menu" } }],
+    ["rules-sql", "Show rules: SQL editor", "Typical", "Editor with result §4.6.", { edit: GREEN, state: { ...changed, rules: true, sample: "sql", mark: "run-main" } }],
+    ["rules-logs", "Show rules: logs and terminal", "Typical", "Log §4.5.", { base: "terminal", state: { sample: "logs", name: "Terminal copy", rules: true, mark: "newest-first" } }],
+    ["rules-settings", "Show rules: settings", "Typical", "Settings page §4.1 and the words of §5.", { edit: GREEN, state: { ...changed, rules: true, sample: "settings", mark: "one-line" } }],
+    ["rules-form", "Show rules: form", "Typical", "Form sheet §4.2.", { edit: GREEN, state: { ...changed, rules: true, sample: "form", mark: "error-at-field" } }],
+    ["rules-delete", "Show rules: delete dialog", "Typical", "Dialog §4.8.", { edit: GREEN, state: { ...changed, rules: true, sample: "delete", mark: "red-danger" } }],
+    ["rules-states", "Show rules: empty and failed", "Empty", "States §4.10.", { edit: GREEN, state: { ...changed, rules: true, sample: "states", mark: "next-step" } }],
+    ["rules-components", "Show rules: all components", "Typical", "The component table §4.12. The marks move with the page.", { edit: GREEN, state: { ...changed, rules: true, sample: "components", mark: "one-main" } }],
+    ["rules-both", "Show rules with light and dark", "Typical", "Marks on both screens, always at their full size. The keyboard stops once per rule, on the first screen.", { edit: GREEN, state: { ...changed, rules: true, cmp: "schemes", mark: "one-main" } }],
+    ["rules-before", "Show rules with before and after", "Typical", "The same rules hold for both: a theme changes the look, not the layout.", { edit: GREEN, state: { ...changed, rules: true, cmp: "changes", sample: "settings", mark: "one-line" } }],
+    ["rules-long", "Show rules with long names and large text", "Long names", "18 px text and 80-character names. A mark moves to a free place beside what it explains.", { edit: (d) => Edit.size(GREEN(d), 18), state: { ...changed, rules: true, long: true, mark: "name-opens" } }],
+    ["rules-warning", "A rule and a warning together", "Failing", "The warning is measured, red and at the foot of the panel. The rule is advice, grey and on the screen.", { edit: (d) => Edit.main(d, "#facc15", true), state: { name: "Taxi", typed: "#facc15", rules: true, mark: "one-main", past: [step("Main colour", BASES.default)] } }],
+    ["rules-vi", "Show rules in Vietnamese", "Typical", "The rule texts are drawn in both languages.", { edit: GREEN, state: { name: "Xanh cửa hàng", lang: "vi", rules: true, mark: "numbers-right", past: greenPast } }],
+    ["hint-vi", "Beside a control, in Vietnamese", "Typical", "", { edit: GREEN, state: { name: "Xanh cửa hàng", lang: "vi", pop: "hint-dense", past: greenPast } }],
+    ["adv-rules", "In Advanced", "Typical", "The same texts beside the colours and sizes that have a rule. The four status colours share one. Tokens and Checks have none, so advice and measurements never mix.", { edit: GREEN, state: { ...changed, adv: true, open: "red", rules: true, pop: "hint-status-colour" } }],
+  ] },
+  { id: "check", title: "5. One readable check", lead: "Always at the foot of the panel. It passes, or it says which parts are hard to read and when, with the fix beside it. The numbers and rules stay in Advanced › Checks. The passing state is in every frame of section 2.", frames: [
     ["check-fail", "Hard to read", "Failing", "The colour code #facc15 used exactly: the text on a button does not read while the button is pressed, and three outlines are too faint in light.", { edit: (d) => Edit.main(d, "#facc15", true), state: { name: "Taxi", typed: "#facc15", past: [step("Main colour", BASES.default)] } }],
     ["checks", "What is hard to read", "Failing", "Each place, now and after the fix. Nothing changes before Make readable.", { edit: (d) => Edit.main(d, "#facc15", true), state: { name: "Taxi", typed: "#facc15", dlg: "checks", past: [step("Main colour", BASES.default)] } }],
     ["checks-texts", "Three texts", "Failing", "An opened theme whose secondary text, links and warning labels are too faint.", { edit: FAINT, state: { name: "From the old intranet", baseName: "From the old intranet", dlg: "checks" } }],
   ] },
-  { id: "advanced", title: "5. Advanced", lead: "One switch in the header. The panel then has four tabs with everything the Studio has today, in the engine's own words. The preview gains Swatches. The table under the frames says where each thing of today went.", frames: [
+  { id: "advanced", title: "6. Advanced", lead: "One switch in the header. The panel then has four tabs with everything the Studio has today, in the engine's own words. The preview gains Swatches. The table under the frames says where each thing of today went.", frames: [
     ["adv-colours", "Colours", "Typical", "Every colour, with exact hue, chroma and tint.", { edit: GREEN, state: { ...changed, adv: true } }],
     ["adv-sizes", "Sizes and fonts", "Typical", "The full ranges, font lists, defaults and the contrast level.", { edit: GREEN, state: { ...changed, adv: true, advTab: "sizes" } }],
     ["adv-tokens", "Tokens", "Typical", "The same list, search and filters as today.", { edit: GREEN, state: { ...changed, adv: true, advTab: "tokens", group: "color.fg" } }],
@@ -65,7 +84,7 @@ const SECTIONS = [
     ["adv-refused", "A value that cannot be read", "Failing", "The text stays in its field with the reason. The theme does not change.", { edit: FAINT, state: { name: "From the old intranet", baseName: "From the old intranet", adv: true, advTab: "tokens", token: "color.fg.muted", bad: { k: "ov-light", text: '{"a":', why: "Should be complete JSON, or an alias such as {color.brand.9}" } } }],
     ["adv-swatches", "Swatches", "Typical", "Today's Swatches tab, as a view of the preview.", { edit: GREEN, state: { ...changed, adv: true, sample: "swatches" } }],
   ] },
-  { id: "use", title: "6. Keep it, take it away", lead: "A theme is kept in the browser by itself. Use this theme… asks where: in an app a person builds, in Mightyconsole, or for someone else.", frames: [
+  { id: "use", title: "7. Keep it, take it away", lead: "A theme is kept in the browser by itself. Use this theme… asks where: in an app a person builds, in Mightyconsole, or for someone else.", frames: [
     ["use-app", "In an app", "Typical", "For people building with Byterygon UI. Files are named after the theme.", { edit: GREEN, state: { ...changed, dlg: "use" } }],
     ["use-app-adv", "In an app, with Advanced on", "Typical", "All nine formats, the contents and the command.", { edit: GREEN, state: { ...changed, adv: true, dlg: "use" } }],
     ["use-mc", "In Mightyconsole (proposal, does not exist today)", "Typical", "For people using Mightyconsole. Mightyconsole offers only the eight built-in themes today; loading a person's theme needs its own decision and task.", { edit: GREEN, state: { ...changed, dlg: "use", use: "mc" } }],
@@ -76,7 +95,7 @@ const SECTIONS = [
     ["share-long", "A long link and a long name", "Long names", "A theme with many exact values. The banner offers the file.", { edit: HUGE, state: { ...changed, name: LONG_NAME, dlg: "use", use: "share" } }],
     ["use-blocked", "Hard to read, so not yet", "Failing", "As today, a theme that fails the check is not given out. The fix is in the same place.", { edit: (d) => Edit.main(d, "#facc15", true), state: { name: "Taxi", typed: "#facc15", dlg: "use" } }],
   ] },
-  { id: "vi", title: "7. In Vietnamese (illustration)", lead: "Two frames, to judge the look and the length of the words. Dialogs and Advanced stay in English here. Whether the Studio has both languages is an open point.", frames: [
+  { id: "vi", title: "8. In Vietnamese (illustration)", lead: "Two frames here and two in section 4, to judge the look and the length of the words. Dialogs and Advanced stay in English here. Whether the Studio has both languages is an open point.", frames: [
     ["start-vi", "Start", "Typical", "", { state: { screen: "start", lang: "vi" } }],
     ["edit-vi", "Basic panel", "Typical", "", { edit: (d) => Edit.tone(GREEN(d), "warm", BASES.default), base: "paper", state: { name: "Xanh cửa hàng", lang: "vi", past: [step("Main colour", BASES.paper)] } }],
   ] },

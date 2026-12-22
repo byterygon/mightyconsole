@@ -24,10 +24,12 @@
     "script/00-engine.js",
     "script/01-core.js",
     "script/02-words-vi.js",
+    "script/02-rules.js",
     "script/03-samples.js",
     "script/04-studio.js",
     "script/05-dialogs.js",
     "script/06-advanced.js",
+    "script/06-rules.js",
     "script/07-frames.js",
     "tail.html"
   ]

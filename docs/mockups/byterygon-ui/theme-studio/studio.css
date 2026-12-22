@@ -5,13 +5,13 @@
 .win .body2 { flex: 1; display: flex; min-height: 0; }
 .panel { width: 328px; flex: none; display: flex; flex-direction: column; background: var(--by-color-bg-surface); border-inline-end: 1px solid var(--by-color-border-default); min-height: 0; }
 .panel.adv { width: 408px; }
-.panel .scroll { flex: 1; overflow: auto; min-height: 0; padding: var(--by-space-inset-sm) var(--by-space-inset-md); display: flex; flex-direction: column; gap: 14px; }
+.panel .scroll { flex: 1; overflow: auto; min-height: 0; padding: var(--by-space-inset-sm) var(--by-space-inset-md); display: flex; flex-direction: column; gap: 10px; }
 .panel .scroll > * { flex-shrink: 0; }
 .btn.sub[aria-pressed="true"] { background: var(--by-color-interactive-active); font-weight: var(--by-font-weight-semibold); }
 input.inp { text-overflow: ellipsis; }
 .panel .foot { flex: none; border-top: 1px solid var(--by-color-border-default); padding: var(--by-space-inset-sm) var(--by-space-inset-md); display: flex; flex-direction: column; gap: 8px; }
 .from { display: flex; align-items: center; gap: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--by-color-border-subtle); }
-.ctlx { display: flex; flex-direction: column; gap: 6px; }
+.ctlx { display: flex; flex-direction: column; gap: 4px; }
 .ctlx > .hd { display: flex; align-items: center; min-height: 24px; gap: 6px; }
 .ctlx.inl { flex-direction: row; align-items: center; justify-content: space-between; }
 .ctlx.inl > .hd { flex: 1; min-width: 0; }
@@ -77,4 +77,15 @@ input[aria-invalid="true"] { border-color: var(--by-color-status-danger-stroke);
 .meas { border: 1px solid var(--by-color-border-default); border-radius: var(--by-radius-md); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; overflow-wrap: anywhere; }
 .plane:focus-visible, :is(.pal button, .swt):focus-visible { outline: none; box-shadow: var(--ring); }
 .dlg:focus { outline: none; }
+
+/* The design rules: advice, so grey and round, never the red or orange of a warning. */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.hint { color: var(--by-color-fg-muted); margin-inline-start: -2px; } .hint[aria-expanded="true"] { background: var(--by-color-interactive-active); color: var(--by-color-fg-default); }
+.marks { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.mark { position: absolute; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; pointer-events: auto; cursor: pointer; background: var(--by-color-fg-default); color: var(--by-color-bg-surface) !important; font: var(--by-font-weight-semibold) 12px/20px var(--by-font-sans) !important; text-align: center; box-shadow: 0 0 0 1px var(--by-color-bg-surface); }
+.mark::before { content: ""; position: absolute; inset: -2px; border-radius: 50%; }
+.mark:is(.on, :hover) { box-shadow: 0 0 0 2px var(--by-color-bg-surface), 0 0 0 4px var(--by-color-fg-default); }
+.mark:focus-visible { outline: none; box-shadow: var(--ring); }
+.spot i { position: absolute; border: 2px solid var(--by-color-fg-default); border-radius: 6px; box-shadow: 0 0 0 1px var(--by-color-bg-surface), inset 0 0 0 1px var(--by-color-bg-surface); }
+.rulecard { position: absolute; z-index: 18; width: 256px; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--by-color-border-default); border-radius: var(--by-radius-lg); background: var(--by-elevation-flyout-bg); color: var(--by-color-fg-default); box-shadow: var(--by-elevation-flyout-shadow); }
 </style>

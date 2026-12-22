@@ -56,3 +56,4 @@
 .smp .cmp section { padding: var(--by-space-inset-sm); display: flex; flex-direction: column; gap: 10px; }
 .smp .cmp .row { flex-wrap: wrap; }
 .smp .prog { height: 4px; border-radius: 4px; background: var(--by-color-bg-inset); overflow: hidden; } .smp .prog i { display: block; height: 100%; background: var(--by-color-accent-compound); }
+.smp .title3 { font-size: var(--by-text-title-3-size); line-height: var(--by-text-title-3-leading); }
