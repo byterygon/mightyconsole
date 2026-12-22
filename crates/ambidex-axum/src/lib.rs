@@ -43,7 +43,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
-use axum::extract::{Request, State};
+use axum::extract::{Extension, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -53,10 +53,11 @@ use hyper_util::service::TowerToHyperService;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
+use tokio_util::task::TaskTracker;
 
 use ambidex::engine::BoxFuture;
 use ambidex::frame::HEADER_LEN;
-use ambidex::{Call, Chunks, Dispatch, ErrorPayload, Events, Server, ServerConfig, Session};
+use ambidex::{Call, Chunks, Code, Dispatch, ErrorPayload, Events, Server, ServerConfig, Session};
 
 pub use session::{IssuedSession, PlaceholderSessions, WebSession, WebSessions};
 pub use store::{
@@ -92,6 +93,10 @@ pub struct WsConfig {
     pub path_prefix: String,
     /// Time allowed for the TLS handshake and for reading request headers.
     pub tls_handshake_timeout: Duration,
+    /// How long [`WsTransport::serve`], once told to stop, waits for the open connections and
+    /// the requests in progress. The default, 6.5 s, covers the engine's defaults for a call that
+    /// does not stop by itself: 1 s of `cancel_grace`, then 5 s to write its audit completion.
+    pub stop_timeout: Duration,
 }
 
 impl WsConfig {
@@ -105,6 +110,7 @@ impl WsConfig {
             session_cookie: DEFAULT_SESSION_COOKIE.into(),
             path_prefix: String::new(),
             tls_handshake_timeout: Duration::from_secs(10),
+            stop_timeout: Duration::from_millis(6500),
         }
     }
 
@@ -178,6 +184,15 @@ impl std::fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
+/// One [`WsTransport::serve`]'s stop, in every request's extensions.
+#[derive(Clone, Default)]
+struct Stopping {
+    /// Fires when the server stops.
+    token: ambidex::CancellationToken,
+    /// The WebSockets open and the HTTP requests in progress.
+    open: TaskTracker,
+}
+
 /// The WebSocket transport: HTTP routes, upgrade checks and one engine per connection.
 pub struct WsTransport<S, D> {
     state: Arc<Shared<S, D>>,
@@ -230,8 +245,12 @@ impl<S: WebSessions, D: Dispatch> WsTransport<S, D> {
             ))
     }
 
-    /// Serves `/rpc/ws` and the product's HTTP `routes` over TLS until `shutdown` resolves.
-    /// Connections already open keep running.
+    /// Serves `/rpc/ws` and the product's HTTP `routes` over TLS until `shutdown` resolves, then
+    /// stops: no new connection is accepted, every open WebSocket gets Goaway `Unavailable` (which
+    /// cancels its calls), and this returns once their audit completions are written and the HTTP
+    /// requests in progress are answered, or after [`WsConfig::stop_timeout`]. What has not ended
+    /// by then keeps running. A request counts as answered once its response starts: a body still
+    /// being sent, such as a large download, can be cut.
     pub async fn serve(
         &self,
         listener: TcpListener,
@@ -242,10 +261,11 @@ impl<S: WebSessions, D: Dispatch> WsTransport<S, D> {
         let app = self.router(routes);
         let acceptor = TlsAcceptor::from(tls);
         let timeout = self.state.config.tls_handshake_timeout;
+        let stopping = Stopping::default();
         let mut shutdown = std::pin::pin!(shutdown);
         loop {
             let (tcp, peer): (_, SocketAddr) = tokio::select! {
-                () = &mut shutdown => return Ok(()),
+                () = &mut shutdown => break,
                 accepted = listener.accept() => match accepted {
                     Ok(accepted) => accepted,
                     // Per-connection failures (e.g. the peer reset before accept) must not stop
@@ -259,25 +279,47 @@ impl<S: WebSessions, D: Dispatch> WsTransport<S, D> {
             let _ = tcp.set_nodelay(true);
             let acceptor = acceptor.clone();
             let app = app.clone();
+            let stopping = stopping.clone();
             tokio::spawn(async move {
-                let Ok(Ok(tls)) = tokio::time::timeout(timeout, acceptor.accept(tcp)).await else {
+                let accepted = tokio::select! {
+                    () = stopping.token.cancelled() => return,
+                    accepted = tokio::time::timeout(timeout, acceptor.accept(tcp)) => accepted,
+                };
+                let Ok(Ok(tls)) = accepted else {
                     return;
                 };
+                let Stopping { token, open } = stopping.clone();
                 let service = TowerToHyperService::new(app);
                 let service = hyper::service::service_fn(
                     move |mut request: hyper::Request<hyper::body::Incoming>| {
                         request.extensions_mut().insert(ClientAddr(peer));
-                        hyper::service::Service::call(&service, request)
+                        request.extensions_mut().insert(stopping.clone());
+                        let answer = hyper::service::Service::call(&service, request);
+                        stopping.open.track_future(answer)
                     },
                 );
-                let _ = hyper::server::conn::http1::Builder::new()
+                let connection = hyper::server::conn::http1::Builder::new()
                     .timer(TokioTimer::new())
                     .header_read_timeout(timeout)
                     .serve_connection(TokioIo::new(tls), service)
-                    .with_upgrades()
-                    .await;
+                    .with_upgrades();
+                let mut connection = std::pin::pin!(connection);
+                tokio::select! {
+                    _ = &mut connection => return,
+                    () = token.cancelled() => connection.as_mut().graceful_shutdown(),
+                }
+                // A connection that has sent no request yet would stay until its header timeout.
+                tokio::select! {
+                    _ = connection => {}
+                    () = open.wait() => {}
+                }
             });
         }
+        drop(listener);
+        stopping.token.cancel();
+        stopping.open.close();
+        let _ = tokio::time::timeout(self.state.config.stop_timeout, stopping.open.wait()).await;
+        Ok(())
     }
 }
 
@@ -335,6 +377,7 @@ fn session_cookie<'h>(headers: &'h HeaderMap, name: &str) -> Option<&'h str> {
 /// `GET /rpc/ws`: Origin, then session, then the upgrade. Nothing reaches the engine on failure.
 async fn upgrade<S: WebSessions, D: Dispatch>(
     State(state): State<Arc<Shared<S, D>>>,
+    Extension(Stopping { token, open }): Extension<Stopping>,
     headers: HeaderMap,
     ws: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
@@ -354,17 +397,22 @@ async fn upgrade<S: WebSessions, D: Dispatch>(
     };
     // One maximum-size frame per message; the engine still enforces its own (smaller,
     // pre-handshake) limits on the bytes inside.
+    let open = open.token();
     let max_message = state.engine.max_frame_bytes as usize + HEADER_LEN;
     ws.max_message_size(max_message)
         .max_frame_size(max_message)
         .on_upgrade(move |socket| async move {
+            let _open = open;
             let server = Server::new(
                 state.engine.clone(),
                 session::CsrfAuth(web, StateSessions(Arc::clone(&state))),
                 SharedDispatch(Arc::clone(&state)),
             );
             let (rx, tx) = split(socket);
-            server.serve(rx, tx).closed().await;
+            server
+                .serve(rx, tx)
+                .closed_or_stopped(token.cancelled(), Code::Unavailable, "server stopping")
+                .await;
         })
 }
 

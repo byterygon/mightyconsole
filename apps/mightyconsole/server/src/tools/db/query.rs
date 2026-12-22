@@ -485,6 +485,19 @@ impl DbQueryApi {
         sink: BinarySink,
     ) -> QueryResult<DbQuerySummary> {
         let c = classify(run.sql);
+        let statement = || {
+            let sha256 = sql_sha256(run.sql);
+            let fields = vec![("kind", c.kind.clone()), ("sql_sha256", sha256)];
+            self.0.audit_notes().add(ctx, fields);
+        };
+        // Write and Destructive calls are recorded by their risk; a refusal is recorded on any
+        // of the three (the `reason` makes the sink keep a Read completion, Open question 34).
+        let recorded = run.allowed > SqlRisk::Read;
+        if recorded {
+            // Before the statement runs: the engine drops a call 1 s after its cancel, which the
+            // database may answer later (Open question 72).
+            statement();
+        }
         let mut out = Output::Arrow(Some(ArrowSink::new(sink).with_max_chunk_bytes(CHUNK_BYTES)));
         let result = self.execute(ctx, &run, &c, &mut out).await;
         let refused = result
@@ -492,20 +505,16 @@ impl DbQueryApi {
             .err()
             .and_then(|e| e.details.as_ref())
             .and_then(refusal);
-        // Write and Destructive calls are recorded by their risk; a refusal is recorded on any
-        // of the three (the `reason` makes the sink keep a Read completion, Open question 34).
-        if run.allowed > SqlRisk::Read || refused.is_some() {
-            let mut notes: Vec<Note> = vec![
-                ("kind", c.kind.clone()),
-                ("sql_sha256", sql_sha256(run.sql)),
-            ];
-            if let Ok(Some(rows)) = result.as_ref().map(|s| s.rows_affected) {
-                notes.push(("rows", rows.to_string()));
+        if let Some(reason) = refused {
+            if !recorded {
+                statement();
             }
-            if let Some(reason) = refused {
-                notes.push(("reason", reason.to_owned()));
-            }
-            self.0.audit_notes().add(ctx, notes);
+            let fields = vec![("reason", reason.to_owned())];
+            self.0.audit_notes().add(ctx, fields);
+        } else if recorded && let Ok(Some(rows)) = result.as_ref().map(|s| s.rows_affected) {
+            self.0
+                .audit_notes()
+                .add(ctx, vec![("rows", rows.to_string())]);
         }
         result
     }
@@ -518,17 +527,20 @@ impl DbQueryApi {
         input: DbExportInput,
         sink: BinarySink,
     ) -> QueryResult<DbExportSummary> {
+        // Before the statement runs, as in `audited`.
+        self.0.audit_notes().add(
+            ctx,
+            vec![
+                ("format", input.format.as_str().to_owned()),
+                ("sql_sha256", sql_sha256(&input.sql)),
+            ],
+        );
         let options = input.options.clone().unwrap_or_default().resolve();
         if let Some((field, why)) = options.problem() {
             // A refusal like the others: one entry with its reason (Open question 34).
-            self.0.audit_notes().add(
-                ctx,
-                vec![
-                    ("format", input.format.as_str().to_owned()),
-                    ("sql_sha256", sql_sha256(&input.sql)),
-                    ("reason", "bad_options".to_owned()),
-                ],
-            );
+            self.0
+                .audit_notes()
+                .add(ctx, vec![("reason", "bad_options".to_owned())]);
             return Err(RpcError::new(
                 Code::InvalidArgument,
                 format!("options.{field}: {why}"),
@@ -558,10 +570,8 @@ impl DbQueryApi {
             unreachable!("an export writes a file")
         };
         let mut notes: Vec<Note> = vec![
-            ("format", input.format.as_str().to_owned()),
             ("rows", file.encoder.rows().to_string()),
             ("bytes", file.sent.to_string()),
-            ("sql_sha256", sql_sha256(&input.sql)),
         ];
         let refused = result
             .as_ref()

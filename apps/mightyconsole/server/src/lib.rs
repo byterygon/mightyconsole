@@ -541,6 +541,11 @@ impl Default for StartOptions {
 /// How long a stop waits for the last users of the store; they normally end within milliseconds.
 const STORE_CLOSE_WAIT: Duration = Duration::from_secs(1);
 
+/// How long a stop waits for its last audit entries and the checkpoint, after the connections
+/// ([`WsConfig::stop_timeout`]). With [`STORE_CLOSE_WAIT`] a stop stays under the 10 s a container
+/// gets between SIGTERM and SIGKILL, also when the log's disk hangs.
+const LOG_CLOSE_WAIT: Duration = Duration::from_secs(2);
+
 /// A running server.
 pub struct Server {
     hub: Arc<Hub>,
@@ -1187,9 +1192,10 @@ impl Server {
         &self.ui
     }
 
-    /// Stops accepting connections, waits for the accept loop and then for the store to close, so
-    /// that the data directory can be opened again. That last wait is at most a second:
-    /// connections still open keep running, and keep the store.
+    /// Stops accepting connections, closes those that are open and waits for the audit completions
+    /// of their calls (at most [`WsConfig::stop_timeout`]), then records the stop and takes the
+    /// audit checkpoint. Then waits for the store to close, at most a second, so that the data
+    /// directory can be opened again.
     pub async fn shutdown(self) -> io::Result<()> {
         let closed = self.store.closed();
         let stopped = self.stop().await;
@@ -1212,24 +1218,32 @@ impl Server {
         if let Some(retention) = self.retention_task.take() {
             retention.abort();
         }
-        self.events.record(&Event::ServerStop);
-        self.events.flush().await;
-        self.event_task.abort();
-        // The checkpoint at a clean stop (DOC-25 §3.5.4).
-        if let Some(log) = self.durable_log.take() {
-            let _ = tokio::task::spawn_blocking(move || log.checkpoint()).await;
-        }
-        for task in self.auth_tasks.drain(..) {
-            task.abort();
-        }
         if let Some(codec) = self.codec_task.take() {
             codec.abort();
         }
+        // The calls in progress end and write their completions first, so that the stop and the
+        // checkpoint come after them (DOC-33 Open question 71).
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
-        self.task
+        let served = self
+            .task
             .await
-            .map_err(|e| io::Error::other(format!("accept loop panicked: {e}")))?
+            .map_err(|e| io::Error::other(format!("accept loop panicked: {e}")));
+        self.events.record(&Event::ServerStop);
+        let log = self.durable_log.take();
+        let _ = tokio::time::timeout(LOG_CLOSE_WAIT, async {
+            self.events.flush().await;
+            // The checkpoint at a clean stop (DOC-25 §3.5.4).
+            if let Some(log) = log {
+                let _ = tokio::task::spawn_blocking(move || log.checkpoint()).await;
+            }
+        })
+        .await;
+        self.event_task.abort();
+        for task in self.auth_tasks.drain(..) {
+            task.abort();
+        }
+        served?
     }
 }

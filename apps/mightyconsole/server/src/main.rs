@@ -33,7 +33,12 @@ fn main() -> ExitCode {
         }
         Command::AuditVerify(target) => audit_verify(&target),
         Command::Serve(config) => match runtime() {
-            Some(runtime) => runtime.block_on(serve(config, args)),
+            Some(runtime) => {
+                let code = runtime.block_on(serve(config, args));
+                // Not the drop, which waits for a blocking thread stuck on a hung disk.
+                runtime.shutdown_timeout(std::time::Duration::from_millis(300));
+                code
+            }
             None => ExitCode::FAILURE,
         },
         Command::ResetAdmin { config, print } => match runtime() {

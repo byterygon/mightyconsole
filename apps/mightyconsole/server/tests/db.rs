@@ -978,6 +978,128 @@ async fn statements_run_by_their_risk_in_the_caller_s_access_mode_and_are_audite
     }
 }
 
+/// A TCP relay to the cluster that, once `stalled`, accepts new connections and answers nothing: a
+/// cancel request, which goes on its own connection, then never reaches the database.
+async fn stalling_relay(port: u16, stalled: std::sync::Arc<std::sync::atomic::AtomicBool>) -> u16 {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let local = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((mut client, _)) = listener.accept().await {
+            if stalled.load(std::sync::atomic::Ordering::SeqCst) {
+                held.push(client);
+                continue;
+            }
+            tokio::spawn(async move {
+                let mut server = tokio::net::TcpStream::connect(("127.0.0.1", port))
+                    .await
+                    .unwrap();
+                let _ = tokio::io::copy_bidirectional(&mut client, &mut server).await;
+            });
+        }
+    });
+    local
+}
+
+/// DOC-33 OQ 72: a statement whose cancel the database does not answer within the engine's 1 s
+/// still names its kind and digest, whatever ended it.
+#[tokio::test]
+async fn a_slow_cancel_keeps_the_audit_detail() {
+    use ambidex::Code;
+    use std::sync::Arc;
+    let Some(c) = cluster() else { return };
+    let log = Arc::new(security_types::MemoryAuditLog::new());
+    let t = start_with(
+        None,
+        StartOptions {
+            audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
+            ..StartOptions::default()
+        },
+    )
+    .await;
+    let stalled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut via = fields(c, false);
+    via["port"] = json!(stalling_relay(c.port, Arc::clone(&stalled)).await);
+    let browser = t.browser().await;
+    let mut tab = t.tab(&browser).await;
+    let profile = tab
+        .store_profile("db", "slow", via, json!({ "password": APP.1 }))
+        .await;
+    let (conn, first, _) = session_on(&mut tab, &profile).await;
+    let mut session = async |id| {
+        tab.call(id, "db.sessions.open", json!({ "connId": conn }))
+            .await;
+        tab.result(id).await["sessionId"].clone()
+    };
+    let (second, third, fourth) = (session(92).await, session(93).await, session(94).await);
+
+    // Cancelled; the same call again, which waits for the session; out of time; an export; and a
+    // destroy whose browser goes away.
+    let sleep = "SELECT 'slow-cancel', pg_sleep(20)";
+    tab.call(1, "db.query.write", query(&conn, &first, sleep))
+        .await;
+    tab.call(2, "db.query.write", query(&conn, &first, sleep))
+        .await;
+    tab.call_for(3, "db.query.write", query(&conn, &second, sleep), 1500)
+        .await;
+    // An export runs Read statements only, which `pg_sleep` is not: some seconds of counting.
+    let count = "SELECT count(*) FROM generate_series(1, 10000) a, generate_series(1, 20000) b";
+    let mut export = query(&conn, &third, count);
+    export["format"] = json!("csv");
+    tab.call(4, "db.export", export).await;
+    tab.confirmed(
+        5,
+        "db.query.destroy",
+        json!({ "connId": conn, "sessionId": fourth, "sql": sleep, "connectionName": "slow" }),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    stalled.store(true, std::sync::atomic::Ordering::SeqCst);
+    for id in [1, 2, 4] {
+        tab.cancel(id).await;
+    }
+    for (id, code) in [
+        (1, Code::Cancelled),
+        (2, Code::Cancelled),
+        (3, Code::DeadlineExceeded),
+        (4, Code::Cancelled),
+    ] {
+        assert_eq!(stream(&mut tab, id).await.unwrap_err().0, code, "call {id}");
+    }
+    tab.disconnect().await;
+    completions_written(|| Some(log.entries())).await;
+
+    let entries = log.entries();
+    for (action, sql, key, value, calls) in [
+        ("db.query.write", sleep, "kind", "SELECT", 3),
+        ("db.query.destroy", sleep, "kind", "SELECT", 1),
+        ("db.export", count, "format", "csv", 1),
+    ] {
+        let done: Vec<_> = entries
+            .iter()
+            .filter(|e| {
+                e.action.name == action
+                    && e.is_completion()
+                    && e.decision == security_types::AuditDecision::Allow
+            })
+            .collect();
+        assert_eq!(done.len(), calls, "{action}: {done:?}");
+        let digest = mightyconsole_server::tools::db::query::sql_sha256(sql);
+        for e in done {
+            let detail: Vec<(&str, &str)> = e.detail.iter().flat_map(|d| d.iter()).collect();
+            for want in [(key, value), ("sql_sha256", digest.as_str())] {
+                assert_eq!(
+                    detail.iter().filter(|d| **d == want).count(),
+                    1,
+                    "{action} {want:?}: {detail:?}"
+                );
+            }
+        }
+    }
+    let text = format!("{entries:?}");
+    assert!(!text.contains("slow-cancel") && !text.contains(APP.1));
+}
+
 /// The bytes of export call `id`, or its error's code and details.
 async fn exported(tab: &mut Tab, id: u32) -> Result<(String, Value), (ambidex::Code, Value)> {
     let (chunks, summary) = stream(tab, id).await?;

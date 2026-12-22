@@ -135,21 +135,19 @@ impl SensitiveTable {
 
 /// Detail a handler adds to its call's completion entry (DOC-27 §3.5: the group, the people and
 /// the mappings a group change touched). The router writes the entry itself, after the handler
-/// returned, so the handler leaves its fields here under the call's login session, procedure and
-/// input digest, and the sink takes them for that call's completion entry. At most
-/// [`AuditNotes::MAX`] calls wait at once (the oldest is dropped first); a call that ends without
-/// one leaves nothing.
+/// returned or was dropped, so the handler leaves its fields here under the call's correlation
+/// id, and the sink takes them for that call's completion entry. At most [`AuditNotes::MAX`]
+/// calls wait at once (the oldest is dropped first); a call that ends without one leaves nothing.
 #[derive(Clone, Default)]
 pub struct AuditNotes(Arc<std::sync::Mutex<NotesInner>>);
 
 #[derive(Default)]
 struct NotesInner {
     next: u64,
-    /// By call: the fields of each call with that key, oldest first, with their order number.
-    by_call: std::collections::HashMap<NoteKey, std::collections::VecDeque<(u64, Vec<Note>)>>,
+    /// By the call's correlation id: its order number and its fields.
+    by_call: std::collections::HashMap<String, (u64, Vec<Note>)>,
 }
 
-type NoteKey = (String, String, [u8; 32]);
 /// One field of a handler's detail: a key of DOC-25 §3.5.1 and its value.
 pub type Note = (&'static str, String);
 
@@ -183,38 +181,29 @@ pub fn list_note(
 }
 
 impl AuditNotes {
-    /// Calls whose notes are kept at once.
-    pub const MAX: usize = 256;
+    /// Calls whose notes are kept at once: more than the statements a server runs at a time,
+    /// whose notes wait from their start.
+    pub const MAX: usize = 4096;
 
-    /// Leaves `fields` for the completion entry of the call `ctx` is (values are clipped to the
-    /// detail's limit when written).
+    /// Leaves `fields` for the completion entry of the call `ctx` is, after those it already left
+    /// (values are clipped to the detail's limit when written).
     pub fn add(&self, ctx: &ambidex::Ctx, fields: Vec<Note>) {
         if fields.is_empty() {
             return;
         }
-        let key = (
-            ctx.principal().session.to_string(),
-            ctx.procedure().name.clone(),
-            ctx.input_digest().0,
-        );
         let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let n = inner.next;
         inner.next += 1;
-        inner.by_call.entry(key).or_default().push_back((n, fields));
-        let waiting: usize = inner.by_call.values().map(|q| q.len()).sum();
-        if waiting > AuditNotes::MAX {
-            let oldest = inner
-                .by_call
-                .iter()
-                .filter_map(|(k, q)| q.front().map(|(n, _)| (*n, k.clone())))
-                .min();
-            if let Some((_, k)) = oldest
-                && let Some(q) = inner.by_call.get_mut(&k)
-            {
-                q.pop_front();
-                if q.is_empty() {
-                    inner.by_call.remove(&k);
-                }
+        inner
+            .by_call
+            .entry(ctx.correlation_id().to_owned())
+            .or_insert((n, Vec::new()))
+            .1
+            .extend(fields);
+        if inner.by_call.len() > AuditNotes::MAX {
+            let oldest = inner.by_call.iter().min_by_key(|(_, (n, _))| *n);
+            if let Some(id) = oldest.map(|(id, _)| id.clone()) {
+                inner.by_call.remove(&id);
             }
         }
     }
@@ -224,23 +213,12 @@ impl AuditNotes {
         if entry.outcome == Outcome::Started || entry.decision != AuditDecision::Allow {
             return Vec::new();
         }
-        let Some(principal) = entry.principal_chain.first() else {
-            return Vec::new();
-        };
-        let key = (
-            principal.session.to_string(),
-            entry.action.name.clone(),
-            entry.input_digest.0,
-        );
         let mut inner = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(queue) = inner.by_call.get_mut(&key) else {
-            return Vec::new();
-        };
-        let fields = queue.pop_front().map(|(_, f)| f).unwrap_or_default();
-        if queue.is_empty() {
-            inner.by_call.remove(&key);
-        }
-        fields
+        inner
+            .by_call
+            .remove(&entry.correlation_id)
+            .map(|(_, fields)| fields)
+            .unwrap_or_default()
     }
 }
 
