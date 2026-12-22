@@ -500,16 +500,12 @@ async fn a_refused_line_is_refused_before_anything_is_sent_and_names_its_hop() {
     );
 
     // Through a proxy nothing listens on: the error names the proxy's hop.
-    let closed = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let closed = closed_port();
     tab.call(
         3,
         "proxies.create",
         json!({ "name": "gone", "owner": { "kind": "personal" },
-                "fields": { "kind": "httpConnect", "host": "127.0.0.1", "port": closed, "tls": false },
+                "fields": { "kind": "httpConnect", "host": "127.0.0.1", "port": closed.addr.port(), "tls": false },
                 "line": { "from": { "kind": "server" }, "method": "tcp" } }),
     )
     .await;
@@ -579,12 +575,8 @@ async fn connect_and_test_are_audited_with_the_profile_and_never_the_password() 
     .await;
     let mut tab = t.tab(&t.browser().await).await;
     // Nothing listens there: both calls fail, and are recorded all the same.
-    let closed = TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let db = json!({ "engine": "postgresql", "host": "127.0.0.1", "port": closed,
+    let closed = closed_port();
+    let db = json!({ "engine": "postgresql", "host": "127.0.0.1", "port": closed.addr.port(),
                      "database": "d", "user": "u" });
     let profile = tab
         .store_profile(

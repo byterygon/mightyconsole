@@ -94,9 +94,10 @@ export async function settle(rounds = 4): Promise<void> {
 }
 
 export async function waitFor(check: () => boolean, label: string, timeoutMs = 3000): Promise<void> {
-  const start = Date.now();
+  // Not Date: some tests fix it, and the limit would never pass.
+  const start = performance.now();
   while (!check()) {
-    if (Date.now() - start > timeoutMs) throw new Error(`timed out waiting for ${label}`);
+    if (performance.now() - start > timeoutMs) throw new Error(`timed out waiting for ${label}`);
     // Updates from the event subscription arrive outside act: give React two turns.
     await settle(2);
   }

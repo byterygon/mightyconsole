@@ -22,7 +22,7 @@ use security_types::Clock;
 use serde_json::{Value, json};
 use sha2::Digest as _;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio_rustls::TlsConnector;
 use tokio_rustls::client::TlsStream;
 use tokio_tungstenite::WebSocketStream;
@@ -37,6 +37,23 @@ pub const ORIGIN: &str = "https://mc.test";
 pub const COOKIE: &str = ambidex_axum::DEFAULT_SESSION_COOKIE;
 
 pub type Socket = WebSocketStream<TlsStream<TcpStream>>;
+
+/// A port that refuses connections for as long as this is kept: bound, so that no test running at
+/// the same time is given it, and never listening.
+pub struct ClosedPort {
+    _socket: TcpSocket,
+    pub addr: SocketAddr,
+}
+
+pub fn closed_port() -> ClosedPort {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let addr = socket.local_addr().unwrap();
+    ClosedPort {
+        _socket: socket,
+        addr,
+    }
+}
 
 /// A clock the test moves by hand, for the idle sweep.
 #[derive(Default)]
