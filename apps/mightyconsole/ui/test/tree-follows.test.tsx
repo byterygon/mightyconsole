@@ -201,7 +201,7 @@ describe("the tree follows the focused tab (DOC-21 §3.2.1)", () => {
     await waitFor(() => selectedRow() === "Second page", "the node once it shows");
   });
 
-  test("the palette lists a node that loaded after the connection, before it opened or while it is open (TSK-338)", async () => {
+  test("the palette lists a node that loaded after the connection, and keeps its list while it is open (TSK-338)", async () => {
     const arrive = async (value: boolean) => {
       loaded = value;
       await act(async () => {
@@ -218,12 +218,9 @@ describe("the tree follows the focused tab (DOC-21 §3.2.1)", () => {
     await waitFor(() => document.querySelector("[role=option]") !== null, "the palette");
     expect(listed()).toBe(false);
     await arrive(true);
-    await waitFor(listed, "the node while the palette is open");
-    await arrive(false);
-    await waitFor(() => !listed(), "the node gone");
+    expect(listed()).toBe(false);
     await palette();
     await waitFor(() => document.querySelector("[role=option]") === null, "the palette closed");
-    await arrive(true);
     await palette();
     await waitFor(listed, "the node that came while the palette was closed");
   });

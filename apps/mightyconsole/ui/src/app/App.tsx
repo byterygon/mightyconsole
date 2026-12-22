@@ -1308,9 +1308,10 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   // Users and roles opens for either gate; each tab keeps its own (DOC-25 OQ 40).
   const admin = session.me ? adminReach(session.me) : { users: false, backups: false };
   const adminOpenable = admin.users || admin.backups;
-  // The palette and a new tab's page list the trees' nodes, so they follow the tools' tree data while
-  // they show: a cluster's namespaces arrive after the connection (TSK-338).
-  const listsTrees = state.paletteOpen || (activeTab !== undefined && activeTab !== null && isNewTab(activeTab));
+  // The palette and a new tab's page list the trees' nodes, which can arrive after the connection (a
+  // cluster's namespaces, TSK-338). The page follows them. The palette takes them as it opens and
+  // keeps them: its highlight is a position, so a node added above would move it to another command.
+  const onNewTab = activeTab !== null && isNewTab(activeTab);
   const subscribeTrees = useCallback(
     (onChange: () => void) => {
       const stops = tools.map((t) => t.sidebarData?.subscribe(onChange));
@@ -1318,7 +1319,10 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     },
     [tools],
   );
-  const treeVersions = useSyncExternalStore(subscribeTrees, () => (listsTrees ? tools.map((t) => t.sidebarData?.version() ?? 0).join() : ""));
+  const treeVersions = () => tools.map((t) => t.sidebarData?.version() ?? 0).join();
+  useSyncExternalStore(subscribeTrees, () => (onNewTab ? treeVersions() : ""));
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- read when the palette opens, not after
+  const paletteTrees = useMemo(() => (state.paletteOpen ? treeVersions() : ""), [state.paletteOpen, tools]);
   const paletteGroups: CommandGroup[] = useMemo(() => {
     type Item = CommandGroup["items"][number];
     const goTo: Item[] = [];
@@ -1389,7 +1393,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       { label: ts(($) => $.palette.group.app), items: app },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tools, nav, profiles, state.conns, state.tabs, state.activeTab, client, navCollapsed, width, signedIn, adminOpenable, addRefusal !== null, importRefusal !== null, ts, treeVersions]);
+  }, [tools, nav, profiles, state.conns, state.tabs, state.activeTab, client, navCollapsed, width, signedIn, adminOpenable, addRefusal !== null, importRefusal !== null, ts, paletteTrees]);
 
   // --- Dialog helpers ---------------------------------------------------------------------------
 

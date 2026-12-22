@@ -292,6 +292,10 @@ describe("the tree", () => {
     expect(await start(record("01T", "payments"), "c", client)).toBe("payments");
     expect(client.temporal.namespaces.list).toHaveBeenCalledTimes(1);
     expect(await start(record("01T"), "u", cluster(new Error("refused")))).toBe("default");
+    // A list that hangs does not hold the action.
+    const slow = cluster([]);
+    slow.temporal.namespaces.list = vi.fn(() => new Promise<never>(() => {}));
+    expect(await start(record("01T", "payments"), "s", slow)).toBe("payments");
   });
 
   test("a server without standalone activities marks the node with its reason", async () => {

@@ -58,12 +58,18 @@ export function treeNamespaces(profile: ProfileRecord, connId: string): string[]
   return namespaces || unlisted || namedNamespaceOf(profile) !== "" ? [namespaceOf(profile)] : [];
 }
 
+/** How long an action waits for the namespaces. */
+const LIST_WAIT_MS = 2_000;
+
 /**
  * The namespace an action opens when the person picked none: the profile's if the cluster has it,
- * else `default` or the first. Waits for the list, which the tree asks for only when it shows.
+ * else `default` or the first. Waits for the list, which the tree asks for only when it shows, but
+ * not long: the person sees nothing meanwhile.
  */
 export async function openingNamespace(profile: ProfileRecord, connId: string, client: MightyClient): Promise<string> {
-  await listOnce(connId, client);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([listOnce(connId, client), new Promise<void>((resolve) => (timer = setTimeout(resolve, LIST_WAIT_MS)))]);
+  clearTimeout(timer);
   const names = treeNamespaces(profile, connId);
   const wanted = [namespaceOf(profile), DEFAULT_NAMESPACE].find((n) => names.includes(n));
   return wanted ?? names[0] ?? namespaceOf(profile);
