@@ -370,7 +370,7 @@ function readByCss(text: string, name: string | undefined): ImportResult {
   const defaults: Record<string, string> = {};
   const unmapped = new Set<string>();
   // A theme may add ramps: their variables follow the ramp naming, and are read as ramp steps.
-  const pathOf = (variable: string) => pathByVar.get(variable) ?? (/^--by-color-[a-z][a-z0-9]*(-dark)?-(a?\d{1,2}|contrast)$/.test(variable) ? variable.slice(5).replace(/-(dark)-/, "-$1.").replace(/-(a?\d{1,2}|contrast)$/, ".$1").replace(/^color-/, "color.") : undefined);
+  const pathOf = (variable: string) => pathByVar.get(variable) ?? (/^--by-color-[a-z][a-z0-9]*(-dark)?-(a?\d{1,2}|contrast|solid-active)$/.test(variable) ? variable.slice(5).replace(/-(dark)-/, "-$1.").replace(/-(a?\d{1,2}|contrast|solid-active)$/, ".$1").replace(/^color-/, "color.") : undefined);
   for (const block of cssBlocks(text)) {
     let mode: Entry["mode"];
     const root = block.selectors.includes(":root");
@@ -425,7 +425,7 @@ function readDtcg(json: Json, name: string | undefined): ImportResult {
   if (Array.isArray(ext["axes"])) for (const axis of ext["axes"]) if (isPlainObject(axis) && typeof axis["name"] === "string" && typeof axis["default"] === "string") defaults[axis["name"]] = axis["default"];
   const level = isPlainObject(ext["contrast"]) ? ext["contrast"]["level"] : undefined;
   const probe = generateTokens({ schemaVersion: SCHEMA_VERSION, name: "probe" }).set;
-  const unmapped = [...values.keys()].filter((path) => !probe.tokens.has(path) && !/^color\.[a-z][a-z0-9]*(-dark)?\.(a?\d{1,2}|contrast)$/.test(path));
+  const unmapped = [...values.keys()].filter((path) => !probe.tokens.has(path) && !/^color\.[a-z][a-z0-9]*(-dark)?\.(a?\d{1,2}|contrast|solid-active)$/.test(path));
   for (const path of unmapped) values.delete(path);
   const source: Source = { values, defaults, ...(level === "AA" || level === "AAA" ? { contrastLevel: level } : {}), read: (_type, raw) => raw };
   const named = name ?? (typeof ext["theme"] === "string" ? ext["theme"] : "imported");

@@ -12,6 +12,7 @@ import type { Catalog } from "./catalog/authoring.js";
 import { generateTokens } from "./generate.js";
 import type { Diagnostic, Fix, TokenSet } from "./model.js";
 import { PIN_RULE } from "./pins.js";
+import { SOLID_RULE } from "./solid.js";
 import { isPlainObject } from "./util.js";
 import { validate } from "./validate.js";
 
@@ -80,7 +81,8 @@ export interface FixAllResult {
  * Applies the primary fix of the first fixable error, validates again, and repeats until no error
  * has a fix (or `limit` fixes). One at a time, because a contrast fix is solved against every
  * background of its role and often clears several failures at once. A preset's pinned colours are
- * released too, and first (`generateTokens` reports them before the contrast failures they cause);
+ * released too, and first (`generateTokens` reports them before the contrast failures they cause), and
+ * a main colour that cannot stay is written as the one the engine uses instead;
  * other warnings (a gamut warning: accepting the reduced chroma is a valid choice) are left alone.
  */
 export function fixAll(theme: unknown, options: { readonly catalog?: Catalog; readonly limit?: number } = {}): FixAllResult {
@@ -91,7 +93,7 @@ export function fixAll(theme: unknown, options: { readonly catalog?: Catalog; re
   for (let i = 0; i < (options.limit ?? 50); i += 1) {
     const generated = generateTokens(current, catalog);
     const diagnostics = [...generated.diagnostics, ...validate(generated.set).diagnostics];
-    const next = diagnostics.find((d) => (d.severity === "error" || d.rule === PIN_RULE) && isApplicable(d.fix) && !tried.has(JSON.stringify([d.fix!.overrides, d.fix!.seeds])));
+    const next = diagnostics.find((d) => (d.severity === "error" || d.rule === PIN_RULE || d.rule === SOLID_RULE) && isApplicable(d.fix) && !tried.has(JSON.stringify([d.fix!.overrides, d.fix!.seeds])));
     if (!next) return { theme: current, applied, diagnostics };
     // A fix that comes back after being applied would loop; try each edit once.
     tried.add(JSON.stringify([next.fix!.overrides, next.fix!.seeds]));

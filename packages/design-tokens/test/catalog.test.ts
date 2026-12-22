@@ -358,14 +358,12 @@ test("a background tint changes steps 1 to 5 of a ramp and nothing else", () => 
   assert.ok(bad.diagnostics.some((d) => d.token === "seeds.colors.neutral.tint"));
 });
 
-test("a theme whose solid is light needs overrides for the pressed colour, and validate says so", () => {
-  // A yellow brand takes dark text on its solid. The accent's pressed colour is ramp step 11,
-  // a dark text step, so dark text on it fails; so do the ring and the filled control against the page.
+test("a theme whose solid is light needs no overrides, and an override of the pressed colour still wins", () => {
   const yellow = { colors: { brand: { hue: 100, chroma: 0.15, solid: { light: 0.85 } } } };
-  const { diagnostics } = validate(generateTokens(themeWith({}, yellow)).set);
-  const failing = diagnostics.filter((d) => d.rule === "contrast" && d.related === "color.accent.bg-active");
-  assert.deepEqual(failing.map((d) => d.token).sort(), ["color.accent.fg", "color.fg.on-accent"]);
-  // The documented fix: press to step 10, which moves the same way as the text colour needs.
-  const fixed = validate(generateTokens(themeWith({ "color.accent.bg-active": { light: "{color.brand.10}" } }, yellow)).set);
-  assert.deepEqual(fixed.diagnostics.filter((d) => d.related === "color.accent.bg-active"), []);
+  assert.deepEqual(validate(generateTokens(themeWith({}, yellow)).set).diagnostics, []);
+  // Step 11 is a dark text step: the dark text of a light solid fails on it, and validate says so.
+  const pressed = generateTokens(themeWith({ "color.accent.bg-active": { light: "{color.brand.11}" } }, yellow)).set;
+  assert.deepEqual(pressed.tokens.get("color.accent.bg-active")!.modes!["light"], "{color.brand.11}");
+  const failing = validate(pressed).diagnostics.filter((d) => d.rule === "contrast");
+  assert.deepEqual(failing.map((d) => [d.token, d.related]).sort(), [["color.accent.fg", "color.accent.bg-active"], ["color.fg.on-accent", "color.accent.bg-active"]]);
 });
