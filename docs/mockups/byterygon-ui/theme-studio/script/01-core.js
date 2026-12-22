@@ -86,7 +86,9 @@ const Edit = {
     const next = clone(doc);
     seedsOf(next).colors ??= {};
     const chroma = p.c < 0.004 ? 0 : p.c;
-    next.seeds.colors.brand = { ...(exact ? { hue: Number(p.h.toFixed(2)), chroma: Number(chroma.toFixed(4)) } : tidyColour(p.h, chroma)), ...(exact ? { solid: { light: Number(p.l.toFixed(4)), dark: Number(p.l.toFixed(4)) } } : {}) };
+    // The engine takes a solid lightness of 0.2 to 0.95: nearer black or white, the nearest it allows.
+    const l = Number(Math.min(0.95, Math.max(0.2, p.l)).toFixed(4));
+    next.seeds.colors.brand = { ...(exact ? { hue: Number(p.h.toFixed(2)), chroma: Number(chroma.toFixed(4)) } : tidyColour(p.h, chroma)), ...(exact ? { solid: { light: l, dark: l } } : {}) };
     return followSeeds(next);
   },
   tone(doc, id, base) {

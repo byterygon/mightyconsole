@@ -205,9 +205,10 @@ class Studio {
   moved(main) { const { typed } = this.s; return !!typed && !hexClose(typed, main); }
   shownAs(main) {
     if (!this.moved(main)) return "";
-    return `<span class="cap mut row" style="gap:6px"><i class="dot" style="background:${main}"></i>${t(this.canBeExact() ? "Shown as {c} so text on it is readable" : "Shown as {c}, the closest a theme can have", { c: main })}</span>`;
+    return `<span class="cap mut row" style="gap:6px"><i class="dot" style="background:${main}"></i>${t(this.isClosest(main) ? "Shown as {c}, the closest a theme can have" : "Shown as {c} so text on it is readable", { c: main })}</span>`;
   }
   /** A few colours the engine cannot give exactly (near black, white, #000080): then there is nothing to offer. */
+  isClosest(main) { const { typed, doc } = this.s; return !this.canBeExact() && hexClose(main, Read.main(Edit.main(doc, typed, true))); }
   canBeExact() { const { typed, doc } = this.s; return !!typed && hexClose(typed, Read.main(Edit.main(doc, typed, true))); }
   foot() {
     const { s } = this, groups = hardToRead(derive(s.doc));
