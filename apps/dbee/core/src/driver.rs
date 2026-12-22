@@ -232,6 +232,7 @@ mod postgres {
                     access: AccessMode::ReadWrite,
                     application_name: "dbee".into(),
                     connect_timeout: CONNECT_TIMEOUT,
+                    max_row_bytes: db_driver_postgres::DEFAULT_MAX_ROW_BYTES,
                 })
             })
         }

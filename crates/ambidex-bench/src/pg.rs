@@ -349,6 +349,7 @@ impl Db {
                 access: AccessMode::ReadWrite,
                 application_name: "ambidex-bench".into(),
                 connect_timeout: Duration::from_secs(30),
+                max_row_bytes: db_driver_postgres::DEFAULT_MAX_ROW_BYTES,
             },
         })
     }

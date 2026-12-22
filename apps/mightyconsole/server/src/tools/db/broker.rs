@@ -347,6 +347,8 @@ impl SettingsSource for ProfileSettings {
                 access: self.access,
                 application_name: self.application_name.clone(),
                 connect_timeout: CONNECT_TIMEOUT,
+                // DOC-33 OQ 37: one huge row cannot exhaust the server's memory.
+                max_row_bytes: db_driver_postgres::DEFAULT_MAX_ROW_BYTES,
             })
         })
     }

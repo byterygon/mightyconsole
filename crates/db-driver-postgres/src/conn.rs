@@ -28,7 +28,7 @@ use zeroize::Zeroize;
 
 use crate::cancel::{self, BackendKey};
 use crate::error::Diagnostic;
-use crate::wire::Wire;
+use crate::wire::{Frame, Wire};
 use crate::{AccessMode, PgSettings, PgTls, introspect, stream};
 
 /// How long an abandoned statement may take to wind down before the session is given up.
@@ -50,13 +50,22 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    /// The next message. A transport or framing error leaves the session unusable.
+    /// The next message. A transport or framing error leaves the session unusable; a message
+    /// over the row limit is skipped and refused with [`too_large`], and the session stays
+    /// usable once the statement is drained ([`Session::settle`]).
     pub(crate) async fn read(&mut self) -> Result<Message, DbError> {
-        let message = self.wire.read().await;
-        if message.is_err() {
+        match self.frame().await? {
+            Frame::Message(message) => Ok(message),
+            Frame::Skipped(tag) => Err(too_large(tag, self.wire.limit())),
+        }
+    }
+
+    async fn frame(&mut self) -> Result<Frame, DbError> {
+        let frame = self.wire.read().await;
+        if frame.is_err() {
             self.broken = true;
         }
-        message
+        frame
     }
 
     pub(crate) async fn send(&mut self, buf: &[u8], syncs: usize) -> Result<(), DbError> {
@@ -95,10 +104,11 @@ impl Session {
             let left = SETTLE_LIMIT
                 .checked_sub(started.elapsed())
                 .ok_or(DbError::ConnectionLost)?;
-            if let Ok(message) =
-                tokio::time::timeout(left.min(RECANCEL_INTERVAL), self.read()).await
+            // Skipped messages (over the row limit) are dropped with the rest.
+            if let Ok(frame) = tokio::time::timeout(left.min(RECANCEL_INTERVAL), self.frame()).await
+                && let Frame::Message(message) = frame?
             {
-                self.absorb(message?).await?;
+                self.absorb(message).await?;
             }
         }
         self.in_flight = false;
@@ -107,8 +117,9 @@ impl Session {
             frontend::query("ROLLBACK", &mut buf).map_err(|_| DbError::Internal)?;
             self.send(&buf, 1).await?;
             while self.pending > 0 {
-                let message = self.read().await?;
-                self.absorb(message).await?;
+                if let Frame::Message(message) = self.frame().await? {
+                    self.absorb(message).await?;
+                }
             }
             self.in_flight = false;
         }
@@ -311,6 +322,31 @@ impl Shared {
     }
 }
 
+/// SQLSTATE `program_limit_exceeded`.
+const PROGRAM_LIMIT_EXCEEDED: &str = "54000";
+
+/// The refusal of a row (or another server message) over the row limit, naming the limit.
+pub(crate) fn too_large(tag: u8, limit: usize) -> DbError {
+    let what = if tag == b'D' {
+        "a row"
+    } else {
+        "a message from the server"
+    };
+    let limit = if limit.is_multiple_of(1 << 20) {
+        format!("{} MiB", limit >> 20)
+    } else {
+        format!("{limit} bytes")
+    };
+    DbError::DatabaseError(db_driver::QueryError {
+        message: format!(
+            "{what} is larger than the row limit of {limit}; the rest of the result was skipped"
+        ),
+        position: None,
+        sqlstate: Some(PROGRAM_LIMIT_EXCEEDED.into()),
+        vendor_code: None,
+    })
+}
+
 pub(crate) fn busy() -> DbError {
     DbError::Unsupported("connection is busy with another operation".into())
 }
@@ -368,7 +404,10 @@ impl PgConnection {
         settings: PgSettings,
     ) -> Result<Self, DbError> {
         let open = async {
-            let mut wire = Wire::new(broker.open(target_id, "data").await?);
+            let mut wire = Wire::new(
+                broker.open(target_id, "data").await?,
+                settings.max_row_bytes,
+            );
             cancel::negotiate_tls(&mut wire, &settings.tls).await?;
             let key = startup(&mut wire, &settings).await?;
             Ok::<_, DbError>((wire, key))
@@ -454,7 +493,7 @@ async fn startup(wire: &mut Wire, settings: &PgSettings) -> Result<BackendKey, D
 
     let mut key = None;
     loop {
-        match wire.read().await? {
+        match wire.message().await? {
             Message::BackendKeyData(body) => {
                 key = Some(BackendKey {
                     process_id: body.process_id(),
@@ -489,7 +528,7 @@ async fn authenticate(wire: &mut Wire, settings: &PgSettings) -> Result<(), DbEr
     let mut scram_verified = false;
     loop {
         let mut buf = BytesMut::new();
-        match wire.read().await? {
+        match wire.message().await? {
             Message::AuthenticationOk => {
                 // A server that skips the final SCRAM message has not proven it knows the
                 // password; do not accept it.

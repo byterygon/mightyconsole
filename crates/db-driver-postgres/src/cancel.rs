@@ -56,7 +56,8 @@ pub(crate) async fn send(
     key: BackendKey,
 ) -> Result<(), DbError> {
     let deliver = async {
-        let mut wire = Wire::new(broker.open(target_id, "cancel").await?);
+        // The server answers nothing on this connection: the smallest limit will do.
+        let mut wire = Wire::new(broker.open(target_id, "cancel").await?, 0);
         negotiate_tls(&mut wire, tls).await?;
         let mut buf = BytesMut::new();
         frontend::cancel_request(key.process_id, key.secret_key, &mut buf);

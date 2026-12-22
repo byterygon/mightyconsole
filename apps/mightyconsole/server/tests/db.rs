@@ -225,6 +225,14 @@ fn set_up(cluster: Cluster) -> Result<Cluster, String> {
             // The export test's own table: no other test touches it.
             "CREATE TABLE public.big_export (id int, v text)".to_owned(),
             format!("GRANT ALL ON public.big_export TO {}", APP.0),
+            // The row-limit test's one row: its value alone is the driver's whole row limit.
+            "CREATE TABLE public.wide_row (v text)".to_owned(),
+            format!("GRANT SELECT ON public.wide_row TO {}", APP.0),
+            format!(
+                "INSERT INTO public.wide_row SELECT repeat('x', {}) \
+                 WHERE NOT EXISTS (SELECT 1 FROM public.wide_row)",
+                db_driver_postgres::DEFAULT_MAX_ROW_BYTES
+            ),
         ] {
             match run(&*conn, &sql).await {
                 // 42710 duplicate_object, 42P07 duplicate_table: an external server set up before.
@@ -1185,4 +1193,62 @@ async fn export_large_rows_and_a_role_change() {
         !text.contains("big_export"),
         "SQL text reached the audit log"
     );
+}
+
+/// DOC-33 OQ 37: a row over the driver's row limit (the default Mightyconsole passes) is refused
+/// in the grid and in an export with the limit named, and the session runs the next statement;
+/// a row under the limit passes.
+#[tokio::test]
+async fn a_row_over_the_row_limit_is_refused_and_the_session_goes_on() {
+    use ambidex::Code;
+    let Some(c) = cluster() else { return };
+    let t = start_with(None, StartOptions::default()).await;
+    let mut a = t.tab(&t.browser_as(&admin_id(&t), &[]).await).await;
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "db", "name": "row limit", "owner": { "kind": "shared" },
+                "fields": fields(c, false), "secrets": { "password": APP.1 } }),
+    )
+    .await;
+    let shared = a.result(1).await["id"].as_str().unwrap().to_owned();
+    let (ac, asn, _) = session_on(&mut a, &shared).await;
+    // The row's message is a few bytes longer than its one value. No function call, so the
+    // statement is a Read.
+    let over = "SELECT v FROM public.wide_row";
+    let refused = |(code, details): (Code, Value)| {
+        assert_eq!(code, Code::FailedPrecondition, "{details}");
+        assert_eq!(
+            (&details["kind"], &details["sqlstate"]),
+            (&json!("Database"), &json!("54000"))
+        );
+        let message = details["message"].as_str().unwrap();
+        assert!(message.contains("row limit of 64 MiB"), "{message}");
+    };
+    a.call(10, "db.query.read", query(&ac, &asn, over)).await;
+    refused(stream(&mut a, 10).await.unwrap_err());
+    a.call(
+        11,
+        "db.query.read",
+        query(
+            &ac,
+            &asn,
+            "SELECT substring(v, 1, 1000000) FROM public.wide_row",
+        ),
+    )
+    .await;
+    assert_eq!(
+        first_text(&stream(&mut a, 11).await.unwrap().0).len(),
+        1_000_000
+    );
+    a.call(
+        12,
+        "db.export",
+        json!({ "connId": ac, "sessionId": asn, "sql": over, "format": "csv" }),
+    )
+    .await;
+    refused(stream(&mut a, 12).await.unwrap_err());
+    a.call(13, "db.query.read", query(&ac, &asn, "SELECT 1"))
+        .await;
+    stream(&mut a, 13).await.unwrap();
 }

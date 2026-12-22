@@ -14,6 +14,8 @@
 //!   Arrow mapping is exact and in text otherwise, streamed as Arrow IPC chunks pulled on demand.
 //! - Cancel: an out-of-band `CancelRequest` on `open(target, "cancel")`, upgraded to TLS first
 //!   exactly like the data connection (Plugin Host spec, Open question 27).
+//! - Row limit: a row over [`PgSettings::max_row_bytes`] is refused before it is allocated, and
+//!   the session stays usable.
 //! - [`AccessMode::ReadOnly`]: every statement runs inside `BEGIN TRANSACTION READ ONLY` and is
 //!   rolled back, for agent Read calls.
 
@@ -89,7 +91,17 @@ pub struct PgSettings {
     pub application_name: String,
     /// Bound on open, TLS negotiation, startup and authentication together.
     pub connect_timeout: Duration,
+    /// Largest row (a `DataRow` message, its header included) or other server message the
+    /// driver takes; kept between 1 MiB and 1 GiB. A larger one is never held whole: it is
+    /// skipped as it arrives, the statement fails with SQLSTATE `54000` naming the limit, the
+    /// rest of its result is drained, and the connection runs the next statement.
+    /// [`DEFAULT_MAX_ROW_BYTES`] unless the host has a reason for another value.
+    pub max_row_bytes: usize,
 }
+
+/// The default [`PgSettings::max_row_bytes`]: 64 MiB. PostgreSQL allows a field of up to 1 GiB,
+/// and a row costs the host a few times its size on its way to the caller.
+pub const DEFAULT_MAX_ROW_BYTES: usize = 64 << 20;
 
 /// Host service that resolves a target and credential reference to [`PgSettings`]. The host
 /// releases the credential only for the authorized connection (Plugin Host spec §2 "Credential
