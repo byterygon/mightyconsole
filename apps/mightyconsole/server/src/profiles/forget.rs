@@ -3,7 +3,8 @@
 //! hosts, proxies, links, routes and lines with their secrets, its import rows, the copies a
 //! migration kept of its rows, its setup links, its own credentials for every API, and its rows
 //! of the API client on APIs it did not own (DOC-30 OQ 88): requests, settings, history, kept
-//! responses, usage and last-opened times. The samples it published stay: they are the API's.
+//! responses, usage and last-opened times. The samples it published stay: they are the API's. Its
+//! schema snapshots go, whoever owns their connection (DOC-33 Open question 10).
 //!
 //! A personal profile goes as `profiles.delete` takes one (`connection_gone_in`), whatever
 //! its tool, so a tool's own rows of a connection go with it once that function names them.
@@ -26,7 +27,7 @@ pub struct Forgotten {
     pub things: usize,
     /// Secrets, of every kind.
     pub secrets: usize,
-    /// Import rows, kept copies, setup links and rows of the API client.
+    /// Import rows, kept copies, setup links, rows of the API client and schema snapshots.
     pub rows: usize,
 }
 
@@ -164,6 +165,8 @@ pub(crate) fn forget_person_in(
     }
     out.rows +=
         crate::store::api_mine::forget_person_in(write, user).map_err(|e| store_err(e.0))?;
+    out.rows +=
+        crate::store::db_snapshots::forget_person_in(write, user).map_err(|e| store_err(e.0))?;
     out.secrets = secrets_before.saturating_sub(secret_count()?);
     Ok(out)
 }
@@ -195,6 +198,7 @@ pub(crate) fn owners_in(
         }
     }
     out.extend(crate::store::api_mine::people_in(write).map_err(|e| store_err(e.0))?);
+    out.extend(crate::store::db_snapshots::people_in(write).map_err(|e| store_err(e.0))?);
     out.retain(|user| ambidex_axum::accounts::account_id_of(user).is_some());
     Ok(out)
 }

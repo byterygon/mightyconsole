@@ -16,7 +16,8 @@
 //!   through the same line.
 //! - **Results**: the driver's Arrow IPC stream is decoded and encoded again by
 //!   [`ArrowSink`], which cuts batches by bytes to [`CHUNK_BYTES`] (never above the frame limit);
-//!   the driver is pulled only when the client has a credit.
+//!   the driver is pulled only when the client has a credit. The columns of user-defined types get
+//!   their type's name for the grid's header ([`headers`]).
 //! - **Audit** (§6): `db.query.write` and `db.query.destroy` are recorded at admission and
 //!   completion (by their risk); the completion carries `kind`, `sql_sha256` and `rows` (rows
 //!   affected), and the approval id of a confirmed Destructive call (the audit sink). Never the
@@ -50,6 +51,7 @@ use super::classify::{Classification, SqlRisk, classify};
 use super::export::{
     EncodeError, Encoder, ExportFormat, ExportOptionsInput, IpcDecoder, MAX_EXPORT_BYTES,
 };
+use super::introspect::headers;
 use super::sessions::{StringsCheck, check_standard_strings};
 use super::{DbConnection, TOOL};
 use crate::audit::Note;
@@ -635,6 +637,8 @@ impl DbQueryApi {
             .await
             .map_err(query_error)?;
         let mut decoder = IpcDecoder::new();
+        // The result's schema with the names of its types, for the grid's headers.
+        let mut named: Option<SchemaRef> = None;
         let undecodable = || RpcError::new(Code::Internal, "internal error");
         loop {
             // Pull the driver only when the client has room.
@@ -661,13 +665,34 @@ impl DbQueryApi {
                     }
                 }
             };
-            match item.map_err(query_error)? {
-                Some(NextItem::Chunk(chunk)) => {
-                    let batches = decoder.push(&chunk).map_err(|_| undecodable())?;
+            let item = item.map_err(query_error)?;
+            let batches = match &item {
+                Some(NextItem::Chunk(chunk)) => decoder.push(chunk).map_err(|_| undecodable())?,
+                _ => Vec::new(),
+            };
+            if named.is_none()
+                && let Some(schema) = decoder.schema()
+            {
+                named = Some(match out {
+                    Output::Arrow(_) => headers(&handle.value, schema).await,
+                    // A file's header is the columns' names alone.
+                    Output::File(_) => Arc::clone(schema),
+                });
+            }
+            match item {
+                Some(NextItem::Chunk(_)) => {
+                    let batches = batches
+                        .into_iter()
+                        .map(|b| match &named {
+                            Some(schema) => b.with_schema(Arc::clone(schema)),
+                            None => Ok(b),
+                        })
+                        .collect::<Result<_, _>>()
+                        .map_err(|_| undecodable())?;
                     out.batches(batches).await?;
                 }
                 Some(NextItem::Finished(summary)) => {
-                    out.finish(decoder.schema().cloned()).await?;
+                    out.finish(named).await?;
                     return Ok(DbQuerySummary {
                         rows_affected: summary.rows_affected,
                         rows_returned: summary.rows_returned,

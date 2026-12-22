@@ -18,14 +18,21 @@
 //! which end with it. Statements run through [`query`]: three streams whose permissions follow
 //! the risk [`classify`] gives (DOC-33 §5.2), and `db.export` streams one Read statement's result
 //! as a download ([`export`]).
+//!
+//! The browser session is READ ONLY for everyone: only fixed statements over the catalogue run on
+//! it, the schema tree's and those of [`introspect`] (relations, PostGIS columns, type names).
+//! [`compare`] and [`snapshots`] work on what those read.
 
 pub mod broker;
 pub mod classify;
+pub mod compare;
 pub mod export;
+pub mod introspect;
 pub mod profile;
 pub mod query;
 pub mod schema;
 pub mod sessions;
+pub mod snapshots;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -46,6 +53,9 @@ use crate::core::{Empty, Hub, RemoteError, ToolError, ToolErrorKind, ToolResult}
 
 /// The tool's id and namespace.
 pub const TOOL: &str = "db";
+
+/// Read on a connection: what its catalogue says, and my snapshots of it.
+pub const READ: &str = "db.read";
 
 /// Write on a connection: without it, sessions are read only.
 pub const WRITE: &str = "db.write";
@@ -78,10 +88,13 @@ pub struct DbConnIdInput {
     pub conn_id: String,
 }
 
-/// A live connection: its browser session (the schema tree's), opened by `db.connect`, and the
-/// query tabs' sessions. It keeps no access mode: each session asks the roles when it opens.
+/// A live connection: its browser session (the catalogue's), opened by `db.connect`, and the
+/// query tabs' sessions. It keeps no access mode: each of those asks the roles when it opens.
 pub struct DbConnection {
-    pub browser: Box<dyn Connection>,
+    /// Always read only. One read at a time: the others wait for the lock.
+    pub browser: Arc<tokio::sync::Mutex<Box<dyn Connection>>>,
+    /// The user-defined types its results had.
+    pub types: Mutex<introspect::TypeCache>,
     /// The stored profile: each session loads it and its secrets again (DOC-33 OQ 32).
     pub profile_id: String,
     pub sessions: Mutex<HashMap<String, Arc<sessions::DbSession>>>,
@@ -203,13 +216,14 @@ pub async fn open(
         .map_err(|e| connect_error(e, &broker))
 }
 
-/// `db.connect`, `db.disconnect` and `db.test`.
+/// `db.connect`, `db.disconnect`, `db.test`, `db.export`, and over the catalogue `db.relations`,
+/// `db.snapshot` and `db.compare`.
 pub struct DbApi(pub Arc<Hub>);
 
 #[rpc::router(namespace = "db")]
 impl DbApi {
-    /// Opens a connection: its browser session, read only unless the caller holds `db.write`
-    /// on it.
+    /// Opens a connection: its browser session, which is read only; `readOnly` says whether the
+    /// query tabs' sessions would be.
     #[rpc::mutation(perm = "db.read", risk = Risk::Read, audit = "always")]
     async fn connect(&self, ctx: Ctx, input: DbConnectInput) -> ToolResult<DbConnectOutput> {
         let (profile, target, via) = self
@@ -217,15 +231,15 @@ impl DbApi {
             .connect_profile_via::<ConnectDbProfile>(&ctx, TOOL, input.profile_id.clone())
             .await?;
         let may_write = self.0.permits(&ctx, TOOL, WRITE, &target).await?;
-        let access = access_mode(may_write);
         let unencrypted = !profile.tls_on();
         let default_row_limit = profile.default_row_limit;
-        let browser = open(profile, &target, via, access).await?;
+        let browser = open(profile, &target, via, AccessMode::ReadOnly).await?;
         let handle = self.0.insert_for(
             &ctx.session().id,
             TOOL,
             Arc::new(DbConnection {
-                browser,
+                browser: Arc::new(tokio::sync::Mutex::new(browser)),
+                types: Mutex::default(),
                 profile_id: input.profile_id,
                 sessions: Mutex::default(),
             }),
@@ -233,7 +247,7 @@ impl DbApi {
         );
         Ok(DbConnectOutput {
             conn_id: handle.conn_id,
-            read_only: access == AccessMode::ReadOnly,
+            read_only: !may_write,
             unencrypted,
             default_row_limit,
         })
@@ -269,6 +283,41 @@ impl DbApi {
         query::DbQueryApi(Arc::clone(&self.0))
             .export(&ctx, input, sink)
             .await
+    }
+
+    /// The tables of a schema, or the ones named, with their columns, constraints and indexes,
+    /// and the foreign keys into them from elsewhere.
+    #[rpc::query(perm = "db.read", risk = Risk::Read)]
+    async fn relations(
+        &self,
+        ctx: Ctx,
+        input: introspect::DbRelationsInput,
+    ) -> ToolResult<introspect::DbRelations> {
+        let c = self
+            .0
+            .get::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)?
+            .value;
+        Ok(introspect::relations(&c, &input.schema, input.tables.as_deref()).await?)
+    }
+
+    /// Keeps a schema's model as one of my snapshots.
+    #[rpc::mutation(perm = "db.read", risk = Risk::Read)]
+    async fn snapshot(
+        &self,
+        ctx: Ctx,
+        input: snapshots::DbSnapshotInput,
+    ) -> ToolResult<snapshots::DbSnapshotInfo> {
+        Ok(snapshots::take(&self.0, &ctx, input).await?)
+    }
+
+    /// What differs between two schemas, each live or one of my snapshots.
+    #[rpc::query(perm = "db.read", risk = Risk::Read)]
+    async fn compare(
+        &self,
+        ctx: Ctx,
+        input: compare::DbCompareInput,
+    ) -> ToolResult<compare::DbComparison> {
+        Ok(compare::compare(&self.0, &ctx, input).await?)
     }
 
     /// Releases the connection and its sessions; idempotent.

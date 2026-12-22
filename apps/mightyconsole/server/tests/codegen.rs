@@ -571,11 +571,14 @@ fn the_procedures_of_the_spec() {
                 Some(Duration::from_secs(600)),
             ),
         ),
-        // Databases (DOC-33, TSK-315): connect and test are audited reads.
+        // Databases (DOC-33, TSK-315): connect and test are audited reads. What the catalogue
+        // says and my snapshots of it are reads (TSK-66).
+        ("db.compare", Query, "db.read", Risk::Read, defaults),
         ("db.connect", Mutation, "db.read", Risk::Read, defaults),
         ("db.disconnect", Mutation, "db.read", Risk::Read, defaults),
         // DOC-33 §4: Read statements only, streamed as a download.
         ("db.export", Stream, "db.read", Risk::Read, statements),
+        ("db.map.detect", Query, "db.read", Risk::Read, defaults),
         ("db.query.classify", Query, "db.read", Risk::Read, defaults),
         // DOC-33 §5.2: the statement's risk selects the procedure.
         (
@@ -593,6 +596,7 @@ fn the_procedures_of_the_spec() {
             Risk::Write,
             statements,
         ),
+        ("db.relations", Query, "db.read", Risk::Read, defaults),
         ("db.schema.columns", Query, "db.read", Risk::Read, defaults),
         ("db.schema.schemas", Query, "db.read", Risk::Read, defaults),
         ("db.schema.tables", Query, "db.read", Risk::Read, defaults),
@@ -605,6 +609,22 @@ fn the_procedures_of_the_spec() {
         ),
         (
             "db.sessions.open",
+            Mutation,
+            "db.read",
+            Risk::Read,
+            defaults,
+        ),
+        ("db.snapshot", Mutation, "db.read", Risk::Read, defaults),
+        (
+            "db.snapshots.delete",
+            Mutation,
+            "db.read",
+            Risk::Read,
+            defaults,
+        ),
+        ("db.snapshots.list", Query, "db.read", Risk::Read, defaults),
+        (
+            "db.snapshots.rename",
             Mutation,
             "db.read",
             Risk::Read,

@@ -128,5 +128,7 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(db::sessions::DbSessionsApi(Arc::clone(hub)))?;
     router.mount(db::schema::DbSchemaApi(Arc::clone(hub)))?;
     router.mount(db::query::DbQueryApi(Arc::clone(hub)))?;
+    router.mount(db::introspect::DbMapApi(Arc::clone(hub)))?;
+    router.mount(db::snapshots::DbSnapshotsApi(Arc::clone(hub)))?;
     Ok(())
 }
