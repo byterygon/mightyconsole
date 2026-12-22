@@ -2,7 +2,7 @@
 .smp { position: relative; overflow: hidden; container-type: inline-size; display: flex; text-align: start; }
 .smp .side { width: max(184px, 12em); flex: none; border-inline-end: 1px solid var(--by-color-border-subtle); background: var(--by-color-bg-layer); display: flex; flex-direction: column; padding: var(--by-space-inset-xs); gap: 2px; }
 .smp .side .brand { display: flex; align-items: center; gap: 8px; padding: 4px 8px 10px; }
-.smp .logo { width: 20px; height: 20px; border-radius: var(--by-radius-md); background: var(--by-color-accent-bg); flex: none; }
+.smp .logo { width: 20px; height: 20px; border-radius: var(--by-radius-md); background: var(--by-color-fg-muted); flex: none; }
 .smp .nav { display: flex; align-items: center; gap: 10px; height: var(--by-size-control-md); padding: 0 10px; border-radius: var(--by-radius-md); position: relative; color: var(--by-color-fg-muted); }
 .smp .nav.on { background: var(--by-color-interactive-selected); color: var(--by-color-fg-default); font-weight: var(--by-font-weight-semibold); }
 .smp .nav.on::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 3px; background: var(--by-color-accent-compound); }
@@ -57,3 +57,4 @@
 .smp .cmp .row { flex-wrap: wrap; }
 .smp .prog { height: 4px; border-radius: 4px; background: var(--by-color-bg-inset); overflow: hidden; } .smp .prog i { display: block; height: 100%; background: var(--by-color-accent-compound); }
 .smp .title3 { font-size: var(--by-text-title-3-size); line-height: var(--by-text-title-3-leading); }
+.smp .resbar { position: relative; } .smp .resbar::before { content: ""; position: absolute; top: -2px; left: calc(50% - 18px); width: 36px; height: 4px; border-radius: 4px; background: var(--by-color-border-strong); }
