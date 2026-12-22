@@ -2,7 +2,8 @@
 // Mightyconsole's words: the status line first (a snapshot, never refreshed: it is re-run), Copy,
 // Copy with headers and Export at the end; then the data grid (packages/data-grid) reading the
 // run's Arrow stream, or what a statement without rows did, or the error; a footer with the counts
-// and the selected cell; Chart opens a panel beside the grid (ChartPanel). Enter, F2 or a double click opens the cell viewer (a sheet, OQ 23).
+// and the selected cell; Chart, Column profile and Pivot open a panel beside the grid, one at a time.
+// Enter, F2 or a double click opens the cell viewer (a sheet, OQ 23).
 import type { ArrowField } from "@byterygon/ambidex/arrow";
 import { type CellPos, type ColumnFormat, columnFormat, DataGrid, type DataGridHandle, type ResultProgress, type SelectionInfo } from "@byterygon/data-grid";
 import type { ArrowStream } from "@byterygon/ambidex/arrow";
@@ -22,6 +23,7 @@ import { EmptyState, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } fr
 import { Icon } from "@/components/ui/icon";
 import { Kbd } from "@/components/ui/kbd";
 import { Spinner } from "@/components/ui/spinner";
+import { splitSqlStatements } from "@/components/ui/sql-editor";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator } from "@/components/ui/toolbar";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -32,12 +34,14 @@ import { ArrowDownload, CheckmarkCircle, ChevronDown, Clock, Copy, DismissCircle
 import type { DescribedError } from "../types";
 import { type ChartConfig } from "./chart-data";
 import { ChartPanel } from "./ChartPanel";
+import { type PivotConfig, PivotPanel } from "./PivotPanel";
+import { ProfilePanel } from "./ProfilePanel";
 import { CellSheet } from "./CellSheet";
 
 export type RunState =
-  | { status: "running"; startedAt: number; stream?: ArrowStream<DbQuerySummary> }
-  | { status: "done"; stream?: ArrowStream<DbQuerySummary>; summary: DbQuerySummary; at: Date; confirmedBy?: string }
-  | { status: "cancelled"; stream?: ArrowStream<DbQuerySummary>; elapsedMs: number; at: Date }
+  | { status: "running"; startedAt: number; stream?: ArrowStream<DbQuerySummary>; sql?: string }
+  | { status: "done"; stream?: ArrowStream<DbQuerySummary>; sql?: string; summary: DbQuerySummary; at: Date; confirmedBy?: string }
+  | { status: "cancelled"; stream?: ArrowStream<DbQuerySummary>; sql?: string; elapsedMs: number; at: Date }
   | { status: "error"; error: DbQueryError | null; described: DescribedError }
   | { status: "refused"; refusal: Refusal; statementKind: string; destructive: boolean };
 
@@ -52,6 +56,8 @@ export interface ResultsPanelProps {
   /** The tab's chart choice. */
   chart: ChartConfig;
   onChart(chart: ChartConfig): void;
+  /** Writes SQL into a new query tab; it does not run it. */
+  onSql(sql: string): void;
 }
 
 /** Elapsed time while a run goes, ticking. */
@@ -65,7 +71,7 @@ function useElapsed(since: number | null): number {
   return since === null ? 0 : Math.max(0, now - since);
 }
 
-export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, chart, onChart }: ResultsPanelProps) {
+export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, chart, onChart, onSql }: ResultsPanelProps) {
   const { t } = useTranslation("db");
   const f = useFormat();
   const gridWords = useGridWords();
@@ -75,7 +81,14 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
   const [viewer, setViewer] = useState<CellPos | null>(null);
   const [copyMenu, setCopyMenu] = useState(false);
   const [fields, setFields] = useState<readonly ArrowField[]>([]);
+  // One panel at a time beside the grid (DOC-33 OQ 51): the chart's choice is the tab's, the others are not kept.
+  const [panel, setPanel] = useState<"profile" | "pivot" | null>(null);
+  const [profiled, setProfiled] = useState(0);
+  const selected = useRef<number | null>(null);
+  const [pivot, setPivot] = useState<PivotConfig>({});
   const stream = run && "stream" in run ? run.stream : undefined;
+  const sql = run && "stream" in run ? run.sql : undefined;
+  const statement = useMemo(() => (sql === undefined ? undefined : splitSqlStatements(sql)[0]?.text), [sql]);
   const elapsed = useElapsed(run?.status === "running" ? run.startedAt : null);
   // A new stream starts with nothing loaded.
   useEffect(() => {
@@ -257,15 +270,34 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
   const copy = (format: "tsv" | "csv" | "json", headers: boolean) => void grid.current?.copy(format, headers);
   const cell = selection && selection.cells === 1 ? selection.active : null;
   const cellField = cell ? fields[cell.column] : undefined;
+  const shown = panel ?? (chart.open ? "chart" : null);
+  const show = (next: "chart" | "profile" | "pivot" | null) => {
+    setPanel(next === "chart" ? null : next);
+    if ((next === "chart") !== chart.open) onChart({ ...chart, open: next === "chart" });
+  };
+  const toggle = (name: "chart" | "profile" | "pivot", label: string) => (
+    <ToolbarButton render={<ToggleButton appearance="subtle" pressed={shown === name && fields.length > 0} onPressedChange={(open) => show(open ? name : null)} />} disabled={fields.length === 0} data-testid={`db-${name}-toggle`}>
+      {label}
+    </ToolbarButton>
+  );
+  const analytics = stream
+    ? {
+        stream,
+        fields,
+        rows,
+        streaming: run.status === "running",
+        partial: run.status !== "done" || run.summary.truncated || progress?.state === "paused" || progress?.state === "cancelled",
+      }
+    : null;
   return (
     <div className="flex h-full min-h-0 flex-col" data-testid="db-result">
       <Toolbar aria-label={t(($) => $.result.label)} variant="plain" className="shrink-0 border-b border-border-subtle py-inset-xs ps-inset-lg pe-inset-xs">
         <span role="status" aria-live="polite" className="flex min-w-0 flex-1 items-center gap-inline-sm truncate text-body-1" data-testid="db-status">
           {status}
         </span>
-        <ToolbarButton render={<ToggleButton appearance="subtle" pressed={chart.open && fields.length > 0} onPressedChange={(open) => onChart({ ...chart, open })} />} disabled={fields.length === 0} data-testid="db-chart-toggle">
-          {t(($) => $.chart.title)}
-        </ToolbarButton>
+        {toggle("chart", t(($) => $.chart.title))}
+        {toggle("profile", t(($) => $.profile.title))}
+        {toggle("pivot", t(($) => $.pivot.title))}
         <ToolbarSeparator />
         <ToolbarGroup>
           <ToolbarButton render={<Button appearance="subtle" />} disabled={!canCopy} onClick={() => copy("tsv", false)}>
@@ -315,7 +347,13 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
               labels={gridWords.labels}
               locale={gridWords.locale}
               onProgress={setProgress}
-              onSelectionChange={setSelection}
+              onSelectionChange={(next) => {
+                setSelection(next);
+                // The profile follows the column the person moves to.
+                const column = next.active?.column;
+                if (column !== undefined && column !== selected.current) setProfiled(column);
+                selected.current = column ?? null;
+              }}
               onOpenCell={setViewer}
               onCopyWithHeaders={() => setCopyMenu(true)}
               className="size-full"
@@ -336,17 +374,9 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
             {cell && cellField ? <span>{t(($) => $.result.cell, { row: f.count(cell.row + 1), column: cellField.name, type: formats[cell.column]?.label ?? "" })}</span> : null}
           </div>
           </div>
-          {chart.open ? (
-            <ChartPanel
-              stream={stream}
-              fields={fields}
-              rows={rows}
-              streaming={run.status === "running"}
-              partial={run.status !== "done" || run.summary.truncated || progress?.state === "paused" || progress?.state === "cancelled"}
-              config={chart}
-              onConfig={onChart}
-            />
-          ) : null}
+          {analytics && shown === "chart" ? <ChartPanel {...analytics} config={chart} onConfig={onChart} /> : null}
+          {analytics && shown === "profile" ? <ProfilePanel {...analytics} column={profiled} onColumn={setProfiled} onClose={() => show(null)} /> : null}
+          {analytics && shown === "pivot" ? <PivotPanel {...analytics} config={pivot} onConfig={setPivot} statement={statement} onSql={onSql} onClose={() => show(null)} /> : null}
         </div>
       ) : (
         body
@@ -358,6 +388,11 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
         format={viewer ? formats[viewer.column] : undefined}
         row={viewer ? viewer.row + 1 : 0}
         value={viewer ? grid.current?.cellValue(viewer.row, viewer.column) : undefined}
+        onProfile={() => {
+          if (viewer) setProfiled(viewer.column);
+          setViewer(null);
+          show("profile");
+        }}
       />
     </div>
   );

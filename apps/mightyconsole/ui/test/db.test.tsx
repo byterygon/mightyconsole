@@ -18,6 +18,7 @@ import type { ProfileRecord } from "@/profiles/record";
 import { testProfile } from "@/profiles/server";
 import { dbTool } from "@/tools/db";
 import { profile as schema } from "@/tools/db/profile";
+import { analyze, type AnalysisInput } from "@/tools/db/analytics-data";
 import { QueryTab } from "@/tools/db/QueryTab";
 import { changesSchema, released } from "@/tools/db/state";
 import { shortType } from "@/tools/db/tree";
@@ -221,6 +222,42 @@ describe("the query tab", () => {
       await click($("[data-testid=db-run]"));
       await waitFor(() => $("[data-testid=db-chart]") !== null, "the panel again");
       expect($("[data-testid=db-chart] [aria-pressed=true]")?.textContent).toBe("Bar");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  test("Pivot's Run on the server writes the GROUP BY of the statement into a new tab and runs nothing", async () => {
+    const posted: unknown[] = [];
+    vi.stubGlobal("Worker", class {
+      onmessage: ((e: { data: unknown }) => void) | null = null;
+      postMessage(input: AnalysisInput) {
+        posted.push(input);
+        queueMicrotask(() => this.onmessage?.({ data: { result: analyze(input) } }));
+      }
+      terminate() {}
+    });
+    try {
+      const { db, props } = await mount({ sql: "SELECT id, email FROM public.orders;" });
+      await badge("Read");
+      await click($("[data-testid=db-run]"));
+      await waitFor(() => $<HTMLButtonElement>("[data-testid=db-pivot-toggle]")?.disabled === false, "the Pivot toggle");
+      await click($("[data-testid=db-pivot-toggle]"));
+      const run = () => [...document.querySelectorAll<HTMLButtonElement>("[data-testid=db-pivot] button")].find((b) => b.textContent?.includes("Run on the server"))!;
+      await waitFor(() => posted.length > 0 && !run().disabled, "the pivot");
+      expect(props.openTab).not.toHaveBeenCalled();
+      await click(run());
+      const opened = vi.mocked(props.openTab).mock.lastCall![0];
+      expect(opened.kind).toBe("db.query");
+      expect(opened.params["sql"]).toBe('-- Pivot: email, sum of id\nSELECT "email",\n       sum("id") AS "sum"\nFROM (\nSELECT id, email FROM public.orders\n) AS q\nGROUP BY "email";');
+      expect(db.read).toHaveBeenCalledTimes(1);
+      // One panel at a time.
+      await click($("[data-testid=db-profile-toggle]"));
+      await waitFor(() => $("[data-testid=db-profile]") !== null, "the profile");
+      expect($("[data-testid=db-pivot]")).toBeNull();
+      await click($("[data-testid=db-chart-toggle]"));
+      await waitFor(() => $("[data-testid=db-chart]") !== null, "the chart");
+      expect($("[data-testid=db-profile]")).toBeNull();
     } finally {
       vi.unstubAllGlobals();
     }

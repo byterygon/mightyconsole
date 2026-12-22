@@ -1,16 +1,15 @@
 // Chart beside the result's grid (DOC-19 §4.1; mockup databases-v02, a-chart): type, X, series,
 // Y and aggregation over the loaded rows. The selected columns of the loaded Arrow batches go to
-// a Worker (chart-worker.ts), which groups and reduces them; the Byterygon Chart draws the answer.
+// a Worker (analysis.tsx), which groups and reduces them; the Byterygon Chart draws the answer.
 // Every figure is over the loaded rows and says so.
 import type { ArrowField, ArrowStream } from "@byterygon/ambidex/arrow";
-import { columnFormat, sourceFor } from "@byterygon/data-grid";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { columnFormat } from "@byterygon/data-grid";
+import { type ReactNode, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Chart } from "@/components/ui/chart";
 import { ComboboxItem } from "@/components/ui/combobox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { EmptyState, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } from "@/components/ui/empty-state";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
@@ -21,71 +20,11 @@ import { useToast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useFormat } from "@/i18n/format";
 import { useGridWords } from "@/i18n/provider";
-import { Dismiss, List, MoreHorizontal, Warning } from "@/lib/icons";
-import { AGGREGATIONS, CHART_TYPES, type ChartConfig, type ChartInput, type ChartResult, type ChartType, compact, isNumeric, MAX_BARS, MAX_SERIES, type ResolvedChart, resolveChart } from "./chart-data";
+import { List, MoreHorizontal } from "@/lib/icons";
+import { PanelState, SidePanel, useAnalysis, useLoadedNote } from "./analysis";
+import { AGGREGATIONS, CHART_TYPES, type ChartConfig, type ChartResult, type ChartType, isNumeric, MAX_BARS, MAX_SERIES, resolveChart } from "./chart-data";
 import { chartSvg, pngOf } from "./chart-image";
 import { download } from "./download";
-
-type Answer = { result: ChartResult; chart: ResolvedChart } | { error: string; chart: ResolvedChart };
-
-/** The loaded columns the chart reads, copied, with the choice renumbered to them. */
-function inputOf(stream: ArrowStream<unknown>, fields: readonly ArrowField[], chart: ResolvedChart): { input: ChartInput; buffers: ArrayBuffer[] } {
-  const used = [...new Set([chart.x, ...chart.y, ...(chart.series === null ? [] : [chart.series])])];
-  const to = (i: number) => used.indexOf(i);
-  const index = sourceFor(stream).index;
-  const buffers: ArrayBuffer[] = [];
-  const batches = Array.from({ length: index.batchCount }, (_, b) => {
-    const batch = index.batch(b);
-    return { numRows: batch.numRows, columns: used.map((i) => compact(batch.columns[i]!, buffers)) };
-  });
-  return { input: { fields: used.map((i) => fields[i]!), batches, chart: { ...chart, x: to(chart.x), y: chart.y.map(to), series: chart.series === null ? null : to(chart.series) } }, buffers };
-}
-
-/** The Worker's answer for the rows loaded so far; one computation at a time, the newest wins. */
-function useChartData(stream: ArrowStream<unknown>, fields: readonly ArrowField[], chart: ResolvedChart | null, rows: number, streaming: boolean): Answer | null {
-  const [answer, setAnswer] = useState<Answer | null>(null);
-  const [done, setDone] = useState(0);
-  const worker = useRef<Worker | null>(null);
-  const busy = useRef(false);
-  const sent = useRef("");
-  const at = useRef(0);
-  const key = chart && rows > 0 ? JSON.stringify([chart, rows]) : "";
-  useEffect(
-    () => () => {
-      worker.current?.terminate();
-      worker.current = null;
-      busy.current = false;
-      sent.current = "";
-    },
-    [stream],
-  );
-  useEffect(() => {
-    if (!chart || key === "" || busy.current || key === sent.current) return undefined;
-    // While rows still arrive, at most one computation each half second.
-    const wait = streaming ? Math.max(0, 500 - (performance.now() - at.current)) : 0;
-    const id = setTimeout(() => {
-      const w = (worker.current ??= new Worker(new URL("./chart-worker.ts", import.meta.url), { type: "module" }));
-      const finish = (next: Answer) => {
-        busy.current = false;
-        setAnswer(next);
-        setDone((n) => n + 1);
-      };
-      w.onmessage = (e: MessageEvent<{ result?: ChartResult; error?: string }>) => finish(e.data.result ? { result: e.data.result, chart } : { error: e.data.error ?? "", chart });
-      w.onerror = (e) => finish({ error: e.message, chart });
-      busy.current = true;
-      sent.current = key;
-      at.current = performance.now();
-      try {
-        const { input, buffers } = inputOf(stream, fields, chart);
-        w.postMessage(input, buffers);
-      } catch (e) {
-        finish({ error: e instanceof Error ? e.message : String(e), chart });
-      }
-    }, wait);
-    return () => clearTimeout(id);
-  }, [stream, fields, chart, key, streaming, done]);
-  return answer;
-}
 
 export interface ChartPanelProps {
   stream: ArrowStream<unknown>;
@@ -107,9 +46,7 @@ export function ChartPanel({ stream, fields, rows, streaming, partial, config, o
   const toast = useToast();
   const drawn = useRef<HTMLDivElement>(null);
   const chart = resolveChart(config, fields);
-  const answer = useChartData(stream, fields, chart, rows, streaming);
-  // An answer for other columns or another type is not this chart: wait for the new one.
-  const fresh = answer && chart && JSON.stringify(answer.chart) === JSON.stringify(chart) ? answer : null;
+  const fresh = useAnalysis<ChartResult>(stream, fields, chart && { chart }, rows, streaming);
   const result = fresh && "result" in fresh ? fresh.result : null;
 
   const names = [...new Set(fields.map((x) => x.name))];
@@ -131,10 +68,7 @@ export function ChartPanel({ stream, fields, rows, streaming, partial, config, o
     return result.xKind === "time" ? iso.slice(11, 19) : iso.slice(0, result.xKind === "date" ? 10 : 19).replace("T", " ");
   };
 
-  // The rows the drawing is over: the answer may be behind what is loaded now.
-  const over = result?.rows ?? rows;
-  const short = partial || over < rows;
-  const note = short ? t(($) => $.chart.overPartial, { count: over, n: f.count(over) }) : t(($) => $.chart.over, { count: over, n: f.count(over) });
+  const { note, short } = useLoadedNote(result?.rows ?? rows, rows, partial);
   const title = chart ? t(($) => $.chart.name, { type: typeLabel[chart.type], y: chart.agg === "none" ? chart.y.map(nameAt).join(", ") : `${aggLabel[chart.agg]} (${chart.y.map(nameAt).join(", ")})`, x: nameAt(chart.x), note }) : "";
 
   const save = async (kind: "svg" | "png") => {
@@ -148,13 +82,7 @@ export function ChartPanel({ stream, fields, rows, streaming, partial, config, o
     }
   };
 
-  const state = (icon: ReactNode, heading: string, text?: string) => (
-    <EmptyState className="flex-1" data-testid="db-chart-state">
-      <EmptyStateIcon>{icon}</EmptyStateIcon>
-      <EmptyStateTitle>{heading}</EmptyStateTitle>
-      {text ? <EmptyStateDescription>{text}</EmptyStateDescription> : null}
-    </EmptyState>
-  );
+  const state = (icon: ReactNode, heading: string, text?: string) => <PanelState icon={icon} title={heading} {...(text ? { text } : {})} />;
   const select = (label: string, value: string, items: Record<string, string>, change: (v: string) => void) => (
     <Field>
       <FieldLabel>{label}</FieldLabel>
@@ -230,9 +158,12 @@ export function ChartPanel({ stream, fields, rows, streaming, partial, config, o
   }
 
   return (
-    <section aria-label={t(($) => $.chart.title)} className="flex w-1/2 max-w-panel-xl shrink-0 flex-col border-s border-border-subtle" data-testid="db-chart">
-      <div className="flex items-center gap-inline-sm border-b border-border-subtle py-inset-xs ps-inset-md pe-inset-xs">
-        <h3 className="min-w-0 flex-1 truncate text-body-1-strong text-fg">{t(($) => $.chart.title)}</h3>
+    <SidePanel
+      testId="db-chart"
+      title={t(($) => $.chart.title)}
+      closeLabel={t(($) => $.chart.close)}
+      onClose={() => set({ open: false })}
+      actions={
         <DropdownMenu>
           <DropdownMenuTrigger render={<IconButton size="small" aria-label={t(($) => $.chart.more)} disabled={!result || result.data.length === 0} />}>
             <Icon icon={MoreHorizontal} />
@@ -242,17 +173,12 @@ export function ChartPanel({ stream, fields, rows, streaming, partial, config, o
             <DropdownMenuItem onClick={() => void save("png")}>{t(($) => $.chart.exportPng)}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <IconButton size="small" aria-label={t(($) => $.chart.close)} onClick={() => set({ open: false })}>
-          <Icon icon={Dismiss} />
-        </IconButton>
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-auto px-inset-md py-inset-sm">{body}</div>
-      <div className="flex shrink-0 flex-wrap items-center gap-inline-sm border-t border-border-subtle px-inset-md py-stack-xs text-caption-1 text-fg-muted">
-        {short ? <Icon icon={Warning} size="xs" tone="warning" /> : null}
-        <span data-testid="db-chart-over">{note}</span>
-        <span className="flex-1" />
-        <span>{t(($) => $.chart.kept)}</span>
-      </div>
-    </section>
+      }
+      note={note}
+      short={short}
+      aside={<span>{t(($) => $.chart.kept)}</span>}
+    >
+      {body}
+    </SidePanel>
   );
 }

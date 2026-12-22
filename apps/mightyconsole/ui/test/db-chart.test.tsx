@@ -228,7 +228,7 @@ describe("the panel", () => {
     off();
     return { container: view.container, onConfig };
   }
-  const state = () => document.querySelector("[data-testid=db-chart-state]")?.textContent;
+  const state = () => document.querySelector("[data-testid=db-panel-state]")?.textContent;
 
   test("draws over the loaded rows, says so, changes the choice and is axe clean", async () => {
     const { container, onConfig } = await mount(orders(), { partial: true });
