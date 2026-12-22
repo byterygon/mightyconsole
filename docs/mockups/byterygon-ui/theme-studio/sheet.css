@@ -1,0 +1,26 @@
+/* The review sheet around the frames. */
+body { margin: 0; background: var(--by-color-bg-canvas); color: var(--by-color-fg-default); font-family: var(--by-font-sans); font-size: var(--by-text-body-1-size); line-height: var(--by-text-body-1-leading); }
+.sheet { max-width: 1520px; margin: 0 auto; padding: 24px 16px 64px; display: flex; flex-direction: column; gap: 40px; }
+.sheet .intro { max-width: 84ch; display: flex; flex-direction: column; gap: 10px; }
+.sheet .eyebrow { margin: 0; font-size: var(--by-text-caption-1-size); color: var(--by-color-fg-muted); font-weight: 600; }
+.sheet h1 { margin: 0; font-size: var(--by-text-title-3-size); line-height: var(--by-text-title-3-leading); font-weight: 600; }
+.sheet h2.s { margin: 0; font-size: var(--by-text-subtitle-1-size); line-height: var(--by-text-subtitle-1-leading); font-weight: 600; }
+.sheet h3.s { margin: 0; font-size: var(--by-text-subtitle-2-size); line-height: var(--by-text-subtitle-2-leading); font-weight: 600; }
+.sheet .lead { margin: 0; color: var(--by-color-fg-muted); max-width: 90ch; }
+.sheet a { color: var(--by-color-fg-link); }
+.sheet code { font-family: var(--by-font-mono); font-size: 0.92em; }
+.controls { position: sticky; top: 0; z-index: 50; background: var(--by-color-bg-surface); border: 1px solid var(--by-color-border-default); border-radius: var(--by-radius-lg); padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; }
+.controls .ctl { display: flex; gap: 8px; align-items: center; }
+.controls .toc { display: flex; flex-wrap: wrap; gap: 4px 14px; width: 100%; font-size: var(--by-text-caption-1-size); }
+.part { display: flex; flex-direction: column; gap: 28px; scroll-margin-top: 110px; }
+.part-head { display: flex; flex-direction: column; gap: 6px; }
+figure.screen { margin: 0; display: flex; flex-direction: column; gap: 10px; scroll-margin-top: 110px; }
+.screen-head { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+.stress { font-size: var(--by-text-caption-1-size); padding: 0 8px; border-radius: 99px; border: 1px solid var(--by-color-border-default); color: var(--by-color-fg-muted); }
+.holder { position: relative; overflow: hidden; border: 1px solid var(--by-color-border-strong); }
+.holder .fr { transform-origin: 0 0; }
+.sheet table.map { border-collapse: collapse; width: 100%; max-width: 1240px; background: var(--by-color-bg-surface); }
+.sheet table.map :is(th, td) { border: 1px solid var(--by-color-border-default); padding: 6px 10px; text-align: start; vertical-align: top; }
+.sheet ol.choices { margin: 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 10px; max-width: 100ch; }
+body.solo { overflow: hidden; } body.solo .sheet { display: none; }
+body.solo > .fr { position: fixed; inset: 0; width: 100vw; height: 100vh; }

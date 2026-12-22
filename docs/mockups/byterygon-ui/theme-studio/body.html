@@ -1,0 +1,88 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Byterygon UI mockup · TSK-339 · DOC-17 §5 · in review</p>
+    <h1>Theme Studio for a person who is not a designer</h1>
+    <p class="lead">Pick a look, change it, see it on whole screens, undo, keep it and take it away. Every frame is live: press the controls and the sample screens change. The colours, the check and the fix come from the real token engine, bundled in this page, so nothing here is a guess and nothing needs a network.</p>
+    <p class="lead"><b>Three things to try in the first frame of section 2:</b> make the theme green, make the corners rounder, take the theme away.</p>
+    <p class="lead"><b>Decided by Uy Son on 2026-12-22:</b> the Studio is for people building with Byterygon UI and for people using Mightyconsole, and the preview shows whole sample screens. Everything else is Claude's proposal and is listed under <a href="#decisions">Decisions and open points</a>.</p>
+  </header>
+  <div class="controls win" style="height:auto;flex-direction:row;overflow:visible;width:auto" role="group" aria-label="Frame settings">
+    <div class="ctl"><span class="cap mut">Theme</span><div class="tg sm" data-ctl="theme"><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span class="cap mut">Studio density</span><div class="tg sm" data-ctl="density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span class="cap mut">Window</span><div class="tg sm" data-ctl="size"><button type="button" data-v="1280">1280 × 720</button><button type="button" data-v="1920">1920 × 1080</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+  <div id="parts" style="display:contents"></div>
+  <div id="map-slot" style="display:contents"></div>
+
+  <section class="part" id="map">
+    <div class="part-head"><h2 class="s">Where today's features went</h2><p class="lead">From the running Studio and its code (<code>packages/theme-studio/src</code>). Nothing is dropped. Two things merge: Contrast with Problems, and Themes with New theme.</p></div>
+    <table class="map"><thead><tr><th>Today</th><th>New place</th><th>Changes</th></tr></thead><tbody>
+      <tr><td>New theme dialog; Themes dialog, presets</td><td>The start page (Themes in the header)</td><td>Each look is drawn in the scheme it opens in. Today the gallery follows the Studio's scheme, so Midnight and Terminal look light.</td></tr>
+      <tr><td>Themes dialog: Save, saved themes, Open, Duplicate, Export, Delete with Undo</td><td>Start page, My themes and its ⋯ menu</td><td>No Save: a theme is kept by itself.</td></tr>
+      <tr><td>Theme name</td><td>Header</td><td>Any name is accepted. The file gets a name of letters, digits and dashes.</td></tr>
+      <tr><td>Brand: palette, colour plane, Paste a colour</td><td>Main colour, More colours…</td><td>The same colours, hex instead of hue and chroma.</td></tr>
+      <tr><td>Brand and every other ramp: exact Hue and Chroma, More colours, gamut warning, Reset</td><td>Advanced › Colours</td><td>One list of ten.</td></tr>
+      <tr><td>Neutral, Tint, "follows the brand hue"</td><td>Background tone; exact values in Advanced › Colours</td><td>Five choices instead of three numbers.</td></tr>
+      <tr><td>Follow the brand seed (a warning with a button)</td><td>Done with the colour change</td><td>One step in Undo.</td></tr>
+      <tr><td>Radius 0 to 32</td><td>Corners 0 to 16; the full range in Advanced › Sizes and fonts</td><td>Cards and dialogs follow too. Today Byterygon and Aurora keep theirs at 8 px.</td></tr>
+      <tr><td>Body font size, Default density, Default colour scheme</td><td>Text size, Spacing, Opens in; also in Advanced › Sizes and fonts</td><td></td></tr>
+      <tr><td>Interface font, Code font (family lists)</td><td>Font, three choices; the lists in Advanced › Sizes and fonts</td><td></td></tr>
+      <tr><td>Contrast level AA, AAA</td><td>Advanced › Sizes and fonts</td><td></td></tr>
+      <tr><td>Header: Light or Dark, Comfortable or Compact (view)</td><td>Light, Dark, Light and dark above the preview; Spacing in the panel</td><td>The sample follows the theme's own spacing.</td></tr>
+      <tr><td>Tokens: search, tier, Edited only, groups, Reset group, Reset token, values, alias chain, value per mode, lightness, chroma and hue sliders, problems, pairs</td><td>Advanced › Tokens</td><td>A token opens in the panel, not above the preview. This mockup does not draw Reset group or the three sliders; both stay.</td></tr>
+      <tr><td>"536 contrast checks pass"</td><td>The line at the foot of the panel</td><td>"Text is easy to read".</td></tr>
+      <tr><td>Contrast: pairs per mode, WCAG and APCA, fix, alternatives, Fix all; Problems: rules</td><td>Advanced › Checks; Make readable outside Advanced</td><td>Light and dark only: density never changes a colour.</td></tr>
+      <tr><td>Components</td><td>All components, after the eight sample screens</td><td></td></tr>
+      <tr><td>Swatches: ramps and roles</td><td>Advanced, Swatches above the preview</td><td></td></tr>
+      <tr><td>Import: text, file, format, name, notes on what was approximated</td><td>Open a theme file or link…; Format with Advanced on</td><td>Also reads a share link. The notes are shown after opening with Advanced on (not drawn).</td></tr>
+      <tr><td>Export: nine formats, contents, install note, command</td><td>Use this theme… › In an app</td><td>Five formats in everyday words. All nine, the contents and the command with Advanced on.</td></tr>
+      <tr><td>Share link, warning above 2,000 characters, none above 32,000</td><td>Use this theme… › Share a link</td><td></td></tr>
+      <tr><td>State in the address bar and the browser; the headless commands</td><td>Unchanged</td><td></td></tr>
+    </tbody></table>
+  </section>
+
+  <section class="part" id="patterns">
+    <div class="part-head"><h2 class="s">Patterns and components</h2></div>
+    <ol class="choices">
+      <li><b>Start:</b> <code>Card</code>, <code>Button</code>, <code>DropdownMenu</code>, <code>Toast</code>, <code>Alert</code> as a banner. Cards because the looks are few and each different (§3).</li>
+      <li><b>Basic panel:</b> settings applied at once, as §4.1, but in a narrow pane with the label above its control. <code>Input</code>, <code>Slider</code>, <code>ToggleGroup</code>, <code>IconButton</code>, <code>Switch</code>. New: a colour picker and tone tiles, app code as the colour picker is today.</li>
+      <li><b>Preview:</b> <code>Tabs</code> with eight labels, the most §4.12 allows, so the component list is a button beside them. <code>ToggleGroup</code> for the comparison. Each sample uses its own pattern of §4.</li>
+      <li><b>Check:</b> <code>Alert</code> wording with <code>Button</code>; the detail is a <code>Dialog</code>.</li>
+      <li><b>Use this theme, Open a theme:</b> <code>Dialog</code>, a short task that blocks (§4.12).</li>
+      <li><b>Pattern needed for:</b> a live editor with a preview (a pane of controls beside a stage). The guidelines have none; this mockup uses the closest parts.</li>
+    </ol>
+  </section>
+
+  <section class="part" id="decisions">
+    <div class="part-head"><h2 class="s">Decisions and open points</h2></div>
+    <h3 class="s">Decided by Uy Son, 2026-12-22</h3>
+    <ol class="choices">
+      <li>The Studio is for both people building with Byterygon UI and people using Mightyconsole who want their own theme.</li>
+      <li>The preview shows whole sample screens.</li>
+    </ol>
+    <h3 class="s">Claude's proposals that need Uy Son's answer</h3>
+    <p class="lead">Each is drawn as the first option. None is decided.</p>
+    <ol class="choices">
+      <li><b>Which screens are hard to picture?</b> Drawn: table, detail page, SQL editor, logs and terminal, settings, form, delete dialog, empty and failed. Which are missing, and which can go? <a href="?solo=p-table">p-table</a></li>
+      <li><b>Start on the looks, and seven controls.</b> Is anything missing from the basic panel, or not needed? <a href="?solo=start">start</a>, <a href="?solo=edit">edit</a></li>
+      <li><b>An exact company colour.</b> A colour that is too light or too dark for text is moved to the closest readable one, and says so. Use … exactly keeps the code and the check then fails. Alternative: always keep the code as entered. <a href="?solo=colour">colour</a></li>
+      <li><b>Kept by itself.</b> No Save button; leaving a theme for another one loses nothing. Alternative: a Save button, and a question when leaving with changes. <a href="?solo=start-mine">start-mine</a></li>
+      <li><b>Not readable, not given out.</b> As today, downloads and links wait until the check passes. Alternative: allow it with a warning. <a href="?solo=use-blocked">use-blocked</a></li>
+      <li><b>How a Mightyconsole user applies their theme.</b> Drawn as Add theme… in Settings › Appearance. It does not exist today and needs its own decision and task: for one person or the whole server, who may add one, how the file is checked. <a href="?solo=mc-settings">mc-settings</a></li>
+      <li><b>Vietnamese.</b> Should the Studio have both languages, as Mightyconsole does? Two frames show it. <a href="?solo=edit-vi">edit-vi</a></li>
+      <li><b>The Studio keeps its own look.</b> The controls stay in Byterygon while the samples change, so a theme that is hard to read never hides its own fix, and before and after can stand side by side. Today the whole Studio takes the edited theme. <a href="?solo=check-fail">check-fail</a></li>
+      <li><b>The word Advanced.</b> The guidelines avoid it for tabs and form sections because it says nothing. Here it is one switch for the whole Studio, as the task names it. Alternative: Exact values. <a href="?solo=adv-colours">adv-colours</a></li>
+    </ol>
+    <h3 class="s">For the build task</h3>
+    <ol class="choices">
+      <li><b>Where the starting look is recorded.</b> Reset needs it. Proposed: beside the theme in the browser's own storage, and as an optional field of the share link, so the theme file does not change. A file opened without it resets to the file as it was opened. This changes the link's format, so it needs a decision in DOC-17.</li>
+      <li><b>A free name.</b> The theme file accepts only lower-case letters, digits and dashes. The name a person types needs a place of its own, or it is lost when the file is opened again.</li>
+      <li><b>An exact colour</b> uses the <code>solid</code> value the engine already has. The engine's own Fix all does not clear every failure of a very light main colour, so Make readable first drops <code>solid</code>. That fix belongs in the engine: the Studio never makes its own.</li>
+      <li><b>Corners</b> removes the radius values a preset pins (<code>radius.lg</code>), or cards would not follow. That rule belongs in the engine too.</li>
+      <li><b>File names.</b> Files are named after the theme (<code>shop-green.css</code>, not <code>tokens.css</code>), so a person does not meet the word token. Install notes and <code>by-tokens</code> need the same names.</li>
+      <li><b>The samples</b> are built from <code>packages/ui</code> with sample data. Popups in a sample need a container inside it, or they take the Studio's look.</li>
+      <li><b>Not drawn:</b> Reset group, the three colour sliders of a token, the notes after an import, windows narrower than 1280 px. Downloads other than CSS and the theme file show a message only.</li>
+    </ol>
+  </section>
+</div>
