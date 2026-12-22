@@ -9,18 +9,22 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::BytesMut;
-use db_driver::{ColumnInfo, DbError, TableInfo};
+use db_driver::{ColumnInfo, DbError, QueryError, TableInfo};
 use fallible_iterator::FallibleIterator;
 use postgres_protocol::message::backend::Message;
 use postgres_protocol::message::frontend;
 
 use crate::AccessMode;
-use crate::conn::{Shared, busy};
+use crate::conn::{PROGRAM_LIMIT_EXCEEDED, Shared, busy};
 use crate::error::{Diagnostic, invalid_query};
 use crate::stream::bind_text;
 
 /// Bound on one introspection call; the contract gives these calls no deadline of their own.
 const INTROSPECTION_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Bound on what one introspection call keeps in memory: the rows are the server's, and collected
+/// before they are returned.
+const MAX_KEPT_BYTES: usize = 256 << 20;
 
 /// Relation kinds listed as tables, and their names in [`TableInfo::kind`].
 const RELKINDS: &str = "('r', 'p', 'v', 'm', 'f')";
@@ -128,6 +132,18 @@ fn text(row: &mut [Option<String>], i: usize) -> Result<String, DbError> {
         .ok_or(DbError::ConnectionLost)
 }
 
+fn catalogue_too_large() -> DbError {
+    DbError::DatabaseError(QueryError {
+        message: format!(
+            "the catalogue listing is larger than the limit of {} MiB; nothing of it was kept",
+            MAX_KEPT_BYTES >> 20
+        ),
+        position: None,
+        sqlstate: Some(PROGRAM_LIMIT_EXCEEDED.into()),
+        vendor_code: None,
+    })
+}
+
 /// Runs one catalog query (text parameters and results) when no operation is live, inside a
 /// rolled-back read-only transaction in read-only mode.
 async fn query(
@@ -157,6 +173,7 @@ async fn query(
         session.send(&buf, 1 + usize::from(read_only)).await?;
 
         let mut rows = Vec::new();
+        let mut kept = 0;
         let mut error = None;
         while session.pending > 0 {
             match session.read().await? {
@@ -171,6 +188,15 @@ async fn query(
                                     .map_err(|_| DbError::ConnectionLost)?,
                             ),
                         });
+                    }
+                    // The bytes received, and what holding each value costs even when it is null.
+                    kept += row.buffer().len()
+                        + size_of::<Vec<Option<String>>>()
+                        + values.len() * size_of::<Option<String>>();
+                    if kept > MAX_KEPT_BYTES {
+                        drop(std::mem::take(&mut rows));
+                        session.settle(shared).await?;
+                        return Err(catalogue_too_large());
                     }
                     rows.push(values);
                 }

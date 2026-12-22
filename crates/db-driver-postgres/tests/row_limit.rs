@@ -1,6 +1,6 @@
 //! The per-row byte limit (DOC-33 OQ 37) against a scripted server: a row over the limit is
 //! refused with SQLSTATE 54000 naming the limit, the rest of its result is skipped, and the
-//! connection runs the next statement.
+//! connection runs the next statement. The same for a catalogue listing over its total limit.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -293,4 +293,42 @@ async fn notice_and_error_texts_are_clipped() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+/// The answer to a schema listing of `rows` rows, each a name and 65,534 nulls: a quarter of a
+/// MiB on the wire and six times that in memory, so the test needs no 256 MiB answer.
+fn listing(rows: usize) -> Vec<u8> {
+    let mut body = u16::MAX.to_be_bytes().to_vec();
+    body.extend_from_slice(&1i32.to_be_bytes());
+    body.push(b's');
+    for _ in 1..u16::MAX {
+        body.extend_from_slice(&(-1i32).to_be_bytes());
+    }
+    let row = msg(b'D', &body);
+    let mut out = [msg(b'1', b""), msg(b'2', b"")].concat();
+    for _ in 0..rows {
+        out.extend_from_slice(&row);
+    }
+    out.extend(msg(b'C', b"SELECT 0\0"));
+    out.extend(ready());
+    out
+}
+
+#[tokio::test]
+async fn a_catalogue_listing_over_its_total_limit_is_refused_and_the_next_one_runs() {
+    let (server, conn) = connect(vec![listing(200), listing(100)]).await;
+    match conn.schemas().await {
+        Err(DbError::DatabaseError(q)) => {
+            assert_eq!(q.sqlstate.as_deref(), Some("54000"));
+            assert!(q.message.contains("limit of 256 MiB"), "{}", q.message);
+        }
+        other => panic!(
+            "an over-limit listing was kept: {:?}",
+            other.map(|r| r.len())
+        ),
+    }
+    // A listing under the limit passes, on the same session.
+    assert_eq!(conn.schemas().await.unwrap(), vec!["s"; 100]);
+    assert!(server.answers.lock().unwrap().is_empty());
+    assert!(server.out.lock().unwrap().is_empty());
 }
