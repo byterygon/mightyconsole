@@ -133,8 +133,11 @@ export function ConfirmDialog({ confirming, client, name, server, user, as, type
               <span>{what}</span>
             </div>
             <Field invalid={lapsed || error !== null}>
-              <FieldLabel className="wrap-anywhere">
-                <Trans t={t} i18nKey={($) => $.confirm.type} values={{ name }} components={{ code: <Code /> }} />
+              <FieldLabel>
+                {/* One flowing line: the label is a flex row, which would make each word of a long name its own column. */}
+                <span className="min-w-0 wrap-anywhere">
+                  <Trans t={t} i18nKey={($) => $.confirm.type} values={{ name }} components={{ code: <Code /> }} />
+                </span>
               </FieldLabel>
               <Input value={typed} onValueChange={onTyped} className="font-mono" autoComplete="off" spellCheck={false} aria-label={t(($) => $.confirm.field)} disabled={lapsed} autoFocus />
               {lapsed ? (

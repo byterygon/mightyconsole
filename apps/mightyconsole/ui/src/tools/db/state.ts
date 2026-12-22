@@ -3,10 +3,11 @@
 // views, a table's columns when it opens). Loaded once per connection through the shell's
 // `sidebarData`; `refresh` reads it again (the tree's auto refresh, OQ 18, and once after a
 // statement that changes the schema).
+import { type AutoRefresh, storedInterval } from "@/app/auto-refresh";
 import type { MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
 import type { DbColumnInfo, DbConnectOutput, DbTableInfo } from "@/gen/api";
-import type { SidebarData } from "../types";
+import type { DescribedError, SidebarData } from "../types";
 
 export interface Loaded<T> {
   items?: T;
@@ -26,11 +27,23 @@ export interface SchemaTree {
   readAt?: number;
 }
 
+/** The tree's auto refresh (OQ 18). Kept here, not in the row's component: the tree's rows are virtual and unmount when scrolled away. */
+interface Auto {
+  ms: number;
+  paused: boolean;
+  failure: DescribedError | null;
+  busy: boolean;
+  timer: ReturnType<typeof setInterval> | undefined;
+}
+
 interface Conn {
   client?: MightyClient;
   out?: DbConnectOutput;
   tree: SchemaTree;
+  auto: Auto;
 }
+
+const AUTO_KIND = "db.schema";
 
 const conns = new Map<string, Conn>();
 const handles = new Map<string, string>();
@@ -45,7 +58,7 @@ const changed = () => {
 const connOf = (connId: string): Conn => {
   let c = conns.get(connId);
   if (!c) {
-    c = { tree: { tables: new Map(), columns: new Map() } };
+    c = { tree: { tables: new Map(), columns: new Map() }, auto: { ms: storedInterval(AUTO_KIND, 0), paused: false, failure: null, busy: false, timer: undefined } };
     conns.set(connId, c);
   }
   return c;
@@ -77,6 +90,7 @@ export function connected(profileId: string, out: DbConnectOutput): void {
 /** Forgets a connection (the shell's `disconnect`). */
 export function released(connId: string): void {
   for (const [profileId, handle] of handles) if (handle === connId) handles.delete(profileId);
+  clearInterval(conns.get(connId)?.auto.timer);
   conns.delete(connId);
   changed();
 }
@@ -128,13 +142,13 @@ export async function refresh(connId: string, quiet = false): Promise<void> {
   changed();
 }
 
-/** Reads a table's columns once (the tree calls it when the table opens; Retry again). */
-export function loadColumns(connId: string, schema: string, table: string): void {
+/** Reads a table's columns once (the tree calls it when the table opens); after a failure only `again` (Retry) reads them. */
+export function loadColumns(connId: string, schema: string, table: string, again = false): void {
   const c = conns.get(connId);
   const client = c?.client;
   const key = columnsKey(schema, table);
   const now = c?.tree.columns.get(key);
-  if (!c || !client || now?.items || now?.loading) return;
+  if (!c || !client || now?.items || now?.loading || (now?.error && !again)) return;
   c.tree.columns.set(key, { loading: true });
   changed();
   client.db.schema.columns({ connId, schema, table }).then(
@@ -148,12 +162,60 @@ export function changesSchema(statementKind: string): boolean {
   return /^(CREATE|DROP|ALTER)\b/i.test(statementKind.trim());
 }
 
+function schedule(connId: string): void {
+  const c = conns.get(connId);
+  if (!c) return;
+  clearInterval(c.auto.timer);
+  c.auto.timer = undefined;
+  if (!c.client || c.auto.ms <= 0 || c.auto.paused) return;
+  c.auto.timer = setInterval(() => {
+    // A hidden page asks for nothing; ticks never overlap (as `useAutoRefresh`).
+    if (c.auto.busy || document.visibilityState === "hidden") return;
+    c.auto.busy = true;
+    refresh(connId, true).then(
+      () => (c.auto.failure = null),
+      (e: unknown) => (c.auto.failure = describeError(e)),
+    ).finally(() => {
+      c.auto.busy = false;
+      changed();
+    });
+  }, c.auto.ms);
+}
+
+/** The tree's auto refresh, in the shape `AutoRefreshControl` takes. */
+export function autoOf(connId: string): AutoRefresh {
+  const c = connOf(connId);
+  return {
+    ms: c.auto.ms,
+    defaultMs: 0,
+    paused: c.auto.paused,
+    updatedAt: c.tree.readAt ?? null,
+    failure: c.auto.failure,
+    setMs(ms) {
+      c.auto.ms = ms;
+      try {
+        localStorage.setItem(`mightyconsole.refresh.${AUTO_KIND}`, String(ms));
+      } catch {
+        // Blocked storage: the choice lasts for this page only.
+      }
+      schedule(connId);
+      changed();
+    },
+    togglePause() {
+      c.auto.paused = !c.auto.paused;
+      schedule(connId);
+      changed();
+    },
+  };
+}
+
 export const dbTreeData: SidebarData = {
   load({ connId, client }) {
     const c = connOf(connId);
     if (c.client) return;
     c.client = client;
     void refresh(connId);
+    schedule(connId);
   },
   subscribe(listener) {
     listeners.add(listener);

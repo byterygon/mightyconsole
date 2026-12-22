@@ -618,7 +618,10 @@ export function ConnectionList(props: ConnectionListProps) {
             onAction={action}
             onRetry={(node) => {
               const parsed = parseNode(node.id);
-              if (parsed?.resource) resourceOf(node.id)?.load?.();
+              if (parsed?.resource) {
+                const r = resourceOf(node.id);
+                (r?.retry ?? r?.load)?.();
+              }
               else if (parsed) void props.onConnect(parsed.profileId);
             }}
             filter={filter}

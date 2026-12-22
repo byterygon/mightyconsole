@@ -18,6 +18,7 @@ import { dbTool } from "@/tools/db";
 import { profile as schema } from "@/tools/db/profile";
 import { QueryTab } from "@/tools/db/QueryTab";
 import { changesSchema, released } from "@/tools/db/state";
+import { shortType } from "@/tools/db/tree";
 import type { TabProps } from "@/tools/types";
 import { fake as monaco } from "../../../../packages/ui/test/fakes/monaco.ts";
 import { ipcChunks } from "../../../../packages/data-grid/test/support.ts";
@@ -141,6 +142,10 @@ describe("the profile", () => {
     expect(schema.validate({ ...cert, storedSecrets: ["clientKeyPem"] })["tls.clientKeyPem"]).toBeUndefined();
     expect(schema.validate({ ...record(), fields: { ...record().fields, port: 70000 } })["port"]).toBeDefined();
     expect(dbTool.profileBadges?.({ ...record(), fields: { ...record().fields, tls: { enabled: false } } }).map((b) => b.tone)).toEqual(["warning"]);
+  });
+
+  test("the tree shows PostgreSQL's short type names", () => {
+    expect(["timestamp with time zone", "timestamp(3) without time zone", "time with time zone", "character varying(64)", "character(3)", "double precision", "bigint", "character varying[]"].map(shortType)).toEqual(["timestamptz", "timestamp(3)", "timetz", "varchar(64)", "char(3)", "float8", "bigint", "varchar[]"]);
   });
 
   test("statements that change the schema read the tree again", () => {
@@ -272,6 +277,10 @@ describe("the schema tree", () => {
       { schema: "public", name: "orders", kind: "table" },
       { schema: "public", name: "open_orders", kind: "view" },
     ]);
+    // The first read of the columns fails: the tree says so and does not ask again until Retry.
+    raw.db.schema["columns"]!.mockImplementationOnce(async () => {
+      throw new RpcError("Unavailable", "connection reset");
+    });
     raw.db.schema["columns"]!.mockImplementation(async () => [{ name: "id", typeName: "bigint", nullable: false }]);
     await s.fake.storage.putProfile(record());
     const persisted = await loadPersisted(s.fake.storage, ["db"]);
@@ -305,6 +314,12 @@ describe("the schema tree", () => {
     await open("orders");
     await waitFor(() => raw.db.schema["columns"]!.mock.calls.length > 0, "the columns");
     expect(raw.db.schema["columns"]).toHaveBeenCalledWith({ connId: "c1", schema: "public", table: "orders" });
+    const retry = () => [...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent === "Retry") ?? null;
+    await waitFor(() => retry() !== null, "the error row");
+    await settle(20);
+    expect(raw.db.schema["columns"]).toHaveBeenCalledTimes(1);
+    await click(retry());
+    await waitFor(() => raw.db.schema["columns"]!.mock.calls.length === 2, "the columns again");
     await waitFor(() => item("id") !== null, "the column");
     expect(item("id")?.textContent).toContain("bigint");
     await click(item("orders"));

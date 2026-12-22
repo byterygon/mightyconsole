@@ -3,8 +3,7 @@
 // schemas, each with Tables and Views and their counts, and a table's columns with their type,
 // read when the table opens. Enter on a table opens a query tab with a SELECT of it, as DBee did.
 import { useTranslation } from "react-i18next";
-import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
-import { describeError } from "@/app/messages";
+import { AutoRefreshControl } from "@/app/auto-refresh";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import type { DbTableInfo } from "@/gen/api";
@@ -12,7 +11,7 @@ import { i18n } from "@/i18n/i18n";
 import { ArrowClockwise, ColumnTriple, Eye, Folder, List, Subtract } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceNode } from "../types";
-import { columnsKey, loadColumns, refresh, treeOf } from "./state";
+import { autoOf, columnsKey, loadColumns, refresh, treeOf } from "./state";
 
 const t = i18n.t;
 
@@ -38,8 +37,7 @@ const count = (n: number) => <span className="text-caption-1 text-fg-muted">{n}<
 /** The tree's first row: when it was read, the auto refresh and Refresh. */
 function SchemaRefresh({ connId }: { connId: string }) {
   const { t: td } = useTranslation("db");
-  const tree = treeOf(connId);
-  const auto = useAutoRefresh({ kind: "db.schema", defaultMs: 0, active: true, enabled: tree.schemas !== undefined, data: tree.readAt, run: () => refresh(connId, true), note: describeError });
+  const auto = autoOf(connId);
   return (
     <span className="flex items-center gap-inline-xs" data-testid="db-schema-refresh">
       <AutoRefreshControl auto={auto} />
@@ -60,6 +58,23 @@ function SchemaRefresh({ connId }: { connId: string }) {
   );
 }
 
+/**
+ * PostgreSQL's short names for the long SQL names its catalogue gives (as the mockup draws them:
+ * timestamptz, char(3)); the whole name stays in the title.
+ * shortcut: a long name with no short form (a domain, geometry(Point,4326)) still leaves the column's name little room; a tree meta that shrinks would fix it.
+ */
+export function shortType(name: string): string {
+  return name
+    .replace(/^timestamp(\(\d+\))? with time zone$/, "timestamptz$1")
+    .replace(/^timestamp(\(\d+\))? without time zone$/, "timestamp$1")
+    .replace(/^time(\(\d+\))? with time zone$/, "timetz$1")
+    .replace(/^time(\(\d+\))? without time zone$/, "time$1")
+    .replace(/^character varying\b/, "varchar")
+    .replace(/^bit varying\b/, "varbit")
+    .replace(/^character\b/, "char")
+    .replace(/^double precision\b/, "float8");
+}
+
 function tableNode(p: string, connId: string, info: DbTableInfo, schema: string): ResourceNode {
   const key = columnsKey(schema, info.name);
   const cols = treeOf(connId).columns.get(key);
@@ -71,6 +86,7 @@ function tableNode(p: string, connId: string, info: DbTableInfo, schema: string)
     open: openTable(schema, info.name),
     hasChildren: true,
     load: () => loadColumns(connId, schema, info.name),
+    retry: () => loadColumns(connId, schema, info.name, true),
   };
   if (cols?.loading) out.loading = true;
   if (cols?.error) out.error = cols.error;
@@ -80,8 +96,8 @@ function tableNode(p: string, connId: string, info: DbTableInfo, schema: string)
       label: c.name,
       icon: <Icon icon={Subtract} />,
       meta: (
-        <span className="max-w-1/2 truncate font-mono text-caption-1 text-fg-subtle" title={c.nullable ? t(($) => $.tree.nullable, { ns: "db", type: c.typeName }) : t(($) => $.tree.notNull, { ns: "db", type: c.typeName })}>
-          {c.typeName}
+        <span className="font-mono text-caption-1 text-fg-subtle" title={c.nullable ? t(($) => $.tree.nullable, { ns: "db", type: c.typeName }) : t(($) => $.tree.notNull, { ns: "db", type: c.typeName })}>
+          {shortType(c.typeName)}
         </span>
       ),
     }));
@@ -94,7 +110,7 @@ export function dbTree(p: ProfileRecord, connId: string): readonly ResourceNode[
   // Once read, the row is its control (when, the interval, Refresh), which needs the pane's width; "Schema" is kept for the filter.
   const refreshRow: ResourceNode = { id: node.refresh(p.id), label: "", keywords: t(($) => $.tree.schema, { ns: "db" }), meta: <SchemaRefresh connId={connId} /> };
   if (!tree.schemas) {
-    const reading: ResourceNode = { ...refreshRow, label: t(($) => $.tree.schema, { ns: "db" }), icon: <Icon icon={ArrowClockwise} />, hasChildren: true };
+    const reading: ResourceNode = { ...refreshRow, label: t(($) => $.tree.schema, { ns: "db" }), icon: <Icon icon={ArrowClockwise} />, hasChildren: true, retry: () => void refresh(connId) };
     return [tree.error ? { ...reading, error: tree.error } : { ...reading, loading: true, expanded: true }];
   }
   return [

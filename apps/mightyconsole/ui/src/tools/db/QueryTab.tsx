@@ -142,6 +142,8 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
   const [typed, setTyped] = useState("");
   const pending = useRef<{ input: RunInput; at: number; kind: string } | null>(null);
   const [exporting, setExporting] = useState(false);
+  // What Export takes: the statement of the results shown, or the one at the cursor before any run.
+  const [lastRun, setLastRun] = useState<Classified | null>(null);
 
   const refusalOf = (e: unknown): Refusal | null => {
     const d = describeError(e).denied;
@@ -220,6 +222,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
     try {
       const c = shown ?? { text, ...(await client.db.query.classify({ connId, sql: text })) };
       const procedure = procedureOf(c.risk);
+      setLastRun(c);
       const sessionId = await ensureSession();
       const input: RunInput = { connId, sessionId, sql: text, maxRows, ...(procedure === "destroy" ? { connectionName: profile.name } : {}) };
       setTyped("");
@@ -390,7 +393,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
           pending.current = null;
         }}
       />
-      <ExportDialog open={exporting} onOpenChange={setExporting} services={services} connId={connId} sql={text || sql} classified={shown} ensureSession={ensureSession} />
+      <ExportDialog open={exporting} onOpenChange={setExporting} services={services} connId={connId} sql={lastRun?.text ?? (text || sql)} classified={lastRun ?? shown} ensureSession={ensureSession} />
     </div>
   );
 }

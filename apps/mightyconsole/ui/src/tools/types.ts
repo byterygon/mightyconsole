@@ -79,8 +79,10 @@ export interface ResourceNode {
   /** Loads the children (a table's columns); called often, so it loads once. */
   load?: () => void;
   loading?: boolean;
-  /** Loading the children failed: the message, with Retry (which calls `load` again). */
+  /** Loading the children failed: the message, with Retry (which calls `retry`, else `load`). */
   error?: string;
+  /** Loads the children again after `error` (`load` does not, so a failure is not asked again and again). */
+  retry?: () => void;
 }
 
 /**
