@@ -2,14 +2,15 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSPrope
 import { cn } from "@/lib/cn";
 import { useUiStrings } from "@/lib/ui-strings";
 
-// Bar, line and area charts drawn as SVG from data, in the colour-blind-safe chart.cat.1..8 roles
+// Bar, line, area and scatter charts drawn as SVG from data, in the colour-blind-safe chart.cat.1..8 roles
 // (Base UI has no charts, and the project builds what it lacks itself rather than adding a chart
 // library). Series differ by more than colour: lines and areas have their own dash pattern and
 // marker shape, bars keep their order in each group and in the legend. The chart is one tab stop:
 // arrow keys move a guide across the categories, and a tooltip and a polite live region say the
 // values; a visually hidden table holds the data for screen readers (a summary above 1,000 rows).
 // Long series are decimated to the plot's width (min and max per pixel), so 100,000 points draw
-// as fast as 500. ChartSparkline is a tiny inline line for a table cell or a Stat.
+// as fast as 500. A `null` value is a gap (not zero); `NaN` is no point at all (a line connects over
+// it). A scatter chart places numeric x values by their value. ChartSparkline is a tiny inline line for a table cell or a Stat.
 
 /** Classes per variant prop. The manifest's `variants` lists the same keys; a test compares them. */
 export const chartVariants = {} as const;
@@ -79,7 +80,7 @@ export function niceTicks(min: number, max: number, count = 5): number[] {
 }
 
 /** Indices to draw for a series of `length` points over `width` px: every point, or the min and max of each pixel column. Exported for tests. */
-export function decimate(values: readonly number[], width: number): number[] {
+export function decimate(values: readonly (number | null)[], width: number): number[] {
   const n = values.length;
   const columns = Math.max(1, Math.floor(width));
   if (n <= columns * 2) return values.map((_, i) => i);
@@ -87,32 +88,46 @@ export function decimate(values: readonly number[], width: number): number[] {
   for (let c = 0; c < columns; c += 1) {
     const from = Math.floor((c * n) / columns);
     const to = Math.max(from + 1, Math.floor(((c + 1) * n) / columns));
-    let lo = from;
-    let hi = from;
+    let lo = -1;
+    let hi = -1;
     for (let i = from; i < to; i += 1) {
-      if (values[i]! < values[lo]!) lo = i;
-      if (values[i]! > values[hi]!) hi = i;
+      const v = values[i]!;
+      if (v === null || !Number.isFinite(v)) continue;
+      if (lo < 0 || v < values[lo]!) lo = i;
+      if (hi < 0 || v > values[hi]!) hi = i;
     }
-    if (lo === hi) out.push(lo);
+    // A column with no number keeps its gap.
+    if (lo < 0) out.push(values.slice(from, to).indexOf(null) < 0 ? from : from + values.slice(from, to).indexOf(null));
+    else if (lo === hi) out.push(lo);
     else out.push(Math.min(lo, hi), Math.max(lo, hi));
   }
   return out;
 }
 
-const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+/** null is a gap, NaN is no point; anything else that is not a number counts as 0. */
+const num = (value: unknown): number | null => (value === null ? null : typeof value === "number" && (Number.isFinite(value) || Number.isNaN(value)) ? value : 0);
+const has = (v: number | null): v is number => v !== null && !Number.isNaN(v);
+
 const formatValue = (locale: string | undefined) => (value: number) => value.toLocaleString(locale, { maximumFractionDigits: 2 });
+
+function markerPath(shape: (typeof MARKERS)[number], x: number, y: number): string {
+  const r = 3.5;
+  if (shape === "square") return `M${x - r} ${y - r}h${r * 2}v${r * 2}h${-r * 2}Z`;
+  if (shape === "triangle") return `M${x} ${y - r - 1}L${x + r + 1} ${y + r}H${x - r - 1}Z`;
+  if (shape === "diamond") return `M${x} ${y - r - 1}L${x + r + 1} ${y}L${x} ${y + r + 1}L${x - r - 1} ${y}Z`;
+  return `M${x - r} ${y}a${r} ${r} 0 1 0 ${r * 2} 0a${r} ${r} 0 1 0 ${-r * 2} 0Z`;
+}
 
 function Marker({ shape, x, y, className }: { shape: (typeof MARKERS)[number]; x: number; y: number; className: string }) {
   const r = 3.5;
   if (shape === "square") return <rect x={x - r} y={y - r} width={r * 2} height={r * 2} className={className} />;
-  if (shape === "triangle") return <path d={`M${x} ${y - r - 1}L${x + r + 1} ${y + r}H${x - r - 1}Z`} className={className} />;
-  if (shape === "diamond") return <path d={`M${x} ${y - r - 1}L${x + r + 1} ${y}L${x} ${y + r + 1}L${x - r - 1} ${y}Z`} className={className} />;
-  return <circle cx={x} cy={y} r={r} className={className} />;
+  if (shape === "circle") return <circle cx={x} cy={y} r={r} className={className} />;
+  return <path d={markerPath(shape, x, y)} className={className} />;
 }
 
 export interface ChartProps {
-  /** bar (grouped or stacked), line, or area. */
-  type?: "bar" | "line" | "area";
+  /** bar (grouped or stacked), line, area, or scatter (markers; numeric x values place them). */
+  type?: "bar" | "line" | "area" | "scatter";
   /** One object per category, with the `x` field and each series' field. */
   data?: readonly Record<string, unknown>[];
   /** The field that names each category (the x axis). */
@@ -145,7 +160,7 @@ export interface ChartProps {
   ref?: Ref<HTMLDivElement>;
 }
 
-/** A bar, line or area chart drawn from data, with axes, legend, tooltip, keyboard reading and a hidden data table. */
+/** A bar, line, area or scatter chart drawn from data, with axes, legend, tooltip, keyboard reading and a hidden data table. */
 export function Chart({
   type = "bar",
   data = [],
@@ -200,7 +215,7 @@ export function Chart({
     if (!stacked) return null;
     return data.map((_, i) => {
       let sum = 0;
-      return columns.map((col) => (sum += col[i]!));
+      return columns.map((col) => (sum += col[i] || 0));
     });
   }, [stacked, data, columns]);
 
@@ -208,7 +223,7 @@ export function Chart({
     let lo = 0;
     let hi = 0;
     if (stackedTops) for (const tops of stackedTops) for (const v of tops) [lo, hi] = [Math.min(lo, v), Math.max(hi, v)];
-    else for (const col of columns) for (const v of col) [lo, hi] = [Math.min(lo, v), Math.max(hi, v)];
+    else for (const col of columns) for (const v of col) if (has(v)) [lo, hi] = [Math.min(lo, v), Math.max(hi, v)];
     return { min: lo, max: hi };
   }, [columns, stackedTops]);
   const ticks = useMemo(() => niceTicks(min, max), [min, max]);
@@ -220,15 +235,23 @@ export function Chart({
   const plotW = Math.max(1, size.width - margin.left - margin.right);
   const plotH = Math.max(1, size.height - margin.top - margin.bottom);
   const band = plotW / Math.max(1, data.length);
-  const xAt = (i: number) => margin.left + (i + 0.5) * band;
+  // A scatter chart places numeric x values by value, with room for the outermost markers.
+  const xs = useMemo(() => (type === "scatter" && data.length > 0 && data.every((row) => Number.isFinite(row[x])) ? data.map((row) => row[x] as number) : null), [type, data, x]);
+  const [xMin, xMax] = useMemo(() => (xs ? xs.reduce(([lo, hi], v) => [Math.min(lo, v), Math.max(hi, v)], [Infinity, -Infinity]) : [0, 0]), [xs]);
+  const xOf = (v: number) => margin.left + 8 + (xMax === xMin ? 0.5 : (v - xMin) / (xMax - xMin)) * Math.max(1, plotW - 16);
+  const xAt = (i: number) => (xs ? xOf(xs[i]!) : margin.left + (i + 0.5) * band);
+  const say = (v: number | null) => (has(v) ? valueFormat(v) : "—");
   const yAt = (v: number) => margin.top + plotH - ((v - yMin) / (yMax - yMin || 1)) * plotH;
-  const labelStep = Math.max(1, Math.ceil((data.length * 64) / plotW));
+  // About 7 px a character, so long names (a date with its time) do not run into each other.
+  const labelStep = Math.max(1, Math.ceil((data.length * Math.max(64, data.length ? xFormat(data[0]![x]).length * 7 + 12 : 0)) / plotW));
 
-  const announce = active !== null && data[active] ? `${xFormat(data[active]![x])}: ${series.map((s, k) => `${s.label} ${valueFormat(columns[k]![active]!)}`).join(", ")}` : "";
+  const announce = active !== null && data[active] ? `${xFormat(data[active]![x])}: ${series.map((s, k) => `${s.label} ${say(columns[k]![active]!)}`).join(", ")}` : "";
 
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
-    const index = Math.floor((event.clientX - rect.left - margin.left) / band);
+    const at = event.clientX - rect.left;
+    let index = Math.floor((at - margin.left) / band);
+    if (xs) index = at < margin.left || at > margin.left + plotW ? -1 : xs.reduce((best, _, i) => (Math.abs(xAt(i) - at) < Math.abs(xAt(best) - at) ? i : best), 0);
     setActive(index >= 0 && index < data.length ? index : null);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -250,7 +273,7 @@ export function Chart({
       if (stacked) {
         let base = 0;
         series.forEach((s, k) => {
-          const v = columns[k]![i]!;
+          const v = columns[k]![i] || 0;
           const top = base + v;
           marks.push(<rect key={`${s.key}-${i}`} x={xAt(i) - inner / 2} y={yAt(Math.max(base, top))} width={inner} height={Math.abs(yAt(base) - yAt(top))} className={fillClass[colours[k]!]} />);
           base = top;
@@ -258,23 +281,41 @@ export function Chart({
       } else {
         const w = inner / series.length;
         series.forEach((s, k) => {
-          const v = columns[k]![i]!;
+          const v = columns[k]![i] || 0;
           marks.push(<rect key={`${s.key}-${i}`} x={xAt(i) - inner / 2 + k * w} y={yAt(Math.max(0, v))} width={Math.max(1, w - 1)} height={Math.abs(yAt(0) - yAt(v))} className={fillClass[colours[k]!]} />);
         });
       }
+    });
+  } else if (!empty && type === "scatter") {
+    series.forEach((s, k) => {
+      const d = columns[k]!.map((v, i) => (has(v) ? markerPath(MARKERS[k % MARKERS.length]!, Number(xAt(i).toFixed(1)), Number(yAt(v).toFixed(1))) : "")).join("");
+      marks.push(<path key={s.key} data-slot="chart-points" d={d} className={fillClass[colours[k]!]} />);
     });
   } else if (!empty) {
     series.forEach((s, k) => {
       const values = stackedTops ? stackedTops.map((tops) => tops[k]!) : columns[k]!;
       const floor = stackedTops && k > 0 ? stackedTops.map((tops) => tops[k - 1]!) : null;
-      const keep = decimate(values, plotW);
-      const line = keep.map((i, j) => `${j ? "L" : "M"}${xAt(i).toFixed(1)} ${yAt(values[i]!).toFixed(1)}`).join("");
-      if (type === "area") {
-        const back = floor ? [...keep].reverse().map((i) => `L${xAt(i).toFixed(1)} ${yAt(floor[i]!).toFixed(1)}`).join("") : `L${xAt(keep[keep.length - 1]!).toFixed(1)} ${yAt(0).toFixed(1)}L${xAt(keep[0]!).toFixed(1)} ${yAt(0).toFixed(1)}`;
-        marks.push(<path key={`${s.key}-area`} d={`${line}${back}Z`} className={softFillClass[colours[k]!]} />);
+      // The runs between gaps; points that are absent (NaN) are skipped over.
+      const runs: number[][] = [[]];
+      for (const i of decimate(values, plotW)) {
+        if (values[i] === null) runs.push([]);
+        else if (has(values[i]!)) runs[runs.length - 1]!.push(i);
       }
+      const point = (i: number, v: number) => `${xAt(i).toFixed(1)} ${yAt(v).toFixed(1)}`;
+      let line = "";
+      let area = "";
+      for (const run of runs) {
+        if (run.length === 0) continue;
+        const part = run.map((i, j) => `${j ? "L" : "M"}${point(i, values[i]!)}`).join("");
+        line += part;
+        const back = floor ? [...run].reverse().map((i) => `L${point(i, floor[i]!)}`).join("") : `L${point(run[run.length - 1]!, 0)}L${point(run[0]!, 0)}`;
+        area += `${part}${back}Z`;
+      }
+      if (type === "area") marks.push(<path key={`${s.key}-area`} d={area} className={softFillClass[colours[k]!]} />);
       marks.push(<path key={`${s.key}-line`} d={line} fill="none" strokeWidth={2} strokeLinejoin="round" strokeDasharray={DASHES[k % DASHES.length]} className={strokeClass[colours[k]!]} />);
-      if (data.length <= 60) keep.forEach((i) => marks.push(<Marker key={`${s.key}-m${i}`} shape={MARKERS[k % MARKERS.length]!} x={xAt(i)} y={yAt(values[i]!)} className={cn(classes.marker, fillClass[colours[k]!])} />));
+      // Markers on a short series, and always on a point with a gap on both sides (a line alone would not show it).
+      for (const run of runs)
+        if (data.length <= 60 || run.length === 1) run.forEach((i) => marks.push(<Marker key={`${s.key}-m${i}`} shape={MARKERS[k % MARKERS.length]!} x={xAt(i)} y={yAt(values[i]!)} className={cn(classes.marker, fillClass[colours[k]!])} />));
     });
   }
 
@@ -311,7 +352,16 @@ export function Chart({
               </g>
             ))}
             <line x1={margin.left} x2={margin.left + plotW} y1={yAt(Math.max(yMin, Math.min(0, yMax)))} y2={yAt(Math.max(yMin, Math.min(0, yMax)))} className={classes.axis} />
-            {data.map((row, i) =>
+            {xs
+              ? (xFormat(xMin).length > 12 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]).map((f) => {
+                  const v = xMin + (xMax - xMin) * f;
+                  return (
+                    <text key={f} x={xOf(v)} y={margin.top + plotH + 16} textAnchor={f === 0 ? "start" : f === 1 ? "end" : "middle"} className={classes.tick}>
+                      {xFormat(v)}
+                    </text>
+                  );
+                })
+              : data.map((row, i) =>
               i % labelStep === 0 ? (
                 <text key={i} x={xAt(i)} y={margin.top + plotH + 16} textAnchor="middle" className={classes.tick}>
                   {xFormat(row[x])}
@@ -327,7 +377,7 @@ export function Chart({
                 <div key={s.key} className={classes.tooltipRow}>
                   <LegendSwatch type={type} color={colours[k]!} index={k} />
                   <span className={classes.tooltipLabel}>{s.label}</span>
-                  <span className={classes.tooltipValue}>{valueFormat(columns[k]![active]!)}</span>
+                  <span className={classes.tooltipValue}>{say(columns[k]![active]!)}</span>
                 </div>
               ))}
             </ChartTooltip>
@@ -366,7 +416,7 @@ export function Chart({
                 <tr key={i}>
                   <th scope="row">{xFormat(row[x])}</th>
                   {series.map((s, k) => (
-                    <td key={s.key}>{valueFormat(columns[k]![i]!)}</td>
+                    <td key={s.key}>{say(columns[k]![i]!)}</td>
                   ))}
                 </tr>
               ))}
@@ -374,7 +424,7 @@ export function Chart({
           </table>
         ) : (
           <p id={`${id}-table`} className={classes.hidden}>
-            {words.chartPoints(data.length, data.length.toLocaleString(locale), series.map((item, k) => words.chartSeries(item.label, valueFormat(Math.min(...columns[k]!)), valueFormat(Math.max(...columns[k]!)))).join(". "))}
+            {words.chartPoints(data.length, data.length.toLocaleString(locale), series.map((item, k) => words.chartSeries(item.label, say(Math.min(...columns[k]!.filter(has))), say(Math.max(...columns[k]!.filter(has))))).join(". "))}
           </p>
         )
       ) : null}
@@ -387,6 +437,8 @@ function LegendSwatch({ type, color, index }: { type: NonNullable<ChartProps["ty
     <svg aria-hidden="true" viewBox="0 0 16 4" className={classes.swatch}>
       {type === "bar" ? (
         <rect x="0" y="-2" width="16" height="8" rx="1" className={fillClass[color]} />
+      ) : type === "scatter" ? (
+        <path d={markerPath(MARKERS[index % MARKERS.length]!, 8, 2)} className={fillClass[color]} />
       ) : (
         <line x1="0" x2="16" y1="2" y2="2" strokeWidth="3" strokeDasharray={DASHES[index % DASHES.length]} className={strokeClass[color]} />
       )}
