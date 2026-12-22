@@ -99,6 +99,7 @@ pub fn connect_profile(tool: &str, view: &View<'_>) -> Result<Value, ProfileErro
         "k8s" => Ok(k8s(view)),
         "api" => Ok(api(view)),
         "db" => Ok(db(view)),
+        "rabbitmq" => Ok(rabbitmq(view)),
         other => Err(ProfileError::Invalid {
             field: "tool".into(),
             message: format!("{other} has no connect profile"),
@@ -657,6 +658,36 @@ fn map_source(v: &View<'_>) -> Value {
             "caPem": non_empty(v.field("tls.caPem")),
             "clientCertPem": non_empty(v.field("tls.clientCertPem")),
             "clientKeyPem": v.secret("tls.clientKeyPem"),
+            "serverName": trimmed(v.field("tls.serverName")),
+        },
+    })
+}
+
+/// RabbitMQ (DOC-36 §5.1): the client key goes only where TLS is used, by the HTTP API's scheme or
+/// by AMQP.
+fn rabbitmq(v: &View<'_>) -> Value {
+    use crate::tools::rabbitmq::profile::DEFAULT_VHOST;
+    let url = text(v.field("managementUrl")).trim();
+    let amqp = v.field("amqp");
+    let https = url
+        .get(..8)
+        .is_some_and(|s| s.eq_ignore_ascii_case("https://"));
+    let tls = https || amqp["tls"] == Value::Bool(true);
+    let vhost = match non_empty(v.field("vhost")) {
+        Value::Null => json!(DEFAULT_VHOST),
+        name => name,
+    };
+    json!({
+        "name": v.name,
+        "managementUrl": url,
+        "amqp": if amqp.is_object() { amqp.clone() } else { Value::Null },
+        "username": text(v.field("username")),
+        "password": v.secret("password"),
+        "vhost": vhost,
+        "tls": {
+            "caPem": non_empty(v.field("tls.caPem")),
+            "clientCertPem": non_empty(v.field("tls.clientCertPem")),
+            "clientKeyPem": if tls { v.secret("clientKeyPem") } else { Value::Null },
             "serverName": trimmed(v.field("tls.serverName")),
         },
     })
@@ -1458,6 +1489,28 @@ mod tests {
         serde_json::from_value::<docker::ConnectDockerProfile>(docker(&v)).unwrap();
         serde_json::from_value::<langgraph::ConnectLanggraphProfile>(langgraph(&v)).unwrap();
         serde_json::from_value::<crate::tools::db::profile::ConnectDbProfile>(db(&v)).unwrap();
+    }
+
+    #[test]
+    fn rabbitmq_sends_its_key_only_with_tls_and_never_adds_an_address() {
+        use crate::tools::rabbitmq::profile::ConnectRabbitmqProfile;
+        let s = secrets(&[("password", "pw"), ("clientKeyPem", "KEY")]);
+        let built = |f: Value| rabbitmq(&view(&f, &json!({}), &s));
+        let out = built(json!({ "managementUrl": " http://mq:15672 ", "username": "app" }));
+        assert_eq!(out["managementUrl"], "http://mq:15672");
+        assert_eq!((&out["vhost"], &out["amqp"]), (&json!("/"), &Value::Null));
+        assert_eq!(out["password"], "pw");
+        assert_eq!(out["tls"]["clientKeyPem"], Value::Null);
+        serde_json::from_value::<ConnectRabbitmqProfile>(out).unwrap();
+        for f in [
+            json!({ "managementUrl": "https://mq", "username": "app" }),
+            json!({ "managementUrl": "http://mq", "username": "app",
+                "amqp": { "addresses": ["mq:5671"], "tls": true } }),
+        ] {
+            let out = built(f);
+            assert_eq!(out["tls"]["clientKeyPem"], "KEY");
+            serde_json::from_value::<ConnectRabbitmqProfile>(out).unwrap();
+        }
     }
 
     #[test]

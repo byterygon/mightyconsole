@@ -2134,6 +2134,28 @@ fn the_procedures_of_the_spec() {
             Risk::Write,
             defaults,
         ),
+        // RabbitMQ (DOC-36 §9, TSK-347): connect and test are audited reads.
+        (
+            "rabbitmq.connect",
+            Mutation,
+            "rabbitmq.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "rabbitmq.disconnect",
+            Mutation,
+            "rabbitmq.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "rabbitmq.test",
+            Mutation,
+            "rabbitmq.read",
+            Risk::Read,
+            defaults,
+        ),
         (
             "secrets.remove",
             Mutation,
@@ -2610,7 +2632,15 @@ fn the_procedures_of_the_spec() {
         );
     }
     // No connect takes a secret (DOC-25 §3.4.7): the server opens the stored profile's.
-    for tool in ["echo", "nats", "temporal", "docker", "langgraph", "db"] {
+    for tool in [
+        "echo",
+        "nats",
+        "temporal",
+        "docker",
+        "langgraph",
+        "db",
+        "rabbitmq",
+    ] {
         assert!(redact(&format!("{tool}.connect")).is_empty(), "{tool}");
     }
     // Secret values given to the profile procedures never reach the digest or a log.
@@ -2639,7 +2669,14 @@ fn the_procedures_of_the_spec() {
         ["draft.secrets", "draft.line.env.value"]
     );
     // Test connection's draft secrets are used for the call only (DOC-25 §3.4.7).
-    for tool in ["echo", "nats", "temporal", "docker", "langgraph"] {
+    for tool in [
+        "echo",
+        "nats",
+        "temporal",
+        "docker",
+        "langgraph",
+        "rabbitmq",
+    ] {
         assert_eq!(
             redact(&format!("{tool}.test")),
             ["draft.secrets", "draft.line.env.value"],
@@ -2694,6 +2731,7 @@ fn every_secret_field_goes_through_the_secret_store() {
                 json!({ "tls": { "enabled": true } }),
                 json!({ "kind": "map" }),
             ],
+            "rabbitmq" => vec![json!({ "managementUrl": "https://mq" })],
             _ => vec![json!({})],
         }
     };
@@ -2784,6 +2822,7 @@ fn every_procedure_that_carries_a_secret_has_a_budget() {
             "langgraph.test",
             "messaging.registry.test",
             "nats.test",
+            "rabbitmq.test",
             "sshHosts.test",
             "temporal.test",
             "temporal.testCodec",

@@ -123,6 +123,13 @@ fn drafts(tool: &str) -> Vec<Value> {
             .chain([json!({ "kind": "map", "address": "tilejson", "url": format!("http://{closed}/t.json"),
                             "headers": ["X-Seed"] })])
             .collect(),
+        "rabbitmq" => ["https", "http"]
+            .map(|scheme| {
+                json!({ "managementUrl": format!("{scheme}://{closed}"), "username": "u",
+                        "amqp": { "addresses": [closed], "tls": true },
+                        "tls": if scheme == "https" { json!({ "clientCertPem": "C" }) } else { json!({}) } })
+            })
+            .into(),
         "kafka" => ["SASL_SSL", "SASL_PLAINTEXT"]
             .map(|security| {
                 json!({ "bootstrapServers": [closed], "security": security,

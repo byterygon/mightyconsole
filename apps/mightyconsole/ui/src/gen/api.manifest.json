@@ -24412,6 +24412,179 @@
       ],
       "type": "object"
     },
+    "RabbitmqCheck": {
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/RabbitmqCheckState"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "RabbitmqCheckState": {
+      "description": "How one of the two ways to the server is.",
+      "oneOf": [
+        {
+          "const": "ok",
+          "description": "It answered and took the login.",
+          "type": "string"
+        },
+        {
+          "const": "missing",
+          "description": "The profile has no such address (administration only).",
+          "type": "string"
+        },
+        {
+          "const": "notChecked",
+          "description": "The profile has an address, and nobody tried it.",
+          "type": "string"
+        },
+        {
+          "const": "error",
+          "description": "It failed: `error` says how.",
+          "type": "string"
+        }
+      ]
+    },
+    "RabbitmqConnIdInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "RabbitmqConnectInput": {
+      "properties": {
+        "profileId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "profileId"
+      ],
+      "type": "object"
+    },
+    "RabbitmqConnectOutput": {
+      "properties": {
+        "amqp": {
+          "$ref": "#/$defs/RabbitmqCheck"
+        },
+        "connId": {
+          "type": "string"
+        },
+        "server": {
+          "$ref": "#/$defs/RabbitmqServer"
+        }
+      },
+      "required": [
+        "connId",
+        "server",
+        "amqp"
+      ],
+      "type": "object"
+    },
+    "RabbitmqServer": {
+      "description": "What the HTTP API says of the server and of the profile's user.",
+      "properties": {
+        "clusterName": {
+          "type": "string"
+        },
+        "plugins": {
+          "description": "Which of `federation` and `shovel` are on; absent when the server did not say.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "queueTotals": {
+          "description": "Whether queue counts show although `statistics` is off\n(`management.enable_queue_totals`).",
+          "type": "boolean"
+        },
+        "statistics": {
+          "description": "Whether the management plugin collects counts and rates.",
+          "type": "boolean"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "user": {
+          "description": "The profile's user and its tags in RabbitMQ: they decide which screens it may use.",
+          "type": "string"
+        },
+        "version": {
+          "description": "RabbitMQ's version, `4.4.2`.",
+          "type": "string"
+        },
+        "versionTested": {
+          "description": "Whether the tool is tested on this version (4.2 and later).",
+          "type": "boolean"
+        },
+        "vhost": {
+          "description": "The virtual host the profile opens first.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "versionTested",
+        "clusterName",
+        "user",
+        "tags",
+        "vhost",
+        "statistics",
+        "queueTotals"
+      ],
+      "type": "object"
+    },
+    "RabbitmqTestOutput": {
+      "description": "Test connection's two lines (DOC-36 §5.1), each with its own result.",
+      "properties": {
+        "amqp": {
+          "$ref": "#/$defs/RabbitmqCheck"
+        },
+        "httpApi": {
+          "$ref": "#/$defs/RabbitmqCheck"
+        },
+        "server": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RabbitmqServer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the HTTP API answered."
+        }
+      },
+      "required": [
+        "httpApi",
+        "amqp"
+      ],
+      "type": "object"
+    },
     "ReadValueInput": {
       "description": "What `langgraph.threads.readValue` reads: one value of a checkpoint or of a run, whole.",
       "properties": {
@@ -38943,6 +39116,74 @@
     },
     {
       "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqConnectInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "rabbitmq.connect",
+      "output": {
+        "$ref": "#/$defs/RabbitmqConnectOutput"
+      },
+      "perm": "rabbitmq.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqConnIdInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "rabbitmq.disconnect",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "rabbitmq.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ToolTestInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "rabbitmq.test",
+      "output": {
+        "$ref": "#/$defs/RabbitmqTestOutput"
+      },
+      "perm": "rabbitmq.read",
+      "redact": [
+        "draft.secrets",
+        "draft.line.env.value"
+      ],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
       "deprecated": false,
       "error": {
         "$ref": "#/$defs/ToolError"
@@ -40323,5 +40564,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:3567544464d2aa98238e6bfbe5d075464ed7a7733440e0aefa14628228361129"
+  "schema_hash": "sha256:64b5931755d3846d0de0ed7c8eb796f531801219a8406f317ab8d18d26976cd0"
 }

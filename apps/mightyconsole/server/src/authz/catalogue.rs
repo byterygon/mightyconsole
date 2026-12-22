@@ -44,9 +44,10 @@ pub const HOOK_ONLY: [&str; 1] = [WORKSPACES_MANAGE];
 /// Every tool, built or planned. Each has `<tool>.read`, `<tool>.write` and `<tool>.destroy`
 /// (the sample tool `echo` and the API client, which has no Destructive procedure (DOC-30
 /// §3.9.3), have no destroy).
-pub const TOOLS: [&str; 9] = [
+pub const TOOLS: [&str; 10] = [
     "nats",
     "kafka",
+    "rabbitmq",
     "k8s",
     "temporal",
     "docker",
@@ -66,18 +67,25 @@ fn has_destroy(tool: &str) -> bool {
 pub const NAMESPACED_TOOLS: [&str; 2] = ["temporal", "k8s"];
 
 /// A tool's own permissions beyond read, write and destroy.
-pub const TOOL_EXTRA: [&str; 5] = [
+pub const TOOL_EXTRA: [&str; 6] = [
     "k8s.secrets.read",
     "k8s.exec",
     "docker.exec",
     "docker.files.read",
     COMPOSE_UP,
+    RABBITMQ_ADMIN,
 ];
 
 /// Run `docker compose up` on a Docker host as the SSH login, and the checks before it that run
 /// commands there (DOC-21 Open question 116): more than `docker.exec`, which runs inside a
 /// container. Administrators only.
 pub const COMPOSE_UP: &str = "docker.compose.up";
+
+/// Administer a RabbitMQ server: its users, permissions, virtual hosts, limits, policies, shovels,
+/// federation, definitions, feature flags and cluster (DOC-36 §8). An exception to the risk rule:
+/// creating a user is a Write, and operators hold every `.write`, so without it an operator could
+/// make themselves a RabbitMQ administrator. Administrators only.
+pub const RABBITMQ_ADMIN: &str = "rabbitmq.admin";
 
 /// Implied for every signed-in human; no role holds it (`app.me`, `app.sessions.*`,
 /// `app.confirmations.*`, `app.account.*`, `app.preferences.*`).
@@ -230,6 +238,7 @@ pub fn built_in(role: &str) -> Option<BTreeSet<String>> {
             [
                 "k8s.secrets.read",
                 COMPOSE_UP,
+                RABBITMQ_ADMIN,
                 "profiles.manage",
                 "profiles.hostAccess",
                 "admin.users.read",
@@ -299,6 +308,12 @@ mod tests {
         assert!(viewer.contains("db.read") && !viewer.contains("db.write"));
         assert!(operator.contains("db.write") && !operator.contains("db.destroy"));
         assert!(admin.contains("db.destroy"));
+        // RabbitMQ (DOC-36 §8): administering the server is no operator's Write.
+        assert!(viewer.contains("rabbitmq.read") && !viewer.contains("rabbitmq.write"));
+        assert!(operator.contains("rabbitmq.write") && !operator.contains("rabbitmq.destroy"));
+        assert!(!member.contains("rabbitmq.read") && !viewer.contains(RABBITMQ_ADMIN));
+        assert!(!operator.contains(RABBITMQ_ADMIN));
+        assert!(admin.contains("rabbitmq.destroy") && admin.contains(RABBITMQ_ADMIN));
     }
 
     #[test]
@@ -315,6 +330,8 @@ mod tests {
         assert_eq!(target_kind("app.read"), Some(TargetKind::Any));
         assert_eq!(tool_of("docker.files.read"), Some("docker"));
         assert_eq!(target_kind(COMPOSE_UP), Some(TargetKind::Profile));
+        assert_eq!(target_kind(RABBITMQ_ADMIN), Some(TargetKind::Profile));
+        assert!(!is_admin_permission(RABBITMQ_ADMIN));
         assert_eq!(tool_of("messaging.read"), None);
         assert!(belongs_to(TERM_WRITE, "docker"));
         assert!(belongs_to("docker.exec", "docker"));

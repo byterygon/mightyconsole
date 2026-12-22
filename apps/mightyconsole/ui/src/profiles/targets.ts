@@ -42,6 +42,8 @@ export const TARGET_GROUPS: Readonly<Record<string, readonly TargetGroup[]>> = {
     { targets: ["host", "port", "tls.enabled", "tls.caPem", "tls.serverName"], secrets: ["password", "tls.clientKeyPem"] },
     { targets: ["kind", "url", "tls.caPem", "tls.serverName"], secrets: ["password", "headerValues", "tls.clientKeyPem"] },
   ],
+  // RabbitMQ (DOC-36 §8): the same secrets for the HTTP API and for AMQP.
+  rabbitmq: [{ targets: ["managementUrl", "amqp", "tls.caPem", "tls.serverName"], secrets: ["password", "clientKeyPem"] }],
 };
 
 function at(value: unknown, path: string): unknown {

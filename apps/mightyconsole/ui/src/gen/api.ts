@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:3567544464d2aa98238e6bfbe5d075464ed7a7733440e0aefa14628228361129";
+export const SCHEMA_HASH = "sha256:64b5931755d3846d0de0ed7c8eb796f531801219a8406f317ab8d18d26976cd0";
 
 // ---- Types
 
@@ -6926,6 +6926,62 @@ bytes: number,
  */
 stopped?: Stopped, ms: number, };
 
+export type RabbitmqCheck = { state: RabbitmqCheckState, error?: ToolError, };
+
+/**
+ * How one of the two ways to the server is.
+ */
+export type RabbitmqCheckState = "ok" | "missing" | "notChecked" | "error";
+
+export type RabbitmqConnIdInput = { connId: string, };
+
+export type RabbitmqConnectInput = { profileId: string, };
+
+export type RabbitmqConnectOutput = { connId: string, server: RabbitmqServer, amqp: RabbitmqCheck, };
+
+/**
+ * What the HTTP API says of the server and of the profile's user.
+ */
+export type RabbitmqServer = { 
+/**
+ * RabbitMQ's version, `4.4.2`.
+ */
+version: string, 
+/**
+ * Whether the tool is tested on this version (4.2 and later).
+ */
+versionTested: boolean, clusterName: string, 
+/**
+ * The profile's user and its tags in RabbitMQ: they decide which screens it may use.
+ */
+user: string, tags: Array<string>, 
+/**
+ * The virtual host the profile opens first.
+ */
+vhost: string, 
+/**
+ * Which of `federation` and `shovel` are on; absent when the server did not say.
+ */
+plugins?: Array<string>, 
+/**
+ * Whether the management plugin collects counts and rates.
+ */
+statistics: boolean, 
+/**
+ * Whether queue counts show although `statistics` is off
+ * (`management.enable_queue_totals`).
+ */
+queueTotals: boolean, };
+
+/**
+ * Test connection's two lines (DOC-36 §5.1), each with its own result.
+ */
+export type RabbitmqTestOutput = { httpApi: RabbitmqCheck, amqp: RabbitmqCheck, 
+/**
+ * When the HTTP API answered.
+ */
+server?: RabbitmqServer, };
+
 /**
  * What `langgraph.threads.readValue` reads: one value of a checkpoint or of a run, whole.
  */
@@ -9397,6 +9453,9 @@ export interface Procedures {
   readonly "proxies.import": ProcedureDef<"mutation", ProxyImportInput, ProxyImportOutput, ToolError>;
   readonly "proxies.list": ProcedureDef<"query", Empty, ProxiesOutput, ToolError>;
   readonly "proxies.update": ProcedureDef<"mutation", ProxyUpdateInput, ProxyUpdateOutput, ToolError>;
+  readonly "rabbitmq.connect": ProcedureDef<"mutation", RabbitmqConnectInput, RabbitmqConnectOutput, ToolError>;
+  readonly "rabbitmq.disconnect": ProcedureDef<"mutation", RabbitmqConnIdInput, Empty, ToolError>;
+  readonly "rabbitmq.test": ProcedureDef<"mutation", ToolTestInput, RabbitmqTestOutput, ToolError>;
   readonly "secrets.remove": ProcedureDef<"mutation", SecretFieldInput, SecretRemoveOutput, ToolError>;
   readonly "secrets.set": ProcedureDef<"mutation", SecretSetInput, SecretRow, ToolError>;
   readonly "secrets.status": ProcedureDef<"query", SecretOwnerInput, SecretsOutput, ToolError>;
@@ -10009,6 +10068,11 @@ export interface Api {
     readonly import: Procedures["proxies.import"];
     readonly list: Procedures["proxies.list"];
     readonly update: Procedures["proxies.update"];
+  };
+  readonly rabbitmq: {
+    readonly connect: Procedures["rabbitmq.connect"];
+    readonly disconnect: Procedures["rabbitmq.disconnect"];
+    readonly test: Procedures["rabbitmq.test"];
   };
   readonly secrets: {
     readonly remove: Procedures["secrets.remove"];
@@ -13856,6 +13920,38 @@ export const procedures: Api = {
       kind: "mutation",
       perm: "profiles.personal",
       risk: "Write",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+  },
+  rabbitmq: {
+    connect: {
+      name: "rabbitmq.connect",
+      kind: "mutation",
+      perm: "rabbitmq.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    disconnect: {
+      name: "rabbitmq.disconnect",
+      kind: "mutation",
+      perm: "rabbitmq.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    test: {
+      name: "rabbitmq.test",
+      kind: "mutation",
+      perm: "rabbitmq.read",
+      risk: "Read",
       agent: "hidden",
       deprecated: false,
       timeoutDefaultMs: 30000,
