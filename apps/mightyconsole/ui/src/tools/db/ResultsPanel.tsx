@@ -2,7 +2,7 @@
 // Mightyconsole's words: the status line first (a snapshot, never refreshed: it is re-run), Copy,
 // Copy with headers and Export at the end; then the data grid (packages/data-grid) reading the
 // run's Arrow stream, or what a statement without rows did, or the error; a footer with the counts
-// and the selected cell; Chart, Column profile and Pivot open a panel beside the grid, one at a time.
+// and the selected cell; Chart, Column profile, Pivot and Map open a panel beside the grid, one at a time.
 // Enter, F2 or a double click opens the cell viewer (a sheet, OQ 23).
 import type { ArrowField } from "@byterygon/ambidex/arrow";
 import { type CellPos, type ColumnFormat, columnFormat, DataGrid, type DataGridHandle, type ResultProgress, type SelectionInfo } from "@byterygon/data-grid";
@@ -37,6 +37,7 @@ import { type ChartConfig } from "./chart-data";
 import { ChartPanel } from "./ChartPanel";
 import { type PivotConfig, PivotPanel } from "./PivotPanel";
 import { ProfilePanel } from "./ProfilePanel";
+import { isShape, MapPanel } from "./MapPanel";
 import { CellSheet } from "./CellSheet";
 
 export type RunState =
@@ -83,7 +84,7 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
   const [copyMenu, setCopyMenu] = useState(false);
   const [fields, setFields] = useState<readonly ArrowField[]>([]);
   // One panel at a time beside the grid (DOC-33 OQ 51): the chart's choice is the tab's, the others are not kept.
-  const [panel, setPanel] = useState<"profile" | "pivot" | null>(null);
+  const [panel, setPanel] = useState<"profile" | "pivot" | "map" | null>(null);
   const [profiled, setProfiled] = useState(0);
   const selected = useRef<number | null>(null);
   const [pivot, setPivot] = useState<PivotConfig>({});
@@ -273,12 +274,13 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
   const copy = (format: "tsv" | "csv" | "json", headers: boolean) => void grid.current?.copy(format, headers);
   const cell = selection && selection.cells === 1 ? selection.active : null;
   const cellField = cell ? fields[cell.column] : undefined;
-  const shown = panel ?? (chart.open ? "chart" : null);
-  const show = (next: "chart" | "profile" | "pivot" | null) => {
+  const hasShapes = fields.some(isShape);
+  const shown = (panel === "map" && !hasShapes ? null : panel) ?? (chart.open ? "chart" : null);
+  const show = (next: "chart" | "profile" | "pivot" | "map" | null) => {
     setPanel(next === "chart" ? null : next);
     if ((next === "chart") !== chart.open) onChart({ ...chart, open: next === "chart" });
   };
-  const toggle = (name: "chart" | "profile" | "pivot", label: string) => (
+  const toggle = (name: "chart" | "profile" | "pivot" | "map", label: string) => (
     <ToolbarButton render={<ToggleButton appearance="subtle" pressed={shown === name && fields.length > 0} onPressedChange={(open) => show(open ? name : null)} />} disabled={fields.length === 0} data-testid={`db-${name}-toggle`}>
       {label}
     </ToolbarButton>
@@ -301,6 +303,7 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
         {toggle("chart", t(($) => $.chart.title))}
         {toggle("profile", t(($) => $.profile.title))}
         {toggle("pivot", t(($) => $.pivot.title))}
+        {hasShapes ? toggle("map", t(($) => $.map.title)) : null}
         <ToolbarSeparator />
         <ToolbarGroup>
           <ToolbarButton render={<Button appearance="subtle" />} disabled={!canCopy} onClick={() => copy("tsv", false)}>
@@ -380,6 +383,17 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
           {analytics && shown === "chart" ? <ChartPanel {...analytics} config={chart} onConfig={onChart} /> : null}
           {analytics && shown === "profile" ? <ProfilePanel {...analytics} column={profiled} onColumn={setProfiled} onClose={() => show(null)} /> : null}
           {analytics && shown === "pivot" ? <PivotPanel {...analytics} config={pivot} onConfig={setPivot} statement={statement} onSql={onSql} onClose={() => show(null)} /> : null}
+          {analytics && shown === "map" ? (
+            <MapPanel
+              {...analytics}
+              statement={statement}
+              selected={selection?.active?.row ?? null}
+              onSelect={(row, column) => grid.current?.scrollToCell(row, selection?.active?.column ?? column)}
+              cellValue={(row, column) => grid.current?.cellValue(row, column)}
+              onSql={onSql}
+              onClose={() => show(null)}
+            />
+          ) : null}
         </div>
       ) : (
         body

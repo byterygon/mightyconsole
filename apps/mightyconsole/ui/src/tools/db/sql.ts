@@ -50,3 +50,10 @@ export function pivotSql({ statement, rows, columns, values, agg, value, rowsAsT
   // The statement on its own lines: a `--` comment at its end must not take the parenthesis with it.
   return `${comment}${only}\nSELECT ${list.join(",\n       ")}\nFROM (\n${statement}\n) AS q\nGROUP BY ${group};`;
 }
+
+/** The whole result with one geometry column in WGS 84, around the statement that gave it (DOC-19 §5.2). */
+export function transformSql({ statement, columns, geometry, geography }: { statement: string; columns: readonly string[]; geometry: string; geography: boolean }): string {
+  const name = quoteIdent(geometry);
+  const list = columns.map((c) => (c === geometry ? `ST_Transform(${name}${geography ? "::geometry" : ""}, 4326) AS ${name}` : quoteIdent(c)));
+  return `-- The shapes in WGS 84 (EPSG:4326), for the map.\nSELECT ${list.join(",\n       ")}\nFROM (\n${statement}\n) AS q;`;
+}
