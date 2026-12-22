@@ -159,6 +159,14 @@ describe("the Events view", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  test("filters that match nothing offer Clear filters", async () => {
+    render(<EventsView events={EVENTS} denied={false} go={vi.fn()} />);
+    await type(document.querySelector<HTMLInputElement>('input[type=search][aria-label="Filter events"]')!, "nope");
+    await waitFor(() => byText("No event matches the filters.") !== null, "no match");
+    await click(byRole("button", "Clear filters"));
+    await waitFor(() => document.querySelectorAll("tbody tr").length === EVENTS.length, "every event again");
+  });
+
   test("an account that may not subscribe to advisories says so", () => {
     render(<EventsView events={[]} denied go={vi.fn()} />);
     expect(byText("This account may not subscribe to advisories")).not.toBeNull();

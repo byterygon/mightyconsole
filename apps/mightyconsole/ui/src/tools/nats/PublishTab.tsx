@@ -235,7 +235,7 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
               <>
                 <Field className="min-w-0 flex-1" invalid={fieldError?.field === "subject"}>
                   <FieldLabel>{t(($) => $.term.subjectTitle)}</FieldLabel>
-                  <Input value={subject} onValueChange={setSubject} placeholder="orders.eu.created" className="font-mono" spellCheck={false} autoComplete="off" />
+                  <Input value={subject} onValueChange={setSubject} className="font-mono" spellCheck={false} autoComplete="off" />
                   {suggestions.length > 0 ? (
                     <FieldDescription>
                       {t(($) => $.subjects.bookmarks)}{" "}
@@ -306,7 +306,7 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
         <aside aria-label={mode === "request" ? t(($) => $.publish.replyAndHistory) : mode === "stream" ? t(($) => $.publish.ackAndHistory) : t(($) => $.field.history)} className="flex w-panel-md shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle p-inset-md">
           {mode === "request" ? (
             <section aria-label={t(($) => $.publish.reply)} className="flex flex-col gap-stack-sm">
-              <h3 className="flex items-center gap-inline-sm text-subtitle-2 text-fg">
+              <h3 className="flex items-center gap-inline-sm text-body-1-strong text-fg">
                 {t(($) => $.publish.reply)} {reply ? <Badge appearance="tint" variant="success">{t(($) => $.time.ms, { n: fixed(reply.elapsedMs, 0) })}</Badge> : null}
               </h3>
               {reply && shown ? (
@@ -339,7 +339,7 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
           ) : null}
           {mode === "stream" ? (
             <section aria-label={t(($) => $.publish.ack)} className="flex flex-col gap-stack-sm">
-              <h3 className="text-subtitle-2 text-fg">{t(($) => $.publish.ack)}</h3>
+              <h3 className="text-body-1-strong text-fg">{t(($) => $.publish.ack)}</h3>
               {ack ? (
                 <>
                   <Alert intent={ack.duplicate ? "warning" : "success"}>
@@ -387,7 +387,7 @@ export function PublishTab({ tab, profile, connId, client, useTabActions, update
             </section>
           ) : null}
           <section aria-label={t(($) => $.publish.sendHistory)} className="flex flex-col gap-stack-sm">
-            <h3 className="text-subtitle-2 text-fg">{history.length > 0 ? t(($) => $.publish.historyCount, { n: history.length }) : t(($) => $.field.history)}</h3>
+            <h3 className="text-body-1-strong text-fg">{history.length > 0 ? t(($) => $.publish.historyCount, { n: history.length }) : t(($) => $.field.history)}</h3>
             {history.length === 0 ? (
               <p className="text-caption-1 text-fg-muted">{t(($) => $.publish.historyEmpty, { n: HISTORY_SIZE })}</p>
             ) : (

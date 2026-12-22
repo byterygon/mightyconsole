@@ -296,7 +296,7 @@ export function HealthRulesSheet({ open, onOpenChange, stream, consumers, existi
                 {t(($) => $.action.cancel, { ns: "common" })}
               </Button>
               <Button appearance="primary" loading={saving} disabled={Object.keys(issues).length > 0} onClick={() => void save()}>
-                {t(($) => $.monitor.rules.save)}
+                {t(($) => $.action.save)}
               </Button>
             </>
           )}

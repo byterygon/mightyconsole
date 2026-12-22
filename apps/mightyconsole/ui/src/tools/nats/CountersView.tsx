@@ -5,7 +5,7 @@
 // Auto refresh is the stream tab's (Off by default); this view reads again when that one does.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Gated, type Refusal } from "@/app/access-ui";
+import { Gated, deniedItem, type Refusal } from "@/app/access-ui";
 import type { MightyClient } from "@/app/client";
 import { namedByDialog } from "@/app/confirmations";
 import { gutterTable } from "@/app/page";
@@ -13,6 +13,7 @@ import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
@@ -22,7 +23,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { NatsCounter, NatsCounterAdded, NatsCountersList } from "@/gen/api";
 import { formatLocaleOf, i18n } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
-import { Add, ArrowCounterclockwise, History, Info } from "@/lib/icons";
+import { Add, ArrowCounterclockwise, History, Info, MoreHorizontal } from "@/lib/icons";
 import type { DescribedError } from "../types";
 import { formatCount, formatUs } from "./format";
 import { ConfirmDialog, useAction } from "./JetStreamDialogs";
@@ -107,7 +108,13 @@ export function CountersView({ client, connId, stream, profileName, version, act
       </div>
       {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
       {!list && !error ? <LoadingRows label={t(($) => $.counters.loading)} /> : null}
-      {list && list.counters.length === 0 ? <EmptyLine>{applied === "" ? t(($) => $.counters.empty) : t(($) => $.counters.emptyFiltered)}</EmptyLine> : null}
+      {list && list.counters.length === 0 ? (
+        applied === "" ? (
+          <EmptyLine>{t(($) => $.counters.empty)}</EmptyLine>
+        ) : (
+          <EmptyLine action={<Button appearance="secondary" onClick={() => setFilter("")}>{t(($) => $.action.clearFilters)}</Button>}>{t(($) => $.counters.emptyFiltered)}</EmptyLine>
+        )
+      ) : null}
       {list && list.counters.length > 0 ? (
         <Table aria-label={t(($) => $.counters.title)} className={cn("min-h-0 flex-1", gutterTable)}>
           <TableHeader>
@@ -163,11 +170,16 @@ export function CountersView({ client, connId, stream, profileName, version, act
                       </TooltipTrigger>
                       <TooltipContent>{t(($) => $.counters.messagesTip)}</TooltipContent>
                     </Tooltip>
-                    <Gated refusal={zeroGate}>
-                      <IconButton appearance="subtle" size="small" aria-label={t(($) => $.counters.zero, { subject: c.subject })} title={zeroBlocked ?? undefined} disabled={zeroBlocked !== null} onClick={() => setZeroing(c)}>
-                        <Icon icon={ArrowCounterclockwise} />
-                      </IconButton>
-                    </Gated>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger render={<IconButton appearance="subtle" size="small" aria-label={t(($) => $.action.more, { name: c.subject })} />}>
+                        <Icon icon={MoreHorizontal} />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => setZeroing(c)} disabled={zeroBlocked !== null} title={zeroBlocked ?? undefined} {...deniedItem(zeroGate)}>
+                          <Icon icon={ArrowCounterclockwise} /> {t(($) => $.counters.zeroAction)}
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </span>
                 </TableCell>
               </TableRow>
@@ -282,7 +294,7 @@ function AddDialog({ client, connId, stream, profileName, start, note, onClose, 
           <DialogBody className="flex flex-col gap-stack-md">
             <Field>
               <FieldLabel>{t(($) => $.counters.subject)}</FieldLabel>
-              <Input value={subject} onValueChange={setSubject} placeholder="pageviews.home" className="font-mono" spellCheck={false} autoComplete="off" />
+              <Input value={subject} onValueChange={setSubject} className="font-mono" spellCheck={false} autoComplete="off" />
             </Field>
             <Field invalid={problem !== null}>
               <FieldLabel>{t(($) => $.counters.increment)}</FieldLabel>

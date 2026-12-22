@@ -1,6 +1,5 @@
 // The TTL field's model (TSK-256, DOC-21 OQ 144): a time of whole seconds, at least 1 s, or never.
 import { describe, expect, test } from "vitest";
-import { formatIn } from "@/tools/nats/format";
 import { EMPTY_TTL, ttlHeader, ttlOf, ttlProblem } from "@/tools/nats/ttl";
 
 describe("a TTL", () => {
@@ -18,12 +17,5 @@ describe("a TTL", () => {
   test("Nats-TTL is seconds, or never", () => {
     expect(ttlHeader({ kind: "after", ms: 90_000 })).toBe("90");
     expect(ttlHeader({ kind: "never" })).toBe("never");
-  });
-
-  test("when an entry goes", () => {
-    const now = 1_000_000_000_000;
-    expect(formatIn((now + 29 * 60_000) * 1000, now)).toMatch(/29/);
-    expect(formatIn((now - 1) * 1000, now)).toMatch(/expired/);
-    expect(formatIn(undefined, now)).toBe("");
   });
 });

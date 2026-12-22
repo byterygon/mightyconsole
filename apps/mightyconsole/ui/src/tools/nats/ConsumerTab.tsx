@@ -8,15 +8,18 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DescriptionList } from "@/components/ui/description-list";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
+import { IconButton } from "@/components/ui/icon-button";
+import { describeError } from "@/app/messages";
 import { CopyButton, NoticeContext, Page, PageHeader, PageRegion } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import type { NatsConsumerInfo, NatsRetention, NatsStreamConfig, NatsStreamState } from "@/gen/api";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useTabView } from "@/app/tab-view";
+import { linkTo, useTabView } from "@/app/tab-view";
 import { DeadLettersView } from "./monitor/DeadLetters";
-import { ArrowCounterclockwise, Delete, Edit, Pause, Play } from "@/lib/icons";
+import { ArrowCounterclockwise, Delete, Edit, MoreHorizontal, Pause, Play } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { ConsumerSheet } from "./ConsumerSheet";
 import { ConfirmDialog, DeleteConsumerDialog, PauseDialog, useAction } from "./JetStreamDialogs";
@@ -24,16 +27,16 @@ import { PriorityGroups } from "./PriorityGroups";
 import { ConsumerResetDialog, type ResetChoice } from "./ConsumerResetDialog";
 import { levelReason, useServerLevel } from "./api-level";
 import { consumerKind } from "./StreamTab";
-import { formatAgo, formatCount, formatDuration, formatUs } from "./format";
+import { formatCount, formatDuration, formatUs } from "./format";
 import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
-import { Fact } from "./parts";
+import { Ago, Fact, Gone, isMissing, useReloadWhenShown } from "./parts";
 import { ConsumerOverview } from "./ConsumerOverview";
 import { HealthRulesSheet } from "./monitor/HealthRulesSheet";
 import { useConsumerRow } from "./monitor/useConsumerRow";
 export { positionOf, type Position } from "./consumer-position";
 import { reloadStreams } from "./tree-data";
-import { Gated, useGateFor } from "@/app/access-ui";
+import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 
 /** How often the screen reads the consumer again (§6.3). */
 export const CONSUMER_REFRESH_MS = 2000;
@@ -47,7 +50,7 @@ export function consumerTitle(params: Record<string, unknown>): string {
 /** The Consumer tab's views; Info's place is `overview` (routes.ts). */
 export const CONSUMER_VIEWS = ["info", "deadLetters"] as const;
 
-export function ConsumerTab({ tab, profile, connId, client, active, useTabActions, note, openTab, navigate, updateProfile }: TabProps) {
+export function ConsumerTab({ tab, profile, connId, client, active, useTabActions, note, openTab, go: goProp, navigate, updateProfile }: TabProps) {
   const { t } = useTranslation("nats");
   const deleteGate = useGateFor("nats.js.consumers.delete", t(($) => $.refusal.deleteConsumer), profile);
   const pauseGate = useGateFor("nats.js.consumers.pause", t(($) => $.refusal.pauseConsumer), profile);
@@ -55,6 +58,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const unpinGate = useGateFor("nats.js.consumers.unpin", t(($) => $.refusal.unpinConsumer), profile);
   const stepDownGate = useGateFor("nats.js.consumers.stepDown", t(($) => $.refusal.stepDownLeader), profile);
   const resetGate = useGateFor("nats.js.consumers.reset", t(($) => $.refusal.resetConsumer), profile);
+  const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const stream = text(tab.params["stream"]);
   const name = text(tab.params["consumer"]);
   const notify = useContext(NoticeContext);
@@ -65,7 +69,8 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
   const [deadCount, setDeadCount] = useState<number | null>(null);
   const [reloads, setReloads] = useState(0);
   const [error, setError] = useState<DescribedError | null>(null);
-  const [gone, setGone] = useState(false);
+  // Without its stream a consumer is gone too.
+  const gone = isMissing(error, "consumer", "stream");
   const [deleting, setDeleting] = useState(false);
   const action = useAction(note);
   const pauseAction = useAction(note);
@@ -107,6 +112,18 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
     };
   }, [client, connId, stream, wantsCount, filterKey, reloads]);
 
+  // The consumer no longer exists: its figures and dialogs go, and an answer still on its way is dropped.
+  const markGone = useCallback((described: DescribedError) => {
+    generation.current += 1;
+    setDeleting(false);
+    setPausing(false);
+    setUnpinning(null);
+    setSteppingDown(false);
+    setResetting(false);
+    setEditing(false);
+    setInfo(null);
+    setError(described);
+  }, []);
   // `quiet`: the auto refresh (the figures stay on failure, which is thrown).
   const load = useCallback(async (quiet = false) => {
     if (connId === null || stream === "" || name === "") return;
@@ -120,13 +137,18 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
       setError(null);
     } catch (e) {
       if (mine !== generation.current) return;
-      if (quiet) throw e;
-      setError(note(e));
+      // Deleted elsewhere, found by a refresh or by the auto refresh.
+      const missing = isMissing(describeError(e), "consumer", "stream");
+      if (quiet && !missing) throw e;
+      const described = note(e);
+      if (missing) markGone(described);
+      else setError(described);
     }
-  }, [client, connId, stream, name, note]);
+  }, [client, connId, stream, name, note, markGone]);
   useEffect(() => {
     void load();
   }, [load]);
+  useReloadWhenShown(gone, active, load);
   // Polled every 2 s before the shared control: that stays the default (TSK-107, TSK-224).
   const auto = useAutoRefresh({ kind: tab.kind, defaultMs: CONSUMER_REFRESH_MS, active, enabled: !gone && info !== null, data: info, run: () => load(true), note });
   useTabActions({
@@ -243,16 +265,20 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
                 <Icon icon={Edit} /> {t(($) => $.action.edit)}
               </Button>
             </Gated>
-            <Gated refusal={resetGate}>
-              <Button appearance="secondary" onClick={() => setResetting(true)} disabled={!info || gone || resetWhy !== null} title={resetWhy ?? undefined}>
-                <Icon icon={ArrowCounterclockwise} /> {t(($) => $.reset.action)}
-              </Button>
-            </Gated>
-            <Gated refusal={deleteGate}>
-              <Button appearance="secondary" onClick={() => setDeleting(true)} disabled={!info || gone}>
-                <Icon icon={Delete} /> {t(($) => $.action.delete)}
-              </Button>
-            </Gated>
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.more, { name })} disabled={!info || gone} />}>
+                <Icon icon={MoreHorizontal} />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => setResetting(true)} disabled={resetWhy !== null} title={resetWhy ?? undefined} {...deniedItem(resetGate)}>
+                  <Icon icon={ArrowCounterclockwise} /> {t(($) => $.reset.action)}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setDeleting(true)} {...deniedItem(deleteGate)}>
+                  <Icon icon={Delete} /> {t(($) => $.consumer.deleteAction)}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </>
         }
       />
@@ -265,7 +291,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
         </TabsList>
         <TabsContent value="info" className="flex min-h-0 flex-1 flex-col">
           <PageRegion className="gap-stack-lg overflow-auto px-inset-lg py-inset-md">
-            {error ? <ErrorState error={error} onRetry={() => void load()} onRefresh={() => openTab({ kind: "nats.stream", params: { stream, view: "consumers" }, title: stream })} /> : null}
+            {gone ? <Gone name={name} onBack={() => go(isMissing(error, "stream") ? { kind: "nats.streams", params: {}, title: t(($) => $.term.streamsTitle) } : { kind: "nats.stream", params: { stream, view: "consumers" }, title: stream })} /> : error ? <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} /> : null}
             {!info && !error ? <LoadingRows label={t(($) => $.consumer.loading)} /> : null}
             {info && state && streamConfig && c ? (
               <>
@@ -285,7 +311,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
                   <DescriptionList aria-label={t(($) => $.consumer.sequences)} className="min-w-panel-xs flex-1">
                     <Fact term={t(($) => $.cx.consumerSequence)}>{t(($) => $.cx.deliveredAndFloor, { delivered: String(info.delivered.consumer), floor: String(info.ackFloor.consumer) })}</Fact>
                     <Fact term={t(($) => $.cx.streamSequences, { stream })}>{t(($) => $.cx.sequencesOf, { first: String(state.firstSequence), last: String(state.lastSequence) })}</Fact>
-                    <Fact term={t(($) => $.field.created)}>{formatAgo(info.createdUs)}</Fact>
+                    <Fact term={t(($) => $.field.created)}><Ago us={info.createdUs} /></Fact>
                     <Fact term={t(($) => $.field.replicas)}>{c.replicas !== undefined ? String(c.replicas) : t(($) => $.consumer.asStream)}</Fact>
                     {info.cluster?.leader ? (
                       <Fact term={t(($) => $.term.leaderTerm)}>
@@ -403,9 +429,7 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
               notify({ title: t(($) => $.consumer.deleted, { name, stream }), type: "success" });
             },
             () => {
-              setDeleting(false);
-              setGone(true);
-              setError({ title: t(($) => $.toast.wasDeleted, { name }), kind: "NotFound" });
+              markGone({ title: t(($) => $.gone.title, { name }), kind: "NotFound", resource: "consumer" });
               void reloadStreams(connId, client);
             },
           )

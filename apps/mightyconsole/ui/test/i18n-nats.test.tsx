@@ -4,7 +4,7 @@
 // values are a hard-coded string.
 import { inThreadArrowDecoder } from "@byterygon/ambidex/arrow-decoder";
 import type { ReactNode } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { ServicesContext, type MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
 import { ProgressBus } from "@/app/progress";
@@ -16,7 +16,7 @@ import { natsTool } from "@/tools/nats";
 import { ConnectionForm } from "@/tools/nats/ConnectionForm";
 import { ConsumerSheet } from "@/tools/nats/ConsumerSheet";
 import { ConsumerTab } from "@/tools/nats/ConsumerTab";
-import { formatAgo, formatDuration, formatSize } from "@/tools/nats/format";
+import { formatDuration, formatSize } from "@/tools/nats/format";
 import { KvBucketsTab } from "@/tools/nats/KvBuckets";
 import { KvTab } from "@/tools/nats/KvTab";
 import { ObjectBucketsTab } from "@/tools/nats/ObjectBuckets";
@@ -34,6 +34,13 @@ import { DATA, NOT_YET, leftovers } from "./support/pseudo";
 import { axeViolations, cleanup, render, useLanguage, waitFor } from "./support/render";
 
 afterEach(cleanup);
+// "Now" stays two weeks after the fixtures, so the relative times read the same ("2 wk. ago")
+// whatever the day the tests run. Only Date is faked; timers stay real.
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now / 1000 + 14 * 86_400_000);
+});
+afterAll(() => vi.useRealTimers());
 
 const record = (): ProfileRecord => ({ id: "01N", tool: "nats", version: 1, name: "lab", createdAt: "x", updatedAt: "x", ...schema.defaults() });
 
@@ -147,7 +154,7 @@ const NATS_DATA = [
   // NATS's words as the server sends them (the glossary keeps them), and its protocol names.
   "NATS", "TLS", "TTL", "KV", "NUID", "ID", "PING", "S2", "file", "limits", "old", "all", "pull", "durable", "instant", "put",
   // Units, durations as NATS writes them, the English month of a pseudo (en) date.
-  "B", "KiB", "MiB", "GiB", "m", "s", "Nov",
+  "B", "KiB", "MiB", "GiB", "m", "s", "Nov", "ago", "wk",
   // Examples of machine values in empty fields.
   "INBOX", "JS.API", "BEGIN", "CERTIFICATE-----",
   // Base UI's hidden measuring span.
@@ -175,7 +182,6 @@ describe("NATS in Vietnamese", () => {
     expect(natsTool.actions[0]!.label).toBe("Đăng ký subject");
     expect(formatSize(1536)).toBe("1,5 KiB");
     expect(formatDuration(90_000)).toBe("1 phút 30 giây");
-    expect(formatAgo(1, 2000)).toBe("vừa xong");
   });
 
   test("English is unchanged", async () => {

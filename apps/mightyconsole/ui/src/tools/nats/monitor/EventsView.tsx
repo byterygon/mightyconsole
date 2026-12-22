@@ -9,6 +9,7 @@ import { columnWidths } from "@/app/table-prefs";
 import { CopyButton, PageBar, PageRegion, gutterTable, linkHandlers } from "@/app/page";
 import { NewestFirstHead } from "../parts";
 import { EmptyLine } from "@/app/states";
+import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select, SelectItem } from "@/components/ui/select";
@@ -170,6 +171,12 @@ export function EventsView({ events, denied, go }: EventsViewProps) {
     );
   }
 
+  const clear = () => {
+    setKind(ALL);
+    setStream(ALL);
+    setConsumer(ALL);
+    setText("");
+  };
   // The trigger names what the filter filters, as ev-list draws it: "Kind  All kinds".
   const named = (label: string, shown: string) => (
     <>
@@ -199,7 +206,11 @@ export function EventsView({ events, denied, go }: EventsViewProps) {
       <PageRegion>
         {rows.length === 0 ? (
           <div className="px-inset-sm">
-            <EmptyLine>{events.length === 0 ? t(($) => $.monitor.events.none) : t(($) => $.monitor.events.noMatch)}</EmptyLine>
+            {events.length === 0 ? (
+              <EmptyLine>{t(($) => $.monitor.events.none)}</EmptyLine>
+            ) : (
+              <EmptyLine action={<Button appearance="secondary" onClick={clear}>{t(($) => $.action.clearFilters)}</Button>}>{t(($) => $.monitor.events.noMatch)}</EmptyLine>
+            )}
           </div>
         ) : (
           <Table {...columnWidths("nats.events")} size="small" aria-label={t(($) => $.monitor.events.title)} className={cn("min-h-0 flex-1", gutterTable)} tableClassName="[&_td]:px-inline-sm [&_th]:px-inline-sm">

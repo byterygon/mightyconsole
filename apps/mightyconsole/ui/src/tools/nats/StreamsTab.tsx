@@ -20,7 +20,8 @@ import { Add, ArrowClockwise } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps } from "../types";
 import { StreamSheet } from "./StreamSheet";
-import { formatAgo, formatCount, formatSize } from "./format";
+import { formatCount, formatSize } from "./format";
+import { Ago } from "./parts";
 import { useTranslation } from "react-i18next";
 import { validatePattern } from "./profile";
 import { isBackingStream, reloadStreams } from "./tree-data";
@@ -117,7 +118,13 @@ export function StreamsTab({ tab, profile, connId, client, active, useTabActions
           </div>
         ) : null}
         {streams === null && loading ? <LoadingRows label={t(($) => $.streams.loading)} /> : null}
-        {streams !== null && shown.length === 0 && !error ? <EmptyLine action={<Button appearance="secondary" onClick={() => setCreating(true)}>{t(($) => $.streamForm.newTitle)}</Button>}>{subject.trim() ? t(($) => $.streams.noneTaking, { subject: subject.trim() }) : t(($) => $.streams.none)}</EmptyLine> : null}
+        {streams !== null && shown.length === 0 && !error ? (
+          subject.trim() ? (
+            <EmptyLine action={<Button appearance="secondary" onClick={() => setSubject("")}>{t(($) => $.action.clearFilters)}</Button>}>{t(($) => $.streams.noneTaking, { subject: subject.trim() })}</EmptyLine>
+          ) : (
+            <EmptyLine action={<Button appearance="secondary" onClick={() => setCreating(true)}>{t(($) => $.streamForm.newTitle)}</Button>}>{t(($) => $.streams.none)}</EmptyLine>
+          )
+        ) : null}
         {shown.length > 0 ? (
           <Table aria-label={t(($) => $.term.streamsTitle)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("nats.streams")}>
             <TableHeader>
@@ -165,7 +172,7 @@ export function StreamsTab({ tab, profile, connId, client, active, useTabActions
                   <TableCell align="end" className="tabular-nums">
                     {formatCount(s.consumers)}
                   </TableCell>
-                  <TableCell>{formatAgo(s.createdUs)}</TableCell>
+                  <TableCell><Ago many us={s.createdUs} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>

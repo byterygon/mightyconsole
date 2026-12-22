@@ -27,6 +27,8 @@ export const menuClasses = {
     "data-highlighted:[&_svg]:text-accent-subtle-fg",
     "data-danger:text-danger-fg data-danger:data-highlighted:bg-danger-subtle data-danger:data-highlighted:[&_svg]:text-danger-fg",
   ],
+  /** A disabled item keeps the pointer, so its `title` says why it is off; Base UI ignores the click. */
+  disabledItem: "data-disabled:pointer-events-auto",
   indicator: "flex size-icon-md shrink-0 items-center justify-center",
   label: flyoutLabel,
   separator: flyoutSeparator,
@@ -103,7 +105,7 @@ export type MenuSubContentProps = WithClass<Omit<MenuPrimitive.Popup.Props, "chi
  */
 export function createMenuParts<Prefix extends string>(prefix: Prefix) {
   function Item({ className, danger = false, ...props }: MenuItemProps) {
-    return <MenuPrimitive.Item data-slot={`${prefix}-item`} data-danger={danger ? "" : undefined} className={cn(menuClasses.item, className)} {...props} />;
+    return <MenuPrimitive.Item data-slot={`${prefix}-item`} data-danger={danger ? "" : undefined} className={cn(menuClasses.item, menuClasses.disabledItem, className)} {...props} />;
   }
   function CheckboxItem({ className, children, ...props }: MenuCheckboxItemProps) {
     return (

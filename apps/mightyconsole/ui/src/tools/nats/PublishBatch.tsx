@@ -29,8 +29,6 @@ import { type BatchRow, type BatchStream, MAX_BATCH, type RowProblem, checkRows,
 import { fixed, formatCount } from "./format";
 import { requestTimeoutOf, validateSubject } from "./profile";
 
-const SAMPLE_LINE = '{"subject":"orders.eu.paid","headers":{"Nats-Msg-Id":"o-1"},"payload":{"id":"o-1"}}';
-
 /** What a refused batch said: the server's words and its code. */
 interface Refusal {
   title: string;
@@ -194,7 +192,7 @@ export function PublishBatch({ client, connId, profile }: Pick<TabProps, "client
                     <div className="flex flex-col gap-stack-sm">
                       <Field>
                         <FieldLabel>{t(($) => $.term.subjectTitle)}</FieldLabel>
-                        <Input value={r.subject} onValueChange={(subject) => change(r.id, (x) => ({ ...x, subject }))} placeholder="orders.eu.created" className="font-mono" spellCheck={false} autoComplete="off" />
+                        <Input value={r.subject} onValueChange={(subject) => change(r.id, (x) => ({ ...x, subject }))} className="font-mono" spellCheck={false} autoComplete="off" />
                       </Field>
                       <KeyValueEditor value={r.headers} onChange={(headers) => change(r.id, (x) => ({ ...x, headers }))} allowDuplicates keyLabel={t(($) => $.publish.batch.headerName)} addLabel={t(($) => $.publish.batch.addHeader)} />
                       <Field>
@@ -227,7 +225,7 @@ export function PublishBatch({ client, connId, profile }: Pick<TabProps, "client
         </div>
       </div>
       <aside aria-label={t(($) => $.publish.ack)} className="flex w-panel-md shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle p-inset-md">
-        <h3 className="text-subtitle-2 text-fg">{t(($) => $.publish.ack)}</h3>
+        <h3 className="text-body-1-strong text-fg">{t(($) => $.publish.ack)}</h3>
         {ack ? (
           <>
             <Alert intent="success">
@@ -271,7 +269,7 @@ export function PublishBatch({ client, connId, profile }: Pick<TabProps, "client
             </DialogDescription>
           </DialogHeader>
           <DialogBody className="flex flex-col gap-stack-sm">
-            <Textarea aria-label={t(($) => $.publish.batch.pasteLabel)} rows={10} value={pasted} onValueChange={setPasted} className="font-mono" spellCheck={false} placeholder={SAMPLE_LINE} />
+            <Textarea aria-label={t(($) => $.publish.batch.pasteLabel)} rows={10} value={pasted} onValueChange={setPasted} className="font-mono" spellCheck={false} />
             {pasteError ? <p role="alert" className="text-body-1 text-danger-fg">{pasteError}</p> : null}
           </DialogBody>
           <DialogFooter>

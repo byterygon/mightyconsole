@@ -1,5 +1,5 @@
 // `nats.kv { bucket }` (§6.3 "Key-Value", §6.4; mockup frame nats-kv): the bucket's header with
-// Refresh, Put key and More (Delete bucket), then two views.
+// Refresh, Edit bucket, Put key and a ⋯ menu (Delete bucket), then two views.
 // - Keys: the key list with a filter (up to 10,000 keys, then "Narrow with a filter"), revision,
 //   operation, update and a preview; deleted keys struck through when "Show deleted" is on. The
 //   selected key's pane: Entry (the value through the codecs) and History (every revision kept;
@@ -29,7 +29,7 @@ import { liveTimeout, useServices, type MightyClient } from "@/app/client";
 import { CopyButton, NoticeContext, Page, PageBar, PageHeader, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
 import { useStore } from "@/app/store";
-import { useTabView, viewOf } from "@/app/tab-view";
+import { linkTo, useTabView, viewOf } from "@/app/tab-view";
 import * as api from "@/gen/api";
 import { CodecMenu } from "@/messaging/schemas/CodecMenu";
 import { FilterBar } from "@/messaging/FilterBar";
@@ -43,8 +43,9 @@ import { ConfirmDialog, useAction } from "./JetStreamDialogs";
 import { KvPutSheet } from "./KvPutSheet";
 import { BucketSheet } from "./KvBuckets";
 import { diffLines } from "@/lib/diff";
-import { formatAgo, formatCount, formatDuration, formatIn, formatSize } from "./format";
-import { useTranslation } from "react-i18next";
+import { formatCount, formatDuration, formatSize } from "./format";
+import { Ago, Gone, isMissing, useReloadWhenShown } from "./parts";
+import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { validatePattern } from "./profile";
 import { reloadStreams } from "./tree-data";
@@ -95,6 +96,9 @@ export function valueText(r: Pick<api.MessageRecord, "payloadText" | "payloadCod
   return r.payloadText;
 }
 
+/** Whether a time (microseconds since the epoch) has passed. */
+const isPast = (us: number) => us / 1000 <= Date.now();
+
 const revisionOf = (r: api.MessageRecord) => Number(r.sequence ?? 0);
 
 type Dialog = { kind: "delete" | "purge" } | { kind: "back"; record: api.MessageRecord; latest: number } | { kind: "deleteBucket" } | null;
@@ -142,8 +146,13 @@ function KeyPane({ bucket, keyName, expiresUs, profile, connId, client, note, on
       </div>
       {latest ? (
         <p className="text-caption-1 text-fg-muted">
-          {t(($) => $.kv.latest, { revision: String(revisionOf(latest)), operation: latest.operation ?? "put", ago: formatAgo(latest.timestampUs), codec: latest.payloadCodec })}
-          {expiresUs !== undefined ? ` · ${t(($) => $.kv.goes, { when: formatIn(expiresUs) })}` : ""}
+          <Trans t={t} i18nKey={($) => $.kv.latest} values={{ revision: String(revisionOf(latest)), operation: latest.operation ?? "put", codec: latest.payloadCodec }} components={{ ago: <Ago us={latest.timestampUs} /> }} />
+          {expiresUs !== undefined ? (
+            <>
+              {" · "}
+              {isPast(expiresUs) ? t(($) => $.time.expired) : <Trans t={t} i18nKey={($) => $.kv.goes} components={{ when: <Ago future us={expiresUs} /> }} />}
+            </>
+          ) : null}
         </p>
       ) : null}
       {error ? <ErrorState error={error} onRetry={() => void load()} /> : null}
@@ -184,7 +193,7 @@ function KeyPane({ bucket, keyName, expiresUs, profile, connId, client, note, on
                           </Button>
                         )}
                       </TableCell>
-                      <TableCell>{formatAgo(r.timestampUs)}</TableCell>
+                      <TableCell><Ago us={r.timestampUs} /></TableCell>
                       <TableCell className="max-w-panel-xs truncate font-mono text-fg-muted">{r.operation === "put" || r.operation === undefined ? (r.payloadText ?? `(${formatSize(r.payloadSize)})`) : `(${r.operation})`}</TableCell>
                     </TableRow>
                   );
@@ -368,7 +377,11 @@ function KeysView({ bucket, ttl, profile, connId, client, note, refreshKey, onPu
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
           {keys === null && !error ? <LoadingRows label={t(($) => $.kv.loadingKeys)} /> : null}
           {keys !== null && keys.keys.length === 0 ? (
-            <EmptyLine action={<Button appearance="secondary" onClick={() => onPut()}>{t(($) => $.kv.putKey)}</Button>}>{filter.trim() ? t(($) => $.kv.noMatch, { filter: filter.trim() }) : t(($) => $.kv.noKeys)}</EmptyLine>
+            filter.trim() ? (
+              <EmptyLine action={<Button appearance="secondary" onClick={() => setFilter("")}>{t(($) => $.action.clearFilters)}</Button>}>{t(($) => $.kv.noMatch, { filter: filter.trim() })}</EmptyLine>
+            ) : (
+              <EmptyLine action={<Button appearance="secondary" onClick={() => onPut()}>{t(($) => $.kv.putKey)}</Button>}>{t(($) => $.kv.noKeys)}</EmptyLine>
+            )
           ) : null}
           {keys !== null && keys.keys.length > 0 ? (
             <Table aria-label={t(($) => $.term.keysTitle)} size="small" className={gutterTable} {...columnWidths("nats.keys")}>
@@ -398,8 +411,8 @@ function KeysView({ bucket, ttl, profile, connId, client, note, refreshKey, onPu
                         {k.operation}
                       </Badge>
                     </TableCell>
-                    <TableCell>{formatAgo(k.createdUs)}</TableCell>
-                    {ttl ? <TableCell>{formatIn(k.expiresUs)}</TableCell> : null}
+                    <TableCell><Ago many us={k.createdUs} /></TableCell>
+                    {ttl ? <TableCell>{k.expiresUs !== undefined && isPast(k.expiresUs) ? t(($) => $.time.expired) : <Ago many future us={k.expiresUs} />}</TableCell> : null}
                     <TableCell className="max-w-panel-sm truncate font-mono text-fg-muted">{k.preview ?? (k.operation === "put" ? `(${formatSize(k.size)})` : "")}</TableCell>
                   </TableRow>
                 ))}
@@ -480,7 +493,7 @@ function WatchView({ bucket, connId, client, note, onLive, registerActions, deco
   return <MessageViewer paneKey="nats.kv" system="kv" tail={tail} maxMessages={state.settings.liveBuffer} controls={controls} onLoadFull={null} {...(decoding.decodeAs ? { decodeAs: decoding.decodeAs } : {})} query={decoding.query} />;
 }
 
-export function KvTab({ tab, profile, connId, client, useTabActions, onLive, note, openTab, navigate, updateProfile, active }: TabProps) {
+export function KvTab({ tab, profile, connId, client, useTabActions, onLive, note, openTab, go: goProp, navigate, updateProfile, active }: TabProps) {
   const { t } = useTranslation("nats");
   const deleteBucketGate = useGateFor("nats.kv.buckets.delete", t(($) => $.refusal.deleteBucket), profile);
   const editBucketGate = useGateFor("nats.kv.buckets.update", t(($) => $.refusal.editBucket), profile);
@@ -501,6 +514,17 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
   const action = useAction(note);
   const live = useRef<{ primary?: () => void; stop?: () => void; pause?: () => void }>({});
   const generation = useRef(0);
+  // The bucket no longer exists: its view and dialogs go, and an answer still on its way is dropped.
+  const gone = isMissing(error, "bucket");
+  const markGone = useCallback((described: DescribedError) => {
+    generation.current += 1;
+    setLoading(false);
+    setDeleting(false);
+    setEditing(false);
+    setPut(null);
+    setInfo(null);
+    setError(described);
+  }, []);
   const load = useCallback(async () => {
     if (connId === null || bucket === "") return;
     const mine = ++generation.current;
@@ -510,14 +534,18 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
       const i = await client.nats.kv.buckets.info({ connId, bucket });
       if (mine === generation.current) setInfo(i);
     } catch (e) {
-      if (mine === generation.current) setError(note(e));
+      if (mine !== generation.current) return;
+      const described = note(e);
+      if (isMissing(described, "bucket")) markGone(described);
+      else setError(described);
     } finally {
       if (mine === generation.current) setLoading(false);
     }
-  }, [client, connId, bucket, note]);
+  }, [client, connId, bucket, note, markGone]);
   useEffect(() => {
     void load();
   }, [load]);
+  useReloadWhenShown(gone, active, load);
   const refresh = () => {
     void load();
     setRefreshKey((k) => k + 1);
@@ -550,16 +578,16 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
             <Button appearance="subtle" onClick={refresh} loading={loading}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>
-            <Button appearance="primary" onClick={() => setPut({})} disabled={!info}>
-              <Icon icon={Add} /> {t(($) => $.kv.putKey)}
-            </Button>
             <Gated refusal={editBucketGate}>
               <Button appearance="secondary" onClick={() => setEditing(true)} disabled={!info || info.mirror !== undefined}>
                 <Icon icon={Edit} /> {t(($) => $.kv.editBucket)}
               </Button>
             </Gated>
+            <Button appearance="primary" onClick={() => setPut({})} disabled={!info}>
+              <Icon icon={Add} /> {t(($) => $.kv.putKey)}
+            </Button>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.moreDeleteBucket)} disabled={!info} />}>
+              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.more, { name: bucket })} disabled={!info} />}>
                 <Icon icon={MoreHorizontal} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -577,9 +605,11 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
           </>
         }
       />
-      {error ? (
+      {gone ? (
+        <Gone name={bucket} onBack={() => linkTo({ openTab, ...(goProp ? { go: goProp } : {}) })({ kind: "nats.kvs", params: {}, title: t(($) => $.term.keyValue) })} />
+      ) : error ? (
         <div className="px-inset-lg py-inset-md">
-          <ErrorState error={error} onRetry={() => void load()} />
+          <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} />
         </div>
       ) : null}
       {info ? (
@@ -658,9 +688,7 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
               notify({ title: t(($) => $.toast.deletedBucket, { bucket }), type: "success" });
             },
             () => {
-              setDeleting(false);
-              setInfo(null);
-              setError({ title: t(($) => $.toast.wasDeleted, { name: bucket }), kind: "NotFound" });
+              markGone({ title: t(($) => $.gone.title, { name: bucket }), kind: "NotFound", resource: "bucket" });
               void reloadStreams(connId, client);
               openTab({ kind: "nats.kvs", params: {}, title: t(($) => $.term.keyValue) });
             },

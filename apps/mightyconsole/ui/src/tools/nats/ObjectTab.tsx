@@ -1,11 +1,13 @@
 // `nats.object { bucket }` (§6.3 "Object Store", §6.4): the object store's header with Refresh,
-// Upload and More (Delete bucket), the object list (name, size, chunks, modified, digest,
+// Watch, Edit, Upload and a ⋯ menu (add a link, seal, delete), the object list (name, size, chunks, modified, digest,
 // description; a filter on the name) and the selected object's pane: Info (every field the
 // metadata holds: chunks and their size, digest, nuid, headers, metadata, a link) with Download
 // (progress, cancel) and Delete. Upload is a Sheet with a dropzone: the file goes in parts of
 // 4 MiB with the progress per part and Cancel, which purges what was written (objects-io.ts).
+import { describeError as describe } from "@/app/messages";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
+import { linkTo } from "@/app/tab-view";
 import { useSheetGuard } from "@/app/leave-guard";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -35,11 +37,11 @@ import { LinkDialog, MetadataSheet, validateObjectName } from "./ObjectEdit";
 import { ObjectStoreSheet } from "./ObjectBuckets";
 import { ObjectWatchView } from "./ObjectWatch";
 import { bucketPlace, useViewDecoding } from "./SchemasTab";
-import { formatAgo, formatCount, formatDuration, formatSize, formatUs } from "./format";
-import { useTranslation } from "react-i18next";
+import { formatCount, formatDuration, formatSize, formatUs } from "./format";
+import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { MAX_OBJECT_BYTES, downloadObject, fileNameOf, saveBlob, uploadObject, type UploadProgress } from "./objects-io";
-import { Fact } from "./parts";
+import { Ago, Fact, Gone, isMissing, useReloadWhenShown } from "./parts";
 import { reloadStreams } from "./tree-data";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 
@@ -152,7 +154,6 @@ function UploadSheet({ open, onOpenChange, bucket, profile, connId, client, exis
                   setNameTouched(true);
                 }}
                 disabled={busy}
-                placeholder="reports/2026-q3.pdf"
                 className="font-mono"
                 autoComplete="off"
                 spellCheck={false}
@@ -233,7 +234,7 @@ function ObjectPane({ bucket, object, profile, connId, client, note, sealed, onD
         <CopyButton value={object.name} what={t(($) => $.copy.objectName)} />
       </div>
       <p className="text-caption-1 text-fg-muted">
-        {t(($) => $.object.summary, { size: formatSize(object.size), chunks: t(($) => $.count.chunks, { count: object.chunks }), ago: formatAgo(object.modifiedUs) })}
+        <Trans t={t} i18nKey={($) => $.object.summary} values={{ size: formatSize(object.size), chunks: t(($) => $.count.chunks, { count: object.chunks }) }} components={{ ago: <Ago us={object.modifiedUs} /> }} />
       </p>
       <div className="flex flex-wrap gap-inline-sm">
         {received === null ? (
@@ -276,7 +277,7 @@ function ObjectPane({ bucket, object, profile, connId, client, note, sealed, onD
         <Fact term="NUID">
           <span className="font-mono">{object.nuid}</span>
         </Fact>
-        {link ? <Fact term={t(($) => $.object.linkTitle)}>{link.name ? `${link.bucket} / ${link.name}` : t(($) => $.object.wholeBucket, { bucket: link.bucket })}</Fact> : null}
+        {link ? <Fact term={t(($) => $.object.linkTitle)}>{link.name ? `${link.bucket} / ${link.name}` : t(($) => $.object.wholeStore, { bucket: link.bucket })}</Fact> : null}
       </DescriptionList>
       <section aria-label={t(($) => $.field.headers)} className="flex flex-col gap-stack-xs">
         <h4 className="text-body-1-strong text-fg">{t(($) => $.field.headers)}</h4>
@@ -340,10 +341,10 @@ function ObjectPane({ bucket, object, profile, connId, client, note, sealed, onD
   );
 }
 
-export function ObjectTab({ tab, navigate, profile, connId, client, active, useTabActions, onLive, note, openTab, updateProfile }: TabProps) {
+export function ObjectTab({ tab, navigate, profile, connId, client, active, useTabActions, onLive, note, openTab, go: goProp, updateProfile }: TabProps) {
   const { t } = useTranslation("nats");
-  const deleteBucketGate = useGateFor("nats.obj.buckets.delete", t(($) => $.refusal.deleteBucket), profile);
-  const editBucketGate = useGateFor("nats.obj.buckets.update", t(($) => $.refusal.editBucket), profile);
+  const deleteBucketGate = useGateFor("nats.obj.buckets.delete", t(($) => $.refusal.deleteObjectStore), profile);
+  const editBucketGate = useGateFor("nats.obj.buckets.update", t(($) => $.refusal.editObjectStore), profile);
   const sealGate = useGateFor("nats.obj.buckets.seal", t(($) => $.refusal.sealBucket), profile);
   const linkGate = useGateFor("nats.obj.addLink", t(($) => $.refusal.addLink), profile);
   const bucket = text(tab.params["bucket"]);
@@ -373,6 +374,21 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
     digest: (o) => o.digest,
     description: (o) => o.description,
   });
+  // The store no longer exists: its view and dialogs go, and an answer still on its way is dropped.
+  const [gone, setGone] = useState(false);
+  const markGone = useCallback((described: DescribedError) => {
+    generation.current += 1;
+    setLoading(false);
+    setUploading(false);
+    setDeleting(false);
+    setEditing(false);
+    setSealing(false);
+    setLinking(null);
+    setInfo(null);
+    setList(null);
+    setError(described);
+    setGone(true);
+  }, []);
   // `quiet`: the auto refresh (no skeleton, the objects and the selection stay, a failure is thrown).
   const load = useCallback(async (quiet = false) => {
     if (connId === null || bucket === "") return;
@@ -380,24 +396,35 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
     if (!quiet) {
       setLoading(true);
       setError(null);
+      setGone(false);
     }
+    // Only the store's info says that it is gone: the list answers NotFound for any failure to open it.
+    let exists = false;
     try {
-      const [i, l] = await Promise.all([client.nats.obj.buckets.info({ connId, bucket }), client.nats.obj.list({ connId, bucket })]);
+      const listing = client.nats.obj.list({ connId, bucket });
+      listing.catch(() => undefined);
+      const i = await client.nats.obj.buckets.info({ connId, bucket });
+      exists = true;
+      const l = await listing;
       if (mine !== generation.current) return;
       setInfo(i);
       setList(l);
       setSelected((s) => (s !== null && l.objects.some((o) => o.name === s) ? s : (l.objects[0]?.name ?? null)));
     } catch (e) {
       if (mine !== generation.current) return;
-      if (quiet) throw e;
-      setError(note(e));
+      const missing = !exists && isMissing(describe(e), "bucket");
+      if (quiet && !missing) throw e;
+      const described = note(e);
+      if (missing) markGone(described);
+      else setError(described);
     } finally {
       if (!quiet && mine === generation.current) setLoading(false);
     }
-  }, [client, connId, bucket, note]);
+  }, [client, connId, bucket, note, markGone]);
   useEffect(() => {
     void load();
   }, [load]);
+  useReloadWhenShown(gone, active, load);
   useTabActions({ refresh: () => void load(), primary: () => setUploading(true) });
   const auto = useAutoRefresh({ kind: tab.kind, defaultMs: 0, active, enabled: connId !== null && !loading && list !== null, data: list, run: () => load(true), note });
   const objects = useMemo(() => {
@@ -417,7 +444,7 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
         title={bucket}
         adornment={
           <>
-            <CopyButton value={bucket} what={t(($) => $.copy.bucketName)} />
+            <CopyButton value={bucket} what={t(($) => $.copy.objectStoreName)} />
             <Badge appearance="tint" variant="neutral">
               {t(($) => $.term.objectStore)}
             </Badge>
@@ -435,26 +462,26 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
             <Button appearance="subtle" onClick={() => void load()} loading={loading}>
               <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh, { ns: "common" })}
             </Button>
-            <Button appearance="primary" onClick={() => setUploading(true)} disabled={!info || info.sealed || watching}>
-              <Icon icon={ArrowUpload} /> {t(($) => $.upload.action)}
-            </Button>
             <Button appearance={watching ? "secondary" : "subtle"} aria-pressed={watching} onClick={() => setWatching((w) => !w)} disabled={!info}>
               <Icon icon={Eye} /> {t(($) => $.term.watchTitle)}
             </Button>
             <Gated refusal={editBucketGate}>
               <Button appearance="secondary" onClick={() => setEditing(true)} disabled={!info || info.sealed} title={info?.sealed ? t(($) => $.object.sealedTitle, { bucket }) : undefined}>
-                <Icon icon={Edit} /> {t(($) => $.kv.editBucket)}
+                <Icon icon={Edit} /> {t(($) => $.object.editStore)}
               </Button>
             </Gated>
+            <Button appearance="primary" onClick={() => setUploading(true)} disabled={!info || info.sealed || watching}>
+              <Icon icon={ArrowUpload} /> {t(($) => $.upload.action)}
+            </Button>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.moreDeleteBucket)} disabled={!info} />}>
+              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.more, { name: bucket })} disabled={!info} />}>
                 <Icon icon={MoreHorizontal} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem {...deniedItem(linkGate)} disabled={info?.sealed ?? false} onClick={() => setLinking({ target: null })}>
+                <DropdownMenuItem disabled={info?.sealed ?? false} title={info?.sealed ? t(($) => $.object.sealedTitle, { bucket }) : undefined} {...deniedItem(linkGate)} onClick={() => setLinking({ target: null })}>
                   <Icon icon={Link} /> {t(($) => $.link.addMenu)}
                 </DropdownMenuItem>
-                <DropdownMenuItem {...deniedItem(sealGate)} disabled={info?.sealed ?? false} onClick={() => { setTyped(""); setSealing(true); }}>
+                <DropdownMenuItem disabled={info?.sealed ?? false} title={info?.sealed ? t(($) => $.object.sealedTitle, { bucket }) : undefined} {...deniedItem(sealGate)} onClick={() => { setTyped(""); setSealing(true); }}>
                   <Icon icon={LockClosed} /> {t(($) => $.object.sealMenu)}
                 </DropdownMenuItem>
                 <DropdownMenuItem
@@ -464,16 +491,18 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
                     setDeleting(true);
                   }}
                 >
-                  <Icon icon={Delete} /> {t(($) => $.action.deleteBucket)}
+                  <Icon icon={Delete} /> {t(($) => $.object.deleteStoreAction)}
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </>
         }
       />
-      {error ? (
+      {gone ? (
+        <Gone name={bucket} onBack={() => linkTo({ openTab, ...(goProp ? { go: goProp } : {}) })({ kind: "nats.objects", params: {}, title: t(($) => $.term.objectStore) })} />
+      ) : error ? (
         <div className="px-inset-lg py-inset-md">
-          <ErrorState error={error} onRetry={() => void load()} />
+          <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} />
         </div>
       ) : null}
       {info && info.description ? <p className="px-inset-lg text-body-1 text-fg-muted">{info.description}</p> : null}
@@ -499,7 +528,7 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
               {list === null && !error ? <LoadingRows label={t(($) => $.object.loading)} /> : null}
               {list !== null && objects.length === 0 ? (
-                <EmptyLine action={filter.trim() ? undefined : <Button appearance="secondary" onClick={() => setUploading(true)}>{t(($) => $.upload.action)}</Button>}>{filter.trim() ? t(($) => $.object.noMatch, { filter: filter.trim() }) : t(($) => $.object.none)}</EmptyLine>
+                <EmptyLine action={filter.trim() ? <Button appearance="secondary" onClick={() => setFilter("")}>{t(($) => $.action.clearFilters)}</Button> : <Button appearance="secondary" onClick={() => setUploading(true)}>{t(($) => $.upload.action)}</Button>}>{filter.trim() ? t(($) => $.object.noMatch, { filter: filter.trim() }) : t(($) => $.object.none)}</EmptyLine>
               ) : null}
               {objects.length > 0 ? (
                 <Table aria-label={t(($) => $.term.objectsTitle)} size="small" className={gutterTable} {...columnWidths("nats.objects")}>
@@ -532,7 +561,7 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
                         <TableCell align="end" className="tabular-nums">
                           {formatCount(o.chunks)}
                         </TableCell>
-                        <TableCell>{formatAgo(o.modifiedUs)}</TableCell>
+                        <TableCell><Ago many us={o.modifiedUs} /></TableCell>
                         <TableCell className="font-mono text-fg-muted">{shortDigest(o.digest)}</TableCell>
                         <TableCell className="max-w-panel-xs truncate text-fg-muted">{o.description ?? ""}</TableCell>
                       </TableRow>
@@ -649,7 +678,7 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
         }}
         title={t(($) => $.object.deleteStoreTitle, { bucket, profile: profile.name })}
         description={t(($) => $.object.deleteStoreDescription, { bucket })}
-        confirm={t(($) => $.action.deleteBucketConfirm)}
+        confirm={t(($) => $.object.deleteStoreConfirm)}
         disabled={typed !== bucket}
         busy={action.busy}
         error={action.error}
@@ -660,10 +689,7 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
               notify({ title: t(($) => $.object.deletedStore, { bucket }), type: "success" });
             },
             () => {
-              setDeleting(false);
-              setInfo(null);
-              setList(null);
-              setError({ title: t(($) => $.toast.wasDeleted, { name: bucket }), kind: "NotFound" });
+              markGone({ title: t(($) => $.gone.title, { name: bucket }), kind: "NotFound", resource: "bucket" });
               void reloadStreams(connId, client);
               openTab({ kind: "nats.objects", params: {}, title: t(($) => $.term.objectStore) });
             },

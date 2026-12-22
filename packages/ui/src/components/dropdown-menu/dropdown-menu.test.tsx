@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { Button } from "@/components/button/button";
-import { $, $$, click, honoursReducedMotion, key, press, waitFor, zLayer } from "../../../test/interact.ts";
+import { $, $$, classList, click, honoursReducedMotion, key, press, waitFor, zLayer } from "../../../test/interact.ts";
 import { axeViolations, cleanup, render } from "../../../test/render.tsx";
 import {
   DropdownMenu,
@@ -99,6 +99,29 @@ describe("DropdownMenu", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(menu()).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger()));
+  });
+
+  test("a disabled item keeps the pointer, so its title can say why, and a click does nothing", async () => {
+    const onPin = vi.fn();
+    render(
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button appearance="secondary" />}>Actions</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem disabled title="Only the owner can pin" onClick={onPin}>
+            Pin
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>,
+    );
+    await click(trigger());
+    const classes = classList(item("Pin"));
+    expect(classes).toContain("data-disabled:pointer-events-auto");
+    expect(classes).not.toContain("data-disabled:pointer-events-none");
+    expect(item("Pin").getAttribute("title")).toBe("Only the owner can pin");
+    await click(item("Pin"));
+    await press(item("Pin"));
+    expect(onPin).not.toHaveBeenCalled();
+    expect(menu()).not.toBeNull();
   });
 
   test("Escape closes and returns focus; a press outside closes", async () => {

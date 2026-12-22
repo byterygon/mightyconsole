@@ -21,7 +21,8 @@ import { Add, Edit } from "@/lib/icons";
 import type { LinkEvent, TabPlace, TabProps } from "../types";
 import { TONE_ICON, TONE_TEXT, headOf, healthOf } from "./ConsumerOverview";
 import { positionOf } from "./consumer-position";
-import { formatAgo, formatCount } from "./format";
+import { formatCount } from "./format";
+import { Ago } from "./parts";
 import { findingText, ruleName } from "./monitor/MonitorTab";
 import { type ConsumerRow, RANK } from "./monitor/model";
 import { useStreamConsumers } from "./monitor/useConsumerRow";
@@ -169,7 +170,7 @@ export function ConsumersView({ tab, navigate, client, connId, stream, active, c
               <Head label={t(($) => $.cx.list.where)} hint={t(($) => $.cx.list.whereHint)} />
               <Head align="end" label={t(($) => $.term.notDeliveredYet)} term={t(($) => $.field.pending)} hint={t(($) => $.cx.hint.todo)} {...sort.head("pending")} />
               <Head align="end" label={t(($) => $.term.awaitingAck)} term={t(($) => $.cx.list.ackPendingMax)} hint={t(($) => $.cx.hint.wait)} {...sort.head("ackPending")} />
-              <Head align="end" label={t(($) => $.field.redelivered)} term={t(($) => $.field.redelivered)} hint={t(($) => $.cx.hint.redel)} {...sort.head("redelivered")} />
+              <Head align="end" label={t(($) => $.field.redelivered)} hint={t(($) => $.cx.hint.redel)} {...sort.head("redelivered")} />
               <Head label={t(($) => $.consumer.waitingPulls)} hint={t(($) => $.cx.hint.pulls)} />
               <Head label={t(($) => $.cx.list.lastDelivery)} {...sort.head("lastDelivery")} />
               <TableHead>
@@ -211,7 +212,7 @@ export function ConsumersView({ tab, navigate, client, connId, stream, active, c
                   <TableCell className={cn(c.config.deliverSubject !== undefined && !c.pushBound && "text-warning-fg")}>
                     {c.config.deliverSubject !== undefined ? (c.pushBound ? t(($) => $.cx.list.pushListens) : t(($) => $.cx.list.pushNone)) : t(($) => $.cx.list.open, { n: formatCount(c.numWaiting) })}
                   </TableCell>
-                  <TableCell>{c.delivered.stream > 0 && c.delivered.lastActiveUs ? formatAgo(c.delivered.lastActiveUs) : t(($) => $.stream.nothingYet)}</TableCell>
+                  <TableCell>{c.delivered.stream > 0 && c.delivered.lastActiveUs ? <Ago many us={c.delivered.lastActiveUs} /> : t(($) => $.stream.nothingYet)}</TableCell>
                   <TableCell align="end">
                     <IconButton appearance="subtle" aria-label={t(($) => $.consumerForm.editTitle, { name: c.name })} onClick={() => onEdit(c)} {...deniedItem(editGate)}>
                       <Icon icon={Edit} />

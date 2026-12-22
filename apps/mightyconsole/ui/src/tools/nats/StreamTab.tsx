@@ -1,10 +1,11 @@
 // `nats.stream { stream }` (§6.3 "Stream", §6.4; mockup frames nats-stream-info, -messages, -purge,
-// -stream-form): the stream's header with Refresh, Edit, Purge… and More (Delete stream, Copy
-// config as JSON), and three views. Info: counts and the first and last sequence with their times,
+// -stream-form): the stream's header with Refresh, Edit and a ⋯ menu (Copy config as JSON, Purge…,
+// Delete stream…), and three views. Info: counts and the first and last sequence with their times,
 // the limits as bars (amber near a limit, with what Discard does), the configuration in two
 // columns, the cluster's peers, the mirror and sources, and the busiest subjects as bars that
 // open Messages filtered by them. Messages: StreamMessages. Consumers: a table, and New consumer.
 // Sealed and mirror streams disable Edit and Purge and say why.
+import { describeError } from "@/app/messages";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { columnWidths } from "@/app/table-prefs";
 import { linkTo, useTabView, viewOf } from "@/app/tab-view";
@@ -34,13 +35,13 @@ import { SchedulesView } from "./SchedulesView";
 import { StreamMessages } from "./StreamMessages";
 import { subjectPlace, useViewDecoding } from "./SchemasTab";
 import { StreamSheet } from "./StreamSheet";
-import { formatAgo, formatCount, formatDuration, formatShortCount, formatSize, formatUs } from "./format";
+import { formatCount, formatDuration, formatShortCount, formatSize, formatUs } from "./format";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
-import { Fact, Usage } from "./parts";
+import { Fact, Gone, Usage, isMissing, useReloadWhenShown } from "./parts";
 import { SERVER_LABEL, deleteMessageReason, publishingLine, readOnlyReason } from "./stream-form";
 import { reloadStreams } from "./tree-data";
-import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
+import { deniedItem, useGateFor } from "@/app/access-ui";
 
 /** The stream's views, the last word of its URL (DOC-21 §3.7). */
 export const STREAM_VIEWS = ["info", "counters", "schedules", "messages", "consumers"] as const;
@@ -240,6 +241,15 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
   const generation = useRef(0);
   const live = useRef<{ primary?: () => void; stop?: () => void; pause?: () => void }>({});
 
+  // The stream no longer exists: its figures and dialogs go, and an answer still on its way is dropped.
+  const gone = isMissing(error, "stream");
+  const markGone = useCallback((described: DescribedError) => {
+    generation.current += 1;
+    setLoading(false);
+    setDialog(null);
+    setInfo(null);
+    setError(described);
+  }, []);
   // `quiet`: the auto refresh (no skeleton, the figures stay on failure, which is thrown).
   const load = useCallback(async (quiet = false) => {
     if (connId === null || name === "") return;
@@ -255,15 +265,20 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
       setConsumers(c);
     } catch (e) {
       if (mine !== generation.current) return;
-      if (quiet) throw e;
-      setError(note(e));
+      // Deleted elsewhere, found by a refresh or by the auto refresh.
+      const missing = isMissing(describeError(e), "stream");
+      if (quiet && !missing) throw e;
+      const described = note(e);
+      if (missing) markGone(described);
+      else setError(described);
     } finally {
       if (!quiet && mine === generation.current) setLoading(false);
     }
-  }, [client, connId, name, note]);
+  }, [client, connId, name, note, markGone]);
   useEffect(() => {
     void load();
   }, [load]);
+  useReloadWhenShown(gone, active, load);
   const [refreshes, setRefreshes] = useState(0);
   useTabActions({
     refresh: () => {
@@ -361,13 +376,8 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
             <Button appearance="secondary" onClick={() => setDialog("edit")} disabled={!info || reasons.edit !== null} title={reasons.edit ?? undefined}>
               <Icon icon={Edit} /> {t(($) => $.stream.edit)}
             </Button>
-            <Gated refusal={purgeGate}>
-              <Button appearance="secondary" onClick={() => setDialog("purge")} disabled={!info || reasons.purge !== null || info.state.messages === 0} title={reasons.purge ?? (info?.state.messages === 0 ? t(($) => $.stream.nothingToPurge) : undefined)}>
-                <Icon icon={Delete} /> {t(($) => $.stream.purge)}
-              </Button>
-            </Gated>
             <DropdownMenu>
-              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.stream.more)} disabled={!info} />}>
+              <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.more, { name })} disabled={!info} />}>
                 <Icon icon={MoreHorizontal} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -375,6 +385,9 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
                   <Icon icon={Copy} /> {t(($) => $.stream.copyConfig)}
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setDialog("purge")} disabled={reasons.purge !== null || info?.state.messages === 0} title={reasons.purge ?? (info?.state.messages === 0 ? t(($) => $.stream.nothingToPurge) : undefined)} {...deniedItem(purgeGate)}>
+                  <Icon icon={Delete} /> {t(($) => $.stream.purge)}
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={() => setDialog("delete")} {...deniedItem(deleteGate)}>
                   <Icon icon={Delete} /> {t(($) => $.stream.deleteAction)}
                 </DropdownMenuItem>
@@ -384,9 +397,13 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
         }
       />
       {reasons.edit ? <p className="px-inset-lg pt-stack-xs text-body-1 text-fg-muted">{reasons.edit}</p> : null}
-      {error ? (
+      {gone ? (
+        <PageRegion>
+          <Gone name={name} onBack={() => go({ kind: "nats.streams", params: {}, title: t(($) => $.term.streamsTitle) })} />
+        </PageRegion>
+      ) : error ? (
         <PageRegion className="px-inset-lg py-inset-md">
-          <ErrorState error={error} onRetry={() => void load()} />
+          <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} />
         </PageRegion>
       ) : null}
       {!info && loading && !error ? <LoadingRows label={t(($) => $.stream.loading)} /> : null}
@@ -626,9 +643,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
                   notify({ title: t(($) => $.stream.deleted, { name }), type: "success" });
                 },
                 () => {
-                  setDialog(null);
-                  setInfo(null);
-                  setError({ title: t(($) => $.toast.wasDeleted, { name }), kind: "NotFound" });
+                  markGone({ title: t(($) => $.gone.title, { name }), kind: "NotFound", resource: "stream" });
                   void reloadStreams(connId, client);
                 },
               )

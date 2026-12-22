@@ -416,7 +416,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
                   <Required />
                 </FieldLabel>
                 <div className="flex items-center gap-inline-sm">
-                  <Input value={d.name} onValueChange={(name) => set({ name })} readOnly={fixed("name")} autoComplete="off" spellCheck={false} className="font-mono" placeholder="billing" />
+                  <Input value={d.name} onValueChange={(name) => set({ name })} readOnly={fixed("name")} autoComplete="off" spellCheck={false} className="font-mono" />
                   <Locked on={fixed("name")} />
                 </div>
                 {fixed("name") ? <FieldDescription>{t(($) => $.consumerForm.fixedDescription)}</FieldDescription> : null}
@@ -429,7 +429,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
                 </FieldLabel>
                 <FieldDescription>{fixed("durable") ? t(($) => $.consumerForm.fixedDescription) : d.durable ? t(($) => $.consumerForm.durableOn) : t(($) => $.consumerForm.durableOff)}</FieldDescription>
               </Field>
-              <div className="col-span-2">{text("description", t(($) => $.field.description), t(($) => $.consumerForm.descriptionPlaceholder))}</div>
+              <div className="col-span-2">{text("description", t(($) => $.field.description), "")}</div>
               <div className="col-span-2">
                 <SubjectsInput label={t(($) => $.consumerForm.filterSubjects)} value={d.filterSubjects} onChange={(filterSubjects) => set({ filterSubjects })} placeholder={t(($) => $.consumerForm.allSubjects)} />
               </div>
@@ -447,7 +447,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
                 </div>
                 {fixed("deliver") ? <FieldDescription>{t(($) => $.consumerForm.fixedDescription)}</FieldDescription> : null}
               </Field>
-              {d.deliver === "byStartSequence" ? text("startSequence", t(($) => $.consumerForm.startSequence), "1", undefined, { mono: true, numeric: true }) : null}
+              {d.deliver === "byStartSequence" ? text("startSequence", t(($) => $.consumerForm.startSequence), "", undefined, { mono: true, numeric: true }) : null}
               {d.deliver === "byStartTime" ? (
                 <Field invalid={errorOf("startTime") !== null}>
                   <FieldLabel>{t(($) => $.consumerForm.startTime)}</FieldLabel>
@@ -516,7 +516,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
               </div>
               <div className="grid grid-cols-2 gap-x-inline-xl gap-y-stack-md">
                 {d.kind === "pull" ? text("maxWaiting", t(($) => $.consumerForm.maxWaiting), t(($) => $.duration.serverDefault, { ns: "common" }), undefined, { numeric: true }) : null}
-                {d.kind === "push" ? text("deliverSubject", t(($) => $.field.deliverSubject), "deliver.billing", t(($) => $.consumerForm.deliverSubjectDescription), { mono: true }) : null}
+                {d.kind === "push" ? text("deliverSubject", t(($) => $.field.deliverSubject), "", t(($) => $.consumerForm.deliverSubjectDescription), { mono: true }) : null}
                 {d.kind === "push" ? text("deliverGroup", t(($) => $.term.queueGroup), t(($) => $.connection.none), t(($) => $.consumerForm.deliverGroupDescription), { mono: true }) : null}
                 {!d.durable ? text("inactiveThreshold", t(($) => $.field.inactiveThreshold), formatDurationText(300_000), t(($) => $.consumerForm.inactiveDescription)) : null}
               </div>
@@ -611,7 +611,7 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
           {editing ? <span className="me-auto text-caption-1 text-fg-muted">{t(($) => $.consumerForm.changes, { count: changes })}</span> : null}
           <Button appearance="secondary" onClick={() => onOpenChange(false)}>{t(($) => $.action.cancel, { ns: "common" })}</Button>
           <Button appearance="primary" type="submit" form="consumer-form" loading={busy} disabled={editing && changes === 0}>
-            <Icon icon={editing ? Save : Add} /> {editing ? t(($) => $.consumerForm.save) : t(($) => $.consumerForm.create)}
+            <Icon icon={editing ? Save : Add} /> {editing ? t(($) => $.action.save) : t(($) => $.consumerForm.create)}
           </Button>
         </SheetFooter>
       </SheetContent>

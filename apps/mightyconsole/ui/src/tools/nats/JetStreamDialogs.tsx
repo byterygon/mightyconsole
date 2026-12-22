@@ -5,6 +5,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { InfoHint } from "@/components/ui/info-hint";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ErrorState } from "@/app/states";
@@ -197,7 +198,7 @@ export function PurgeDialog({ open, onOpenChange, info, profileName, busy, error
       {choice === "subject" ? (
         <Field invalid={problem !== null && subject !== ""}>
           <FieldLabel>{t(($) => $.term.subjectTitle)}</FieldLabel>
-          <Input value={subject} onValueChange={setSubject} className="font-mono" autoComplete="off" spellCheck={false} placeholder="orders.eu.created" />
+          <Input value={subject} onValueChange={setSubject} className="font-mono" autoComplete="off" spellCheck={false} />
           <FieldDescription>{t(($) => $.purge.subjectDescription)}</FieldDescription>
           {problem && subject !== "" ? <FieldError match>{problem}</FieldError> : null}
         </Field>
@@ -205,14 +206,14 @@ export function PurgeDialog({ open, onOpenChange, info, profileName, busy, error
       {choice === "keep" ? (
         <Field>
           <FieldLabel>{t(($) => $.purge.keep)}</FieldLabel>
-          <Input value={keep} onValueChange={setKeep} inputMode="numeric" className="font-mono" placeholder="n" />
+          <Input value={keep} onValueChange={setKeep} inputMode="numeric" className="font-mono" />
           <FieldDescription>{t(($) => $.purge.keepDescription)}</FieldDescription>
         </Field>
       ) : null}
       {choice === "sequence" ? (
         <Field>
           <FieldLabel>{t(($) => $.term.sequenceTitle)}</FieldLabel>
-          <Input value={sequence} onValueChange={setSequence} inputMode="numeric" className="font-mono" placeholder={String(info.state.lastSequence)} />
+          <Input value={sequence} onValueChange={setSequence} inputMode="numeric" className="font-mono" />
           <FieldDescription>{t(($) => $.purge.sequenceDescription)}</FieldDescription>
         </Field>
       ) : null}
@@ -377,7 +378,12 @@ export function PauseDialog({ open, onOpenChange, stream, name, push, busy, erro
       open={open}
       onOpenChange={onOpenChange}
       title={t(($) => $.pause.title, { name })}
-      description={t(($) => $.pause.while)}
+      description={
+        <>
+          {push ? t(($) => $.pause.push, { stream }) : t(($) => $.pause.pull)}{" "}
+          <InfoHint label={t(($) => $.pause.hintLabel)}>{push ? t(($) => $.pause.pushHint) : t(($) => $.pause.pullHint)}</InfoHint>
+        </>
+      }
       confirm={t(($) => $.pause.confirm, { time: shown })}
       danger={false}
       disabled={until === null}
@@ -415,8 +421,6 @@ export function PauseDialog({ open, onOpenChange, stream, name, push, busy, erro
       ) : (
         <p className="text-body-1 text-fg-muted">{t(($) => $.pause.preview, { time: shown, left: formatDuration(PRESET_MS[choice]) })}</p>
       )}
-      <p className="text-body-1 text-fg-muted">{push ? t(($) => $.pause.push, { stream }) : t(($) => $.pause.pull)}</p>
-      <p className="text-body-1 text-fg-muted">{t(($) => $.pause.keeps)}</p>
     </ConfirmDialog>
   );
 }
