@@ -13,13 +13,15 @@ import { ConfirmationGate, withConfirmations } from "@/app/confirmations";
 import { describeError } from "@/app/messages";
 import { Toast } from "@/components/ui/toast";
 import type * as api from "@/gen/api";
+import manifest from "@/gen/api.manifest.json";
 import type { ProfileRecord } from "@/profiles/record";
+import { testProfile } from "@/profiles/server";
 import { dbTool } from "@/tools/db";
 import { profile as schema } from "@/tools/db/profile";
 import { QueryTab } from "@/tools/db/QueryTab";
 import { changesSchema, released } from "@/tools/db/state";
 import { shortType } from "@/tools/db/tree";
-import type { TabProps } from "@/tools/types";
+import type { TabActionHandlers, TabProps } from "@/tools/types";
 import { fake as monaco } from "../../../../packages/ui/test/fakes/monaco.ts";
 import { ipcChunks } from "../../../../packages/data-grid/test/support.ts";
 import { createFakeServices, everyPermission } from "./support/fake-services";
@@ -92,13 +94,16 @@ function setup(options: { me?: Partial<api.Me>; readOnly?: boolean; sql?: string
   // The app's client: Destructive procedures wrapped for the shared dialog (streams are left alone).
   const client = options.wrap ? withConfirmations(fake.services.client, new ConfirmationGate()) : fake.services.client;
   const me = { ...fake.server.me, ...options.me };
+  const actions: { latest: TabActionHandlers } = { latest: {} };
   const props: TabProps = {
     tab: { id: "t1", tool: "db", profileId: "01P", title: "Query 1", pinned: false, kind: "db.query", params: { n: 1, sql: options.sql ?? "SELECT id, email FROM public.orders;" } },
     profile: record(),
     connId: "c1",
     client,
     active: true,
-    useTabActions: () => {},
+    useTabActions: (handlers) => {
+      actions.latest = handlers;
+    },
     onLive: () => {},
     note: describeError,
     openTab: vi.fn(),
@@ -111,7 +116,7 @@ function setup(options: { me?: Partial<api.Me>; readOnly?: boolean; sql?: string
       </AccessProvider>
     </ServicesContext.Provider>
   );
-  return { fake, db, props, client, wrapIn };
+  return { fake, db, props, client, wrapIn, actions };
 }
 
 const $ = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector);
@@ -131,6 +136,17 @@ async function badge(risk: api.SqlRisk) {
 }
 
 describe("the profile", () => {
+  test("Test connection calls the tool's own test procedure, for every tool that has one", async () => {
+    const tools = manifest.procedures.flatMap((p) => (/^[a-z0-9]+\.test$/.test(p.name) ? [p.name.split(".")[0]!] : []));
+    expect(tools).toContain("db");
+    for (const tool of tools) {
+      const call = vi.fn(async () => ({}));
+      const client = new Proxy({}, { get: (_, name) => (name === tool ? { test: call } : undefined) }) as MightyClient;
+      await testProfile(client, { ...record(), tool });
+      expect(call, tool).toHaveBeenCalledTimes(1);
+    }
+  });
+
   test("a new connection uses TLS; host, database and user are required; a client certificate needs its key", () => {
     const d = schema.defaults();
     expect(d.fields["tls"]).toEqual({ enabled: true });
@@ -264,6 +280,72 @@ describe("the query tab", () => {
     await waitFor(() => $("[data-testid=db-error]")?.getAttribute("data-kind") === "Syntax", "the syntax error");
     expect(monaco.markers).toEqual([expect.objectContaining({ startLineNumber: 2, startColumn: 1 })]);
     expect($("[data-testid=db-error]")?.textContent).toContain("42601");
+  });
+
+  test("a text cell opens in the viewer (a double click on it)", async () => {
+    const { db } = await mount();
+    await badge("Read");
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => db.read.mock.calls.length === 1 && $(".bdg-body [role=gridcell]") !== null, "the cells");
+    const cell = [...document.querySelectorAll(".bdg-body [role=gridcell]")].find((c) => c.textContent === "a@example.org")!;
+    cell.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await waitFor(() => $("[data-testid=db-cell]")?.textContent?.includes("a@example.org") === true, "the value's sheet");
+  });
+
+  test("while a statement runs the tab says Stop has something to end (Shift+Escape)", async () => {
+    const { db, actions } = await mount();
+    const cancel = vi.fn();
+    db.read.mockImplementationOnce(() => ({ result: new Promise(() => {}), cancel, chunks: async function* () { await new Promise(() => {}); } }) as unknown as ReturnType<typeof call>);
+    await badge("Read");
+    expect(actions.latest.stoppable).toBe(false);
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => actions.latest.stoppable === true, "running");
+    actions.latest.stop!();
+    expect(cancel).toHaveBeenCalled();
+  });
+
+  test("a database error shows its correlation id under Details", async () => {
+    const { db } = await mount({ sql: "SELECT nope FROM public.orders;" });
+    db.read.mockImplementationOnce(() => call([], summary(), new RpcError("InvalidArgument", "column does not exist", { correlation_id: "c-7f3a", details: { kind: "Database", message: 'column "nope" does not exist', sqlstate: "42703" } })));
+    await badge("Read");
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => $("[data-testid=db-error]") !== null, "the error");
+    expect($("[data-testid=db-error] details")?.textContent).toContain("c-7f3a");
+  });
+
+  test("a column width stays in this browser for results with the same columns", async () => {
+    const key = `mightyconsole.columns.db.results.${JSON.stringify(["id", "email"])}`;
+    localStorage.setItem(key, "[222,333]");
+    await mount();
+    await badge("Read");
+    await click($("[data-testid=db-run]"));
+    const header = () => [...document.querySelectorAll<HTMLElement>("[role=columnheader]")].slice(1);
+    await waitFor(() => header()[0]?.style.width === "222px", "the kept width");
+    const handle = header()[0]!.querySelector<HTMLElement>(".bdg-resize")!;
+    handle.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 100 }));
+    handle.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 160 }));
+    handle.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 160 }));
+    await settle(2);
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([282, 333]);
+    localStorage.removeItem(key);
+  });
+
+  test("Export sends the options and Cancel ends a running one", async () => {
+    const { client } = await mount();
+    const cancel = vi.fn();
+    const exporting = vi.fn((_input: api.DbExportInput, _options?: unknown) => ({ result: new Promise(() => {}), cancel, chunks: async function* () { await new Promise(() => {}); } }));
+    (client as unknown as { db: { export: unknown } }).db.export = exporting;
+    await badge("Read");
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => $(".bdg-body [role=gridcell]") !== null, "the result");
+    const button = (within: string, text: string) => [...document.querySelectorAll<HTMLButtonElement>(`${within} button`)].find((b) => b.textContent?.trim().startsWith(text))!;
+    await click(button("[data-testid=db-result]", "Export"));
+    await waitFor(() => $("[data-testid=db-export]") !== null, "the dialog");
+    await click(button("[data-testid=db-export]", "Export"));
+    await waitFor(() => exporting.mock.calls.length === 1, "db.export");
+    expect(exporting.mock.calls[0]![0]).toMatchObject({ format: "csv", options: { header: true, delimiter: ",", quote: '"', nullText: "", lineEnding: "lf" }, maxRows: null });
+    await click(button("[data-testid=db-export]", "Cancel"));
+    expect(cancel).toHaveBeenCalled();
   });
 
   test("Export of a statement that is not Read explains and offers Close only", async () => {

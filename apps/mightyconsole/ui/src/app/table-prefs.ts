@@ -24,7 +24,7 @@ export function columnWidths(id: string) {
   return {
     resizable: true,
     columnWidths: keptWidths(id),
-    onColumnWidthsChange: (widths: number[]) => {
+    onColumnWidthsChange: (widths: readonly number[]) => {
       try {
         localStorage.setItem(widthsKey(id), JSON.stringify(widths));
       } catch {

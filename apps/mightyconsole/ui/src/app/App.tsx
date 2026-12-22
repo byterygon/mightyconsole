@@ -1284,7 +1284,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       if (action.id === "find" && (inText || !state.activeTab)) return;
       // Alt+Left and Alt+Right move by words in a text control (macOS).
       if ((action.id === "back" || action.id === "forward") && inText) return;
-      if (action.id === "stop" && !(state.activeTab && state.live[state.activeTab]?.status !== "ended" && state.live[state.activeTab])) return;
+      if (action.id === "stop" && !(state.activeTab && ((state.live[state.activeTab] && state.live[state.activeTab]?.status !== "ended") || tabActions.current.get(state.activeTab)?.().stoppable))) return;
       event.preventDefault();
       perform(action.id);
     };

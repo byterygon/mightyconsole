@@ -39,6 +39,8 @@ export const SWITCHES = {
   temporal: ["temporal", "temporal-more", "temporal-detail"],
   nats: ["nats"],
   k8s: ["k8s"],
+  // TSK-61: the Databases tool's walk.
+  db: ["db"],
   // TSK-270: the API client's stand-in lives in the routes profile; its walk also needs the idp.
   routes: ["api"],
 };
@@ -70,7 +72,7 @@ export function labNeeds(labs = checklistLabs()) {
  * service, so its job brings up every tool on a full run, and runs net-route's lab tests (`routes`).
  */
 export const GROUPS = [
-  { id: "foundation", name: "foundation, security, API, routes", checklists: ["foundation", "security", "api"], routes: true },
+  { id: "foundation", name: "foundation, security, API, Databases, routes", checklists: ["foundation", "security", "api", "db"], routes: true },
   { id: "messaging", name: "NATS, messaging, Kafka, Kubernetes", checklists: ["nats", "messaging", "kafka", "k8s"] },
   { id: "temporal", name: "Temporal, LangGraph", checklists: ["temporal", "temporal-more", "temporal-detail", "langgraph"] },
 ];

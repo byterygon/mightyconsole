@@ -9,6 +9,8 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { bindingOf } from "@/app/shortcuts";
 import { CopyRequest, RefusalLines, type Refusal } from "@/app/access-ui";
+import { ErrorReference } from "@/app/states";
+import { columnWidths } from "@/app/table-prefs";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -81,6 +83,9 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError }
     };
   }, [stream]);
   const formats = useMemo<ColumnFormat[]>(() => fields.map((x) => columnFormat(x as Parameters<typeof columnFormat>[0])), [fields]);
+  // The widths a person sets stay in this browser for results with the same columns, as the list tables' do.
+  const widthsId = `db.results.${JSON.stringify(fields.map((x) => x.name))}`;
+  const widthProps = useMemo(() => columnWidths(widthsId), [widthsId, stream]);
   const rows = progress?.rows ?? 0;
   const ms = (n: number) => f.duration(Math.round(n));
   const snapshot = (at: Date) => (
@@ -210,6 +215,7 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError }
             <AlertTitle>{title}</AlertTitle>
             <AlertDescription>
               <span className="font-mono">{e && "message" in e ? e.message : run.described.description ?? run.described.title}</span>
+              <ErrorReference error={run.described} />
             </AlertDescription>
             {e?.kind === "Syntax" && e.position !== null ? (
               <AlertActions>
@@ -291,6 +297,8 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError }
             <DataGrid
               ref={grid}
               stream={stream}
+              {...(widthProps.columnWidths ? { columnWidths: widthProps.columnWidths } : {})}
+              onColumnWidthsChange={widthProps.onColumnWidthsChange}
               aria-label={t(($) => $.result.rows)}
               labels={gridWords.labels}
               locale={gridWords.locale}

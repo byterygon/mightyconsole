@@ -153,6 +153,8 @@ export interface LinkEvent {
 export interface TabActionHandlers {
   primary?: () => void;
   stop?: () => void;
+  /** There is something for Stop to end, on a tab that shows no live state. */
+  stoppable?: boolean;
   pause?: () => void;
   clear?: () => void;
   refresh?: () => void;

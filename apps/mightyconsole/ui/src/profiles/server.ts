@@ -223,6 +223,12 @@ export async function testProfile(client: MightyClient, record: ProfileRecord, b
       // The profile's default context; the others are tested when the tree opens them.
       await client.k8s.test({ ...input, context: null });
       return;
+    case "kafka":
+      await client.kafka.test(input);
+      return;
+    case "db":
+      await client.db.test(input);
+      return;
     case "api":
       // What discovery found and whether each environment answers: the API's form shows it.
       return client.api.test(input);

@@ -235,7 +235,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
     }
   };
   const cancel = () => handle.current?.cancel();
-  useTabActions({ primary: () => void runNow(), stop: cancel });
+  useTabActions({ primary: () => void runNow(), stop: cancel, stoppable: run?.status === "running" });
 
   // The statement that runs is marked when the editor holds several (mockup q-cursor).
   const marks = useRef<ReturnType<MonacoEditor["createDecorationsCollection"]> | null>(null);

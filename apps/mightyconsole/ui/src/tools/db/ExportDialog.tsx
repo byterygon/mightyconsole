@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type Services, liveTimeout } from "@/app/client";
 import { describeError } from "@/app/messages";
+import { ErrorReference } from "@/app/states";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,7 @@ import type { DbExportSummary, ExportFormat, LineEnding, SqlRisk } from "@/gen/a
 import * as api from "@/gen/api";
 import { useFormat } from "@/i18n/format";
 import { ArrowDownload } from "@/lib/icons";
+import type { DescribedError } from "../types";
 import { queryErrorOf } from "./run";
 
 /** The largest download (the server's `MAX_EXPORT_BYTES`), stated in the dialog. */
@@ -46,7 +48,7 @@ export interface ExportDialogProps {
   ensureSession(): Promise<string>;
 }
 
-type Phase = { kind: "form" } | { kind: "running"; bytes: number } | { kind: "cap" } | { kind: "error"; title: string };
+type Phase = { kind: "form" } | { kind: "running"; bytes: number } | { kind: "cap" } | { kind: "error"; title: string; described: DescribedError };
 
 /** Saves `parts` as a download named `name`. */
 function download(parts: Uint8Array[], name: string, type: string) {
@@ -99,8 +101,11 @@ export function ExportDialog({ open, onOpenChange, services, connId, sql, classi
     } catch (e) {
       const q = queryErrorOf(e);
       if (q?.kind === "TooLarge") setPhase({ kind: "cap" });
-      else if (q?.kind === "Cancelled" || describeError(e).code === "Cancelled") setPhase({ kind: "form" });
-      else setPhase({ kind: "error", title: q && "message" in q ? q.message : describeError(e).title });
+      else {
+        const described = describeError(e);
+        if (q?.kind === "Cancelled" || described.code === "Cancelled") setPhase({ kind: "form" });
+        else setPhase({ kind: "error", title: q && "message" in q ? q.message : described.title, described });
+      }
     } finally {
       setCancel(null);
     }
@@ -152,7 +157,10 @@ export function ExportDialog({ open, onOpenChange, services, connId, sql, classi
               ) : phase.kind === "error" ? (
                 <Alert intent="danger">
                   <AlertTitle>{t(($) => $.export.failed)}</AlertTitle>
-                  <AlertDescription>{phase.title}</AlertDescription>
+                  <AlertDescription>
+                    {phase.title}
+                    <ErrorReference error={phase.described} />
+                  </AlertDescription>
                 </Alert>
               ) : null}
               <Field>
