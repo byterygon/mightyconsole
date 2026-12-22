@@ -7,12 +7,24 @@
 // to `db-perf.json` in the evidence; no wall-clock threshold fails a run.
 //
 // Not carried over from §14, with no counterpart in Mightyconsole (DOC-33): the desktop rows, the
-// OS keychain, Plugin Host grants and their approval dialog, grant expiry.
+// OS keychain, Plugin Host grants and their approval dialog, grant expiry, a pinned certificate
+// (a connection pins a CA only), and the §9 keys Mightyconsole does not have (row limit, Export,
+// Connect/disconnect, its own New query tab key; F5 is Alt+Shift+R).
+//
+// Part of §14 and not checked here: the other rows of the §9 key table one by one in a browser; axe
+// in a real browser on every screen in light, dark, compact and comfortable; a correlation id on the
+// tree's schema and column errors (a tree row is one line, shared by every tool).
+//
+// The server tests that need PostgreSQL run with BYTERYGON_REQUIRE_POSTGRES: without initdb (or
+// BYTERYGON_PG_EXTERNAL) they fail instead of passing without a database.
 //
 // Run `pnpm --filter @byterygon/mightyconsole acceptance db --lab-up --strict`.
 import { type Checklist, cargo, command, manual, vitest } from "../checklist.mts";
 
 const walk = command("the lab walk: an administrator and a viewer, directly and behind the SSH host", ["node", "apps/mightyconsole/acceptance/db-walk.mts", "{server}", "{evidence}"], { requires: ["node"] });
+
+/** A server test that returns early without PostgreSQL: here that is a failure, never a pass. */
+const pg = (filter: string) => cargo(filter, { env: { BYTERYGON_REQUIRE_POSTGRES: "1" } });
 
 export default {
   id: "db",
@@ -42,7 +54,7 @@ export default {
         cargo("the_page_signed_out_and_signed_in_with_its_headers"),
         cargo("every_answer_carries_the_browser_rules"),
         cargo("the_upgrade_needs_the_host_the_origin_the_cookie_and_the_token"),
-        cargo("statements_run_by_their_risk_in_the_caller_s_access_mode_and_are_audited"),
+        pg("statements_run_by_their_risk_in_the_caller_s_access_mode_and_are_audited"),
         walk,
       ],
     },
@@ -78,7 +90,7 @@ export default {
       text: "TLS is on for a new connection and checked against the profile's CA, with no fallback to plaintext; turning it off warns, and the connection is marked Unencrypted.",
       lab: true,
       checks: [
-        cargo("tls_is_checked_against_the_profile_and_a_wrong_password_is_auth"),
+        pg("tls_is_checked_against_the_profile_and_a_wrong_password_is_auth"),
         cargo("with_tls_on_nothing_but_the_ssl_request_goes_in_the_clear"),
         vitest("test/db.test.tsx", "a new connection uses TLS"),
         walk,
@@ -89,9 +101,9 @@ export default {
       text: "Connections, sessions, writes, destructive statements, exports and refusals are audited with their kind, the statement's SHA-256 and row counts, never the SQL text, the password or rows; the chain verifies; with no writable log a write is refused.",
       lab: true,
       checks: [
-        cargo("statements_run_by_their_risk_in_the_caller_s_access_mode_and_are_audited"),
+        pg("statements_run_by_their_risk_in_the_caller_s_access_mode_and_are_audited"),
         cargo("connect_and_test_are_audited_with_the_profile_and_never_the_password"),
-        cargo("export_large_rows_and_a_role_change"),
+        pg("export_large_rows_and_a_role_change"),
         cargo("without_a_writable_log_writes_and_sensitive_reads_are_refused_and_other_reads_run"),
         cargo("audit_verify_passes_on_a_log_of_many_segments_and_names_each_kind_of_break"),
         walk,
@@ -105,7 +117,7 @@ export default {
         cargo("writes_and_anything_not_provably_read_only"),
         cargo("tools::db::classify::tests::destructive"),
         cargo("each_risk_names_its_procedure_and_the_digest_is_hex"),
-        cargo("a_stream_follows_the_credits_and_reports_progress"),
+        pg("a_query_sends_rows_only_on_credit"),
         vitest("test/db.test.tsx", "a Destructive statement"),
         walk,
       ],
@@ -115,8 +127,8 @@ export default {
       text: "A person without db.write gets a READ ONLY session: PostgreSQL itself refuses a write the classifier would let through, and the screen says what right is missing.",
       lab: true,
       checks: [
-        cargo("a_read_only_session_refuses_a_write_and_a_writer_s_session_writes"),
-        cargo("a_viewer_s_connection_is_read_only_and_an_operator_s_is_not"),
+        pg("a_read_only_session_refuses_a_write_and_a_writer_s_session_writes"),
+        pg("a_viewer_s_connection_is_read_only_and_an_operator_s_is_not"),
         cargo("only_a_writer_gets_read_write_sessions"),
         vitest("test/db.test.tsx", "read only: the title's badge"),
         vitest("test/db.test.tsx", "a refusal names the missing right"),
@@ -125,7 +137,7 @@ export default {
     },
     {
       id: "errors",
-      text: "A database error shows PostgreSQL's message and SQLSTATE, a syntax error marks its place in the editor, and a failed statement shows a correlation id under Details.",
+      text: "A database error shows PostgreSQL's message and SQLSTATE, a syntax error marks its place in the editor, and a failed statement or export shows a correlation id under Details.",
       lab: true,
       checks: [
         cargo("the_broker_s_own_error_wins_and_driver_errors_keep_their_sqlstate"),
@@ -141,23 +153,23 @@ export default {
       checks: [
         cargo("csv_quotes_only_what_needs_it_and_tells_null_from_empty"),
         cargo("tsv_escapes_and_jsonl_types"),
-        cargo("export_large_rows_and_a_role_change"),
-        vitest("test/db.test.tsx", "Export sends the options and Cancel ends a running one"),
+        pg("export_large_rows_and_a_role_change"),
+        vitest("test/db.test.tsx", "Export sends the options, shows its progress and Cancel ends it"),
         vitest("test/db.test.tsx", "Export of a statement that is not Read"),
         walk,
       ],
     },
     {
       id: "persistence",
-      text: "Query tabs with their SQL, and column widths, survive a reload of the page.",
+      text: "Query tabs with their SQL, column widths, the sidebar's width and the theme survive a reload of the page.",
       lab: true,
       checks: [vitest("test/db.test.tsx", "a column width stays"), walk],
     },
     {
       id: "keyboard",
-      text: "Run (Ctrl or Cmd+Enter), Cancel (Shift+Escape), the grid's arrows, Enter and Escape and the command palette work from the keyboard; axe reports no violation on the query tab.",
+      text: "Run (Ctrl or Cmd+Enter), Cancel (Shift+Escape), the grid's arrows, Enter and Escape, F6 between panes and the command palette, which lists every action with its binding, work from the keyboard; axe reports no violation on the query tab and its dialogs.",
       lab: true,
-      checks: [vitest("test/db.test.tsx", "Run takes the statement at the cursor"), vitest("test/db.test.tsx", "Stop has something to end"), vitest("test/db.test.tsx", "a text cell opens in the viewer"), walk],
+      checks: [vitest("test/db.test.tsx", "Run takes the statement at the cursor"), vitest("test/db.test.tsx", "Stop has something to end"), vitest("test/db.test.tsx", "a text cell opens in the viewer"), vitest("test/db.test.tsx", "a Destructive statement"), vitest("test/db.test.tsx", "Export sends the options"), vitest("test/shell.test.tsx", "F6 moves between panes"), vitest("test/shell.test.tsx", "the palette lists every action with its binding"), walk],
     },
     {
       id: "grid",
@@ -166,9 +178,9 @@ export default {
     },
     {
       id: "budget",
-      text: "The web performance budget of DOC-18 section 1 is measured on the 1,000,000-row table: time to first rows, frame intervals while scrolling during the stream, and Cancel; the numbers are in db-perf.json.",
+      text: "The web performance budget of DOC-18 section 1 is measured on the 1,000,000-row table: time to first rows, frame intervals while scrolling during the stream, and Cancel; db-perf.json holds the numbers, each target and whether it was met. A missed target is noted, it does not fail the run.",
       lab: true,
-      checks: [walk],
+      checks: [{ ...walk, notes: true }],
     },
     {
       id: "screen-reader",

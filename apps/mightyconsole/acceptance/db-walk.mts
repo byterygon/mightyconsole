@@ -28,6 +28,7 @@
 // Its tables are its own (public.mc_walk*), dropped at the end; the seeded ones are only read.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { lookup } from "node:dns/promises";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { type AddressInfo, connect, createServer } from "node:net";
 import { arch, cpus, platform, release, tmpdir } from "node:os";
@@ -285,7 +286,10 @@ async function main(server: string, evidence: string): Promise<number> {
     }
     if (o.refusedFirst) {
       await click(page, `__mc.button("Test connection")`);
-      await need(page, `document.body.innerText.includes("TLS") && __mc.has("Details")`, "the server's certificate is refused with the system's CAs", 30_000);
+      // The form says "TLS" and "certificate" whatever happens: only the error's own words count.
+      const refusal = `[...document.querySelectorAll("[data-slot=alert]")].find((a) => a.textContent.includes("invalid peer certificate: UnknownIssuer"))`;
+      await need(page, refusal, "the server's certificate is refused with the system's CAs: invalid peer certificate, unknown issuer", 30_000);
+      await run(page, `${refusal}.scrollIntoView({ block: "center" })`);
       check(!(await run<boolean>(page, testResult)), `${o.name}: the lab's own CA is not trusted until it is given (no accept-any-certificate)`);
       await shot(page, "tls-refused");
     }
@@ -304,6 +308,8 @@ async function main(server: string, evidence: string): Promise<number> {
 
   const sent: { insert?: string; delete?: string; export?: string } = {};
   const perf: Record<string, unknown> = {};
+
+  let directId = "";
 
   try {
     proxy = await relay(15432);
@@ -382,12 +388,15 @@ async function main(server: string, evidence: string): Promise<number> {
     const wrong = await resultText(admin);
     check(wrong.includes("42703") && wrong.includes("no_such_column"), "a database error shows PostgreSQL's message and SQLSTATE");
 
+    directId = await run<string>(admin, `__mc.item(${JSON.stringify(DIRECT)}).querySelector("[data-profile-id]").getAttribute("data-profile-id")`);
+
     // Destructive: the connection's name, exactly.
     const inPublic = () => run<number>(admin, `Number(${tree("public")}.textContent.replace("public", ""))`);
     // The lab's database outlives a run: what a failed one left behind goes first.
     for (const left of ["VIEW IF EXISTS public.mc_walk_view", "FUNCTION IF EXISTS public.mc_walk_put()", "TABLE IF EXISTS public.mc_walk"]) await destroy(admin, `DROP ${left};`, DIRECT);
-    await cdp.sleep(1500); // the tree reads the schema again after each
-    const relations = await inPublic();
+    await execute(admin, "SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p', 'v', 'm', 'f');");
+    const relations = Number((await cells(admin))[0]);
+    await need(admin, `Number(${tree("public")}.textContent.replace("public", "")) === ${relations}`, "the tree no longer counts what was dropped");
     await execute(admin, "CREATE TABLE public.mc_walk (id int PRIMARY KEY, note text);");
     check(await until(admin, within("[data-testid=db-written]")), "CREATE TABLE (Write) runs without a confirmation");
     check(await until(admin, `Number(${tree("public")}.textContent.replace("public", "")) === ${relations + 1}`), "the tree is read again after the schema changed");
@@ -407,36 +416,44 @@ async function main(server: string, evidence: string): Promise<number> {
     check((await status(admin)).includes("1 row deleted") && (await resultText(admin)).includes("Confirmed by"), "with the name typed it runs: 1 row deleted, Confirmed by");
 
     // Cancel: nothing keeps running in PostgreSQL.
-    const stillRunning = `SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND query LIKE 'SELECT count(*) FROM analytics.events a,%' AND pid <> pg_backend_pid();`;
+    const stillRunning = `SELECT count(*) FROM pg_stat_activity WHERE state = 'active' AND backend_type = 'client backend' AND query LIKE 'SELECT count(*) FROM analytics.events a,%' AND pid <> pg_backend_pid();`;
     const running = async (page: Page) => {
       await execute(page, stillRunning);
       return (await cells(page))[0];
     };
+    // Another person's session asks, so the statement's tab stays as it is.
+    const v = await browser("viewer");
+    const viewer = v.page;
+    await cdp.signIn(viewer, ORIGIN);
+    await openEvents(viewer, DIRECT);
     for (const how of ["button", "Shift+Escape"]) {
       await write(admin, LONG);
       await click(admin, within("[data-testid=db-run]"), "Run");
       await need(admin, within("[data-testid=db-cancel]"), "the long statement runs");
       await cdp.sleep(800);
+      check((await running(viewer)) === "1", `(control) while it runs, another session sees it in pg_stat_activity (${how})`);
       if (how === "button") await click(admin, within("[data-testid=db-cancel]"), "Cancel");
       else await key(admin, "Escape", "Escape", 27, 8);
       check(await until(admin, `${textOf("[data-testid=db-status]")}.includes("Cancelled after")`), `Cancel by ${how} ends it`);
       await cdp.sleep(500);
-      const left = await running(admin);
+      const left = await running(viewer);
       check(left === "0", `after Cancel by ${how} PostgreSQL runs it no more (${left} still active)`);
     }
 
     // The same behind the SSH host.
+    check(await lookup("db.routes.internal").then(() => false, () => true), "db.routes.internal does not resolve on this machine");
     await openEvents(admin, TUNNEL);
     await execute(admin, "SELECT id, kind FROM analytics.events ORDER BY id LIMIT 5;");
-    check((await status(admin)).includes("5 rows in"), `${TUNNEL}: rows through the SSH host (db.routes.internal does not resolve here)`);
+    check((await status(admin)).includes("5 rows in"), `${TUNNEL}: rows through the SSH host`);
     await write(admin, LONG);
     await click(admin, within("[data-testid=db-run]"), "Run");
     await need(admin, within("[data-testid=db-cancel]"), "the long statement runs through the SSH host");
     await cdp.sleep(800);
+    check((await running(viewer)) === "1", `(control) ${TUNNEL}: PostgreSQL runs it`);
     await click(admin, within("[data-testid=db-cancel]"), "Cancel");
     check(await until(admin, `${textOf("[data-testid=db-status]")}.includes("Cancelled after")`), `${TUNNEL}: Cancel ends it`);
     await cdp.sleep(500);
-    check((await running(admin)) === "0", `${TUNNEL}: the cancel request reached PostgreSQL through the SSH host`);
+    check((await running(viewer)) === "0", `${TUNNEL}: the cancel request reached PostgreSQL through the SSH host`);
     await shot(admin, "ssh");
 
     // 3. The viewer: READ ONLY in PostgreSQL itself. The view writes when selected from, which no
@@ -447,9 +464,6 @@ async function main(server: string, evidence: string): Promise<number> {
     await execute(admin, "CREATE VIEW public.mc_walk_view AS SELECT public.mc_walk_put() AS wrote;");
     check(await until(admin, within("[data-testid=db-written]")), "a view over it is made");
 
-    const v = await browser("viewer");
-    const viewer = v.page;
-    await cdp.signIn(viewer, ORIGIN);
     await openEvents(viewer, DIRECT);
     check(await until(viewer, within("[data-testid=db-read-only-badge]")) && (await run<boolean>(viewer, `Boolean(${within("[data-testid=db-read-only]")})`)), "the viewer's tab says read only, in the title and a banner");
     await execute(viewer, "SELECT count(*) FROM analytics.events;");
@@ -591,10 +605,31 @@ async function main(server: string, evidence: string): Promise<number> {
       millionRows: finished.split("\n")[0],
       cancel: { samplesMs: cancelMs, medianMs: quantile([...cancelMs].sort((x, y) => x - y), 0.5), maxMs: Math.max(...cancelMs) },
     });
+    // DOC-18 §1. Recorded and noted, never a failed run: these are wall-clock times of this machine.
+    const firstRows = Math.max(...ttfr["1,000,000 rows of 10 columns"]!);
+    const p95 = Math.max(...scrolls.map((s) => Number(s["p95"])));
+    const long = scrolls.reduce((sum, s) => sum + Number(s["over32ms"]), 0);
+    const slowest = Math.max(...cancelMs);
+    const budget = [
+      { name: "time to first rows, 1,000,000 x 10", target: "under 500 ms plus the database's time", measured: `${firstRows} ms worst of 6, the database's time included`, met: firstRows < 500 },
+      { name: "scroll while streaming", target: `p95 at most 1.1 x ${refresh.toFixed(1)} ms and no frame over 32 ms`, measured: `p95 ${p95.toFixed(1)} ms in the worst run, ${long} frames over 32 ms`, met: p95 <= 1.1 * refresh && long === 0 },
+      { name: "cancel to the driver's cancel request", target: "at most 100 ms", measured: `${slowest} ms worst of ${cancelMs.length}`, met: slowest <= 100 },
+    ];
+    perf["budget"] = budget;
+    const missed = budget.filter((b) => !b.met);
+    console.log(`acceptance note: ${missed.length === 0 ? "budget met (first rows, scroll, cancel)" : `budget missed: ${missed.map((b) => `${b.name} (${b.measured}; target ${b.target})`).join("; ")}`}`);
     writeFileSync(join(evidence, "db-perf.json"), `${JSON.stringify(perf, null, 2)}\n`);
     console.log(`db walk: budget ${JSON.stringify(perf)}`);
 
     // 6. What a reload keeps, the palette, Vietnamese and dark.
+    // Dark is chosen in Settings: appearance() only paints the page, which a reload forgets.
+    const theme = `document.documentElement.dataset.theme`;
+    await need(admin, `${theme} === "light"`, "(control) the theme starts light");
+    await key(admin, ",", "Comma", 188, MOD);
+    const dark = `[...document.querySelectorAll('[aria-label="Colour scheme"] button')].find((b) => b.checkVisibility() && b.textContent.trim() === "Dark")`;
+    await need(admin, dark, "Settings offers Dark");
+    await tap(admin, dark);
+    await need(admin, `${theme} === "dark"`, "Dark is chosen in Settings");
     await openEvents(admin, DIRECT);
     await execute(admin, "SELECT id, kind FROM analytics.events ORDER BY id LIMIT 3;");
     const width = `parseFloat((${QUERY}).querySelectorAll("[role=columnheader]")[1].style.width)`;
@@ -603,8 +638,17 @@ async function main(server: string, evidence: string): Promise<number> {
     await cdp.sleep(1200);
     const wider = await run<number>(admin, width);
     check(wider > before + 50, "a column is resized");
+    const sidebar = `document.querySelector("[data-pane=sidebar]").getBoundingClientRect().width`;
+    const narrow = await run<number>(admin, sidebar);
+    await run(admin, `document.querySelector('[aria-label="Resize sidebar"]').focus()`);
+    for (let i = 0; i < 3; i++) await key(admin, "ArrowRight", "ArrowRight", 39);
+    await cdp.sleep(800);
+    const widened = await run<number>(admin, sidebar);
+    check(widened > narrow + 20, "the sidebar is widened from the keyboard");
     await admin.navigate(await run<string>(admin, "location.href"));
     await need(admin, within("[data-testid=db-run]"), "after a reload the query tab is back", 30_000);
+    check(await until(admin, `Math.abs(${sidebar} - ${widened}) < 2`), "the sidebar keeps its width after the reload");
+    check(await until(admin, `${theme} === "dark"`), "the theme chosen in Settings is still dark after the reload");
     // Monaco draws spaces as no-break spaces.
     check(await until(admin, `(${QUERY}).innerText.replaceAll("\\u00a0", " ").includes("ORDER BY id LIMIT 3")`), "with its SQL");
     await pane(admin);
@@ -629,7 +673,7 @@ async function main(server: string, evidence: string): Promise<number> {
     await need(viewer, within("[data-testid=db-run]"), "the viewer's tab in Vietnamese", 30_000);
     await appearance(ctx(viewer), "dark", "comfortable");
     await cdp.sleep(1000);
-    check(await run<boolean>(viewer, `document.documentElement.lang === "vi" && !(${QUERY}).innerText.includes("Read only")`), "in Vietnamese the tab has no English Read only");
+    check(await run<boolean>(viewer, `document.documentElement.lang === "vi" && (${QUERY}).innerText.includes("Chỉ đọc") && !(${QUERY}).innerText.includes("Read only")`), "in Vietnamese the tab says Chỉ đọc, not Read only");
     await shot(viewer, "vi-dark");
 
     // What no page shows: the passwords and the SSH key.
@@ -647,19 +691,24 @@ async function main(server: string, evidence: string): Promise<number> {
     const auditDir = join(data, "audit");
     const logs = files(auditDir, []).filter((f) => f.endsWith(".jsonl"));
     const raw = logs.map((f) => readFileSync(f, "utf8")).join("");
-    type Entry = { action: { name: string }; outcome: unknown; decision: unknown; approvalId: string | null; correlationId: string; target: { id: string } | null; detail?: Record<string, string> };
+    type Entry = { action: { name: string }; outcome: unknown; decision: unknown; approvalId: string | null; correlationId: string; target: { id: string } | null; detail?: Record<string, string>; principalChain: { id: string }[] };
     const entries = raw.split("\n").filter(Boolean).map((line) => JSON.parse(line) as { entry?: Entry } & Entry).map((r) => r.entry ?? r);
     const of = (action: string) => entries.filter((e) => e.action?.name === action);
     const has = (action: string, detail: Record<string, string>) => of(action).some((e) => Object.entries(detail).every(([k, val]) => e.detail?.[k] === val));
+    // The profile an entry is about: a completion's is on its admission entry.
+    const targetOf = (e: Entry) => of(e.action.name).find((a) => a.correlationId === e.correlationId && a.target !== null)?.target?.id;
+    const direct = (e: Entry) => targetOf(e) === directId;
+    const openedBy = (access: string) => new Set(of("db.sessions.open").filter((e) => e.detail?.["access"] === access).map((e) => e.principalChain[0]!.id));
+    const [readers, writers] = [openedBy("read_only"), openedBy("read_write")];
     // A completion names no target: its admission entry, with the same correlation id, does.
     const named = of("db.connect").filter((e) => e.target !== null).map((e) => e.correlationId);
     check(has("db.connect", { tool: "db" }) && of("db.connect").every((e) => named.includes(e.correlationId)), "audit: db.connect with the profile and the tool");
     check(has("db.test", { tool: "db" }), "audit: db.test");
     check(has("db.sessions.open", { access: "read_write" }) && has("db.sessions.open", { access: "read_only" }), "audit: db.sessions.open with its access mode, both modes");
-    check(has("db.query.write", { kind: "INSERT", sql_sha256: sha256(sent.insert!), rows: "1" }), "audit: the write with kind, the SHA-256 of its SQL and rows");
-    check(of("db.query.destroy").some((e) => e.approvalId !== null && e.detail?.["sql_sha256"] === sha256(sent.delete!) && e.detail["rows"] === "1"), "audit: the confirmed destroy with its approval, SHA-256 and rows");
-    check(of("db.export").filter((e) => e.detail?.["sql_sha256"] === sha256(sent.export!) && e.detail["rows"] === "1" && Number(e.detail["bytes"]) > 0).map((e) => e.detail!["format"]).length >= 3, "audit: each export with format, rows, bytes and SHA-256");
-    check(["db.query.write", "db.query.destroy"].every((action) => of(action).some((e) => JSON.stringify(e.decision).includes("eny") || JSON.stringify(e.decision).includes("ENY"))), "audit: the viewer's refused write and destroy are recorded");
+    check(of("db.query.write").some((e) => direct(e) && e.detail?.["kind"] === "INSERT" && e.detail["sql_sha256"] === sha256(sent.insert!) && e.detail["rows"] === "1"), "audit: the write with its profile, kind, the SHA-256 of its SQL and rows");
+    check(of("db.query.destroy").some((e) => direct(e) && e.approvalId !== null && e.detail?.["sql_sha256"] === sha256(sent.delete!) && e.detail["rows"] === "1"), "audit: the confirmed destroy with its profile, approval, SHA-256 and rows");
+    check(new Set(of("db.export").filter((e) => direct(e) && e.detail?.["sql_sha256"] === sha256(sent.export!) && e.detail["rows"] === "1" && Number(e.detail["bytes"]) > 0).map((e) => e.detail!["format"])).size === 3, "audit: each export with its profile, format, rows, bytes and SHA-256");
+    check(["db.query.write", "db.query.destroy"].every((action) => of(action).some((e) => (e.decision as { kind: string }).kind === "Deny" && direct(e) && readers.has(e.principalChain[0]!.id) && !writers.has(e.principalChain[0]!.id))), "audit: the refused write and destroy name the viewer, not the administrator, and the profile");
     check(of("db.query.read").every((e) => e.detail?.["reason"] !== undefined), "audit: no successful read is recorded (the default)");
     const secrets: [string, string][] = [["SQL", "mc_walk"], ["SQL", "analytics.events"], ["SQL", "no_such_column"], ["a row's value", ROW_VALUE], ["the database password", password], ["the administrator's password", adminPassword], ["the SSH key", sshKey.split("\n")[1]!]];
     for (const [what, needle] of secrets) {

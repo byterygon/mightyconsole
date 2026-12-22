@@ -290,6 +290,7 @@ describe("the query tab", () => {
     const cell = [...document.querySelectorAll(".bdg-body [role=gridcell]")].find((c) => c.textContent === "a@example.org")!;
     cell.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     await waitFor(() => $("[data-testid=db-cell]")?.textContent?.includes("a@example.org") === true, "the value's sheet");
+    expect(await axeViolations(document.body)).toEqual([]);
   });
 
   test("while a statement runs the tab says Stop has something to end (Shift+Escape)", async () => {
@@ -330,20 +331,34 @@ describe("the query tab", () => {
     localStorage.removeItem(key);
   });
 
-  test("Export sends the options and Cancel ends a running one", async () => {
+  test("Export sends the options, shows its progress and Cancel ends it", async () => {
     const { client } = await mount();
     const cancel = vi.fn();
-    const exporting = vi.fn((_input: api.DbExportInput, _options?: unknown) => ({ result: new Promise(() => {}), cancel, chunks: async function* () { await new Promise(() => {}); } }));
+    const exporting = vi.fn((_input: api.DbExportInput, _options?: unknown) => ({
+      result: new Promise(() => {}),
+      cancel,
+      chunks: async function* () {
+        yield new Uint8Array(1.5 * 1024 * 1024);
+        await new Promise(() => {});
+      },
+    }));
     (client as unknown as { db: { export: unknown } }).db.export = exporting;
     await badge("Read");
     await click($("[data-testid=db-run]"));
     await waitFor(() => $(".bdg-body [role=gridcell]") !== null, "the result");
     const button = (within: string, text: string) => [...document.querySelectorAll<HTMLButtonElement>(`${within} button`)].find((b) => b.textContent?.trim().startsWith(text))!;
+    const labelled = (text: string) => [...document.querySelectorAll<HTMLLabelElement>("[data-testid=db-export] label")].find((l) => l.textContent?.trim().startsWith(text))!;
     await click(button("[data-testid=db-result]", "Export"));
     await waitFor(() => $("[data-testid=db-export]") !== null, "the dialog");
+    await click($("[data-testid=db-export] summary"));
+    await click(labelled("Header").querySelector<HTMLElement>("[role=checkbox]"));
+    await type(labelled("Delimiter").control as HTMLInputElement, ";");
+    await type(labelled("Null").control as HTMLInputElement, "NULL");
+    expect(await axeViolations(document.body)).toEqual([]);
     await click(button("[data-testid=db-export]", "Export"));
     await waitFor(() => exporting.mock.calls.length === 1, "db.export");
-    expect(exporting.mock.calls[0]![0]).toMatchObject({ format: "csv", options: { header: true, delimiter: ",", quote: '"', nullText: "", lineEnding: "lf" }, maxRows: null });
+    expect(exporting.mock.calls[0]![0]).toMatchObject({ format: "csv", options: { header: false, delimiter: ";", quote: '"', nullText: "NULL", lineEnding: "lf" }, maxRows: null });
+    await waitFor(() => $("[data-testid=db-export]")?.textContent?.includes("1.5 MiB of at most 256 MiB") === true, "the progress");
     await click(button("[data-testid=db-export]", "Cancel"));
     expect(cancel).toHaveBeenCalled();
   });

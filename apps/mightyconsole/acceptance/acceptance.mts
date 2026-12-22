@@ -154,7 +154,7 @@ export function countTests(raw: string): { passed: number; failed: number } {
  * messaging/arrow): it ran three times a lab run, about 50 s each, and each run could fail alone.
  * A check with `again` always runs: a seed that brings back what the check before it removed.
  */
-const commandsRun = new Map<string, { verdict: Verdict; detail: string; log: string; item: string }>();
+const commandsRun = new Map<string, { verdict: Verdict; detail: string; notes: string; log: string; item: string }>();
 
 /** The part of Vitest's JSON report (`--reporter=json`) a check reads. */
 export type VitestReport = {
@@ -210,9 +210,10 @@ async function runCheck(check: Check, item: string, n: number, run: Run): Promis
       // (TSK-120: 185 single-test checks cost 1,047 s in one lab run). A check that names a
       // doc-test would need `--doc` instead, and fails with "no test matched" until it has it.
       const argv = ["cargo", "test", "-p", "mightyconsole-server", "--locked", "--tests", ...(check.features?.length ? ["--features", check.features.join(",")] : []), "--", check.filter];
-      const { code, output } = execute(argv, { cwd: REPO, log });
+      const { code, output } = execute(argv, { cwd: REPO, log, ...(check.env ? { env: check.env } : {}) });
       const { passed, failed } = countTests(output);
-      if (code !== 0 || failed > 0) return done("fail", `${failed} failed${code !== 0 ? `, exit ${code}` : ""}`);
+      const missing = /PostgreSQL is required but unavailable: .*/.exec(output)?.[0];
+      if (code !== 0 || failed > 0) return done("fail", missing ?? `${failed} failed${code !== 0 ? `, exit ${code}` : ""}`);
       if (passed === 0) return done("fail", "no test matched");
       return done("pass", `${passed} passed`);
     }
@@ -248,12 +249,13 @@ async function runCheck(check: Check, item: string, n: number, run: Run): Promis
       const earlier = check.again ? undefined : commandsRun.get(key);
       if (earlier) {
         writeFileSync(log, `$ ${argv.join(" ")}\nThe same command already ran for ${earlier.item} in this run: ${earlier.log}\n`);
-        return done(earlier.verdict, `${earlier.detail}, the same run as ${earlier.item}`, [earlier.log, relative(run.dir, log)]);
+        return done(earlier.verdict, `${earlier.detail}, the same run as ${earlier.item}${check.notes ? earlier.notes : ""}`, [earlier.log, relative(run.dir, log)]);
       }
-      const { code } = execute(argv, { cwd, env, log });
+      const { code, output } = execute(argv, { cwd, env, log });
       const verdict: Verdict = code === 0 ? "pass" : "fail";
-      commandsRun.set(key, { verdict, detail: `exit ${code}`, log: relative(run.dir, log), item });
-      return done(verdict, `exit ${code}`);
+      const notes = [...output.matchAll(/^acceptance note: (.*)$/gm)].map((m) => `; ${m[1]}`).join("");
+      commandsRun.set(key, { verdict, detail: `exit ${code}`, notes, log: relative(run.dir, log), item });
+      return done(verdict, `exit ${code}${check.notes ? notes : ""}`);
     }
     case "server": {
       if (!run.serverPath) return done("skipped", "no server binary", []);
