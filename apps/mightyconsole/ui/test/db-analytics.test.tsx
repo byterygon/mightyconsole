@@ -7,10 +7,10 @@ import { sourceFor } from "@byterygon/data-grid";
 import * as A from "apache-arrow";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { analyze, type AnalysisInput, computePivot, computeProfile, EXACT_VALUES, PIVOT_COLUMNS, type PivotSpec } from "@/tools/db/analytics-data";
+import { analyze, type AnalysisInput, computePivot, computeProfile, EXACT_VALUES, PIVOT_COLUMNS, PIVOT_GROUPS, PIVOT_ROWS, type PivotSpec } from "@/tools/db/analytics-data";
 import { type PivotConfig, PivotPanel, resolvePivot } from "@/tools/db/PivotPanel";
 import { ProfilePanel } from "@/tools/db/ProfilePanel";
-import { pivotSql } from "@/tools/db/sql";
+import { hasNoEquality, pivotSql } from "@/tools/db/sql";
 import { decoded, ipcChunks } from "../../../../packages/data-grid/test/support.ts";
 import { axeViolations, cleanup, click, render, settle, waitFor } from "./support/render";
 
@@ -134,6 +134,30 @@ describe("pivot", () => {
     expect(r).toMatchObject({ uncolumned: 3, groups: [{ total: n }] });
   });
 
+  test("NaN groups sort last and do not hide others past the shown rows", async () => {
+    const n = PIVOT_ROWS + 20;
+    const values = [NaN, ...Array.from({ length: n }, (_, i) => n - 1 - i)];
+    values.splice(5, 0, NaN);
+    const r = await pivotOf(new A.Table({ k: float(values) }), { rows: 0, columns: null, agg: "count", value: null });
+    expect(r.groups.map((g) => g.key)).toEqual(Array.from({ length: PIVOT_ROWS }, (_, i) => String(i)));
+    const few = await pivotOf(new A.Table({ k: float([3, NaN, 1, 2, NaN, 0]) }), { rows: 0, columns: null, agg: "count", value: null });
+    expect(few.groups.map((g) => g.key)).toEqual(["0", "1", "2", "3", "NaN"]);
+  });
+
+  test("one number written two ways is one value, one group and one column", async () => {
+    const spellings = numeric(["1.0", "1.00", "1", "-0.0", "0", "12345678901234567890.10", "12345678901234567890.1", "12345678901234567890.2"]);
+    expect((await profileOf(spellings)).distinct).toBe(4);
+    const r = await pivotOf(spellings, { rows: 0, columns: 0, agg: "count", value: null });
+    expect(r.groups.map((g) => [g.key, g.total])).toEqual([["0", 2], ["1", 3], ["12345678901234567890.1", 2], ["12345678901234567890.2", 1]]);
+    expect(r.columns).toHaveLength(4);
+    expect((await profileOf(new A.Table({ v: float([-0, 0]) }))).distinct).toBe(1);
+  });
+
+  test("past the group limit the rows of further groups are counted", async () => {
+    const r = await pivotOf(A.tableFromArrays({ k: Int32Array.from({ length: PIVOT_GROUPS + 5 }, (_, i) => i) }), { rows: 0, columns: null, agg: "count", value: null });
+    expect(r).toMatchObject({ groupCount: PIVOT_GROUPS, ungrouped: 5 });
+  });
+
   test("by default: the first column that is not a number by the sum of the first that is; no numbers, a count", async () => {
     const { fields } = await decoded(orders());
     expect(resolvePivot({}, fields)).toEqual({ rows: 0, columns: null, agg: "sum", value: 2 });
@@ -161,7 +185,16 @@ describe("the GROUP BY for the server", () => {
         'GROUP BY "a""b\nDROP";',
       ].join("\n"),
     );
-    expect(pivotSql({ statement: "SELECT 1", rows: "k", columns: "j", values: ['{"a":1}'], agg: "count", value: null, asText: true })).toContain(`count(*) FILTER (WHERE "j"::text = '{"a":1}')`);
+    expect(pivotSql({ statement: "SELECT 1", rows: "k", columns: "j", values: ['{"a":1}'], agg: "count", value: null, columnsAsText: true })).toContain(`count(*) FILTER (WHERE "j"::text = '{"a":1}')`);
+  });
+
+  test("a type without equality is grouped by its text", () => {
+    const sql = pivotSql({ statement: "SELECT 1", rows: "doc", columns: null, values: [], agg: "count", value: null, rowsAsText: true });
+    expect(sql).toContain('SELECT "doc"::text AS "doc",');
+    expect(sql).toContain('GROUP BY "doc"::text;');
+    const oid = (id: string) => ({ metadata: { "byterygon.pg.type_oid": id } });
+    expect(["114", "142", "600"].every((id) => hasNoEquality(oid(id)))).toBe(true);
+    expect(["3802", "1700", "25"].some((id) => hasNoEquality(oid(id)))).toBe(false);
   });
 });
 
@@ -266,6 +299,33 @@ describe("the panels", () => {
     expect(onSql).not.toHaveBeenCalled();
     await click([...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Run on the server"))!);
     expect(onSql.mock.lastCall![0]).toContain(`sum("total") FILTER (WHERE "currency" = 'GBP') AS "GBP"`);
+  });
+
+  test("small figures are not shown as 0, large ones are not shortened", async () => {
+    const data = await load(new A.Table({ k: text(["a", "a"]), small: float([0.00001, 0.00003]), large: float([123456789, 123456789.5]) }));
+    render(<ProfilePanel {...data} streaming={false} partial={false} column={1} onColumn={() => {}} onClose={() => {}} />);
+    await waitFor(() => facts().includes("Mean"), "the figures");
+    expect(facts()).toContain("Mean0.00002");
+    cleanup();
+    const pivot = render(<PivotPanel {...data} streaming={false} partial={false} config={{ agg: "avg", value: "small" }} onConfig={() => {}} statement="SELECT 1" onSql={() => {}} onClose={() => {}} />);
+    await waitFor(() => pivot.container.querySelector("tbody tr") !== null, "the table");
+    expect(pivot.container.querySelector("tbody")!.textContent).toBe("a0.00002");
+    cleanup();
+    render(<ProfilePanel {...data} streaming={false} partial={false} column={2} onColumn={() => {}} onClose={() => {}} />);
+    await waitFor(() => facts().includes("Mean"), "the figures");
+    expect(facts()).toContain("Mean123,456,789.25");
+  });
+
+  test("a json column is grouped and matched by its text in what goes to the server", async () => {
+    const table = new A.Table({ doc: text(['{"a":1}']), kind: text(["x"]) });
+    const schema = new A.Schema(table.schema.fields.map((f) => new A.Field(f.name, f.type, true, new Map([["byterygon.pg.type_oid", "114"]]))));
+    const data = await load(new A.Table(schema, table.batches.map((b) => new A.RecordBatch(schema, b.data))));
+    const onSql = vi.fn();
+    const { container } = render(<PivotPanel {...data} streaming={false} partial={false} config={{ rows: "doc", columns: "kind" }} onConfig={() => {}} statement="SELECT 1" onSql={onSql} onClose={() => {}} />);
+    await waitFor(() => container.querySelector("tbody tr") !== null, "the table");
+    await click([...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Run on the server"))!);
+    expect(onSql.mock.lastCall![0]).toContain('GROUP BY "doc"::text;');
+    expect(onSql.mock.lastCall![0]).toContain(`FILTER (WHERE "kind"::text = 'x')`);
   });
 
   test("two columns of one name cannot go to the server", async () => {

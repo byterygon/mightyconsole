@@ -8,6 +8,7 @@ import { EmptyState, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } fr
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { useFormat } from "@/i18n/format";
+import { useGridWords } from "@/i18n/provider";
 import { Dismiss, Warning } from "@/lib/icons";
 import type { AnalysisInput, PivotSpec } from "./analytics-data";
 import { compact, type ResolvedChart } from "./chart-data";
@@ -86,6 +87,12 @@ export function useAnalysis<R>(stream: ArrowStream<unknown>, fields: readonly Ar
   }, [stream, fields, key, streaming, done]);
   // An answer for other columns, or another run's rows, is not this one: wait for the new one.
   return answer && answer.stream === stream && answer.job === asked ? answer.answer : null;
+}
+
+/** A computed figure: 4 decimals, or 4 significant digits where that says more (0.00002 is not 0). */
+export function useFigure(): Intl.NumberFormat {
+  const { locale } = useGridWords();
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 4, maximumSignificantDigits: 4, roundingPriority: "morePrecision" });
 }
 
 /** "Over the n loaded rows", and whether the statement has more than those. */

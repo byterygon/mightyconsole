@@ -240,6 +240,11 @@ describe("the query tab", () => {
     try {
       const { db, props } = await mount({ sql: "SELECT id, email FROM public.orders;" });
       await badge("Read");
+      // The whole text selected, its `;` with it.
+      editor().textarea.setSelectionRange(0, editor().textarea.value.length);
+      editor().textarea.dispatchEvent(new Event("select"));
+      await settle(2);
+      await badge("Read");
       await click($("[data-testid=db-run]"));
       await waitFor(() => $<HTMLButtonElement>("[data-testid=db-pivot-toggle]")?.disabled === false, "the Pivot toggle");
       await click($("[data-testid=db-pivot-toggle]"));

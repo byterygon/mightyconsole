@@ -12,10 +12,9 @@ import { Icon } from "@/components/ui/icon";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { useFormat } from "@/i18n/format";
-import { useGridWords } from "@/i18n/provider";
 import { List } from "@/lib/icons";
 import type { ProfileResult } from "./analytics-data";
-import { PanelState, SidePanel, useAnalysis, useLoadedNote } from "./analysis";
+import { PanelState, SidePanel, useAnalysis, useFigure, useLoadedNote } from "./analysis";
 
 export interface ProfilePanelProps {
   stream: ArrowStream<unknown>;
@@ -39,14 +38,13 @@ export function columnItems(fields: readonly ArrowField[]): Record<string, strin
 export function ProfilePanel({ stream, fields, rows, streaming, partial, column, onColumn, onClose }: ProfilePanelProps) {
   const { t } = useTranslation("db");
   const f = useFormat();
-  const { locale } = useGridWords();
   const at = column < fields.length ? column : 0;
   const answer = useAnalysis<ProfileResult>(stream, fields, { profile: at }, rows, streaming);
   const result = answer && "result" in answer ? answer.result : null;
   const { note, short } = useLoadedNote(result?.rows ?? rows, rows, partial);
   const format = columnFormat(fields[at]!);
   const items = columnItems(fields);
-  const mean = new Intl.NumberFormat(locale, { maximumFractionDigits: 4 });
+  const mean = useFigure();
 
   const facts: [string, ReactNode][] = [];
   const notes: string[] = [];
@@ -129,8 +127,9 @@ export function ProfilePanel({ stream, fields, rows, streaming, partial, column,
               <h4 className="text-caption-1 text-fg-muted">{t(($) => $.profile.top)}</h4>
               {result.topError > 0 ? <p className="text-caption-1 text-fg-muted">{result.top.length > 0 ? t(($) => $.profile.topApprox, { n: f.count(result.topError) }) : t(($) => $.profile.topNone)}</p> : null}
               <ol className="flex flex-col gap-stack-xs text-caption-1">
-                {result.top.map((x) => (
-                  <li key={x.value} className="grid grid-cols-4 items-center gap-inline-md">
+                {result.top.map((x, i) => (
+                  // Two long values can be shown alike.
+                  <li key={i} className="grid grid-cols-4 items-center gap-inline-md">
                     <span className="col-span-2 truncate font-mono" title={x.value}>
                       {x.value === "" ? t(($) => $.profile.emptyString) : x.value}
                     </span>

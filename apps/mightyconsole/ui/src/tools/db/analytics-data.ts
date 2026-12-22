@@ -56,7 +56,11 @@ function hash(text: string): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-const keyOf = (value: string, h = () => hash(value)) => (value.length <= KEY_LENGTH ? value : `${value.slice(0, KEY_LENGTH)}…\u0000${value.length}:${h()}`);
+/** A copy of its own: a slice would keep the whole long value alive. */
+const copy = (text: string) => new TextDecoder().decode(new TextEncoder().encode(text));
+const keyOf = (value: string, h = () => hash(value)) => (value.length <= KEY_LENGTH ? value : `${copy(value.slice(0, KEY_LENGTH))}…\u0000${value.length}:${h()}`);
+/** One spelling per number, as PostgreSQL has one value: 1.00 is 1, -0 is 0. No float in between, so no digit is lost. */
+const canonical = (kind: ColumnKind, text: string) => (kind !== "number" ? text : text === "-0" ? "0" : /^-?\d+\.\d*$/.test(text) ? text.replace(/\.?0+$/, "").replace(/^-0$/, "0") : text);
 /** The text of a key (PostgreSQL text holds no NUL). */
 const shown = (key: string) => key.split("\u0000")[0]!;
 
@@ -112,7 +116,9 @@ function compareDigits(a: string, b: string): number | null {
  * microseconds).
  */
 function compare(kind: ColumnKind, a: string, b: string, na: number, nb: number): number {
-  if (na !== nb && !Number.isNaN(na) && !Number.isNaN(nb)) return na < nb ? -1 : 1;
+  // NaN (and what has no place) comes last, as PostgreSQL sorts NaN.
+  if (Number.isNaN(na) !== Number.isNaN(nb)) return Number.isNaN(na) ? 1 : -1;
+  if (na < nb || na > nb) return na < nb ? -1 : 1;
   if (kind === "number") return compareDigits(a, b) ?? 0;
   return a < b ? -1 : a > b ? 1 : 0;
 }
@@ -178,9 +184,10 @@ export function computeProfile({ fields, batches, profile }: ProfileInput): Prof
         out.nulls++;
         continue;
       }
-      const h = hash(text);
+      const same = canonical(kind, text);
+      const h = hash(same);
       distinct.add(h);
-      const key = keyOf(text, () => h);
+      const key = keyOf(same, () => h);
       const count = counts.get(key);
       if (count !== undefined) counts.set(key, count + 1);
       else if (counts.size < EXACT_VALUES) counts.set(key, 1);
@@ -288,6 +295,8 @@ export function computePivot({ fields, batches, pivot }: PivotInput): PivotResul
   /** Column value key → its place among the columns. */
   const slots = new Map<string | null, number>();
   const groups = new Map<string | null, { cells: (Acc | undefined)[]; total: Acc }>();
+  const byKind = kindOf(by);
+  const acrossKind = across ? kindOf(across) : "other";
   const acc = (): Acc => ({ n: 0, sum: 0, best: "", at: NaN });
   const add = (a: Acc, text: string, at: number) => {
     a.n++;
@@ -301,7 +310,7 @@ export function computePivot({ fields, batches, pivot }: PivotInput): PivotResul
       let slot: number | undefined;
       if (across) {
         const value = across.value(batch.columns[pivot.columns!]!, r);
-        const key = value === null ? null : keyOf(value);
+        const key = value === null ? null : keyOf(canonical(acrossKind, value));
         slot = slots.get(key);
         if (slot === undefined && slots.size < PIVOT_COLUMNS) {
           slots.set(key, (slot = slots.size));
@@ -309,7 +318,7 @@ export function computePivot({ fields, batches, pivot }: PivotInput): PivotResul
         }
       }
       const value = by.value(data, r);
-      const key = value === null ? null : keyOf(value);
+      const key = value === null ? null : keyOf(canonical(byKind, value));
       let group = groups.get(key);
       if (!group) {
         if (groups.size >= PIVOT_GROUPS) {

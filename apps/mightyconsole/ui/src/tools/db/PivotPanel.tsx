@@ -12,12 +12,11 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useFormat } from "@/i18n/format";
-import { useGridWords } from "@/i18n/provider";
 import { List, Play } from "@/lib/icons";
 import { type Agg, AGGS, PIVOT_COLUMNS, type PivotCell, type PivotResult, type PivotSpec } from "./analytics-data";
-import { PanelState, SidePanel, useAnalysis, useLoadedNote } from "./analysis";
+import { PanelState, SidePanel, useAnalysis, useFigure, useLoadedNote } from "./analysis";
 import { isNumeric } from "./chart-data";
-import { pivotSql } from "./sql";
+import { hasNoEquality, pivotSql } from "./sql";
 
 /** The choice, by column name, so it holds for the next run; an absent or gone one is chosen from the result. */
 export interface PivotConfig {
@@ -58,7 +57,7 @@ export interface PivotPanelProps {
 export function PivotPanel({ stream, fields, rows, streaming, partial, config, onConfig, statement, onSql, onClose }: PivotPanelProps) {
   const { t } = useTranslation("db");
   const f = useFormat();
-  const { locale } = useGridWords();
+  const number = useFigure();
   const spec = resolvePivot(config, fields);
   const answer = useAnalysis<PivotResult>(stream, fields, { pivot: spec }, rows, streaming);
   const result = answer && "result" in answer ? answer.result : null;
@@ -72,7 +71,6 @@ export function PivotPanel({ stream, fields, rows, streaming, partial, config, o
   // The server cannot tell two columns of one name apart in a subquery.
   const twice = used.find((i) => fields.filter((x) => x.name === nameAt(i)).length > 1);
 
-  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 4 });
   // `min` and `max` are the column's own text: exact, whatever its size.
   const cell = (v: PivotCell) => (v === null ? "—" : typeof v === "string" ? v : `${result?.approx && (spec.agg === "sum" || spec.agg === "avg") ? "≈ " : ""}${number.format(v)}`);
   const header = (v: string | null) => (v === null ? "NULL" : v === "" ? t(($) => $.profile.emptyString) : v);
@@ -101,7 +99,8 @@ export function PivotPanel({ stream, fields, rows, streaming, partial, config, o
         values: result.columns,
         agg: spec.agg,
         value: spec.value === null ? null : nameAt(spec.value),
-        asText: spec.columns !== null && columnFormat(fields[spec.columns]!).family === "json",
+        rowsAsText: hasNoEquality(fields[spec.rows]!),
+        columnsAsText: spec.columns !== null && hasNoEquality(fields[spec.columns]!),
       }),
     );
   };
