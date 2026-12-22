@@ -10,6 +10,9 @@ Object.assign(Studio.prototype, {
     return `<div class="tabs" role="tablist" aria-label="Advanced" style="padding:0 8px">${tabs.map(([id, l]) => `<button class="tab" role="tab" data-a="advtab" data-v="${id}" data-k="at-${id}" aria-selected="${s.advTab === id}">${l}${id === "checks" && fails ? `<span class="bdg bad">${fails}</span>` : ""}</button>`).join("")}</div>
       <div class="scroll" data-scroll="panel">${{ colours: () => this.advColours(d), sizes: () => this.advSizes(d), tokens: () => (s.token ? this.advToken(d) : this.advTokens(d)), checks: () => this.advChecks(d) }[s.advTab]()}</div>`;
   },
+  /* A value that cannot be read stays in its field, with the reason, until it is corrected. */
+  badText(k) { return this.s.bad?.k === k ? esc(this.s.bad.text) : ""; },
+  badNote(k) { return this.s.bad?.k === k ? `<span class="cap err" role="alert">${ic("error-circle-f")}${esc(this.s.bad.why)}</span>` : ""; },
   from() {
     const { s } = this;
     return `<div class="from"><i class="dot" style="background:${Read.main(this.base)}"></i><div class="col grow"><span class="cap mut">Started from</span><span class="strong ell">${esc(this.baseName())}</span></div><button class="btn sec sm" data-a="reset" data-k="reset" ${same(s.doc, this.base) ? "disabled" : ""}>Reset</button></div>`;
@@ -20,7 +23,7 @@ Object.assign(Studio.prototype, {
     return `${this.from()}<div class="col" style="gap:2px">${Object.entries(RAMPS).filter(([r]) => d.seeds.colors[r]).map(([r, l]) => {
       const v = d.seeds.colors[r], hue = v.hue ?? d.seeds.colors.brand.hue, edited = !same(s.doc.seeds?.colors?.[r], this.base.seeds?.colors?.[r]), warn = d.diagnostics.find((x) => x.rule === "gamut" && x.token?.includes(`.${r}`));
       return `<div class="col"><button class="rowb" data-a="ramp" data-v="${r}" data-k="ramp-${r}" aria-expanded="${open === r}">${ic(open === r ? "chevron-down" : "chevron-right")}<i class="dot" style="background:${tokenHex(d, `color.${r}.9`)}"></i><span class="grow">${l}</span>${edited ? '<span class="bdg acc">edited</span>' : ""}<span class="mono cap mut">${tokenHex(d, `color.${r}.9`)}</span></button>
-        ${open === r ? `<div class="col" style="gap:8px;padding:4px 4px 12px 26px"><div class="exact" ${r === "neutral" ? "" : 'style="grid-template-columns:1fr 1fr"'}>${num(r, "hue", "Hue", Math.round(hue * 10) / 10, 1, 360)}${num(r, "chroma", "Chroma", Number(v.chroma.toFixed(3)), 0.005, 0.4)}${r === "neutral" ? num(r, "tint", "Tint", Number((v.tint ?? v.chroma).toFixed(3)), 0.001, 0.1) : ""}</div><label class="fld cap">Paste a colour<input class="inp sm mono" data-c="paste" data-ramp="${r}" data-k="paste-${r}" value="" spellcheck="false"></label><span class="cap mut">Accepts #rrggbb, rgb() and oklch()</span>${warn ? `<span class="cap c-warn">${esc(warn.message)}</span>` : ""}<button class="btn sec sm" style="align-self:start" data-a="rampreset" data-v="${r}" ${edited ? "" : "disabled"}>Reset ${l}</button></div>` : ""}</div>`; }).join("")}</div>`;
+        ${open === r ? `<div class="col" style="gap:8px;padding:4px 4px 12px 26px"><div class="exact" ${r === "neutral" ? "" : 'style="grid-template-columns:1fr 1fr"'}>${num(r, "hue", "Hue", Math.round(hue * 10) / 10, 1, 360)}${num(r, "chroma", "Chroma", Number(v.chroma.toFixed(3)), 0.005, 0.4)}${r === "neutral" ? num(r, "tint", "Tint", Number((v.tint ?? v.chroma).toFixed(3)), 0.001, 0.1) : ""}</div><label class="fld cap">Paste a colour<input class="inp sm mono" data-c="paste" data-ramp="${r}" data-k="paste-${r}" value="${this.badText(`paste-${r}`)}" spellcheck="false"></label>${this.badNote(`paste-${r}`) || `<span class="cap mut">Accepts #rrggbb and oklch()</span>`}${warn ? `<span class="cap c-warn">${esc(warn.message)}</span>` : ""}<button class="btn sec sm" style="align-self:start" data-a="rampreset" data-v="${r}" ${edited ? "" : "disabled"}>Reset ${l}</button></div>` : ""}</div>`; }).join("")}</div>`;
   },
   advSizes(d) {
     const { s } = this, font = (path, label) => `<label class="fld">${label}<input class="inp mono cap" data-c="font" data-path="${path}" data-k="${path}" value="${esc((s.doc.overrides?.[path] ?? d.set.tokens.get(path).value ?? Object.values(d.set.tokens.get(path).values ?? {})[0] ?? []).toString().replace(/,/g, ", ").replace(/ +/g, " "))}"></label>`;
@@ -51,7 +54,7 @@ Object.assign(Studio.prototype, {
     const pairs = d.contrast.filter((m) => m.fg === k.path || m.bg === k.path);
     return `<button class="btn sub sm" style="align-self:start;padding-inline:4px" data-a="token" data-v="">${ic("chevron-left")}Tokens</button>
       <div class="col" style="gap:6px"><span class="mono strong" style="overflow-wrap:anywhere">${k.path}</span><span class="row"><span class="bdg">${k.tier}</span><span class="bdg">${k.type}</span>${own !== undefined ? '<span class="bdg acc">edited</span>' : ""}</span><span class="cap mut">${esc(k.description)}</span><span class="mono cap mut" style="overflow-wrap:anywhere">--by-${k.path.replace(/\./g, "-")}</span></div>
-      ${modes.map((m) => { const r = BY.resolve(d.set, k.path, ctx(m)), raw = own !== null && typeof own === "object" && !Array.isArray(own) ? own[m] : own; return `<div class="meas"><div class="row">${k.type === "color" ? `<i class="dot" style="background:${r.ok ? r.value.hex : "none"}"></i>` : ""}<span class="strong">${m ?? "Every mode"}</span><span class="mono cap mut sp">${r.ok ? esc(k.type === "color" ? r.value.hex : BY.cssValue(k.type, r.value)).slice(0, 40) : "Unable to resolve"}</span></div><span class="mono cap mut">${esc((r.chain ?? []).slice(1).join(" → ") || "literal")}</span><label class="fld cap">Value in the theme file<input class="inp sm mono" data-c="override" data-mode="${m ?? ""}" data-k="ov-${m}" value="${esc(raw === undefined ? "" : typeof raw === "string" ? raw : JSON.stringify(raw))}" placeholder="${esc(r.chain?.[1] ? `{${r.chain[1]}}` : "")}" spellcheck="false"></label></div>`; }).join("")}
+      ${modes.map((m) => { const r = BY.resolve(d.set, k.path, ctx(m)), raw = own !== null && typeof own === "object" && !Array.isArray(own) ? own[m] : own; return `<div class="meas"><div class="row">${k.type === "color" ? `<i class="dot" style="background:${r.ok ? r.value.hex : "none"}"></i>` : ""}<span class="strong">${m ?? "Every mode"}</span><span class="mono cap mut sp">${r.ok ? esc(k.type === "color" ? r.value.hex : BY.cssValue(k.type, r.value)).slice(0, 40) : "Unable to resolve"}</span></div><span class="mono cap mut">${esc((r.chain ?? []).slice(1).join(" → ") || "literal")}</span><label class="fld cap">Value in the theme file<input class="inp sm mono" data-c="override" data-mode="${m ?? ""}" data-k="ov-${m}" value="${this.badText(`ov-${m}`) || esc(raw === undefined ? "" : typeof raw === "string" ? raw : JSON.stringify(raw))}" placeholder="${esc(r.chain?.[1] ? `{${r.chain[1]}}` : "")}" spellcheck="false"></label>${this.badNote(`ov-${m}`)}</div>`; }).join("")}
       <button class="btn sec sm" style="align-self:start" data-a="tokenreset" ${same(own, this.base.overrides?.[k.path]) ? "disabled" : ""}>Reset token</button>
       ${pairs.length ? `<span class="strong">Contrast pairs</span><div class="col">${pairs.slice(0, 12).map((m) => `<div class="row cap" style="height:26px"><span class="mono ell grow" title="${m.fg} on ${m.bg}">${m.fg === k.path ? `on ${m.bg}` : m.fg}</span><span class="mut">${m.mode.theme}</span><span class="num">${m.ratio.toFixed(2)}</span><span class="bdg ${m.pass ? "ok" : "bad"}">${m.pass ? "pass" : "fail"}</span></div>`).join("")}</div>` : ""}`;
   },
@@ -76,11 +79,11 @@ Object.assign(Studio.prototype, {
     const { s } = this;
     const fixOf = (fg) => { const d = derive(s.doc), ms = d.contrast.filter((m) => m.fg === fg && !m.pass && (m.mode.theme ?? "light") === s.checkMode); return [d, ms.sort((a, b) => a.ratio / a.required - b.ratio / b.required)[0]?.fix]; };
     return {
-      advtab: () => { s.advTab = v; s.token = null; }, ramp: () => { s.open = s.open === v ? "" : v; },
+      advtab: () => { s.advTab = v; s.token = null; s.bad = null; }, ramp: () => { s.open = s.open === v ? "" : v; },
       rampreset: () => { const next = clone(s.doc), own = this.base.seeds?.colors?.[v]; own ? (next.seeds.colors[v] = clone(own)) : delete next.seeds.colors[v]; this.commit(next, `Reset ${RAMPS[v]}`, null); },
       level: () => { const next = clone(s.doc); next.seeds.contrast = { level: v }; this.commit(next, "Contrast level"); },
       tier: () => { s.tier = v; }, edited: () => { s.edited = !s.edited; }, clearq: () => { s.query = ""; s.edited = false; }, group: () => { s.group = s.group === v ? null : v; },
-      token: () => { s.token = v || null; if (v) s.advTab = "tokens"; },
+      token: () => { s.token = v || null; s.bad = null; if (v) s.advTab = "tokens"; },
       tokenreset: () => { const next = clone(s.doc); setOverride(next, s.token, clone(this.base.overrides?.[s.token])); this.commit(next, "Reset token"); },
       checkmode: () => { s.checkMode = v; }, passing: () => { s.passing = !s.passing; },
       fix1: () => { const [d, fix] = fixOf(v); if (fix) this.commit(BY.applyFix(s.doc, fix, d.set), "Contrast fix"); },
@@ -88,10 +91,11 @@ Object.assign(Studio.prototype, {
     };
   },
   advancedChange(el) {
-    const { s } = this, { c, ramp, key, path, mode } = el.dataset, next = clone(s.doc);
+    const { s } = this, { c, ramp, key, path, mode } = el.dataset, next = clone(s.doc), refuse = (why) => { s.bad = { k: el.dataset.k, text: el.value, why }; return true; };
+    s.bad = null;
     if (c === "seed" || c === "paste") {
       next.seeds.colors ??= {};
-      if (c === "paste") { const p = BY.parseColor(el.value.trim()); if (!p) return false; next.seeds.colors[ramp] = { ...next.seeds.colors[ramp], ...tidyColour(p.h, p.c) }; }
+      if (c === "paste") { const p = BY.parseColor(el.value.trim()); if (!el.value.trim()) return true; if (!p) return refuse("Should be a colour such as #0e7490 or oklch(0.55 0.11 230)"); next.seeds.colors[ramp] = { ...next.seeds.colors[ramp], ...tidyColour(p.h, p.c) }; }
       else next.seeds.colors[ramp] = { ...derive(s.doc).seeds.colors[ramp], ...next.seeds.colors[ramp], [key]: Math.min(Number(el.max), Math.max(0, Number(el.value))) };
       if (ramp === "brand") delete next.seeds.colors.brand.solid;
       this.commit(followSeeds(next), RAMPS[ramp], ramp === "brand" ? null : s.typed);
@@ -99,9 +103,12 @@ Object.assign(Studio.prototype, {
     else if (c === "font") { const list = el.value.split(",").map((f) => f.trim().replace(/^["']|["']$/g, "")).filter(Boolean); setOverride(next, path, list.length ? list : undefined); this.commit(next, "Font"); }
     else if (c === "override") {
       const k = derive(s.doc).set.tokens.get(s.token), text = el.value.trim();
-      const value = text === "" ? undefined : /^-?\d+(\.\d+)?$/.test(text) && /number|fontWeight/.test(k.type) ? Number(text) : /^[[{]"?/.test(text) && !/^\{[a-z]/.test(text) ? JSON.parse(text) : text;
+      let json;
+      if (/^[[{]"?/.test(text) && !/^\{[a-z]/.test(text)) { try { json = JSON.parse(text); } catch { return refuse("Should be complete JSON, or an alias such as {color.brand.9}"); } }
+      const value = text === "" ? undefined : /^-?\d+(\.\d+)?$/.test(text) && /number|fontWeight/.test(k.type) ? Number(text) : /^[[{]"?/.test(text) && !/^\{[a-z]/.test(text) ? json : text;
       if (!mode) setOverride(next, s.token, value);
       else { const own = next.overrides?.[s.token], per = own && typeof own === "object" && !Array.isArray(own) ? { ...own } : own === undefined ? {} : Object.fromEntries(derive(s.doc).set.axes.find((a) => a.name === k.axis).modes.map((m) => [m, own])); if (value === undefined) delete per[mode]; else per[mode] = value; setOverride(next, s.token, Object.keys(per).length ? per : undefined); }
+      try { derive(next); } catch { return refuse("The engine cannot read this value"); }
       this.commit(next, s.token);
     } else return false;
     return true;

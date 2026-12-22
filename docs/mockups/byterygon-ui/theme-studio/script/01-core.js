@@ -18,7 +18,7 @@ const LOOKS = {
   paper: "Warm cream, larger text",
   midnight: "Dark, deep blue",
   terminal: "Dark, green, code-style text",
-  "high-contrast": "Strongest text, thick outlines",
+  "high-contrast": "Strongest text, thick focus outline",
 };
 const lookName = (id) => t(BY.PRESET_LABELS[id]);
 
@@ -110,6 +110,15 @@ const Edit = {
   spacing(doc, v) { const next = clone(doc); seedsOf(next).density = v; return next; },
   opens(doc, v) { const next = clone(doc); seedsOf(next).colorScheme = v; return next; },
 };
+/** Two colours nobody can tell apart: at most 2 of 255 in every channel. */
+const hexClose = (a, b) => [1, 3, 5].every((i) => Math.abs(parseInt(a.slice(i, i + 2), 16) - parseInt(b.slice(i, i + 2), 16)) <= 2);
+/** The main colour as entered when the check passes with it, else the closest one that reads. */
+function pickMain(doc, hex) {
+  const exact = Edit.main(doc, hex, true);
+  return !mainFails(exact) ? exact : Edit.main(doc, hex);
+}
+const MAIN_PART = /^(color\.(accent|border\.focus|fg\.on-accent|ring)|grid\.selection)/;
+const mainFails = (doc) => derive(doc).contrast.some((m) => !m.pass && MAIN_PART.test(m.fg));
 const Read = {
   main: (doc) => tokenHex(derive(doc), "color.brand.9"),
   tone(doc, base) {
@@ -129,34 +138,38 @@ const Read = {
 };
 
 /* ---------- The one readable check ---------- */
+/* The part, its short name for the line in the panel, the engine's role behind it. */
 const PART = [
-  [/^color\.(fg\.on-accent|accent\.fg|accent\.compound-fg)$/, "Text on buttons"],
-  [/^color\.(border\.focus|ring)/, "Outline of the selected field"],
-  [/^color\.(accent\.(compound|bg)|interactive)/, "Mark on the selected item"],
-  [/^grid\.selection/, "Outline of the selected cell"],
-  [/^color\.fg\.default$/, "Main text"],
-  [/^color\.fg\.(muted|subtle)$/, "Secondary text"],
-  [/^color\.(fg\.link|accent\.subtle-fg)$/, "Links"],
-  [/^color\.status\./, "Status labels"],
-  [/^(syntax|editor)\./, "Code"],
-  [/^(data|grid)\./, "Values in tables"],
-  [/^terminal\./, "Terminal text"],
-  [/^chart\./, "Chart lines"],
-  [/^color\.border\./, "Outlines"],
+  [/^color\.(fg\.on-accent|accent\.fg|accent\.compound-fg)$/, "Text on buttons", "buttons"],
+  [/^color\.(border\.focus|ring)/, "Outline of the selected field", "selected fields"],
+  [/^color\.(accent\.(compound|bg)|interactive)/, "Mark on the selected item", "selected items"],
+  [/^grid\.selection/, "Outline of the selected cell", "selected cells"],
+  [/^color\.fg\.default$/, "Main text", "main text"],
+  [/^color\.fg\.(muted|subtle)$/, "Secondary text", "secondary text"],
+  [/^color\.(fg\.link|accent\.subtle-fg)$/, "Links", "links"],
+  [/^color\.status\./, "Status labels", "status labels"],
+  [/^(syntax|editor)\./, "Code", "code"],
+  [/^(data|grid)\./, "Values in tables", "values in tables"],
+  [/^terminal\./, "Terminal text", "terminal text"],
+  [/^chart\./, "Chart lines", "chart lines"],
+  [/^color\.border\./, "Outlines", "outlines"],
 ];
-const partName = (path) => (PART.find(([re]) => re.test(path)) ?? [0, "Other parts"])[1];
-/** Where the worst case is, when that is not how the part looks at rest. */
-const partState = (m) => (/active/.test(m.bg) ? ", while pressed" : /hover/.test(m.bg) ? ", under the pointer" : /selected/.test(m.bg) ? ", on a selected row" : "");
+const stateOf = (m) => (/active/.test(m.bg) ? "while pressed" : /hover/.test(m.bg) ? "under the pointer" : /selected/.test(m.bg) ? "on a selected row" : "");
+/** One entry per part of a screen that fails: where, when, and the worst pair as people first meet it. */
 function hardToRead(d) {
   const groups = new Map();
   for (const m of d.contrast) {
     if (m.pass) continue;
-    const name = partName(m.fg);
-    const key = `${name}/${m.mode.theme}`;
-    const g = groups.get(key);
-    if (!g || m.ratio / m.required < g.worst.ratio / g.worst.required) groups.set(key, { name, theme: m.mode.theme, worst: m, text: m.kind === "text" });
+    const [, name, short] = PART.find(([re]) => re.test(m.fg)) ?? [0, "Other parts", "other parts"];
+    const g = groups.get(name) ?? { name, short, themes: new Set(), states: new Set(), text: m.kind === "text", worst: null };
+    g.themes.add(m.mode.theme); g.states.add(stateOf(m));
+    const rank = (x) => (stateOf(x) ? 10 : 0) + x.ratio / x.required;
+    if (!g.worst || rank(m) < rank(g.worst)) g.worst = m;
+    groups.set(name, g);
   }
-  return [...groups.values()].sort((a, b) => Number(b.text) - Number(a.text));
+  return [...groups.values()]
+    .map((g) => ({ ...g, theme: g.worst.mode.theme, state: g.states.size === 1 ? [...g.states][0] : "" }))
+    .sort((a, b) => Number(b.text) - Number(a.text));
 }
 function checkLine(groups) {
   if (groups.length === 0) return t("Text is easy to read");
@@ -164,11 +177,17 @@ function checkLine(groups) {
   if (groups.every((g) => g.text)) return n === 1 ? t("1 text is hard to read") : t("{n} texts are hard to read", { n });
   return n === 1 ? t("1 part is hard to see") : t("{n} parts are hard to see", { n });
 }
+/** Which parts and when, in one sentence: "Buttons while pressed, selected fields, in light". */
+function checkWhere(groups) {
+  const themes = new Set(groups.flatMap((g) => [...g.themes]));
+  const list = [...groups.map((g) => t(g.short) + (g.state ? ` ${t(g.state)}` : "")), ...(themes.size === 1 ? [t(themes.has("dark") ? "in dark" : "in light")] : [])].join(", ");
+  return list.charAt(0).toUpperCase() + list.slice(1);
+}
 /** The readable theme: an exact main colour that fails gives way to the closest one that reads, the rest is fixAll. */
 function madeReadable(doc) {
   const next = clone(doc);
   const brand = next.seeds?.colors?.brand;
-  if (brand?.solid?.dark !== undefined && hardToRead(derive(doc)).some((g) => /^color\.(accent|border\.focus|fg\.on-accent)/.test(g.worst.fg))) delete brand.solid;
+  if (brand?.solid?.dark !== undefined && mainFails(doc)) delete brand.solid;
   const { theme } = BY.fixAll(next);
   return theme;
 }

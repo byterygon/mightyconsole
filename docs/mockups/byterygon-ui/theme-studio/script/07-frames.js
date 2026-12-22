@@ -21,13 +21,16 @@ const SECTIONS = [
     ["start-mine", "With my themes", "Typical", "Themes a person made come first. The ⋯ menu holds Duplicate, Download and Delete, and Delete has Undo.", { state: { screen: "start", mine: MINE } }],
     ["start-long", "Long names", "Long names", "Names cut with an ellipsis, the full name in the tooltip.", { state: { screen: "start", mine: MINE_LONG } }],
     ["start-nostorage", "The browser cannot keep themes", "Failing", "A private window, or storage turned off. The page still works and says what to do.", { state: { screen: "start", storage: false } }],
-    ["open", "Open a theme file or link", "Typical", "One place for today's Import: a file, a share link or pasted text. The format is detected.", { state: { screen: "start", dlg: "open", openFile: "shop-green.theme.json" } }],
+    ["open", "Open a theme file or link", "Typical", "One place for today's Import: a file, a share link or pasted text. The format is detected.", { state: { screen: "start", dlg: "open", openFile: "shop-green.theme.json", openFileText: JSON.stringify(themeFile(GREEN(BASES.default), "Shop green"), null, 2) } }],
     ["open-failed", "Text that cannot be read", "Failing", "The error stays at the field with what to do.", { state: { screen: "start", dlg: "open", openText: "#by=1&theme=lVPLjtsw", openError: "Unable to read a theme from this text. Check that the whole link or file was copied." } }],
   ] },
   { id: "basic", title: "2. The basic panel", lead: "Seven controls in everyday words beside the preview. Changes show at once. An arrow beside a changed value puts that one back.", frames: [
     ["edit", "Just started", "Typical", "A copy of Byterygon, nothing changed yet. Undo, Redo and Reset are off until there is something to undo.", {}],
     ["changed", "Green, rounder, larger text", "Typical", "Three changes. Undo steps back one at a time.", { edit: GREEN, state: changed }],
     ["colour", "More colours", "Typical", "36 ready colours, a field for any colour, and the colour code. The code entered, #22c55e, is too light for white text, so the closest readable colour is shown.", { edit: (d) => Edit.main(d, "#22c55e"), state: { name: "Shop green", typed: "#22c55e", pop: "colour", past: [step("Main colour", BASES.default)] } }],
+    ["colour-dark", "A dark colour, kept", "Typical", "#1e3a8a is readable, so it is used exactly as entered.", { edit: (d) => pickMain(d, "#1e3a8a"), state: { name: "Navy", typed: "#1e3a8a", pop: "colour", past: [step("Main colour", BASES.default)] } }],
+    ["colour-yellow", "A light yellow, moved a long way", "Failing", "#ffeb3b becomes #7f7300: readable, but no longer yellow. Used exactly, buttons read at rest and fail while pressed, and outlines fail in light. See decision 3.", { edit: (d) => pickMain(d, "#ffeb3b"), state: { name: "Sunny", typed: "#ffeb3b", pop: "colour", past: [step("Main colour", BASES.default)] } }],
+    ["colour-wrong", "A code that is not a colour", "Failing", "What was typed stays in the field until it is corrected. The theme does not change.", { edit: GREEN, state: { ...changed, hexBad: "#12zz99" } }],
     ["reset", "After Reset", "Typical", "Reset goes back to the look the theme came from, here Midnight, and can be undone.", { base: "midnight", state: { name: "Night shift", past: [step("Reset", Edit.main(BASES.midnight, "#0e7c86"))], toast: { text: "Reset to Midnight", undo: true } } }],
     ["long", "Long names", "Long names", "An 80-character theme name, and the sample screen with 80-character names.", { edit: GREEN, state: { ...changed, name: LONG_NAME, long: true, sample: "detail" } }],
     ["edit-nostorage", "The browser cannot keep themes", "Failing", "The banner carries the way out.", { edit: GREEN, state: { ...changed, storage: false } }],
@@ -46,8 +49,8 @@ const SECTIONS = [
     ["before", "Before and after", "Typical", "The look it started from, and the theme now.", { edit: GREEN, state: { ...changed, cmp: "changes", sample: "detail" } }],
     ["p-long", "A sample with long names", "Long names", "Every sample has its long version. The build decides whether a person can switch it on.", { edit: GREEN, state: { ...changed, sample: "sql", long: true } }],
   ] },
-  { id: "check", title: "4. One readable check", lead: "One line at the foot of the panel, always there. It passes, or it says how many texts are hard to read, with the fix beside it. The numbers and rules stay in Advanced › Checks. The passing state is in every frame of section 2.", frames: [
-    ["check-fail", "Hard to read", "Failing", "The colour code #facc15 used exactly: white or black text on it does not read everywhere.", { edit: (d) => Edit.main(d, "#facc15", true), state: { name: "Taxi", typed: "#facc15", past: [step("Main colour", BASES.default)] } }],
+  { id: "check", title: "4. One readable check", lead: "Always at the foot of the panel. It passes, or it says which parts are hard to read and when, with the fix beside it. The numbers and rules stay in Advanced › Checks. The passing state is in every frame of section 2.", frames: [
+    ["check-fail", "Hard to read", "Failing", "The colour code #facc15 used exactly: the text on a button does not read while the button is pressed, and three outlines are too faint in light.", { edit: (d) => Edit.main(d, "#facc15", true), state: { name: "Taxi", typed: "#facc15", past: [step("Main colour", BASES.default)] } }],
     ["checks", "What is hard to read", "Failing", "Each place, now and after the fix. Nothing changes before Make readable.", { edit: (d) => Edit.main(d, "#facc15", true), state: { name: "Taxi", typed: "#facc15", dlg: "checks", past: [step("Main colour", BASES.default)] } }],
     ["checks-texts", "Three texts", "Failing", "An opened theme whose secondary text, links and warning labels are too faint.", { edit: FAINT, state: { name: "From the old intranet", baseName: "From the old intranet", dlg: "checks" } }],
   ] },
@@ -58,6 +61,8 @@ const SECTIONS = [
     ["adv-none", "No token found", "Empty", "The filters stay, with a way back.", { state: { adv: true, advTab: "tokens", query: "sidebar glow" } }],
     ["adv-token", "One token", "Typical", "Values per mode, the alias chain, the value in the file, the contrast pairs.", { edit: FAINT, state: { name: "From the old intranet", baseName: "From the old intranet", adv: true, advTab: "tokens", token: "color.fg.muted" } }],
     ["adv-checks", "Checks", "Failing", "Today's Contrast and Problems tabs in one place.", { edit: FAINT, state: { name: "From the old intranet", baseName: "From the old intranet", adv: true, advTab: "checks" } }],
+    ["adv-long", "Long names in Advanced", "Long names", "An 80-character theme name, a long starting name, a long list of fonts and a long path. Text is cut with the whole of it in the tooltip, or wraps.", { edit: HUGE, state: { ...changed, name: LONG_NAME, baseName: LONG_NAME, long: true, adv: true, advTab: "tokens", token: "color.border.control-bottom-subtle" } }],
+    ["adv-refused", "A value that cannot be read", "Failing", "The text stays in its field with the reason. The theme does not change.", { edit: FAINT, state: { name: "From the old intranet", baseName: "From the old intranet", adv: true, advTab: "tokens", token: "color.fg.muted", bad: { k: "ov-light", text: '{"a":', why: "Should be complete JSON, or an alias such as {color.brand.9}" } } }],
     ["adv-swatches", "Swatches", "Typical", "Today's Swatches tab, as a view of the preview.", { edit: GREEN, state: { ...changed, adv: true, sample: "swatches" } }],
   ] },
   { id: "use", title: "6. Keep it, take it away", lead: "A theme is kept in the browser by itself. Use this theme… asks where: in an app a person builds, in Mightyconsole, or for someone else.", frames: [
@@ -65,13 +70,15 @@ const SECTIONS = [
     ["use-app-adv", "In an app, with Advanced on", "Typical", "All nine formats, the contents and the command.", { edit: GREEN, state: { ...changed, adv: true, dlg: "use" } }],
     ["use-mc", "In Mightyconsole (proposal, does not exist today)", "Typical", "For people using Mightyconsole. Mightyconsole offers only the eight built-in themes today; loading a person's theme needs its own decision and task.", { edit: GREEN, state: { ...changed, dlg: "use", use: "mc" } }],
     ["mc-settings", "Mightyconsole, Settings › Appearance (proposal, does not exist today)", "Typical", "Where the step would belong: the Theme list gains My themes and Add theme….", { edit: GREEN, state: { ...changed, screen: "mc" } }],
+    ["mc-none", "Mightyconsole, no theme added yet (proposal)", "Empty", "The list still offers Add theme….", { state: { screen: "mc", mc: "none" } }],
+    ["mc-failed", "Mightyconsole, a file that is not a theme (proposal)", "Failing", "Nothing changes, and the message says where the right file comes from.", { edit: null, state: { screen: "mc", mc: "failed" } }],
     ["share", "Share a link", "Typical", "The link holds the theme.", { edit: GREEN, state: { ...changed, dlg: "use", use: "share" } }],
     ["share-long", "A long link and a long name", "Long names", "A theme with many exact values. The banner offers the file.", { edit: HUGE, state: { ...changed, name: LONG_NAME, dlg: "use", use: "share" } }],
     ["use-blocked", "Hard to read, so not yet", "Failing", "As today, a theme that fails the check is not given out. The fix is in the same place.", { edit: (d) => Edit.main(d, "#facc15", true), state: { name: "Taxi", typed: "#facc15", dlg: "use" } }],
   ] },
   { id: "vi", title: "7. In Vietnamese (illustration)", lead: "Two frames, to judge the look and the length of the words. Dialogs and Advanced stay in English here. Whether the Studio has both languages is an open point.", frames: [
     ["start-vi", "Start", "Typical", "", { state: { screen: "start", lang: "vi" } }],
-    ["edit-vi", "Basic panel", "Typical", "", { edit: (d) => Edit.tone(GREEN(d), "warm", BASES.default), base: "paper", state: { name: "Xanh cửa hàng", lang: "vi", past: [step("Màu chính", BASES.paper)] } }],
+    ["edit-vi", "Basic panel", "Typical", "", { edit: (d) => Edit.tone(GREEN(d), "warm", BASES.default), base: "paper", state: { name: "Xanh cửa hàng", lang: "vi", past: [step("Main colour", BASES.paper)] } }],
   ] },
 ];
 
@@ -86,7 +93,7 @@ function mount(el, id, w, h) {
   init.edit = FRAMES.get(id)[4].edit;
   const opensDark = Read.opens(BASES[init.base ?? "default"]) === "dark";
   init.state = { ...init.state, chrome: view.theme, density: view.density, mode: view.theme === "dark" || opensDark ? "dark" : "light" };
-  if (init.state.baseName) init.state.baseDoc = FAINT(BASES.default);
+  if (init.state.baseName) init.state.baseDoc = id === "adv-long" ? clone(BASES.default) : FAINT(BASES.default);
   init.w = w; init.h = h;
   const studio = new Studio(el, init);
   if (init.state.dlg === "use") studio.makeLink();
@@ -101,6 +108,8 @@ if (solo && FRAMES.has(solo)) {
   el.className = "fr";
   document.body.append(el);
   const studio = mount(el, solo, innerWidth, innerHeight);
+  /* A frame that starts with a dialog or a popup open starts with the keyboard in it. */
+  if (studio.s.dlg || studio.s.pop) { studio.was = {}; studio.trigger = { use: "usebtn", open: "openfile", checks: "showchecks" }[studio.s.dlg] ?? "more"; studio.focusLayer(true); }
   addEventListener("resize", () => { studio.w = innerWidth; studio.h = innerHeight; studio.render(); });
 } else {
   const parts = document.getElementById("parts"), toc = document.getElementById("toc");

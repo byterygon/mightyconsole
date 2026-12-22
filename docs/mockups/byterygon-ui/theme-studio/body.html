@@ -16,27 +16,32 @@
   <div id="map-slot" style="display:contents"></div>
 
   <section class="part" id="map">
-    <div class="part-head"><h2 class="s">Where today's features went</h2><p class="lead">From the running Studio and its code (<code>packages/theme-studio/src</code>). Nothing is dropped. Two things merge: Contrast with Problems, and Themes with New theme.</p></div>
+    <div class="part-head"><h2 class="s">Where today's features went</h2><p class="lead">From the running Studio and its code (<code>packages/theme-studio/src</code>). Nothing a person can do is dropped; two small texts are (the size of an export and the Open mark). Two things merge: Contrast with Problems, and Themes with New theme.</p></div>
     <table class="map"><thead><tr><th>Today</th><th>New place</th><th>Changes</th></tr></thead><tbody>
       <tr><td>New theme dialog; Themes dialog, presets</td><td>The start page (Themes in the header)</td><td>Each look is drawn in the scheme it opens in. Today the gallery follows the Studio's scheme, so Midnight and Terminal look light.</td></tr>
-      <tr><td>Themes dialog: Save, saved themes, Open, Duplicate, Export, Delete with Undo</td><td>Start page, My themes and its ⋯ menu</td><td>No Save: a theme is kept by itself.</td></tr>
-      <tr><td>Theme name</td><td>Header</td><td>Any name is accepted. The file gets a name of letters, digits and dashes.</td></tr>
+      <tr><td>Themes dialog: Save and Update saved, saved themes with their date, the Open mark on the current one, Open, Duplicate, Export, Delete with Undo; the notice that the browser keeps nothing</td><td>Start page, My themes and its ⋯ menu</td><td>No Save: a theme is kept by itself. No Open mark: the start page is another page. Export of a built-in look: use it, then Use this theme….</td></tr>
+      <tr><td>Theme name (header, New theme, Import)</td><td>Header</td><td>One place: an opened theme takes the name in its file and is renamed in the header. Any name is accepted. The file gets a name of letters, digits and dashes.</td></tr>
       <tr><td>Brand: palette, colour plane, Paste a colour</td><td>Main colour, More colours…</td><td>The same colours, hex instead of hue and chroma.</td></tr>
-      <tr><td>Brand and every other ramp: exact Hue and Chroma, More colours, gamut warning, Reset</td><td>Advanced › Colours</td><td>One list of ten.</td></tr>
+      <tr><td>Brand and every other ramp: exact Hue and Chroma, More colours, Paste a colour, "default" and "edited" marks, warning for a colour screens cannot show, Reset</td><td>Advanced › Colours</td><td>One list of ten, marked only when edited. The palette and the colour field open there too; this mockup draws them for the main colour only.</td></tr>
       <tr><td>Neutral, Tint, "follows the brand hue"</td><td>Background tone; exact values in Advanced › Colours</td><td>Five choices instead of three numbers.</td></tr>
       <tr><td>Follow the brand seed (a warning with a button)</td><td>Done with the colour change</td><td>One step in Undo.</td></tr>
       <tr><td>Radius 0 to 32</td><td>Corners 0 to 16; the full range in Advanced › Sizes and fonts</td><td>Cards and dialogs follow too. Today Byterygon and Aurora keep theirs at 8 px.</td></tr>
-      <tr><td>Body font size, Default density, Default colour scheme</td><td>Text size, Spacing, Opens in; also in Advanced › Sizes and fonts</td><td></td></tr>
+      <tr><td>Body font size, Default density, Default colour scheme; Reset per section</td><td>Text size, Spacing, Opens in; also in Advanced › Sizes and fonts</td><td>An arrow resets each control instead of each section.</td></tr>
       <tr><td>Interface font, Code font (family lists)</td><td>Font, three choices; the lists in Advanced › Sizes and fonts</td><td></td></tr>
       <tr><td>Contrast level AA, AAA</td><td>Advanced › Sizes and fonts</td><td></td></tr>
       <tr><td>Header: Light or Dark, Comfortable or Compact (view)</td><td>Light, Dark, Light and dark above the preview; Spacing in the panel</td><td>The sample follows the theme's own spacing.</td></tr>
-      <tr><td>Tokens: search, tier, Edited only, groups, Reset group, Reset token, values, alias chain, value per mode, lightness, chroma and hue sliders, problems, pairs</td><td>Advanced › Tokens</td><td>A token opens in the panel, not above the preview. This mockup does not draw Reset group or the three sliders; both stay.</td></tr>
+      <tr><td>Tokens: search, tier, Edited only, groups, Reset group, light and dark swatch</td><td>Advanced › Tokens</td><td>The swatch follows the preview's light or dark. Reset group stays, not drawn.</td></tr>
+      <tr><td>One token: value and OKLCH numbers in every mode, alias chain, list of colours to alias, lightness, chroma and hue sliders, value as written, Reset token, its problems, every contrast pair with WCAG and APCA</td><td>Advanced › Tokens, one token</td><td>Opens in the panel, not above the preview. The list, the sliders, the OKLCH numbers and its problems stay, not drawn; the first 12 pairs are drawn, without APCA.</td></tr>
       <tr><td>"536 contrast checks pass"</td><td>The line at the foot of the panel</td><td>"Text is easy to read".</td></tr>
-      <tr><td>Contrast: pairs per mode, WCAG and APCA, fix, alternatives, Fix all; Problems: rules</td><td>Advanced › Checks; Make readable outside Advanced</td><td>Light and dark only: density never changes a colour.</td></tr>
+      <tr><td>Contrast: pairs per role and mode combination, a sample of each pair, WCAG and APCA, Show passing pairs, Apply fix and alternatives, Fix all; the message of what was applied, with Undo; colours screens cannot show</td><td>Advanced › Checks; Make readable outside Advanced</td><td>Light and dark only: density never changes a colour. Each role shows its worst background and the number of pairs; the list of every background with Show all stays, not drawn. Undo is the one in the header.</td></tr>
+      <tr><td>Problems: every rule, its token and its fix</td><td>Advanced › Checks, Other rules</td><td></td></tr>
       <tr><td>Components</td><td>All components, after the eight sample screens</td><td></td></tr>
       <tr><td>Swatches: ramps and roles</td><td>Advanced, Swatches above the preview</td><td></td></tr>
-      <tr><td>Import: text, file, format, name, notes on what was approximated</td><td>Open a theme file or link…; Format with Advanced on</td><td>Also reads a share link. The notes are shown after opening with Advanced on (not drawn).</td></tr>
-      <tr><td>Export: nine formats, contents, install note, command</td><td>Use this theme… › In an app</td><td>Five formats in everyday words. All nine, the contents and the command with Advanced on.</td></tr>
+      <tr><td>Import: text or file, Format, Theme name</td><td>Open a theme file or link…; Format with Advanced on</td><td>Also reads a share link.</td></tr>
+      <tr><td>Import: Read, then the result: format found, how many values, the notes, the theme file it becomes, the by-tokens import command</td><td>The same dialog with Advanced on</td><td>One step outside Advanced. The result step and the command stay in Advanced, not drawn.</td></tr>
+      <tr><td>An imported theme that breaks a rule opens on Contrast</td><td>With Advanced on, it opens on Checks</td><td>Otherwise the line at the foot of the panel says it, with Make readable.</td></tr>
+      <tr><td>"Opened with changes": a link or a kept theme from a newer or damaged version</td><td>A banner under the header</td><td>Stays, not drawn. Its text needs everyday words outside Advanced.</td></tr>
+      <tr><td>Export: nine formats, contents, size, install note, command, Copy and Download; nothing for a theme that breaks a rule</td><td>Use this theme… › In an app</td><td>Five formats in everyday words. All nine, the contents and the command with Advanced on. The size is dropped.</td></tr>
       <tr><td>Share link, warning above 2,000 characters, none above 32,000</td><td>Use this theme… › Share a link</td><td></td></tr>
       <tr><td>State in the address bar and the browser; the headless commands</td><td>Unchanged</td><td></td></tr>
     </tbody></table>
@@ -66,8 +71,8 @@
     <ol class="choices">
       <li><b>Which screens are hard to picture?</b> Drawn: table, detail page, SQL editor, logs and terminal, settings, form, delete dialog, empty and failed. Which are missing, and which can go? <a href="?solo=p-table">p-table</a></li>
       <li><b>Start on the looks, and seven controls.</b> Is anything missing from the basic panel, or not needed? <a href="?solo=start">start</a>, <a href="?solo=edit">edit</a></li>
-      <li><b>An exact company colour.</b> A colour that is too light or too dark for text is moved to the closest readable one, and says so. Use … exactly keeps the code and the check then fails. Alternative: always keep the code as entered. <a href="?solo=colour">colour</a></li>
-      <li><b>Kept by itself.</b> No Save button; leaving a theme for another one loses nothing. Alternative: a Save button, and a question when leaving with changes. <a href="?solo=start-mine">start-mine</a></li>
+      <li><b>An exact company colour.</b> A colour is kept as entered whenever the check passes: navy #1e3a8a stays navy (<a href="?solo=colour-dark">colour-dark</a>). It is moved only when the check fails, to the closest colour the engine makes readable, and the panel says so. For a light colour that is far away: #ffeb3b becomes #7f7300, an olive brown that no longer looks like the company (<a href="?solo=colour-yellow">colour-yellow</a>). Options: (a) drawn: move it, and offer Use exactly, which then fails the check; (b) keep it as entered and let the check fail; (c) keep the yellow on buttons and use a darker shade only for outlines and pressed buttons. Only those four parts fail with the exact yellow, so (c) would keep the company's colour, but the engine cannot do it today: it needs its own task.</li>
+      <li><b>Kept by itself.</b> No Save button: a theme is kept from its first change. Two themes made from the same look get different names (Byterygon copy, Byterygon copy 2), and renaming renames the same theme. A look opened and left unchanged is not kept. Alternative: a Save button, and a question when leaving with changes. <a href="?solo=start-mine">start-mine</a></li>
       <li><b>Not readable, not given out.</b> As today, downloads and links wait until the check passes. Alternative: allow it with a warning. <a href="?solo=use-blocked">use-blocked</a></li>
       <li><b>How a Mightyconsole user applies their theme.</b> Drawn as Add theme… in Settings › Appearance. It does not exist today and needs its own decision and task: for one person or the whole server, who may add one, how the file is checked. <a href="?solo=mc-settings">mc-settings</a></li>
       <li><b>Vietnamese.</b> Should the Studio have both languages, as Mightyconsole does? Two frames show it. <a href="?solo=edit-vi">edit-vi</a></li>
@@ -77,12 +82,14 @@
     <h3 class="s">For the build task</h3>
     <ol class="choices">
       <li><b>Where the starting look is recorded.</b> Reset needs it. Proposed: beside the theme in the browser's own storage, and as an optional field of the share link, so the theme file does not change. A file opened without it resets to the file as it was opened. This changes the link's format, so it needs a decision in DOC-17.</li>
-      <li><b>A free name.</b> The theme file accepts only lower-case letters, digits and dashes. The name a person types needs a place of its own, or it is lost when the file is opened again.</li>
+      <li><b>A free name.</b> Today the name is the key of a kept theme, so two themes with one name replace each other: kept themes need an id. The theme file accepts only lower-case letters, digits and dashes. The name a person types needs a place of its own, or it is lost when the file is opened again.</li>
       <li><b>An exact colour</b> uses the <code>solid</code> value the engine already has. The engine's own Fix all does not clear every failure of a very light main colour, so Make readable first drops <code>solid</code>. That fix belongs in the engine: the Studio never makes its own.</li>
       <li><b>Corners</b> removes the radius values a preset pins (<code>radius.lg</code>), or cards would not follow. That rule belongs in the engine too.</li>
       <li><b>File names.</b> Files are named after the theme (<code>shop-green.css</code>, not <code>tokens.css</code>), so a person does not meet the word token. Install notes and <code>by-tokens</code> need the same names.</li>
       <li><b>The samples</b> are built from <code>packages/ui</code> with sample data. Popups in a sample need a container inside it, or they take the Studio's look.</li>
-      <li><b>Not drawn:</b> Reset group, the three colour sliders of a token, the notes after an import, windows narrower than 1280 px. Downloads other than CSS and the theme file show a message only.</li>
+      <li><b>rgb() and colour names.</b> The engine's <code>parseColor</code> reads only #rgb, #rrggbb and oklch(). Today's Studio says it accepts rgb() and then refuses it. Either the engine learns both, or the message changes; this mockup promises only what works.</li>
+      <li><b>Colours the engine cannot give exactly.</b> #000000, #101010 and #ffffff become #717171, and #000080 becomes #001372, even when used exactly. The panel says so and offers no Use exactly.</li>
+      <li><b>Not drawn, stays:</b> Reset group; a token's list of colours, three sliders, OKLCH numbers and problems; every background of a contrast pair with Show all; the palette for the other nine colours; the import result, notes, preview and command; the "Opened with changes" banner. Also not drawn: windows narrower than 1280 px. Downloads other than CSS and the theme file show a message only.</li>
     </ol>
   </section>
 </div>
