@@ -292,7 +292,7 @@ function familyOf(field: ArrowField, type: string, typeId: number): TypeFamily {
   const pgName = field.metadata[PG_TYPE_NAME];
   if (field.metadata[EXTENSION] === "arrow.uuid" || pgName === "uuid") return "uuid";
   if (field.metadata[EXTENSION] === "arrow.json" || (oid !== undefined && JSON_OIDS.has(oid)) || pgName === "json" || pgName === "jsonb") return "json";
-  if (oid === NUMERIC_OID || (pgName !== undefined && /^numeric|^decimal/.test(pgName))) return "decimal";
+  if (oid === NUMERIC_OID || (pgName !== undefined && /^(numeric|decimal)(\(|$)/.test(pgName))) return "decimal";
   switch (typeId) {
     case TypeId.Int:
       return "integer";

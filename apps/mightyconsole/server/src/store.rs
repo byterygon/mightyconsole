@@ -18,6 +18,8 @@
 //!   §3.1); rows of older stores (bare local name → members) read as local groups ([`groups`]).
 //! - `compose_projects`: `<connection id>\0<project>` → a remembered Compose project as JSON
 //!   ([`compose::RememberedProject`], DOC-21 Open question 118); a connection's rows go with it.
+//! - `db_snapshots`, `db_snapshot_models`: `<person>\x1f<id>` → a person's own schema snapshot
+//!   ([`db_snapshots`], DOC-33 Open question 10); they go with the person and the connection.
 //! - `preferences`: principal id → the person's own preferences as JSON ([`Preferences`], DOC-26
 //!   §3.6.1): the UI's language. Only the person reads and sets it; a row with nothing set is
 //!   removed, and an account's row goes with the account.
@@ -62,6 +64,7 @@ use crate::authz::policy::{Assignment, CustomRole, GroupMapping, PolicyParts};
 pub mod api_mine;
 pub mod api_specs;
 pub mod compose;
+pub mod db_snapshots;
 pub mod groups;
 pub mod workspaces;
 pub use groups::{GroupError, GroupRecord};
@@ -78,7 +81,8 @@ pub const STORE_FILE: &str = "store.redb";
 /// - 1: 0.1.0 to 0.1.3 (tables and shapes changed under it, so it says little).
 /// - 2: the tables of [`Store::TABLES`]. Stores of version 1 need no step: the tables are made
 ///   on open and the moves at start (TOTP keys, Docker logins, routes) go by what a row holds.
-pub const SCHEMA_VERSION: &str = "2";
+/// - 3: `db_snapshots` and `db_snapshot_models` (TSK-66), made on open.
+pub const SCHEMA_VERSION: &str = "3";
 
 const META: TableDefinition<&str, &str> = TableDefinition::new("meta");
 const ACCOUNTS: TableDefinition<&str, &[u8]> = TableDefinition::new("accounts");
@@ -563,6 +567,8 @@ impl Store {
             match version {
                 // 1 → 2: nothing to rewrite (see SCHEMA_VERSION).
                 1 => {}
+                // 2 → 3: only new tables, made on open.
+                2 => {}
                 _ => return Err(err(format!("no step from store version {version}"))),
             }
         }
@@ -755,6 +761,10 @@ impl Store {
             write.open_table(api_mine::API_HISTORY).map_err(err)?;
             write
                 .open_table(api_mine::API_HISTORY_RESPONSES)
+                .map_err(err)?;
+            write.open_table(db_snapshots::DB_SNAPSHOTS).map_err(err)?;
+            write
+                .open_table(db_snapshots::DB_SNAPSHOT_MODELS)
                 .map_err(err)?;
             write
                 .open_table(crate::secrets::table::SECRETS)
@@ -1387,7 +1397,7 @@ where
 impl Store {
     /// The tables a snapshot copies: every table the store has (a test checks that none is
     /// missing).
-    pub const TABLES: [&'static str; 32] = [
+    pub const TABLES: [&'static str; 34] = [
         "meta",
         "accounts",
         "usernames",
@@ -1420,6 +1430,8 @@ impl Store {
         "api_samples",
         "api_history",
         "api_history_responses",
+        "db_snapshots",
+        "db_snapshot_models",
     ];
 
     /// Writes a consistent copy of the store to a new file `to` (DOC-25 §3.4.6): a new redb file
@@ -1471,6 +1483,8 @@ impl Store {
         copy_table(&read, &write, api_mine::API_SAMPLES)?;
         copy_table(&read, &write, api_mine::API_HISTORY)?;
         copy_table(&read, &write, api_mine::API_HISTORY_RESPONSES)?;
+        copy_table(&read, &write, db_snapshots::DB_SNAPSHOTS)?;
+        copy_table(&read, &write, db_snapshots::DB_SNAPSHOT_MODELS)?;
         write.commit().map_err(err)
     }
 }
@@ -1661,7 +1675,7 @@ mod tests {
     use super::*;
 
     /// A row of the profile shape owned by `owner`, for the forget tests.
-    fn owned_row(
+    pub(super) fn owned_row(
         id: &str,
         tool: &str,
         owner: crate::profiles::table::Ownership,
@@ -1770,6 +1784,44 @@ mod tests {
                 .unwrap();
         }
         api_rows("human:account:01A", "shared");
+        // Mia, Kim and 01G each keep a schema snapshot of the shared connection and one of Kim's;
+        // Mia also of her own.
+        let snapshot = |user: &str, profile: &str| {
+            let row = db_snapshots::SnapshotRow {
+                name: "before".into(),
+                profile_id: profile.into(),
+                schema: "public".into(),
+                taken_at: 1,
+                bytes: 2,
+            };
+            store
+                .add_db_snapshot(user, &format!("{profile}-{user}"), &row, b"{}")
+                .unwrap();
+        };
+        for user in [
+            "human:account:01A",
+            "human:account:01K",
+            "human:account:01G",
+        ] {
+            snapshot(user, "shared");
+            snapshot(user, "p1");
+        }
+        snapshot("human:account:01A", "p0");
+        // The snapshots and models of `user`.
+        let snapshots = |store: &Store, user: &str| -> (usize, usize) {
+            let read = store.db.begin_read().unwrap();
+            let count = |def: TableDefinition<&str, &[u8]>| {
+                let table = read.open_table(def).unwrap();
+                let rows = table.iter().unwrap();
+                rows.filter(|r| r.as_ref().unwrap().0.value().starts_with(user))
+                    .count()
+            };
+            (
+                count(db_snapshots::DB_SNAPSHOTS),
+                count(db_snapshots::DB_SNAPSHOT_MODELS),
+            )
+        };
+        assert_eq!(snapshots(&store, "human:account:01A"), (3, 3));
         // Every key of the API client's own rows that names `user`.
         let api_keys = |store: &Store, user: &str| -> Vec<String> {
             let read = store.db.begin_read().unwrap();
@@ -1803,9 +1855,11 @@ mod tests {
 
         let gone = store.delete_account("01A", 1).unwrap().unwrap();
         assert_eq!((gone.profiles, gone.things, gone.secrets), (1, 1, 3));
-        // A setup link (the import row went with its profile), and the API rows: five per API
-        // and the usage.
-        assert_eq!(gone.rows, 1 + 2 * 5 + 1);
+        // A setup link (the import row went with its profile), the API rows: five per API and the
+        // usage, and two snapshots (the one of her own connection went with it).
+        assert_eq!(gone.rows, 1 + 2 * 5 + 1 + 2);
+        assert_eq!(snapshots(&store, "human:account:01A"), (0, 0));
+        assert_eq!(snapshots(&store, "human:account:01K"), (2, 2));
         assert!(api_keys(&store, "01A").is_empty());
         // Kim's rows on her API stay, and so does the sample Mia published there.
         assert_eq!(api_keys(&store, "01K").len(), 5 + 1);
@@ -1855,7 +1909,9 @@ mod tests {
             (swept[0].1.profiles, swept[0].1.things, swept[0].1.secrets),
             (1, 1, 2)
         );
-        assert_eq!(swept[0].1.rows, 5 + 1);
+        assert_eq!(swept[0].1.rows, 5 + 1 + 2);
+        assert_eq!(snapshots(&store, "human:account:01G"), (0, 0));
+        assert_eq!(snapshots(&store, "human:account:01K"), (2, 2));
         assert!(api_keys(&store, "01G").is_empty());
         assert_eq!(api_keys(&store, "01K").len(), 5 + 1);
         assert_eq!(store.api_samples("p1").unwrap().len(), 4);
@@ -2417,6 +2473,29 @@ mod tests {
     }
 
     #[test]
+    fn a_store_of_0_1_4_is_copied_and_gets_the_snapshot_tables() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        let store = Store::open_for_tests(data);
+        store.create_account(&account("01A", "alice")).unwrap();
+        drop(store);
+        let new = ["db_snapshots", "db_snapshot_models"];
+        rewrite_version(data, "2", &new);
+        let (_, old_tables) = version_and_tables(&store_path(data));
+        assert!(new.iter().all(|t| !old_tables.contains(&(*t).to_owned())));
+
+        let store = Store::open_for_tests(data);
+        assert_eq!(
+            store.kept_copy(),
+            Some(data.join("store-v2.redb").as_path())
+        );
+        assert!(store.account("01A").unwrap().is_some());
+        assert!(store.db_snapshots("human:account:01A").unwrap().is_empty());
+        drop(store);
+        assert_eq!(version_and_tables(&store_path(data)).0, SCHEMA_VERSION);
+    }
+
+    #[test]
     fn no_room_for_the_copy_refuses_the_upgrade_and_changes_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path();
@@ -2428,7 +2507,7 @@ mod tests {
         let message = e.to_string();
         assert!(matches!(e, OpenError::Other { .. }), "{message}");
         assert!(
-            message.contains("store version 1 to 2") && message.contains("Free some space"),
+            message.contains("store version 1 to 3") && message.contains("Free some space"),
             "{message}"
         );
         assert_eq!(version_and_tables(&store_path(data)), before);
@@ -2448,7 +2527,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path();
         drop(Store::open(data).unwrap());
-        rewrite_version(data, "3", &["api_usage"]);
+        rewrite_version(data, "4", &["api_usage"]);
         let before = version_and_tables(&store_path(data));
 
         let e = Store::open(data).unwrap_err();
@@ -2458,18 +2537,18 @@ mod tests {
             "{message}"
         );
         assert!(
-            message.contains("is store version 3, written by a newer release")
-                && message.contains("reads store version 2 and older")
+            message.contains("is store version 4, written by a newer release")
+                && message.contains("reads store version 3 and older")
                 && message.contains("restore a backup made by this release"),
             "{message}"
         );
         assert_eq!(version_and_tables(&store_path(data)), before);
 
         // With the copy of an upgrade beside it, the way back is that copy.
-        fs::write(data.join("store-v2.redb"), b"").unwrap();
+        fs::write(data.join("store-v3.redb"), b"").unwrap();
         let message = Store::open(data).unwrap_err().to_string();
         assert!(
-            message.contains("store-v2.redb in place of store.redb")
+            message.contains("store-v3.redb in place of store.redb")
                 && message.contains("Every change made since the upgrade is lost"),
             "{message}"
         );
@@ -2487,8 +2566,8 @@ mod tests {
     /// an older server would open the store without a word and misread it.
     #[test]
     fn a_change_to_the_tables_raises_the_store_version() {
-        const VERSION: &str = "2";
-        const TABLES: [&str; 32] = [
+        const VERSION: &str = "3";
+        const TABLES: [&str; 34] = [
             "meta",
             "accounts",
             "usernames",
@@ -2521,6 +2600,8 @@ mod tests {
             "api_samples",
             "api_history",
             "api_history_responses",
+            "db_snapshots",
+            "db_snapshot_models",
         ];
         let sorted = |tables: &[&'static str]| {
             let mut tables = tables.to_vec();

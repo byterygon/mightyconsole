@@ -2,7 +2,8 @@
 //!
 //! Types whose binary form maps exactly onto an Arrow type are requested in binary; every other
 //! type (numeric, json, interval, arrays, enums, ...) is requested in text and becomes `Utf8`, so
-//! no value is rounded or lost. Each field carries its type OID in [`TYPE_OID_METADATA`].
+//! no value is rounded or lost. Each field carries its type OID in [`TYPE_OID_METADATA`],
+//! and its type modifier in [`TYPE_MODIFIER_METADATA`].
 //!
 //! `date` and `timestamp` infinities have no Arrow value; they become the minimum and maximum of
 //! the Arrow type (`Date32` `i32::MIN`/`i32::MAX`, `Timestamp` `i64::MIN`/`i64::MAX`).
@@ -23,7 +24,7 @@ use fallible_iterator::FallibleIterator;
 use postgres_protocol::message::backend::{DataRowBody, RowDescriptionBody};
 use postgres_protocol::types;
 
-use crate::TYPE_OID_METADATA;
+use crate::{TYPE_MODIFIER_METADATA, TYPE_OID_METADATA};
 
 /// Days from 1970-01-01 to PostgreSQL's epoch 2000-01-01.
 const PG_EPOCH_DAYS: i32 = 10_957;
@@ -158,6 +159,12 @@ impl Columns {
             let kind = Kind::of(f.type_oid());
             let mut metadata =
                 HashMap::from([(TYPE_OID_METADATA.to_owned(), f.type_oid().to_string())]);
+            if f.type_modifier() != -1 {
+                metadata.insert(
+                    TYPE_MODIFIER_METADATA.to_owned(),
+                    f.type_modifier().to_string(),
+                );
+            }
             if kind == Kind::Uuid {
                 metadata.insert("ARROW:extension:name".into(), "arrow.uuid".into());
                 metadata.insert("ARROW:extension:metadata".into(), String::new());

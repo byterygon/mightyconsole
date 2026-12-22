@@ -7996,6 +7996,26 @@
       ],
       "type": "object"
     },
+    "DbChange": {
+      "oneOf": [
+        {
+          "enum": [
+            "changed"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "added",
+          "description": "Only in `to`.",
+          "type": "string"
+        },
+        {
+          "const": "removed",
+          "description": "Only in `from`.",
+          "type": "string"
+        }
+      ]
+    },
     "DbClassifyInput": {
       "properties": {
         "connId": {
@@ -8013,6 +8033,32 @@
     },
     "DbColumnInfo": {
       "properties": {
+        "name": {
+          "type": "string"
+        },
+        "nullable": {
+          "type": "boolean"
+        },
+        "typeName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "typeName",
+        "nullable"
+      ],
+      "type": "object"
+    },
+    "DbColumnModel": {
+      "properties": {
+        "clause": {
+          "description": "What follows the type: `COLLATE …`, `DEFAULT …`, `GENERATED …`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "name": {
           "type": "string"
         },
@@ -8049,6 +8095,115 @@
       "required": [
         "connId",
         "table"
+      ],
+      "type": "object"
+    },
+    "DbColumnsRef": {
+      "description": "A table and the columns of a foreign key's other side, in the key's order.",
+      "properties": {
+        "columns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "table",
+        "columns"
+      ],
+      "type": "object"
+    },
+    "DbCompareInput": {
+      "properties": {
+        "connId": {
+          "description": "A live connection of this session.",
+          "type": "string"
+        },
+        "from": {
+          "$ref": "#/$defs/DbCompareSource"
+        },
+        "to": {
+          "$ref": "#/$defs/DbCompareSource"
+        }
+      },
+      "required": [
+        "connId",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "DbCompareSource": {
+      "description": "One side of a comparison.",
+      "oneOf": [
+        {
+          "description": "A schema as it is now, on a live connection.",
+          "properties": {
+            "connId": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "live",
+              "type": "string"
+            },
+            "schema": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "connId",
+            "schema"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "One of my snapshots.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "snapshot",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DbComparison": {
+      "properties": {
+        "differences": {
+          "description": "By table; in a table: the table, its columns, constraints and indexes, each by name.",
+          "items": {
+            "$ref": "#/$defs/DbDifference"
+          },
+          "type": "array"
+        },
+        "from": {
+          "$ref": "#/$defs/DbSchemaModel"
+        },
+        "to": {
+          "$ref": "#/$defs/DbSchemaModel"
+        }
+      },
+      "required": [
+        "from",
+        "to",
+        "differences"
       ],
       "type": "object"
     },
@@ -8105,6 +8260,55 @@
       ],
       "type": "object"
     },
+    "DbConstraintKind": {
+      "enum": [
+        "primaryKey",
+        "foreignKey",
+        "unique",
+        "check",
+        "exclusion"
+      ],
+      "type": "string"
+    },
+    "DbConstraintModel": {
+      "properties": {
+        "columns": {
+          "description": "In the constraint's order; empty for a check over no column.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "definition": {
+          "description": "As the server writes it: `FOREIGN KEY (a, b) REFERENCES t(x, y) ON DELETE CASCADE`.",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/DbConstraintKind"
+        },
+        "name": {
+          "type": "string"
+        },
+        "references": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DbColumnsRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A foreign key's other side."
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "columns",
+        "definition"
+      ],
+      "type": "object"
+    },
     "DbDestroyInput": {
       "description": "Input of `db.query.destroy`: also the connection's name, the phrase of the confirmation.",
       "properties": {
@@ -8136,6 +8340,31 @@
         "sessionId",
         "sql",
         "connectionName"
+      ],
+      "type": "object"
+    },
+    "DbDifference": {
+      "description": "One thing that differs. An added or removed table is one difference, not one per column.",
+      "properties": {
+        "change": {
+          "$ref": "#/$defs/DbChange"
+        },
+        "kind": {
+          "$ref": "#/$defs/DbObjectKind"
+        },
+        "name": {
+          "description": "The table's own name when `kind` is `table`.",
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "kind",
+        "table",
+        "name"
       ],
       "type": "object"
     },
@@ -8203,6 +8432,165 @@
         "bytes"
       ],
       "type": "object"
+    },
+    "DbIncomingKey": {
+      "description": "A foreign key of a table outside the answer, into one inside it.",
+      "properties": {
+        "columns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        },
+        "toColumns": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "toTable": {
+          "description": "The table of the answer it references, and its columns.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "table",
+        "name",
+        "columns",
+        "toTable",
+        "toColumns"
+      ],
+      "type": "object"
+    },
+    "DbIndexModel": {
+      "description": "An index that is not a constraint's own.",
+      "properties": {
+        "definition": {
+          "description": "From the method on: `btree (placed_at DESC) WHERE …`.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "unique": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "unique",
+        "definition"
+      ],
+      "type": "object"
+    },
+    "DbMapColumn": {
+      "description": "A PostGIS column of a table or view the login may SELECT from.",
+      "properties": {
+        "column": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/DbPostgisKind"
+        },
+        "schema": {
+          "type": "string"
+        },
+        "srid": {
+          "description": "0 when the column does not declare one.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "table": {
+          "type": "string"
+        },
+        "type": {
+          "description": "The shape the column is declared with, as PostGIS writes it (`POINT`, `Polygon`,\n`GEOMETRY` for any).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "table",
+        "column",
+        "kind",
+        "type",
+        "srid"
+      ],
+      "type": "object"
+    },
+    "DbMapDetectInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "schema": {
+          "default": null,
+          "description": "Only the columns of this schema.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "DbMapDetectOutput": {
+      "properties": {
+        "columns": {
+          "items": {
+            "$ref": "#/$defs/DbMapColumn"
+          },
+          "type": "array"
+        },
+        "postgis": {
+          "description": "The PostGIS extension's version; absent when the database has no PostGIS.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "columns"
+      ],
+      "type": "object"
+    },
+    "DbObjectKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "column",
+            "constraint",
+            "index"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "table",
+          "description": "Changed: another kind, other tables it is a partition of or inherits from, another\npartition key or bound.",
+          "type": "string"
+        }
+      ]
+    },
+    "DbPostgisKind": {
+      "enum": [
+        "geometry",
+        "geography"
+      ],
+      "type": "string"
     },
     "DbQueryError": {
       "description": "Typed errors of `db.query.read` / `write` / `destroy` (DOC-18's `QueryError`).",
@@ -8524,6 +8912,77 @@
       ],
       "type": "object"
     },
+    "DbRelations": {
+      "properties": {
+        "referencedBy": {
+          "description": "Foreign keys into these tables from any other table, of any schema.",
+          "items": {
+            "$ref": "#/$defs/DbIncomingKey"
+          },
+          "type": "array"
+        },
+        "schema": {
+          "type": "string"
+        },
+        "tables": {
+          "items": {
+            "$ref": "#/$defs/DbTableModel"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema",
+        "tables",
+        "referencedBy"
+      ],
+      "type": "object"
+    },
+    "DbRelationsInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "string"
+        },
+        "tables": {
+          "default": null,
+          "description": "Only these tables (1 to 1000); `null` is every table of the schema.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "schema"
+      ],
+      "type": "object"
+    },
+    "DbSchemaModel": {
+      "description": "The tables of one schema, by name.",
+      "properties": {
+        "schema": {
+          "type": "string"
+        },
+        "tables": {
+          "items": {
+            "$ref": "#/$defs/DbTableModel"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema",
+        "tables"
+      ],
+      "type": "object"
+    },
     "DbSessionInput": {
       "properties": {
         "connId": {
@@ -8566,6 +9025,127 @@
       ],
       "type": "object"
     },
+    "DbSnapshotIdInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "id"
+      ],
+      "type": "object"
+    },
+    "DbSnapshotInfo": {
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "profileId": {
+          "description": "The connection (stored profile) it was taken on.",
+          "type": "string"
+        },
+        "schema": {
+          "type": "string"
+        },
+        "takenAt": {
+          "description": "Unix ms.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "profileId",
+        "schema",
+        "takenAt",
+        "bytes"
+      ],
+      "type": "object"
+    },
+    "DbSnapshotInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "name": {
+          "description": "1 to 100 characters.",
+          "type": "string"
+        },
+        "schema": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "schema",
+        "name"
+      ],
+      "type": "object"
+    },
+    "DbSnapshotList": {
+      "properties": {
+        "kept": {
+          "description": "All I keep, with those of connections I may not read now.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max": {
+          "description": "What I may keep.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "snapshots": {
+          "description": "My snapshots of the connections I may read now, the newest first.",
+          "items": {
+            "$ref": "#/$defs/DbSnapshotInfo"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "snapshots",
+        "kept",
+        "max"
+      ],
+      "type": "object"
+    },
+    "DbSnapshotRenameInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "description": "1 to 100 characters.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
     "DbTableInfo": {
       "properties": {
         "kind": {
@@ -8586,6 +9166,94 @@
         "schema",
         "name",
         "kind"
+      ],
+      "type": "object"
+    },
+    "DbTableModel": {
+      "properties": {
+        "columns": {
+          "description": "In table order.",
+          "items": {
+            "$ref": "#/$defs/DbColumnModel"
+          },
+          "type": "array"
+        },
+        "constraints": {
+          "description": "By name.",
+          "items": {
+            "$ref": "#/$defs/DbConstraintModel"
+          },
+          "type": "array"
+        },
+        "indexes": {
+          "description": "By name.",
+          "items": {
+            "$ref": "#/$defs/DbIndexModel"
+          },
+          "type": "array"
+        },
+        "inherits": {
+          "description": "The tables it inherits from (`INHERITS`), in that order; a partition has none.",
+          "items": {
+            "$ref": "#/$defs/DbTableRef"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "description": "As the schema tree names it: `table`, `partitioned table`, `view`, …",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "partitionBound": {
+          "description": "Which of its rows a partition holds: `FOR VALUES FROM (…) TO (…)`, `DEFAULT`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "partitionKey": {
+          "description": "How a partitioned table is divided: `RANGE (placed_at)`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "partitionOf": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DbTableRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The table this is a partition of."
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "inherits",
+        "columns",
+        "constraints",
+        "indexes"
+      ],
+      "type": "object"
+    },
+    "DbTableRef": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "name"
       ],
       "type": "object"
     },
@@ -30688,6 +31356,27 @@
     },
     {
       "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbCompareInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.compare",
+      "output": {
+        "$ref": "#/$defs/DbComparison"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
       "audit": "always",
       "deprecated": false,
       "error": {
@@ -30750,6 +31439,27 @@
       "risk": "Read",
       "timeout_default_ms": 300000,
       "timeout_max_ms": 3600000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbMapDetectInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.map.detect",
+      "output": {
+        "$ref": "#/$defs/DbMapDetectOutput"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
     },
     {
       "agent": "hidden",
@@ -30834,6 +31544,27 @@
       "risk": "Write",
       "timeout_default_ms": 300000,
       "timeout_max_ms": 3600000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbRelationsInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.relations",
+      "output": {
+        "$ref": "#/$defs/DbRelations"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
     },
     {
       "agent": "hidden",
@@ -30947,6 +31678,90 @@
       "perm": "db.read",
       "redact": [],
       "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbSnapshotInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "db.snapshot",
+      "output": {
+        "$ref": "#/$defs/DbSnapshotInfo"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbSnapshotIdInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "db.snapshots.delete",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.snapshots.list",
+      "output": {
+        "$ref": "#/$defs/DbSnapshotList"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbSnapshotRenameInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "db.snapshots.rename",
+      "output": {
+        "$ref": "#/$defs/DbSnapshotInfo"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
@@ -37233,5 +38048,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:698eb7d9f09238e4b079b9f7c82a180f583e25001c6820bf67bbf3daafbc061c"
+  "schema_hash": "sha256:dfbeeed53dd9cc6945f7c85efd352772ec4512ab89b3c6d23c674577ce669b4a"
 }

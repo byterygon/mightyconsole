@@ -230,17 +230,14 @@ impl Transport for BrokerTransport {
                 .unwrap_or(RECV_MAX)
                 .clamp(1, RECV_MAX);
             let mut stage = self.stage.lock().await;
+            // Read in place: the driver drops a read at a statement's deadline and goes on with the
+            // same transport, to cancel and drain the statement.
+            match &mut *stage {
+                Stage::Plain(io) => return read(io, max).await,
+                Stage::Tls(io) => return read(io, max).await,
+                _ => {}
+            }
             match std::mem::replace(&mut *stage, Stage::Closed) {
-                Stage::Plain(mut io) => {
-                    let bytes = read(&mut io, max).await;
-                    *stage = Stage::Plain(io);
-                    bytes
-                }
-                Stage::Tls(mut io) => {
-                    let bytes = read(&mut io, max).await;
-                    *stage = Stage::Tls(io);
-                    bytes
-                }
                 // Exactly one byte: nothing the server sends after it is read in the clear.
                 Stage::Answer(mut io) => match read(&mut io, 1).await?.as_slice() {
                     [b'S'] => {

@@ -1511,7 +1511,8 @@ impl ProfileService {
 
 /// What goes with a connection deleted in `write`, besides its row and its own secrets: its
 /// workspace assignments, its remembered Compose projects, an API's spec copy and versions and
-/// every person's rows and own credentials for it (DOC-30 §3.11), and the line into it.
+/// every person's rows and own credentials for it (DOC-30 §3.11), every person's schema snapshots
+/// of it (DOC-33 Open question 10), and the line into it.
 pub(crate) fn connection_gone_in(
     write: &redb::WriteTransaction,
     id: &str,
@@ -1522,6 +1523,8 @@ pub(crate) fn connection_gone_in(
     crate::store::compose::forget_connection_in(write, id).map_err(|e| WriteError::Store(e.0))?;
     crate::store::api_specs::forget_in(write, id).map_err(|e| WriteError::Store(e.0))?;
     crate::store::api_mine::forget_in(write, id).map_err(|e| WriteError::Store(e.0))?;
+    crate::store::db_snapshots::forget_connection_in(write, id)
+        .map_err(|e| WriteError::Store(e.0))?;
     api_tool::remove_people_in(write, id, |_| true)?;
     ProfileService::delete_line_in(write, &tree::Thing::Connection { id: id.to_owned() })
 }

@@ -34,7 +34,8 @@ query, cancel), which is about 1,000 lines and covered by the tests below.
   bytea (`Binary`), uuid (`FixedSizeBinary(16)`, `arrow.uuid`), date (`Date32`), time
   (`Time64(µs)`), timestamp (`Timestamp(µs)`), timestamptz (`Timestamp(µs, "UTC")`). Every other
   type (numeric, json(b), interval, arrays, enums, …) is text → `Utf8`, so nothing is rounded.
-  Fields carry `byterygon.pg.type_oid`. Date/timestamp `±infinity` saturate to the Arrow type's
+  Fields carry `byterygon.pg.type_oid`, and `byterygon.pg.type_modifier` when the column has one.
+  Date/timestamp `±infinity` saturate to the Arrow type's
   min/max.
 - **`max_rows`:** `Execute` limit `max_rows + 1`; the extra row sets `truncated` and is
   discarded, and the server stops there.

@@ -329,7 +329,7 @@ impl Shared {
 }
 
 /// SQLSTATE `program_limit_exceeded`.
-const PROGRAM_LIMIT_EXCEEDED: &str = "54000";
+pub(crate) const PROGRAM_LIMIT_EXCEEDED: &str = "54000";
 
 /// The refusal of a row (or another server message) over the row limit, naming the limit.
 pub(crate) fn too_large(tag: u8, limit: usize) -> DbError {

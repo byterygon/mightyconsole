@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:698eb7d9f09238e4b079b9f7c82a180f583e25001c6820bf67bbf3daafbc061c";
+export const SCHEMA_HASH = "sha256:dfbeeed53dd9cc6945f7c85efd352772ec4512ab89b3c6d23c674577ce669b4a";
 
 // ---- Types
 
@@ -2304,11 +2304,41 @@ export type CreateUserInput = { username: string, displayName?: string | null, r
  */
 groups?: Array<string> | null, };
 
+export type DbChange = "added" | "removed" | "changed";
+
 export type DbClassifyInput = { connId: string, sql: string, };
 
 export type DbColumnInfo = { name: string, typeName: string, nullable: boolean, };
 
+export type DbColumnModel = { name: string, typeName: string, nullable: boolean, 
+/**
+ * What follows the type: `COLLATE …`, `DEFAULT …`, `GENERATED …`.
+ */
+clause?: string, };
+
 export type DbColumnsInput = { connId: string, schema?: string | null, table: string, };
+
+/**
+ * A table and the columns of a foreign key's other side, in the key's order.
+ */
+export type DbColumnsRef = { schema: string, table: string, columns: Array<string>, };
+
+export type DbCompareInput = { 
+/**
+ * A live connection of this session.
+ */
+connId: string, from: DbCompareSource, to: DbCompareSource, };
+
+/**
+ * One side of a comparison.
+ */
+export type DbCompareSource = { "kind": "live", connId: string, schema: string, } | { "kind": "snapshot", id: string, };
+
+export type DbComparison = { from: DbSchemaModel, to: DbSchemaModel, 
+/**
+ * By table; in a table: the table, its columns, constraints and indexes, each by name.
+ */
+differences: Array<DbDifference>, };
 
 export type DbConnIdInput = { connId: string, };
 
@@ -2333,6 +2363,22 @@ unencrypted: boolean,
  */
 defaultRowLimit?: number, };
 
+export type DbConstraintKind = "primaryKey" | "foreignKey" | "unique" | "check" | "exclusion";
+
+export type DbConstraintModel = { name: string, kind: DbConstraintKind, 
+/**
+ * In the constraint's order; empty for a check over no column.
+ */
+columns: Array<string>, 
+/**
+ * As the server writes it: `FOREIGN KEY (a, b) REFERENCES t(x, y) ON DELETE CASCADE`.
+ */
+definition: string, 
+/**
+ * A foreign key's other side.
+ */
+references?: DbColumnsRef, };
+
 /**
  * Input of `db.query.destroy`: also the connection's name, the phrase of the confirmation.
  */
@@ -2341,6 +2387,15 @@ export type DbDestroyInput = { connId: string, sessionId: string, sql: string, m
  * The connection's (profile's) name, whole: what the person types to confirm.
  */
 connectionName: string, };
+
+/**
+ * One thing that differs. An added or removed table is one difference, not one per column.
+ */
+export type DbDifference = { change: DbChange, kind: DbObjectKind, table: string, 
+/**
+ * The table's own name when `kind` is `table`.
+ */
+name: string, };
 
 /**
  * Input of `db.export`.
@@ -2359,6 +2414,54 @@ maxRows?: number | null, };
  * The end of an export.
  */
 export type DbExportSummary = { rows: number, bytes: number, };
+
+/**
+ * A foreign key of a table outside the answer, into one inside it.
+ */
+export type DbIncomingKey = { schema: string, table: string, name: string, columns: Array<string>, 
+/**
+ * The table of the answer it references, and its columns.
+ */
+toTable: string, toColumns: Array<string>, };
+
+/**
+ * An index that is not a constraint's own.
+ */
+export type DbIndexModel = { name: string, unique: boolean, 
+/**
+ * From the method on: `btree (placed_at DESC) WHERE …`.
+ */
+definition: string, };
+
+/**
+ * A PostGIS column of a table or view the login may SELECT from.
+ */
+export type DbMapColumn = { schema: string, table: string, column: string, kind: DbPostgisKind, 
+/**
+ * The shape the column is declared with, as PostGIS writes it (`POINT`, `Polygon`,
+ * `GEOMETRY` for any).
+ */
+type: string, 
+/**
+ * 0 when the column does not declare one.
+ */
+srid: number, };
+
+export type DbMapDetectInput = { connId: string, 
+/**
+ * Only the columns of this schema.
+ */
+schema?: string | null, };
+
+export type DbMapDetectOutput = { 
+/**
+ * The PostGIS extension's version; absent when the database has no PostGIS.
+ */
+postgis?: string, columns: Array<DbMapColumn>, };
+
+export type DbObjectKind = "table" | "column" | "constraint" | "index";
+
+export type DbPostgisKind = "geometry" | "geography";
 
 /**
  * Typed errors of `db.query.read` / `write` / `destroy` (DOC-18's `QueryError`).
@@ -2391,6 +2494,23 @@ truncated: boolean,
  */
 statementKind: string, risk: SqlRisk, };
 
+export type DbRelations = { schema: string, tables: Array<DbTableModel>, 
+/**
+ * Foreign keys into these tables from any other table, of any schema.
+ */
+referencedBy: Array<DbIncomingKey>, };
+
+export type DbRelationsInput = { connId: string, schema: string, 
+/**
+ * Only these tables (1 to 1000); `null` is every table of the schema.
+ */
+tables?: Array<string> | null, };
+
+/**
+ * The tables of one schema, by name.
+ */
+export type DbSchemaModel = { schema: string, tables: Array<DbTableModel>, };
+
 export type DbSessionInput = { connId: string, sessionId: string, };
 
 export type DbSessionOpenInput = { connId: string, };
@@ -2401,11 +2521,85 @@ export type DbSessionOpenOutput = { sessionId: string,
  */
 readOnly: boolean, };
 
+export type DbSnapshotIdInput = { connId: string, id: string, };
+
+export type DbSnapshotInfo = { id: string, name: string, 
+/**
+ * The connection (stored profile) it was taken on.
+ */
+profileId: string, schema: string, 
+/**
+ * Unix ms.
+ */
+takenAt: number, bytes: number, };
+
+export type DbSnapshotInput = { connId: string, schema: string, 
+/**
+ * 1 to 100 characters.
+ */
+name: string, };
+
+export type DbSnapshotList = { 
+/**
+ * My snapshots of the connections I may read now, the newest first.
+ */
+snapshots: Array<DbSnapshotInfo>, 
+/**
+ * All I keep, with those of connections I may not read now.
+ */
+kept: number, 
+/**
+ * What I may keep.
+ */
+max: number, };
+
+export type DbSnapshotRenameInput = { connId: string, id: string, 
+/**
+ * 1 to 100 characters.
+ */
+name: string, };
+
 export type DbTableInfo = { schema: string | null, name: string, 
 /**
  * The driver's kind: `table`, `view`, `materialized view`, …
  */
 kind: string, };
+
+export type DbTableModel = { name: string, 
+/**
+ * As the schema tree names it: `table`, `partitioned table`, `view`, …
+ */
+kind: string, 
+/**
+ * The table this is a partition of.
+ */
+partitionOf?: DbTableRef, 
+/**
+ * Which of its rows a partition holds: `FOR VALUES FROM (…) TO (…)`, `DEFAULT`.
+ */
+partitionBound?: string, 
+/**
+ * How a partitioned table is divided: `RANGE (placed_at)`.
+ */
+partitionKey?: string, 
+/**
+ * The tables it inherits from (`INHERITS`), in that order; a partition has none.
+ */
+inherits: Array<DbTableRef>, 
+/**
+ * In table order.
+ */
+columns: Array<DbColumnModel>, 
+/**
+ * By name.
+ */
+constraints: Array<DbConstraintModel>, 
+/**
+ * By name.
+ */
+indexes: Array<DbIndexModel>, };
+
+export type DbTableRef = { schema: string, name: string, };
 
 export type DbTablesInput = { connId: string, 
 /**
@@ -8375,18 +8569,25 @@ export interface Procedures {
   readonly "audit.list": ProcedureDef<"query", AuditListInput, AuditListOutput, ToolError>;
   readonly "audit.status": ProcedureDef<"query", Empty, AuditStatusOutput, ToolError>;
   readonly "audit.verify": ProcedureDef<"query", Empty, AuditVerifyOutput, ToolError>;
+  readonly "db.compare": ProcedureDef<"query", DbCompareInput, DbComparison, ToolError>;
   readonly "db.connect": ProcedureDef<"mutation", DbConnectInput, DbConnectOutput, ToolError>;
   readonly "db.disconnect": ProcedureDef<"mutation", DbConnIdInput, Empty, ToolError>;
   readonly "db.export": ProcedureDef<"stream", DbExportInput, DbExportSummary, DbQueryError>;
+  readonly "db.map.detect": ProcedureDef<"query", DbMapDetectInput, DbMapDetectOutput, ToolError>;
   readonly "db.query.classify": ProcedureDef<"query", DbClassifyInput, Classification, ToolError>;
   readonly "db.query.destroy": ProcedureDef<"stream", DbDestroyInput, DbQuerySummary, DbQueryError>;
   readonly "db.query.read": ProcedureDef<"stream", DbQueryInput, DbQuerySummary, DbQueryError>;
   readonly "db.query.write": ProcedureDef<"stream", DbQueryInput, DbQuerySummary, DbQueryError>;
+  readonly "db.relations": ProcedureDef<"query", DbRelationsInput, DbRelations, ToolError>;
   readonly "db.schema.columns": ProcedureDef<"query", DbColumnsInput, Array<DbColumnInfo>, ToolError>;
   readonly "db.schema.schemas": ProcedureDef<"query", DbConnIdInput, Array<string>, ToolError>;
   readonly "db.schema.tables": ProcedureDef<"query", DbTablesInput, Array<DbTableInfo>, ToolError>;
   readonly "db.sessions.close": ProcedureDef<"mutation", DbSessionInput, Empty, ToolError>;
   readonly "db.sessions.open": ProcedureDef<"mutation", DbSessionOpenInput, DbSessionOpenOutput, ToolError>;
+  readonly "db.snapshot": ProcedureDef<"mutation", DbSnapshotInput, DbSnapshotInfo, ToolError>;
+  readonly "db.snapshots.delete": ProcedureDef<"mutation", DbSnapshotIdInput, Empty, ToolError>;
+  readonly "db.snapshots.list": ProcedureDef<"query", DbConnIdInput, DbSnapshotList, ToolError>;
+  readonly "db.snapshots.rename": ProcedureDef<"mutation", DbSnapshotRenameInput, DbSnapshotInfo, ToolError>;
   readonly "db.test": ProcedureDef<"mutation", ToolTestInput, Empty, ToolError>;
   readonly "docker.compose.cleanup": ProcedureDef<"mutation", ComposeCleanupInput, ComposeCleanupOutput, ToolError>;
   readonly "docker.compose.cleanupPreview": ProcedureDef<"query", ComposeProjectInput, CleanupPlan, ToolError>;
@@ -8830,15 +9031,20 @@ export interface Api {
     readonly verify: Procedures["audit.verify"];
   };
   readonly db: {
+    readonly compare: Procedures["db.compare"];
     readonly connect: Procedures["db.connect"];
     readonly disconnect: Procedures["db.disconnect"];
     readonly export: Procedures["db.export"];
+    readonly map: {
+      readonly detect: Procedures["db.map.detect"];
+    };
     readonly query: {
       readonly classify: Procedures["db.query.classify"];
       readonly destroy: Procedures["db.query.destroy"];
       readonly read: Procedures["db.query.read"];
       readonly write: Procedures["db.query.write"];
     };
+    readonly relations: Procedures["db.relations"];
     readonly schema: {
       readonly columns: Procedures["db.schema.columns"];
       readonly schemas: Procedures["db.schema.schemas"];
@@ -8847,6 +9053,12 @@ export interface Api {
     readonly sessions: {
       readonly close: Procedures["db.sessions.close"];
       readonly open: Procedures["db.sessions.open"];
+    };
+    readonly snapshot: Procedures["db.snapshot"];
+    readonly snapshots: {
+      readonly delete: Procedures["db.snapshots.delete"];
+      readonly list: Procedures["db.snapshots.list"];
+      readonly rename: Procedures["db.snapshots.rename"];
     };
     readonly test: Procedures["db.test"];
   };
@@ -10251,6 +10463,16 @@ export const procedures: Api = {
     },
   },
   db: {
+    compare: {
+      name: "db.compare",
+      kind: "query",
+      perm: "db.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
     connect: {
       name: "db.connect",
       kind: "mutation",
@@ -10280,6 +10502,18 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 300000,
       timeoutMaxMs: 3600000,
+    },
+    map: {
+      detect: {
+        name: "db.map.detect",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
     query: {
       classify: {
@@ -10322,6 +10556,16 @@ export const procedures: Api = {
         timeoutDefaultMs: 300000,
         timeoutMaxMs: 3600000,
       },
+    },
+    relations: {
+      name: "db.relations",
+      kind: "query",
+      perm: "db.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
     },
     schema: {
       columns: {
@@ -10371,6 +10615,48 @@ export const procedures: Api = {
         kind: "mutation",
         perm: "db.read",
         risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    snapshot: {
+      name: "db.snapshot",
+      kind: "mutation",
+      perm: "db.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    snapshots: {
+      delete: {
+        name: "db.snapshots.delete",
+        kind: "mutation",
+        perm: "db.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "db.snapshots.list",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      rename: {
+        name: "db.snapshots.rename",
+        kind: "mutation",
+        perm: "db.read",
+        risk: "Write",
         agent: "hidden",
         deprecated: false,
         timeoutDefaultMs: 30000,

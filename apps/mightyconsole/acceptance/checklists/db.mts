@@ -26,6 +26,9 @@ const walk = command("the lab walk: an administrator and a viewer, directly and 
 /** A server test that returns early without PostgreSQL: here that is a failure, never a pass. */
 const pg = (filter: string) => cargo(filter, { env: { BYTERYGON_REQUIRE_POSTGRES: "1" } });
 
+/** A server test against the lab's database (the `lab-tests` feature): it has PostGIS. */
+const lab = (filter: string) => cargo(filter, { features: ["lab-tests"] });
+
 export default {
   id: "db",
   task: "TSK-61",
@@ -144,6 +147,29 @@ export default {
         vitest("test/db.test.tsx", "a syntax error is marked"),
         vitest("test/db.test.tsx", "a database error shows its correlation id"),
         walk,
+      ],
+    },
+    {
+      id: "catalogue",
+      text: "The relations of a schema, my snapshots, the comparison of two schemas, the PostGIS columns and the names of a result's types are read from the catalogue, read only; a snapshot is its person's alone, 50 at most, and goes with the account and the connection (TSK-66).",
+      lab: true,
+      checks: [
+        pg("relations_read_every_shape_of_key_and_name"),
+        pg("the_catalogue_is_read_only_whole_or_not_at_all_and_alike_for_every_login"),
+        pg("an_answer_over_its_limit_is_refused_and_the_connection_goes_on"),
+        pg("a_result_s_type_names_are_the_connection_s_own_and_kept_a_while"),
+        pg("without_the_extension_nothing_is_a_map_column"),
+        pg("snapshots_are_their_person_s_alone_and_compare_finds_what_changed"),
+        pg("compare_does_not_depend_on_the_login_s_settings"),
+        pg("compare_finds_another_partitioning_and_another_parent"),
+        pg("another_session_s_lock_holds_up_neither_the_schema_tree_nor_a_query"),
+        lab("lab_postgis_columns_and_their_types_are_found"),
+        lab("lab_postgis_in_an_oddly_named_schema"),
+        cargo("names_are_quoted_so_they_cannot_leave_their_literal"),
+        cargo("each_difference_is_found_once_with_its_direction"),
+        cargo("a_snapshot_is_kept_within_the_limits_and_only_while_its_connection_exists"),
+        cargo("a_row_that_does_not_read_stops_no_delete"),
+        cargo("deleting_an_account_and_the_next_start_forget_what_it_owned_alone"),
       ],
     },
     {

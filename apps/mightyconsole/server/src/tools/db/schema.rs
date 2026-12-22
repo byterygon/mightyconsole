@@ -1,6 +1,6 @@
 //! `db.schema.schemas`, `tables`, `columns` (DOC-33 §4): the schema tree, read on the
-//! connection's browser session (opened by `db.connect`, in the caller's access mode then) with
-//! the driver's fixed introspection queries.
+//! connection's browser session (opened by `db.connect`, always read only) with the driver's fixed
+//! introspection queries.
 
 use std::sync::Arc;
 
@@ -66,7 +66,7 @@ impl DbSchemaApi {
     #[rpc::query(perm = "db.read", risk = Risk::Read)]
     async fn schemas(&self, ctx: Ctx, input: DbConnIdInput) -> ToolResult<Vec<String>> {
         let c = self.connection(&ctx, &input.conn_id)?;
-        Ok(c.browser.schemas().await.map_err(db_error)?)
+        Ok(c.browser.lock().await.schemas().await.map_err(db_error)?)
     }
 
     #[rpc::query(perm = "db.read", risk = Risk::Read)]
@@ -74,6 +74,8 @@ impl DbSchemaApi {
         let c = self.connection(&ctx, &input.conn_id)?;
         let tables = c
             .browser
+            .lock()
+            .await
             .tables(input.schema.as_deref())
             .await
             .map_err(db_error)?;
@@ -92,6 +94,8 @@ impl DbSchemaApi {
         let c = self.connection(&ctx, &input.conn_id)?;
         let columns = c
             .browser
+            .lock()
+            .await
             .columns(input.schema.as_deref(), &input.table)
             .await
             .map_err(db_error)?;

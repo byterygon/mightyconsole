@@ -37,6 +37,10 @@ use zeroize::Zeroizing;
 /// Field metadata key holding the PostgreSQL type OID of each result column.
 pub const TYPE_OID_METADATA: &str = "byterygon.pg.type_oid";
 
+/// Field metadata key holding each result column's type modifier when it has one: the precision of
+/// a `numeric`, the shape and SRID of a PostGIS type (`pg_catalog.format_type` reads it).
+pub const TYPE_MODIFIER_METADATA: &str = "byterygon.pg.type_modifier";
+
 /// How statements run on a connection, chosen by the host for the caller and operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AccessMode {
