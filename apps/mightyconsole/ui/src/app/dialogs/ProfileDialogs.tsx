@@ -38,7 +38,7 @@ import { ErrorState } from "@/app/states";
 import { Icon } from "@/components/ui/icon";
 import { PlugConnected } from "@/lib/icons";
 import { HostKeyDialog } from "./HostKeyDialog";
-import { FormSection, HintLabel, MarkedContext } from "@/app/form-parts";
+import { FormSection, HintLabel, MarkedContext, useFocusFirstInvalid } from "@/app/form-parts";
 import { InfoHint } from "@/components/ui/info-hint";
 import { useFormat } from "@/i18n/format";
 
@@ -226,13 +226,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
     const now = check(build());
     setErrors((shown) => Object.fromEntries(Object.entries(shown).flatMap(([k, m]) => (!fixed.includes(k) ? [[k, m]] : now[k] ? [[k, now[k]]] : []))));
   });
-  useEffect(() => {
-    if (marked === 0) return;
-    const field = formRef.current?.querySelector("[data-slot=field][data-invalid]");
-    // The control, not the info icon beside its label.
-    const first = field?.querySelector<HTMLElement>("[aria-invalid=true]:not([type=hidden])") ?? field?.querySelector<HTMLElement>("input:not([type=hidden]), textarea, [role=combobox], [role=switch], [role=checkbox], [role=radio]");
-    first?.focus();
-  }, [marked]);
+  useFocusFirstInvalid(formRef, marked);
 
   const save = async () => {
     const record = build();

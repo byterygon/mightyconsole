@@ -104,12 +104,34 @@ describe("the Health rules sheet", () => {
     expect(unit("Backlog grows · pending rose over")).toBeNull();
   });
 
-  test("a threshold the server would refuse turns Save off and says why", async () => {
-    sheet(record(), vi.fn());
+  test("a threshold the server would refuse: Save marks it, says why and moves focus to it", async () => {
+    const updateProfile = vi.fn();
+    sheet(record(), updateProfile);
     await waitFor(() => byText("Health rules · ORDERS") !== null, "the sheet");
     await type(byRole("textbox", "Near a limit · Warning at") as HTMLInputElement, "99");
+    expect((byRole("button", "Save") as HTMLButtonElement).disabled).toBe(false);
+    expect(byText("At most the critical threshold")).toBeNull();
+    await click(byRole("button", "Save"));
     await waitFor(() => byText("At most the critical threshold") !== null, "the order problem");
-    expect((byRole("button", "Save") as HTMLButtonElement).disabled).toBe(true);
+    expect(document.activeElement).toBe(byRole("textbox", "Near a limit · Warning at"));
+    expect(updateProfile).not.toHaveBeenCalled();
+  });
+
+  test("a wrong number of a rule that is off: Save moves focus to the rule's checkbox", async () => {
+    const updateProfile = vi.fn();
+    sheet(record(), updateProfile);
+    await waitFor(() => byText("Health rules · ORDERS") !== null, "the sheet");
+    await type(byRole("textbox", "Near a limit · Warning at") as HTMLInputElement, "99");
+    const on = byRole("checkbox", /Near a limit/)!;
+    await click(on);
+    await click(byRole("button", "Save"));
+    expect(document.activeElement).toBe(on);
+    expect(on.getAttribute("aria-invalid")).toBe("true");
+    // On again, Save goes to the number itself.
+    await click(on);
+    await click(byRole("button", "Save"));
+    expect(document.activeElement).toBe(byRole("textbox", "Near a limit · Warning at"));
+    expect(updateProfile).not.toHaveBeenCalled();
   });
 
   test("read only without the right to edit the profile", async () => {

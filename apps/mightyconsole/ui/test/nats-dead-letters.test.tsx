@@ -169,7 +169,7 @@ describe("the Dead letters view", () => {
     view(client);
     await waitFor(() => rowOf(412) !== null, "rows");
     await click(byRole("button", /Create a dead-letter stream/));
-    await waitFor(() => byText("Create stream") !== null, "the dialog");
+    await waitFor(() => byText("Create stream") !== null, "the sheet");
     await click(byRole("button", "Create stream"));
     await waitFor(() => calls["create"]!.length === 1, "created");
     const { config } = calls["create"]![0] as { config: NatsStreamConfig };
@@ -184,7 +184,7 @@ describe("the Dead letters view", () => {
     await waitFor(() => rowOf(412) !== null, "rows");
     await click(byRole("button", /Create a dead-letter stream/));
     await click(byRole("button", "Only fraud-check"));
-    expect((byRole("textbox", "Name") as HTMLInputElement).value).toBe("ORDERS_fraud-check_DLQ");
+    expect((byRole("textbox", /^Name\*?$/) as HTMLInputElement).value).toBe("ORDERS_fraud-check_DLQ");
     expect((byRole("textbox", "Subject 1") as HTMLInputElement).value).toBe("$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.ORDERS.fraud-check");
     await click(byRole("button", "Add a subject"));
     await type(byRole("textbox", "Subject 3") as HTMLInputElement, "orders.paid");
@@ -193,12 +193,46 @@ describe("the Dead letters view", () => {
     expect((byRole("textbox", "Subject 1") as HTMLInputElement).value).toBe("$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.ORDERS.>");
     await click(byRole("button", "Only fraud-check"));
     expect((byRole("textbox", "Subject 3") as HTMLInputElement).value).toBe("orders.paid");
+    // Not marked while typing; Create marks the line and moves focus to it.
+    expect(byText(/Not a dead-letter advisory/)).toBeNull();
+    await click(byRole("button", "Create stream"));
     await waitFor(() => byText(/Not a dead-letter advisory/) !== null, "refused with the reason");
-    expect((byRole("button", "Create stream") as HTMLButtonElement).disabled).toBe(true);
+    expect(document.activeElement).toBe(byRole("textbox", "Subject 3"));
+    expect(raw.nats.js.streams.create).not.toHaveBeenCalled();
     await click(byRole("button", "Remove subject 3"));
     await click(byRole("button", "Create stream"));
     await waitFor(() => byText(/PAYMENTS_DLQ already takes some of these advisories/) !== null, "the overlap named");
     expect(calls["create"]).toHaveLength(0);
+  });
+
+  test("Create a dead-letter stream is a form sheet: basics first, a wrong field in the closed section opened and focused, a fresh form each time", async () => {
+    const { client, calls } = fakeClient();
+    view(client);
+    await waitFor(() => rowOf(412) !== null, "rows");
+    await click(byRole("button", /Create a dead-letter stream/));
+    const sheet = () => document.querySelector('[data-slot="sheet-content"]');
+    await waitFor(() => sheet() !== null, "the sheet");
+    const section = () => document.querySelector<HTMLElement>("[data-slot=form-section] > button")!;
+    expect(section().textContent).toBe("Storage and replicas");
+    expect(section().getAttribute("aria-expanded")).toBe("false");
+    expect((byRole("textbox", "Max age") as HTMLInputElement).value).toBe("7d");
+    expect(await axeViolations()).toEqual([]);
+    await click(section());
+    await type(byRole("textbox", "Replicas") as HTMLInputElement, "9");
+    await click(section());
+    await click(byRole("button", "Create stream"));
+    expect(section().getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(byRole("textbox", "Replicas"));
+    expect(calls["create"] ?? []).toHaveLength(0);
+    await type(byRole("textbox", /^Name\*?$/) as HTMLInputElement, "");
+    await click(byRole("button", "Create stream"));
+    expect(document.activeElement).toBe(byRole("textbox", /^Name\*?$/));
+    await click(byRole("button", "Cancel"));
+    await waitFor(() => sheet() === null, "closed");
+    await click(byRole("button", /Create a dead-letter stream/));
+    await waitFor(() => sheet() !== null, "the sheet again");
+    expect((byRole("textbox", /^Name\*?$/) as HTMLInputElement).value).toBe("ORDERS_DLQ");
+    expect(section().getAttribute("aria-expanded")).toBe("false");
   });
 
   test("Deliver again: the warning for other consumers, copies of the chosen ones, delete after, the result", async () => {
@@ -221,7 +255,7 @@ describe("the Dead letters view", () => {
   });
 
   test("another subject must be a plain subject", async () => {
-    const { client } = fakeClient();
+    const { client, calls } = fakeClient();
     view(client);
     await waitFor(() => rowOf(412) !== null, "rows");
     await check(412);
@@ -229,7 +263,15 @@ describe("the Dead letters view", () => {
     await waitFor(() => byText("Another subject") !== null, "the dialog");
     await click([...document.querySelectorAll("[role=radio]")][1] ?? null);
     await type(byRole("textbox", "Another subject") as HTMLInputElement, "retry.*");
-    await waitFor(() => (byRole("button", "Deliver 1 message") as HTMLButtonElement | null)?.disabled === true, "refused");
+    expect((byRole("button", "Deliver 1 message") as HTMLButtonElement).disabled).toBe(false);
+    expect(byText(/Wildcards \* and > only subscribe/)).toBeNull();
+    await click(byRole("button", "Deliver 1 message"));
+    expect(byText(/Wildcards \* and > only subscribe/)).not.toBeNull();
+    expect(document.activeElement).toBe(byRole("textbox", "Another subject"));
+    await type(byRole("textbox", "Another subject") as HTMLInputElement, "");
+    await click(byRole("button", "Deliver 1 message"));
+    expect(byText("Type a subject")).not.toBeNull();
+    expect(calls["redeliver"] ?? []).toHaveLength(0);
   });
 
   test("without nats.destroy, deleting the originals is off with the reason", async () => {

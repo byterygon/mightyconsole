@@ -1,19 +1,21 @@
 // The Health rules sheet of a stream (DOC-28 §3.5, OQ 15, 16, mockup frames hr-sheet and
-// hr-readonly): every rule for the stream and for its consumers, with an On switch and its
+// hr-readonly): every rule for the stream and for its consumers, with an On checkbox and its
 // numbers. Values are the stream's own where it has them (marked "changed", each rule with a
 // Reset), else the profile's defaults; clearing a field goes back to them. Thresholds of streams
 // that no longer exist are listed at the bottom with Delete. Save writes `extras.monitor.streams`
 // on the profile, as editing it does; without the right to edit the profile the sheet reads only.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useFormMarks } from "@/app/form-parts";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldError } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { NumberInput } from "@/components/ui/number-input";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Switch } from "@/components/ui/switch";
 import { ArrowCounterclockwise, Delete, Info, LockClosed } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { ProfileRecord } from "@/profiles/record";
@@ -49,11 +51,15 @@ export function HealthRulesSheet({ open, onOpenChange, stream, consumers, existi
   const [dropped, setDropped] = useState<ReadonlySet<string>>(new Set());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<DescribedError | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const marks = useFormMarks(formRef);
   useEffect(() => {
     if (!open) return;
+    marks.clear();
     setPatch(streamPatch(profile.extras, stream));
     setDropped(new Set());
     setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `marks` is a new object each render
   }, [open, profile.extras, stream]);
 
   const rules = applyPatch(base, patch);
@@ -61,7 +67,7 @@ export function HealthRulesSheet({ open, onOpenChange, stream, consumers, existi
   const left = orphans(profile.extras, existing).filter((s) => s !== stream && !dropped.has(s));
 
   const save = async () => {
-    if (!updateProfile) return;
+    if (!updateProfile || saving || !marks.press(issues)) return;
     setSaving(true);
     setError(null);
     try {
@@ -90,8 +96,10 @@ export function HealthRulesSheet({ open, onOpenChange, stream, consumers, existi
     const scale = unit === "minutes" ? MINUTE : 1;
     const label = `${ruleName(rule)} · ${fieldWord(key)}`;
     const unitText = unit === "percent" ? "%" : unit === "minutes" ? t(($) => $.monitor.rules.min) : null;
+    // A number out of its bounds is marked at once; one wrong beside another only by Save (guidelines §4.2).
+    const issue = issues[key] === "range" || marks.has(key) ? issues[key] : undefined;
     return (
-      <span className="inline-flex items-center gap-inline-xs">
+      <Field render={<span />} invalid={issue !== undefined} className="inline-flex w-auto flex-row items-center gap-inline-xs">
         {/* The unit stands inside the field, as hr-sheet draws it. */}
         <span className="relative inline-flex">
           <NumberInput
@@ -111,12 +119,12 @@ export function HealthRulesSheet({ open, onOpenChange, stream, consumers, existi
             </span>
           ) : null}
         </span>
-        {issues[key] ? (
-          <span role="alert" className="text-caption-1 text-danger-fg">
-            {issues[key] === "order" ? t(($) => $.monitor.rules.order) : t(($) => $.monitor.rules.range, { min: formatCount(min / scale), max: formatCount(max / scale) })}
-          </span>
+        {issue ? (
+          <FieldError match>
+            {issue === "order" ? t(($) => $.monitor.rules.order) : t(($) => $.monitor.rules.range, { min: formatCount(min / scale), max: formatCount(max / scale) })}
+          </FieldError>
         ) : null}
-      </span>
+      </Field>
     );
   };
   const dash = <span className="text-fg-subtle">—</span>;
@@ -124,10 +132,14 @@ export function HealthRulesSheet({ open, onOpenChange, stream, consumers, existi
 
   const row = (rule: RuleName, warning: ReactNode, critical: ReactNode) => {
     const on = (rules[rule] as { on: boolean }).on;
+    // Off, the rule's numbers are disabled: Save marks its checkbox, which takes focus instead.
+    const wrongOff = !on && Object.keys(issues).some((key) => key.startsWith(`${rule}.`) && marks.has(key));
     return (
       <tr key={rule} className="border-t border-border-subtle">
         <td className="py-stack-xs pe-inline-sm">
-          <Switch checked={on} disabled={readOnly} onCheckedChange={(v) => set(rule, "on" as never, v)} aria-label={t(($) => $.monitor.rules.onOf, { rule: ruleName(rule) })} />
+          <Field render={<span />} invalid={wrongOff} className="inline-flex w-auto">
+            <Checkbox checked={on} disabled={readOnly} onCheckedChange={(v) => set(rule, "on" as never, v)} aria-label={t(($) => $.monitor.rules.onOf, { rule: ruleName(rule) })} />
+          </Field>
         </td>
         <td className="py-stack-xs pe-inline-sm font-semibold">
           <span className="inline-flex flex-wrap items-center gap-inline-xs">
@@ -180,107 +192,119 @@ export function HealthRulesSheet({ open, onOpenChange, stream, consumers, existi
           <SheetTitle>{t(($) => $.monitor.rules.title, { stream })}</SheetTitle>
           <SheetDescription>{t(($) => $.monitor.rules.lead, { profile: profile.name })}</SheetDescription>
         </SheetHeader>
-        <SheetBody className="flex flex-col gap-stack-md">
-          {readOnly ? (
-            <Alert intent="info" icon={<Icon icon={LockClosed} />}>
-              <AlertDescription>{t(($) => $.monitor.rules.readOnly, { profile: profile.name })}</AlertDescription>
-            </Alert>
-          ) : null}
-          <h3 className="text-body-1-strong">{t(($) => $.monitor.rules.forStream)}</h3>
-          {table(
-            STREAM_RULES.map((rule) => {
-              switch (rule) {
-                case "nearLimit":
-                  return row(
-                    rule,
-                    num(rule, "warning", "percent"),
-                    <>
-                      {num(rule, "critical", "percent")} · {num(rule, "criticalDiscardNew", "percent")} {text(t(($) => $.monitor.rules.withDiscardNew))}
-                    </>,
-                  );
-                case "quiet":
-                  return row(rule, <>{text(t(($) => $.monitor.rules.quietAfter))} {num(rule, "afterMs", "minutes")}</>, dash);
-                case "replicas":
-                  return row(rule, text(t(($) => $.monitor.rules.replicaWarning)), text(t(($) => $.monitor.rules.replicaCritical)));
-                case "sourceBehind":
-                  return row(
-                    rule,
-                    <>
-                      {text(t(($) => $.monitor.rules.lagOver))} {num(rule, "lag", "count")} {text(t(($) => $.monitor.rules.orActiveOver))} {num(rule, "activeMs", "minutes")}
-                    </>,
-                    dash,
-                  );
-              }
-            }),
-          )}
-          <h3 className="flex items-baseline gap-inline-sm text-body-1-strong">
-            {t(($) => $.monitor.rules.forConsumers)}
-            {consumers.length > 0 ? <span className="truncate text-caption-1 font-normal text-fg-muted">{consumers.join(", ")}</span> : null}
-          </h3>
-          {table(
-            CONSUMER_RULES.map((rule) => {
-              switch (rule) {
-                case "backlogGrows":
-                  return row(
-                    rule,
-                    <>
-                      {text(t(($) => $.monitor.rules.pendingRoseOver))} {num(rule, "samples", "count")} {text(t(($) => $.monitor.rules.samples))}
-                    </>,
-                    <>
-                      {text(t(($) => $.monitor.rules.drainOver))} {num(rule, "drainMs", "minutes")}
-                    </>,
-                  );
-                case "ackPending":
-                  return row(rule, <>{num(rule, "warning", "percent")} {text(t(($) => $.monitor.rules.ofMaxAckPending))}</>, text(t(($) => $.monitor.rules.atMaxAckPending)));
-                case "redeliveries":
-                  return row(
-                    rule,
-                    <>
-                      {text(t(($) => $.monitor.rules.anyInTheLast))} {num(rule, "windowMs", "minutes")}
-                    </>,
-                    <>
-                      {text(t(($) => $.monitor.rules.rateRisingOver))} {num(rule, "risingSamples", "count")} {text(t(($) => $.monitor.rules.samples))}
-                    </>,
-                  );
-                case "deadLetters":
-                  return row(rule, text(t(($) => $.monitor.rules.anyInTheLastHour)), dash);
-                case "idleWithWork":
-                  return row(rule, <>{text(t(($) => $.monitor.rules.idleOver))} {num(rule, "afterMs", "minutes")}</>, dash);
-                case "paused":
-                  return row(rule, text(t(($) => $.monitor.rules.pausedWarns)), dash);
-              }
-            }),
-          )}
-          {left.length > 0 && !readOnly ? (
-            <section aria-label={t(($) => $.monitor.rules.orphans)} className="flex flex-col gap-stack-sm">
-              <h3 className="text-body-1-strong">{t(($) => $.monitor.rules.orphans)}</h3>
-              <ul className="flex flex-col rounded-md border border-border-subtle">
-                {left.map((s) => (
-                  <li key={s} className="flex items-center gap-inline-md border-b border-border-subtle px-inline-md py-stack-sm last:border-b-0">
-                    <span className="font-mono">{s}</span>
-                    <span className="text-caption-1 text-fg-muted">{t(($) => $.monitor.rules.changedRules, { count: changedCount(streamPatch(profile.extras, s)) })}</span>
-                    <span className="flex-1" />
-                    <Button size="small" appearance="outline" onClick={() => setDropped((d) => new Set([...d, s]))} aria-label={t(($) => $.monitor.rules.deleteOf, { stream: s })}>
-                      <Icon icon={Delete} /> {t(($) => $.monitor.rules.delete)}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-          {!readOnly ? (
-            <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
-              <Icon icon={Info} size="sm" /> {t(($) => $.monitor.rules.saveNote, { profile: profile.name })}
-            </p>
-          ) : null}
-          {error ? (
-            <Alert intent="danger">
-              <AlertDescription>
-                {error.title}
-                {error.description ? ` ${error.description}` : ""}
-              </AlertDescription>
-            </Alert>
-          ) : null}
+        <SheetBody>
+          <form
+            ref={formRef}
+            id="health-rules-form"
+            noValidate
+            className="flex flex-col gap-stack-md"
+            onBlur={() => marks.settle(issues)}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void save();
+            }}
+          >
+            {readOnly ? (
+              <Alert intent="info" icon={<Icon icon={LockClosed} />}>
+                <AlertDescription>{t(($) => $.monitor.rules.readOnly, { profile: profile.name })}</AlertDescription>
+              </Alert>
+            ) : null}
+            <h3 className="text-body-1-strong">{t(($) => $.monitor.rules.forStream)}</h3>
+            {table(
+              STREAM_RULES.map((rule) => {
+                switch (rule) {
+                  case "nearLimit":
+                    return row(
+                      rule,
+                      num(rule, "warning", "percent"),
+                      <>
+                        {num(rule, "critical", "percent")} · {num(rule, "criticalDiscardNew", "percent")} {text(t(($) => $.monitor.rules.withDiscardNew))}
+                      </>,
+                    );
+                  case "quiet":
+                    return row(rule, <>{text(t(($) => $.monitor.rules.quietAfter))} {num(rule, "afterMs", "minutes")}</>, dash);
+                  case "replicas":
+                    return row(rule, text(t(($) => $.monitor.rules.replicaWarning)), text(t(($) => $.monitor.rules.replicaCritical)));
+                  case "sourceBehind":
+                    return row(
+                      rule,
+                      <>
+                        {text(t(($) => $.monitor.rules.lagOver))} {num(rule, "lag", "count")} {text(t(($) => $.monitor.rules.orActiveOver))} {num(rule, "activeMs", "minutes")}
+                      </>,
+                      dash,
+                    );
+                }
+              }),
+            )}
+            <h3 className="flex items-baseline gap-inline-sm text-body-1-strong">
+              {t(($) => $.monitor.rules.forConsumers)}
+              {consumers.length > 0 ? <span className="truncate text-caption-1 font-normal text-fg-muted">{consumers.join(", ")}</span> : null}
+            </h3>
+            {table(
+              CONSUMER_RULES.map((rule) => {
+                switch (rule) {
+                  case "backlogGrows":
+                    return row(
+                      rule,
+                      <>
+                        {text(t(($) => $.monitor.rules.pendingRoseOver))} {num(rule, "samples", "count")} {text(t(($) => $.monitor.rules.samples))}
+                      </>,
+                      <>
+                        {text(t(($) => $.monitor.rules.drainOver))} {num(rule, "drainMs", "minutes")}
+                      </>,
+                    );
+                  case "ackPending":
+                    return row(rule, <>{num(rule, "warning", "percent")} {text(t(($) => $.monitor.rules.ofMaxAckPending))}</>, text(t(($) => $.monitor.rules.atMaxAckPending)));
+                  case "redeliveries":
+                    return row(
+                      rule,
+                      <>
+                        {text(t(($) => $.monitor.rules.anyInTheLast))} {num(rule, "windowMs", "minutes")}
+                      </>,
+                      <>
+                        {text(t(($) => $.monitor.rules.rateRisingOver))} {num(rule, "risingSamples", "count")} {text(t(($) => $.monitor.rules.samples))}
+                      </>,
+                    );
+                  case "deadLetters":
+                    return row(rule, text(t(($) => $.monitor.rules.anyInTheLastHour)), dash);
+                  case "idleWithWork":
+                    return row(rule, <>{text(t(($) => $.monitor.rules.idleOver))} {num(rule, "afterMs", "minutes")}</>, dash);
+                  case "paused":
+                    return row(rule, text(t(($) => $.monitor.rules.pausedWarns)), dash);
+                }
+              }),
+            )}
+            {left.length > 0 && !readOnly ? (
+              <section aria-label={t(($) => $.monitor.rules.orphans)} className="flex flex-col gap-stack-sm">
+                <h3 className="text-body-1-strong">{t(($) => $.monitor.rules.orphans)}</h3>
+                <ul className="flex flex-col rounded-md border border-border-subtle">
+                  {left.map((s) => (
+                    <li key={s} className="flex items-center gap-inline-md border-b border-border-subtle px-inline-md py-stack-sm last:border-b-0">
+                      <span className="font-mono">{s}</span>
+                      <span className="text-caption-1 text-fg-muted">{t(($) => $.monitor.rules.changedRules, { count: changedCount(streamPatch(profile.extras, s)) })}</span>
+                      <span className="flex-1" />
+                      <Button size="small" appearance="outline" onClick={() => setDropped((d) => new Set([...d, s]))} aria-label={t(($) => $.monitor.rules.deleteOf, { stream: s })}>
+                        <Icon icon={Delete} /> {t(($) => $.monitor.rules.delete)}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+            {!readOnly ? (
+              <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
+                <Icon icon={Info} size="sm" /> {t(($) => $.monitor.rules.saveNote, { profile: profile.name })}
+              </p>
+            ) : null}
+            {error ? (
+              <Alert intent="danger">
+                <AlertDescription>
+                  {error.title}
+                  {error.description ? ` ${error.description}` : ""}
+                </AlertDescription>
+              </Alert>
+            ) : null}
+          </form>
         </SheetBody>
         <SheetFooter>
           {readOnly ? (
@@ -295,7 +319,7 @@ export function HealthRulesSheet({ open, onOpenChange, stream, consumers, existi
               <Button appearance="secondary" onClick={() => onOpenChange(false)}>
                 {t(($) => $.action.cancel, { ns: "common" })}
               </Button>
-              <Button appearance="primary" loading={saving} disabled={Object.keys(issues).length > 0} onClick={() => void save()}>
+              <Button appearance="primary" type="submit" form="health-rules-form" loading={saving}>
                 {t(($) => $.action.save)}
               </Button>
             </>

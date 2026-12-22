@@ -53,6 +53,8 @@ const TEXT = `((el) => (el.textContent || "").replace(/\\s+/g, " ").trim())`;
 const vbutton = (label: string) => `[...document.querySelectorAll("button, a[data-place]")].find((b) => (${TEXT}(b) === ${JSON.stringify(label)} || b.getAttribute("aria-label") === ${JSON.stringify(label)}) && b.getClientRects().length > 0)`;
 /** A field shown on screen by its label. */
 const vfield = (label: string) => `(() => { const l = [...document.querySelectorAll("label")].find((x) => ${TEXT}(x) === ${JSON.stringify(label)} && x.getClientRects().length > 0); return l && (l.control || document.getElementById(l.htmlFor)); })()`;
+/** The header of a form sheet's section by its title (a toggle of the form may have the same words); it reads "Title · value" when it holds one. */
+const section = (title: string) => `[...document.querySelectorAll("[role=dialog] [data-slot=form-section] > button")].find((b) => ${TEXT}(b) === ${JSON.stringify(title)} || ${TEXT}(b).startsWith(${JSON.stringify(`${title} · `)}))`;
 /** A radio of the open dialog by its label's text. */
 const radio = (label: string) => `[...document.querySelectorAll("[role=alertdialog] label")].find((l) => ${TEXT}(l).startsWith(${JSON.stringify(label)})).querySelector("[role=radio]")`;
 /** An item of the open ⋯ menu by its words. */
@@ -220,6 +222,7 @@ export default {
         lab("a_jq_query_on_a_nats_message"),
         vitest("test/nats-jetstream.test.tsx", "a configuration goes to the form and back unchanged"),
         vitest("test/nats-jetstream.test.tsx", "the list opens a stream; New stream creates one"),
+        vitest("test/nats-forms.test.tsx", "the stream sheet"),
         vitest("test/nats-jetstream.test.tsx", "Info: counts, limits as bars"),
         vitest("test/nats-jetstream.test.tsx", "Messages: browse from a sequence with a subject filter"),
         vitest("test/nats-jetstream.test.tsx", "Purge: all needs the typed name"),
@@ -243,14 +246,25 @@ export default {
           await run(`__mc.type(${vfield("Name*")}, ${JSON.stringify(name)})`);
           await run(`__mc.type(document.querySelector('[role=dialog] [aria-label="Subjects: add"]'), ${JSON.stringify(`${subject}.> `)})`);
           await until(`__mc.button(${JSON.stringify(`Remove ${subject}.>`)})`, "the subject tag");
-          await run(`__mc.type(${vfield("Max messages")}, "1000")`);
           await shot("new stream form");
+          await run(`__mc.click(${section("Limits")})`);
+          await until(vfield("Max messages"), "the Limits section");
+          // A wrong value in a closed section: Create opens the section and moves focus to the field.
+          await run(`__mc.type(${vfield("Max messages")}, "many")`);
+          await run(`__mc.click(${section("Limits")})`);
+          await until(`!${vfield("Max messages")}`, "the Limits section closed");
+          await run(`__mc.click(${vbutton("Create stream")})`);
+          await until(`((f) => Boolean(f) && document.activeElement === f)(${vfield("Max messages")})`, "the wrong field in focus in its section");
+          await shot("new stream form, a wrong field marked in its section");
+          await run(`__mc.type(${vfield("Max messages")}, "1000")`);
           await run(`__mc.click(${vbutton("Create stream")})`);
           await until(`__mc.has(${JSON.stringify(`Created stream ${name}`)})`, "the created stream");
           await run(`__mc.click(${vbutton("Open stream")})`);
           await until(`${vbutton("Edit")} && !${vbutton("Edit")}.disabled`, "the stream's screen");
           await run(`__mc.click(${vbutton("Edit")})`);
           await until(`__mc.has(${JSON.stringify(`Edit stream ${name}`)})`, "the edit form");
+          // Limits holds a value, so it is open.
+          await until(vfield("Max messages"), "the Limits section open with its value");
           await run(`__mc.type(${vfield("Max messages")}, "500")`);
           await shot("edit stream with fields fixed after creation");
           await run(`__mc.click(${vbutton("Save")})`);
@@ -560,6 +574,11 @@ export default {
           await run(`__mc.type(document.querySelector('[role=dialog] [aria-label="Filter subjects: add"]'), "orders.us.> ")`);
           await until(`__mc.button("Remove orders.us.>")`, "the filter tag");
           await shot("new consumer form");
+          await run(`__mc.click(${section("Acknowledgements")})`);
+          await until(vfield("Max deliver"), "the Acknowledgements section");
+          await run(`__mc.click(${section("Delivery")})`);
+          await until(vfield("Max waiting pulls"), "the Delivery section");
+          await shot("new consumer form, sections open");
           await run(`__mc.click(${vbutton("Create consumer")})`);
           await until(`__mc.has(${JSON.stringify(`Created consumer ${name}`)})`, "the created consumer");
           await run(`__mc.click(${vbutton("Open consumer")})`);
@@ -618,6 +637,7 @@ export default {
           await until(vfield("Bucket*"), "the bucket form");
           await run(`__mc.type(${vfield("Bucket*")}, ${JSON.stringify(bucket)})`);
           await run(`__mc.type(${vfield("History")}, "5")`);
+          await shot("new bucket form");
           await run(`__mc.click(${vbutton("Create bucket")})`);
           await until(`__mc.has(${JSON.stringify(`Created bucket ${bucket}`)})`, "the created bucket");
           await run(`__mc.click(${vbutton("Open bucket")})`);
@@ -690,6 +710,7 @@ export default {
           await run(`__mc.click(${vbutton("New object store")})`);
           await until(vfield("Name*"), "the object store form");
           await run(`__mc.type(${vfield("Name*")}, ${JSON.stringify(bucket)})`);
+          await shot("new object store form");
           await run(`__mc.click(${vbutton("Create object store")})`);
           await until(`__mc.has(${JSON.stringify(`Created object store ${bucket}`)})`, "the created object store");
           await run(`__mc.click(${vbutton("Open object store")})`);

@@ -656,7 +656,7 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
             profileName={profile.name}
             connId={connId}
             client={client}
-            consumer={editedConsumer}
+            consumer={consumers?.find((c) => c.name === editedConsumer?.name) ?? editedConsumer}
             onEdited={(saved) => {
               notify({ title: t(($) => $.consumer.edited, { name: saved.name }), type: "success" });
               void load();

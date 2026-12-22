@@ -80,7 +80,7 @@ describe("Counters", () => {
     expect(add.mock.calls[2]?.[0].msgId).not.toBe(first?.msgId);
   });
 
-  test("an increment that is not a whole number cannot be sent", async () => {
+  test("an increment that is not a whole number cannot be sent: Add marks it and moves focus to it", async () => {
     const { client, add } = fake();
     view(client);
     await waitFor(() => byText("pageviews.home") !== null, "the rows");
@@ -89,7 +89,16 @@ describe("Counters", () => {
     const [subject, increment] = [...dialog.querySelectorAll("input")] as HTMLInputElement[];
     await type(subject!, "pageviews.home");
     await type(increment!, "1.5");
-    expect(byRole("button", "Add", dialog)).toHaveProperty("disabled", true);
+    expect(byRole("button", "Add", dialog)).toHaveProperty("disabled", false);
+    expect(byText("A whole number, such as 1, +25 or -3.")).toBeNull();
+    await click(byRole("button", "Add", dialog));
+    expect(byText("A whole number, such as 1, +25 or -3.")).not.toBeNull();
+    expect(document.activeElement).toBe(increment);
+    // An empty subject is marked too, and comes first.
+    await type(subject!, "");
+    await click(byRole("button", "Add", dialog));
+    expect(byText("A subject is required.")).not.toBeNull();
+    expect(document.activeElement).toBe(subject);
     expect(add).not.toHaveBeenCalled();
   });
 

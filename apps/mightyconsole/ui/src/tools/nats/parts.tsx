@@ -1,7 +1,9 @@
 // Small parts the NATS screens share: a fact of a DescriptionList and a usage bar against a limit
 // (the Server's JetStream account, a stream's limits), the time head of a newest-first table, a
-// JetStream time as a relative one, and what a tab shows when its object no longer exists.
+// JetStream time as a relative one, what a tab shows when its object no longer exists,
+// and a form sheet's warning that what it edits changed meanwhile.
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { EmptyState, EmptyStateActions, EmptyStateTitle } from "@/components/ui/empty-state";
@@ -23,6 +25,22 @@ export function NewestFirstHead({ className, children }: { className: string; ch
         <Icon icon={ArrowSortDown} size="sm" className="shrink-0 text-fg" />
       </span>
     </TableHead>
+  );
+}
+
+/** Above a form sheet's body: what it edits changed after it opened. Reload takes the new values. */
+export function ChangedMeanwhile({ title, onReload }: { title: string; onReload(): void }) {
+  const { t } = useTranslation("nats");
+  return (
+    <Alert intent="warning" layout="banner">
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription>{t(($) => $.streamForm.changedDetail)}</AlertDescription>
+      <AlertActions>
+        <Button appearance="secondary" size="small" onClick={onReload}>
+          {t(($) => $.streamForm.reload)}
+        </Button>
+      </AlertActions>
+    </Alert>
   );
 }
 
