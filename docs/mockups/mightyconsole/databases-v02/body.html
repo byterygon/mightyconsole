@@ -1,0 +1,64 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-65 · DOC-19 and DOC-33 §5.4, §7, §8: the Databases tool, v0.2</p>
+    <h1>Databases v0.2: diagrams, analytics, maps and performance</h1>
+    <p class="lead">DBee v0.2's four areas (DOC-19) in the Mightyconsole shell, on top of the approved v0.1 screens (TSK-314, #506): the ER diagram, EXPLAIN plans, schema compare with snapshots on the server, charts, column profiles and pivots over the loaded rows, Parquet and Arrow exports and links to the organisation's BI tools, results and whole tables on a map over an offline basemap, the map source as a profile of the Databases tool, and the performance view with cancel and terminate behind <code>db.destroy</code> and the typed PID. Drawn on the Byterygon preset with the guideline's patterns and components (<code>docs/design/guidelines.md</code>). Hosts, people and values are made up. Theme, density and language apply to every frame; frame links take <code>?solo=&lt;id&gt;&amp;theme=&amp;density=&amp;lang=en|vi</code>.</p>
+    <div class="who-key"><span><b>Carol Diaz</b> operator in workspace Payments (<code>db.read</code>, <code>db.write</code>): most frames</span><span><b>Alice Martin</b> admin there (<code>db.destroy</code> too)</span><span><b>Bob Nguyen</b> viewer there (<code>db.read</code>: READ ONLY sessions)</span><span><b>Finn Nolan</b> nothing in Payments</span></div>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="auto">Viewer</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-lang">Language</span><div class="seg" data-ctl="lang" aria-labelledby="lbl-lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+
+  <div id="parts" style="display: contents"></div>
+
+  <section class="part" id="components" aria-labelledby="h-components">
+    <div class="part-head">
+      <p class="eyebrow">Components</p>
+      <h2 class="s" id="h-components">Every region's pattern and the components it uses</h2>
+      <p class="lead">From the guideline's component table (§4.12), on top of v0.1's (DataGrid, AutoRefreshControl). Two new items: <b>DiagramCanvas</b> (DOC-33 §8; Open question 39) and the app's <b>MapView</b> (Open question 46). The ER card, the plan node and the map's popup are app code in <code>apps/mightyconsole/ui/src/tools/db</code>.</p>
+    </div>
+    <ol class="choices">
+      <li><b>Entries</b> (Tree in the pane): <code>Tree</code>, <code>DropdownMenu</code> (row ⋯ and right click), <code>Icon</code>, <code>Tooltip</code>.</li>
+      <li><b>ER diagram</b> (Map or diagram §4.7): <b>DiagramCanvas</b>, <code>Toolbar</code> floating at the top left, <code>ToggleGroup</code> (Diagram, List), <code>DropdownMenu</code>, <code>Table</code> (the text alternative), <code>DescriptionList</code> in the side pane, <code>Badge</code>, <code>Skeleton</code>, <code>EmptyState</code>, <code>Dialog</code> with <code>RadioGroup</code> (export), AutoRefreshControl.</li>
+      <li><b>EXPLAIN</b> (Editor with result §4.6 plus §4.7): <code>SplitButton</code>, <b>DiagramCanvas</b>, <code>ToggleGroup</code> (Tree, Table, JSON), <code>Table</code>, <code>CodeEditor</code> read only, <code>DescriptionList</code>, <code>Badge</code>, <code>Alert</code>, <code>AlertDialog</code> (Explain analyze of a write).</li>
+      <li><b>Schema compare</b> (Detail page §4.4 with a Table §4.3): <code>Select</code> (grouped), <code>Button</code>, <code>Tabs</code>, <code>ToggleGroup</code>, <code>Table</code>, <code>Badge</code>, <code>Popover</code> (snapshots), <b>DiagramCanvas</b>, <code>CodeEditor</code> read only, <code>EmptyState</code>, <code>Skeleton</code>, <code>Alert</code>.</li>
+      <li><b>Chart, profile, pivot</b> (a side region of the result, Open question 51): <code>ToggleButton</code>, <code>Chart</code>, <code>ToggleGroup</code>, <code>Select</code>, <code>Tag</code>, <code>DescriptionList</code>, <code>Table</code>, <code>InfoHint</code>, <code>EmptyState</code>.</li>
+      <li><b>Export and BI</b>: <code>Dialog</code> with <code>Select</code> (five formats), <code>Collapsible</code>; <code>DropdownMenu</code> (Open in); Settings as a full page (§4.1) with <code>SettingsGroup</code>, <code>SettingsExpander</code>, <code>Input</code>, <code>InfoHint</code>.</li>
+      <li><b>Maps</b> (Map or diagram §4.7): <b>MapView</b>, <code>Toolbar</code> floating, <code>Popover</code> with <code>RadioGroup</code>, <code>FileInput</code> and <code>Select</code> (basemap), <code>DescriptionList</code> in the popup, <code>Alert</code>, <code>EmptyState</code>, AutoRefreshControl (table map).</li>
+      <li><b>Map source</b> (Form sheet §4.2): <code>Sheet</code>, <code>Field</code>, <code>Input</code>, <code>RadioGroup</code>, <code>Select</code>, <code>ToggleGroup</code>, <code>Collapsible</code>, <code>KeyValueEditor</code> with write-only <code>PasswordInput</code> values, <code>Alert</code>, <code>InfoHint</code>; the shell's Reached from.</li>
+      <li><b>Performance</b> (Detail page §4.4): <code>Tabs</code>, <code>Stat</code> cards, <code>Chart</code> in its own region, <code>Table</code>, <code>ToggleGroup</code>, <code>SearchInput</code>, <code>DropdownMenu</code>, <code>Meter</code>, <code>Badge</code>, <code>EmptyState</code>, <code>Skeleton</code>, <code>Toast</code>, AutoRefreshControl; cancel and terminate: <code>AlertDialog</code>, <code>DescriptionList</code>, <code>CodeBlock</code>, <code>Field</code>, <code>Input</code>, <code>Button</code> (danger).</li>
+      <li><b>Icons to vendor</b> (none in <code>packages/ui/icons</code> yet; stand-ins drawn): <i>flow</i> stands for an ER diagram (Fluent <code>diagram</code>), <i>globe</i> for a map (<code>map</code>), <i>flash</i> for performance (<code>gauge</code>), <i>board</i> for a chart (<code>data-line</code>), <i>table</i> for the pivot (<code>table-simple</code>), <i>stack</i> for snapshots (<code>camera</code>). Open question 46.</li>
+    </ol>
+  </section>
+
+  <section class="part" id="questions" aria-labelledby="h-questions">
+    <div class="part-head">
+      <p class="eyebrow">Open questions</p>
+      <h2 class="s" id="h-questions">What DOC-19 and DOC-33 leave to the mockup, each drawn with a default</h2>
+      <p class="lead">To be added to DOC-33's open questions with this mockup, numbered after its last (38). Each is drawn as its default until it is decided. None changes a security rule of DOC-33 §5 or §6; 41 and 48 are security questions.</p>
+    </div>
+    <ol class="choices" start="39">
+      <li><b>DiagramCanvas or GraphView.</b> The ER diagram and the plan grow <code>GraphView</code> (it already has dagre, pan, zoom, fit and keyboard focus): a node renderer, edge end markers, a minimap and the List view. One component for nodes and edges. Alternative: a separate <code>DiagramCanvas</code> in Byterygon UI, as DOC-19 §8 named it. <span class="tagq">d-er</span></li>
+      <li><b>Where the entries and map sources sit.</b> Performance is a row under the open connection and in its menu; Show diagram is in every schema's and table's menu; Open map only on tables with a geometry or geography column, marked with a globe. Map sources are a group at the end of the Databases pane. Alternative: all three as rows under the connection, map sources only in Settings › Network. <span class="tagq">e-table</span></li>
+      <li><b>Plain Explain of a Write (security).</b> Drawn as DOC-33 §4 says: <code>db.explain</code> as its statement, so Explain of an UPDATE needs <code>db.write</code> although it runs nothing. Alternative: plain Explain counts as Read; Explain analyze stays as its statement. <span class="tagq">p-viewer</span></li>
+      <li><b>Explain analyze of a Write.</b> A confirmation, then the statement runs inside BEGIN … ROLLBACK (DOC-19 Open question 5's default); a Destructive statement asks for the typed connection name as Run does. Alternative: refuse Explain analyze for Write and Destructive statements. <span class="tagq">p-write</span></li>
+      <li><b>The DDL of a comparison.</b> Copy and a .sql download only; no Open in a query tab. Alternative: Open in a new query tab, where each statement is classified and confirmed as usual. <span class="tagq">k-ddl</span></li>
+      <li><b>Saving and naming snapshots.</b> Save snapshot names it from the schema and the time, at once; the person renames or deletes it in the Snapshots popover of the compare page. Alternative: a dialog asks for the name; a page lists the snapshots. <span class="tagq">k-snapshots</span></li>
+      <li><b>The GROUP BY that Run on the server writes.</b> It wraps the original statement as a subquery and pivots the column values seen in the loaded rows with FILTER. Alternative: a plain GROUP BY of both columns (long form), so values not loaded are included too. <span class="tagq">a-pivot-sql</span></li>
+      <li><b>The map component and the icons.</b> <b>MapView</b> is app code in the Databases tool until a second tool needs a map (DOC-33 §8); no component table row yet. The icons in the Components list are vendored from Fluent with the first build task. Alternative: MapView in Byterygon UI now. <span class="tagq">m-results</span></li>
+      <li><b>Open in and the statement in the URL.</b> URL templates take {sql}, {database}, {schema} and {table}, URL-encoded, http and https only; the menu says the BI tool's logs keep the statement. Alternative: {schema} and {table} only, no SQL in links. <span class="tagq">a-openin</span></li>
+      <li><b>Who may use a map source (security).</b> Reading tiles through a map source needs <code>db.read</code> on that map source's profile, as reading any profile does; without it the basemap option is off with the reason. DOC-33 §8 does not say. Alternative: anyone who may open a Databases connection may use every shared map source. <span class="tagq">m-viewer</span></li>
+      <li><b>The Performance view's auto refresh.</b> Off for a new screen, as AGENTS.md says; the charts wait and say how to start; the chosen interval is remembered (the other frames show 5 s). The control's set has no 2 s, DOC-19's minimum. Alternative: 5 s by default, as DOC-19 §6 samples, an exception to AGENTS.md. <span class="tagq">f-off</span></li>
+      <li><b>Cancel and Terminate without db.destroy.</b> The items stay in the row's menu, off, with the missing right (the shell's access words). Alternative: on, and the server refuses, as v0.1 Open question 19 chose for Run. <span class="tagq">f-operator</span></li>
+      <li><b>Chart, Profile, Pivot and Map in the result.</b> Four toggles in the result's toolbar; one panel at a time beside the grid, which stays. Alternative: tabs Rows, Chart, Map that replace the grid. <span class="tagq">a-chart</span></li>
+      <li><b>Vietnamese words new to the glossary.</b> Translated: diagram = <i>sơ đồ</i>, map = <i>bản đồ</i>, basemap = <i>bản đồ nền</i>, map source = <i>nguồn bản đồ</i>, performance = <i>hiệu năng</i>, session = <i>phiên</i>, column profile = <i>thống kê</i> (not <i>hồ sơ</i>, which is a connection profile), compare = <i>so sánh</i>, overview = <i>tổng quan</i>, estimate = <i>ước tính</i>. Kept in English: plan, Explain, Explain analyze, pivot, tile, lock, deadlock, PID, vacuum, bloat, replica, replication, index, transaction, rollback, origin, style, cache hit, and PostgreSQL's states (active, idle, idle in transaction). <span class="tagq">f-overview</span></li>
+      <li><b>Parquet options.</b> zstd compression, one file, column types from PostgreSQL. Alternative: snappy, which more BI tools read by default. <span class="tagq">a-export</span></li>
+      <li><b>The dismiss button of Cancel query.</b> <i>Keep it running</i>, so the dialog never shows Cancel beside Cancel query. Alternative: Close. <span class="tagq">f-cancel</span></li>
+      <li><b>What the database user sees.</b> The frames assume the connection's user has <code>pg_monitor</code> (all sessions' queries, no signal rights); the admin docs recommend it for the Performance view. Without it PostgreSQL hides other roles' queries, drawn in f-viewer. Alternative: no recommendation; the view shows what it gets. <span class="tagq">f-viewer</span></li>
+    </ol>
+  </section>
+</div>
