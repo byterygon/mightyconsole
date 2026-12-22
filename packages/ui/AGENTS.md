@@ -736,8 +736,12 @@ component site render these same files, never a second copy.
 - Sample data comes in as props with defaults; `long` swaps in 80-character names (guidelines §6). A block
   fills its container and picks its layout from its own width, so a scaled preview keeps its layout.
 - **`contained`** keeps menus, sheets and dialogs in the block's box and theme: `PopupContainer` of
-  `@/lib/theme-scope`, which every popup component reads. A dialog in it does not lock the page or take the
-  focus when it starts open. In an app, leave it out: popups go to `<body>` as always.
+  `@/lib/theme-scope`, which every popup component reads. A Select, menu or dialog in it does not lock
+  the page (ContextMenu still does: Base UI has no switch for it), and a dialog does not take the focus when
+  it starts open. There is no focus trap, so `BlockFrame covered={open}` makes the part under the scrim inert
+  and Tab goes on to the page around the preview. In an app, leave `contained` out: popups go to `<body>` as always.
+- A page can show several previews: a contained block has no `<main>` or h1 (`BlockHeading` goes one level
+  down) and adds its name to its landmarks (`useRegionLabel`). Every block has a page heading, seen or `sr-only`.
 - **`data-part`** marks the elements the design rules point at; `places` maps each rule to a selector. Keep both
   when you change a block: `test/blocks.test.tsx` fails when a place is gone.
 - Adding one: write the file, add it to `blocks.ts` and `index.ts`, run `registry` (it names the `components`

@@ -41,13 +41,17 @@ export function tokenPx(element: Element | null, cssVar: `--by-${string}`, fallb
  * (a block in the Theme Studio or on the component site) whose menus, sheets and dialogs must stay
  * in the preview's box, scale and theme. `<PopupContainer value={element}>`; pass null while the
  * element is not mounted yet. The element needs `contain: layout` (`contain-layout`) or a transform,
- * so that the fixed layers of a dialog measure themselves against it. Dialogs inside a container do
- * not lock or hide the page around it.
+ * so that the fixed layers of a dialog measure themselves against it. Popups inside a container do
+ * not lock or hide the page around it, so the caller makes what a dialog covers `inert`. The one
+ * exception is ContextMenu, which Base UI always makes modal while it is open.
  */
 export const PopupContainer = createContext<HTMLElement | null | undefined>(undefined);
 
 /** The element popups are kept in, for a portal's `container`; undefined means `<body>`. */
 export const usePopupContainer = () => useContext(PopupContainer);
+
+/** Inside a container a Select or a menu leaves the page around it scrolling; elsewhere nothing changes. */
+export const useContainedModal = (): { modal?: false } => (usePopupContainer() === undefined ? {} : { modal: false });
 
 const same = (a: ThemeScope, b: ThemeScope) => a["data-theme"] === b["data-theme"] && a["data-density"] === b["data-density"];
 

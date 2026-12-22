@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BlockFrame, BlockShell, LONG_NAME, statusVariant, useNarrow, type BlockProps, type ServiceStatus } from "@/blocks/block-shell";
+import { BlockFrame, BlockHeading, BlockShell, LONG_NAME, statusVariant, useNarrow, useRegionLabel, type BlockProps, type ServiceStatus } from "@/blocks/block-shell";
 import { Badge } from "@/components/badge/badge";
 import { Button } from "@/components/button/button";
 import { Card } from "@/components/card/card";
@@ -70,7 +70,7 @@ export interface BlockDetailProps extends BlockProps {
 /** One thing in depth (guidelines 4.4): its name and status, a few numbers, its parts as tabs, a chart and its events. */
 export function BlockDetail({ long = false, contained, className, service = long ? { ...sampleDetail, name: LONG_NAME } : sampleDetail, onRestart, onScale, onDelete }: BlockDetailProps) {
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="Detail page" contained={contained} className={className}>
       <BlockShell page="services" tabs={[service.name, "Services"]}>
         <DetailPage service={service} onRestart={onRestart} onScale={onScale} onDelete={onDelete} />
       </BlockShell>
@@ -80,15 +80,16 @@ export function BlockDetail({ long = false, contained, className, service = long
 
 function DetailPage({ service, onRestart, onScale, onDelete }: Omit<BlockDetailProps, keyof BlockProps> & { service: ServiceDetail }) {
   const narrow = useNarrow();
+  const label = useRegionLabel();
   const [tab, setTab] = useState("overview");
   return (
-    <section aria-label={service.name} className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-y-auto p-inset-lg">
+    <section aria-label={label(service.name)} className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-y-auto p-inset-lg">
       <header className="flex items-start gap-inline-sm">
         <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
           <div className="flex min-w-0 items-center gap-inline-sm">
-            <h1 title={service.name} className="truncate text-subtitle-1">
+            <BlockHeading title={service.name} className="truncate text-subtitle-1">
               {service.name}
-            </h1>
+            </BlockHeading>
             <Badge variant={statusVariant[service.status]} data-part="status" className="shrink-0">
               {service.status}
             </Badge>
@@ -131,9 +132,13 @@ function DetailPage({ service, onRestart, onScale, onDelete }: Omit<BlockDetailP
         </TabsList>
         <TabsContent value="overview" className="flex flex-col gap-stack-md">
           <Card data-part="chart" className="flex flex-col gap-stack-sm p-inset-md">
-            <h2 className="text-body-1-strong">Requests per second</h2>
+            <BlockHeading level={2} className="text-body-1-strong">
+              Requests per second
+            </BlockHeading>
             <Chart
               type="line"
+              // As low as the drawing's, so that the events under it show without scrolling.
+              className="[&_[data-slot=chart-plot]]:h-field"
               aria-label="Requests per second by result over one hour"
               data={service.requests.map((point) => ({ ...point }))}
               x="time"
@@ -158,9 +163,10 @@ function DetailPage({ service, onRestart, onScale, onDelete }: Omit<BlockDetailP
 }
 
 function Events({ events }: { events: readonly ServiceEvent[] }) {
+  const label = useRegionLabel();
   const [now] = useState(() => Date.now());
   return (
-    <Table aria-label="Events" size="small">
+    <Table aria-label={label("Events")} size="small">
       <TableHeader>
         <TableRow>
           <TableHead>Time</TableHead>
@@ -186,8 +192,9 @@ function Events({ events }: { events: readonly ServiceEvent[] }) {
 }
 
 function Replicas({ replicas }: { replicas: ServiceDetail["replicas"] }) {
+  const label = useRegionLabel();
   return (
-    <Table aria-label="Replicas" size="small">
+    <Table aria-label={label("Replicas")} size="small">
       <TableHeader>
         <TableRow>
           <TableHead className="w-full">Name</TableHead>

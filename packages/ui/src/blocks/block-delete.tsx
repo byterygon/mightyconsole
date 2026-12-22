@@ -45,7 +45,7 @@ export function BlockDelete({ long = false, contained, className, services = sam
     setQuiet(false);
   };
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="Delete dialog" covered={open} contained={contained} className={className}>
       <BlockShell page="services" tabs={["Services", "Orders", "payments-api"]}>
         <ServicesPage
           services={services}

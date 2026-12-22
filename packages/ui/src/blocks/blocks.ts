@@ -90,7 +90,7 @@ export const blockList: readonly BlockInfo[] = [
     title: "Settings",
     description: "A settings page whose changes apply at once: sections on the left, one card per setting with its control on the right, and a disabled setting that says why.",
     guidelines: ["4.1"],
-    components: ["badge", "icon", "select", "settings-card", "settings-group", "sidebar", "status-bar", "switch", "tabs", "toggle-group"],
+    components: ["badge", "breadcrumb", "button", "icon", "select", "settings-card", "settings-group", "sidebar", "status-bar", "switch", "tabs", "toggle-group"],
     places: [
       { rule: "bar-not-box", selector: part("section-active") },
       { rule: "at-once", selector: part("title") },

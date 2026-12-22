@@ -1,4 +1,4 @@
-import { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from "@/blocks/block-shell";
+import { BlockFrame, BlockHeading, BlockShell, LONG_NAME, type BlockProps } from "@/blocks/block-shell";
 import { Alert, AlertDescription } from "@/components/alert/alert";
 import { Button } from "@/components/button/button";
 import { Code } from "@/components/code/code";
@@ -20,8 +20,9 @@ export interface BlockStatesProps extends BlockProps {
 /** What a region shows instead of its content (guidelines 4.10), two of them side by side: nothing added yet, and failed. */
 export function BlockStates({ long = false, contained, className, server = long ? LONG_NAME : "db.shop.example", message = "connect ETIMEDOUT 10.0.0.5:5432", onAdd, onImport, onRetry }: BlockStatesProps) {
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="Empty and failed" contained={contained} className={className}>
       <BlockShell page="databases" tabs={["Databases", "Orders"]}>
+        <BlockHeading className="sr-only">Databases</BlockHeading>
         <div className="grid min-h-0 flex-1 grid-cols-2 overflow-y-auto">
           <div className="flex min-w-0 items-center justify-center border-e border-border-subtle">
             <EmptyState>

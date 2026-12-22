@@ -4,7 +4,7 @@ import { useContext, type ReactNode, type Ref } from "react";
 import { createMenuParts, menuClasses, menuOffset, menuPopupStyle, MenuScopeContext, useMenuScope } from "@/components/dropdown-menu/dropdown-menu";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
-import { useMergedRef, usePopupContainer } from "@/lib/theme-scope";
+import { useContainedModal, useMergedRef, usePopupContainer } from "@/lib/theme-scope";
 
 // A row of menus, as at the top of a desktop window, on Base UI's Menubar: `Menubar` is the row
 // (role="menubar"), MenubarMenu one menu (Base UI's Menu root), MenubarTrigger its title and
@@ -37,7 +37,7 @@ export interface MenubarProps extends Omit<MenubarPrimitive.Props, "className"> 
 
 /** The menu row (role="menubar"); put a MenubarMenu per menu inside. Arrow keys move between them. */
 export function Menubar({ className, ...props }: MenubarProps) {
-  return <MenubarPrimitive data-slot="menubar" className={cn(classes.root, className)} {...props} />;
+  return <MenubarPrimitive {...useContainedModal()} data-slot="menubar" className={cn(classes.root, className)} {...props} />;
 }
 
 export type MenubarMenuProps = MenuPrimitive.Root.Props;

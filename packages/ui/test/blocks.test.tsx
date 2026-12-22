@@ -3,11 +3,12 @@
 // point at exist; and a contained block keeps its popups in its own box.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { useState } from "react";
 import { afterEach, describe, expect, test } from "vitest";
 import { blocks, type Block } from "@/blocks";
 import { BLOCK_SHELL, buildRegistry, PACKAGE_ROOT, shipSource } from "../scripts/registry.ts";
 import { checkClasses } from "./conventions.ts";
-import { click } from "./interact.ts";
+import { click, press, waitFor } from "./interact.ts";
 import { act, axeViolations, classesIn, cleanup, render } from "./render.tsx";
 
 const dir = join(PACKAGE_ROOT, "src", "blocks");
@@ -24,6 +25,9 @@ async function show(entry: Block, props: { long?: boolean; contained?: boolean }
 }
 
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
+
+/** Whether a popup stopped the page from scrolling. */
+const locked = () => [document.documentElement, document.body].some((element) => /hidden/.test(`${element.style.overflow} ${element.style.overflowX} ${element.style.overflowY}`));
 
 /** Writes a value as typing it does (React listens to the native input event). */
 async function type(input: HTMLInputElement, value: string) {
@@ -165,5 +169,107 @@ describe("the blocks", () => {
     expect(off()).toBe(false);
     await click(action());
     expect(deleted).toEqual(["mail-sender"]);
+  });
+
+  test("a select in a contained block leaves the page around it scrolling; on its own it locks it, as before", async () => {
+    const open = async (contained: boolean) => {
+      const container = await show(block("block-table"), { contained });
+      await press(container.querySelector('button[aria-label="Status"]')!);
+      await waitFor(() => expect(document.querySelector('[data-slot="select-popup"]')).not.toBeNull());
+      await settle();
+      const now = locked();
+      cleanup();
+      await settle();
+      return now;
+    };
+    expect(await open(true)).toBe(false);
+    expect(await open(false)).toBe(true);
+  });
+
+  test("a menu in a contained block does not lock the page either", async () => {
+    const container = await show(block("block-detail"));
+    await press(container.querySelector('[aria-label="More actions"]')!);
+    await waitFor(() => expect(container.querySelector('[role="menu"]')).not.toBeNull());
+    await settle();
+    expect(locked()).toBe(false);
+  });
+
+  test("eight previews on one page: no main or h1 of their own, a heading each, and every landmark told apart", async () => {
+    const { container } = render(blocks.map(({ id, component: Component, preview }) => <Component key={id} {...preview} contained />));
+    await settle();
+    expect(container.querySelectorAll("main, h1").length).toBe(0);
+    const roots = [...container.querySelectorAll('[data-slot="block"]')];
+    expect(roots.length).toBe(blocks.length);
+    for (const root of roots) expect(root.querySelector("h2")).not.toBeNull();
+    const names = [...container.querySelectorAll('aside, nav, section[aria-label], [role="region"]')].map((element) => element.getAttribute("aria-label") ?? element.id);
+    expect(names.filter((name, index) => name !== "" && names.indexOf(name) !== index)).toEqual([]);
+  });
+
+  test("on its own, a block is the page: one main, one h1", async () => {
+    for (const entry of blocks) {
+      const container = await show(entry, {});
+      expect([container.querySelectorAll('[data-slot="sidebar-inset"]').length, container.querySelectorAll("h1").length], entry.id).toEqual([1, 1]);
+      cleanup();
+    }
+  });
+
+  test("a preview's sheet makes what it covers inert, and closing it gives it back", async () => {
+    const container = await show(block("block-form"));
+    const covered = () => button(container, "Add service").closest("[inert]") !== null;
+    expect(covered()).toBe(true);
+    expect(button(container, "Save").closest("[inert]")).toBeNull();
+    await click(button(container, "Cancel"));
+    expect(covered()).toBe(false);
+  });
+
+  test("a checked form with a long name never saves by itself", async () => {
+    const { BlockForm, sampleNewService } = await import("@/blocks/block-form");
+    const saved: unknown[] = [];
+    let again = () => {};
+    const Host = () => {
+      const [, setCount] = useState(0);
+      again = () => setCount((count) => count + 1);
+      return <BlockForm contained long checked defaultOpen defaultValues={{ ...sampleNewService }} onSave={(service) => saved.push(service)} />;
+    };
+    const { container } = render(<Host />);
+    await settle();
+    await type(container.querySelector<HTMLInputElement>('[aria-invalid="true"]')!, "invoices.shop.example:8080");
+    act(() => again());
+    await settle();
+    expect(saved).toEqual([]);
+    await click(button(container, "Cancel"));
+    await settle();
+    expect(saved).toEqual([]);
+  });
+
+  test("narrow, the settings page steps back to the list of sections", async () => {
+    const observe = globalThis.ResizeObserver;
+    const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetWidth")!;
+    globalThis.ResizeObserver = class {
+      private readonly run: ResizeObserverCallback;
+      constructor(run: ResizeObserverCallback) {
+        this.run = run;
+      }
+      observe() {
+        this.run([], this as unknown as ResizeObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 640 });
+    try {
+      const container = await show(block("block-settings"));
+      expect(container.querySelector('[data-part="title"]')!.textContent).toBe("Appearance");
+      expect(await axeViolations(container)).toEqual([]);
+      const { errors } = await checkClasses(classesIn(container));
+      expect(errors).toEqual([]);
+      await click(button(container.querySelector('[data-slot="breadcrumb"]')!, "Settings"));
+      expect([...container.querySelectorAll('ul[aria-label^="Settings sections"] button')].length).toBe(4);
+      await click(button(container, "Network"));
+      expect(container.querySelector('[data-part="title"]')).not.toBeNull();
+    } finally {
+      globalThis.ResizeObserver = observe;
+      Object.defineProperty(HTMLElement.prototype, "offsetWidth", width);
+    }
   });
 });

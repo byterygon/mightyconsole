@@ -1,5 +1,5 @@
 import { revalidateLogic, useForm } from "@tanstack/react-form";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from "@/blocks/block-shell";
 import { sampleServices, ServicesPage, type Service } from "@/blocks/block-table";
 import { Button } from "@/components/button/button";
@@ -65,9 +65,9 @@ export function BlockForm({ long = false, contained, className, services = sampl
   const [open, setOpen] = useState(defaultOpen);
   // A preview that starts open leaves the focus where the person is.
   const [quiet, setQuiet] = useState(contained === true && defaultOpen);
-  const values = long ? { ...defaultValues, name: LONG_NAME } : defaultValues;
+  const values = useMemo(() => (long ? { ...defaultValues, name: LONG_NAME } : defaultValues), [long, defaultValues]);
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="Form" covered={open} contained={contained} className={className}>
       <BlockShell page="services" tabs={["Services", "Orders", "payments-api"]}>
         <ServicesPage services={services} selected="orders-api" onAdd={() => setOpen(true)} />
         <Sheet
@@ -108,9 +108,11 @@ function ServiceForm({ defaultValues, checked, onSave, onTest }: { defaultValues
     },
     onSubmit: ({ value }) => onSave(value),
   });
+  // Once, when the form appears: run again after an edit, it would save what the person is still typing.
   useEffect(() => {
     if (checked && Object.keys(check(defaultValues)).length > 0) void form.handleSubmit();
-  }, [checked, defaultValues, form]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the first values only
+  }, []);
   return (
     <Form form={form} aria-label="Add service" className="contents">
       <SheetHeader>

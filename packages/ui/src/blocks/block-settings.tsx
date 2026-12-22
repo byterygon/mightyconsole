@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { BlockFrame, BlockShell, LONG_NAME, useNarrow, type BlockProps } from "@/blocks/block-shell";
+import { BlockFrame, BlockHeading, BlockShell, LONG_NAME, useNarrow, useRegionLabel, type BlockProps } from "@/blocks/block-shell";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbSeparator } from "@/components/breadcrumb/breadcrumb";
+import { Button } from "@/components/button/button";
 import { Select, SelectItem } from "@/components/select/select";
 import { SettingsCard } from "@/components/settings-card/settings-card";
 import { SettingsGroup } from "@/components/settings-group/settings-group";
@@ -34,7 +36,7 @@ export interface BlockSettingsProps extends BlockProps {
 /** Settings that apply at once (guidelines 4.1): sections on the left, one card per setting, the control on the right. */
 export function BlockSettings({ long = false, contained, className, defaultValues = long ? { ...sampleSettings, theme: LONG_NAME } : sampleSettings, themes = [defaultValues.theme, "High contrast", "Warm"], onChange, onSectionChange }: BlockSettingsProps) {
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="Settings" contained={contained} className={className}>
       <BlockShell page="settings" tabs={["Settings", "Services"]}>
         <SettingsPage key={defaultValues.theme} defaultValues={defaultValues} themes={themes} onChange={onChange} onSectionChange={onSectionChange} />
       </BlockShell>
@@ -44,6 +46,9 @@ export function BlockSettings({ long = false, contained, className, defaultValue
 
 function SettingsPage({ defaultValues, themes, onChange, onSectionChange }: Omit<BlockSettingsProps, keyof BlockProps> & { defaultValues: SettingsValues; themes: readonly string[] }) {
   const narrow = useNarrow();
+  const label = useRegionLabel();
+  // Narrow, the sections are a page of their own, one step back from the section.
+  const [listing, setListing] = useState(false);
   const [values, setValues] = useState(defaultValues);
   const set = (change: Partial<SettingsValues>) => {
     const next = { ...values, ...change };
@@ -51,56 +56,105 @@ function SettingsPage({ defaultValues, themes, onChange, onSectionChange }: Omit
     onChange?.(next);
   };
   const section = "Appearance";
+  const groups = (
+    <>
+      <SettingsGroup label="Look">
+        <SettingsCard
+          data-part="setting"
+          icon={Star}
+          label="Theme"
+          control={
+            <Select items={themes.map((theme) => ({ value: theme, label: theme }))} value={values.theme} title={values.theme} onValueChange={(theme) => theme !== null && set({ theme })} className="w-panel-xs">
+              {themes.map((theme) => (
+                <SelectItem key={theme} value={theme}>
+                  {theme}
+                </SelectItem>
+              ))}
+            </Select>
+          }
+        />
+        <SettingsCard data-part="setting" icon={Window} label="Colour scheme" control={<Choice options={["System", "Light", "Dark"]} value={values.scheme} onChange={(scheme) => set({ scheme })} />} />
+        <SettingsCard
+          data-part="setting"
+          icon={List}
+          label="Density"
+          description={<span data-part="help">Compact fits more rows</span>}
+          control={<Choice options={["Comfortable", "Compact"]} value={values.density} onChange={(density) => set({ density })} />}
+        />
+      </SettingsGroup>
+      <SettingsGroup label="Notifications">
+        <SettingsCard data-part="setting" icon={Flash} label="Sound on failure" control={<Switch checked={values.sound} onCheckedChange={(sound) => set({ sound })} />} />
+        <SettingsCard
+          data-part="setting"
+          icon={History}
+          label="Daily summary"
+          description={<span data-part="help">Sent at 08:00</span>}
+          control={<Switch checked={values.summary} onCheckedChange={(summary) => set({ summary })} />}
+        />
+        <SettingsCard data-part="setting" icon={LockClosed} label="Send to email" disabled disabledReason={<span data-part="reason">Managed by the administrator</span>} control={<Switch disabled />} />
+      </SettingsGroup>
+    </>
+  );
+  if (narrow) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-stack-xl overflow-y-auto p-inset-lg">
+        {listing ? (
+          <>
+            <BlockHeading className="text-title-3">Settings</BlockHeading>
+            <ul aria-label={label("Settings sections")} className="flex flex-col gap-stack-xs">
+              {sections.map((name) => (
+                <li key={name}>
+                  <Button
+                    appearance="subtle"
+                    className="w-full justify-start"
+                    onClick={() => {
+                      setListing(false);
+                      onSectionChange?.(name);
+                    }}
+                  >
+                    {name}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <>
+            <Breadcrumb aria-label={label("Settings path")}>
+              <BreadcrumbList className="text-title-3">
+                <BreadcrumbItem>
+                  <BreadcrumbLink render={<button type="button" />} onClick={() => setListing(true)}>
+                    Settings
+                  </BreadcrumbLink>
+                </BreadcrumbItem>
+                <BreadcrumbSeparator />
+                <BreadcrumbItem>
+                  <BlockHeading data-part="title" aria-current="page" className="text-fg">
+                    {section}
+                  </BlockHeading>
+                </BreadcrumbItem>
+              </BreadcrumbList>
+            </Breadcrumb>
+            {groups}
+          </>
+        )}
+      </div>
+    );
+  }
   return (
     <Tabs orientation="vertical" value={section} onValueChange={(value) => onSectionChange?.(String(value))} className="flex min-h-0 flex-1 gap-gap-lg overflow-y-auto p-inset-lg">
-      {narrow ? null : (
-        <TabsList aria-label="Settings sections" className="shrink-0 self-start">
-          {sections.map((name) => (
-            <TabsTrigger key={name} value={name} data-part={name === section ? "section-active" : undefined}>
-              {name}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      )}
+      <TabsList aria-label={label("Settings sections")} className="shrink-0 self-start">
+        {sections.map((name) => (
+          <TabsTrigger key={name} value={name} data-part={name === section ? "section-active" : undefined}>
+            {name}
+          </TabsTrigger>
+        ))}
+      </TabsList>
       <TabsContent value={section} className="flex min-w-0 max-w-reading flex-1 flex-col gap-stack-xl">
-        <h1 data-part="title" className="text-title-3">
+        <BlockHeading data-part="title" className="text-title-3">
           Settings › {section}
-        </h1>
-        <SettingsGroup label="Look">
-          <SettingsCard
-            data-part="setting"
-            icon={Star}
-            label="Theme"
-            control={
-              <Select items={themes.map((theme) => ({ value: theme, label: theme }))} value={values.theme} onValueChange={(theme) => theme !== null && set({ theme })} className="w-panel-xs">
-                {themes.map((theme) => (
-                  <SelectItem key={theme} value={theme}>
-                    {theme}
-                  </SelectItem>
-                ))}
-              </Select>
-            }
-          />
-          <SettingsCard data-part="setting" icon={Window} label="Colour scheme" control={<Choice options={["System", "Light", "Dark"]} value={values.scheme} onChange={(scheme) => set({ scheme })} />} />
-          <SettingsCard
-            data-part="setting"
-            icon={List}
-            label="Density"
-            description={<span data-part="help">Compact fits more rows</span>}
-            control={<Choice options={["Comfortable", "Compact"]} value={values.density} onChange={(density) => set({ density })} />}
-          />
-        </SettingsGroup>
-        <SettingsGroup label="Notifications">
-          <SettingsCard data-part="setting" icon={Flash} label="Sound on failure" control={<Switch checked={values.sound} onCheckedChange={(sound) => set({ sound })} />} />
-          <SettingsCard
-            data-part="setting"
-            icon={History}
-            label="Daily summary"
-            description={<span data-part="help">Sent at 08:00</span>}
-            control={<Switch checked={values.summary} onCheckedChange={(summary) => set({ summary })} />}
-          />
-          <SettingsCard data-part="setting" icon={LockClosed} label="Send to email" disabled disabledReason={<span data-part="reason">Managed by the administrator</span>} control={<Switch disabled />} />
-        </SettingsGroup>
+        </BlockHeading>
+        {groups}
       </TabsContent>
     </Tabs>
   );

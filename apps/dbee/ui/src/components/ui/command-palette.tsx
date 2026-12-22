@@ -1,7 +1,7 @@
 import { Autocomplete as AutocompletePrimitive } from "@base-ui/react/autocomplete";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { dialogClasses, ScopeAnchor, useDialogScope } from "@/components/ui/dialog";
+import { dialogClasses, ScopeAnchor, useContainedDialog, useDialogScope } from "@/components/ui/dialog";
 import { menuClasses } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
@@ -176,6 +176,8 @@ export function CommandPalette({
     return () => document.removeEventListener("keydown", listener);
   }, [hotkeyList, refresh]);
 
+  const { rootProps, ignores } = useContainedDialog();
+
   // Enter picks the highlighted command through a click without keys: the keys of that Enter are
   // kept here for the click that follows it. Base UI ignores Enter with Ctrl, Cmd, Shift or Alt,
   // so the palette runs the highlighted command itself then.
@@ -192,7 +194,14 @@ export function CommandPalette({
   return (
     <>
       <ScopeAnchor anchorRef={anchorRef} />
-      <DialogPrimitive.Root open={open} onOpenChange={(next) => setOpen(next)}>
+      <DialogPrimitive.Root
+        {...rootProps}
+        open={open}
+        onOpenChange={(next, details) => {
+          if (ignores(details)) return details.cancel();
+          setOpen(next);
+        }}
+      >
         <DialogPrimitive.Portal container={usePopupContainer()}>
           <DialogPrimitive.Backdrop {...scope} data-slot="command-palette-backdrop" className={cn(dialogClasses.backdrop)} />
           <DialogPrimitive.Viewport {...scope} data-slot="command-palette-viewport" className={cn(dialogClasses.viewport, classes.viewport)}>

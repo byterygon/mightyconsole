@@ -37,6 +37,11 @@
       "description": "Shown in the trigger, in color.fg.subtle, while nothing is chosen."
     },
     {
+      "name": "title",
+      "type": "string",
+      "description": "The tooltip of the trigger: pass the full value when it can be longer than the control."
+    },
+    {
       "name": "appearance",
       "type": "\"outline\" | \"underline\" | \"filled-darker\" | \"filled-lighter\"",
       "default": "outline",

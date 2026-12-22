@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { BlockFrame, BlockShell, LONG_NAME, statusVariant, useNarrow, type BlockProps, type ServiceStatus } from "@/blocks/block-shell";
+import { BlockFrame, BlockHeading, BlockShell, LONG_NAME, statusVariant, useNarrow, useRegionLabel, type BlockProps, type ServiceStatus } from "@/blocks/block-shell";
 import { Badge } from "@/components/badge/badge";
 import { Button } from "@/components/button/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/dropdown-menu/dropdown-menu";
@@ -64,6 +64,7 @@ export interface ServicesPageProps {
 /** Many things of one kind (guidelines 4.3): a header, one row of filters, the table, and what no match shows. */
 export function ServicesPage({ services, selected, onOpen, onAdd, onRefresh, onDelete }: ServicesPageProps) {
   const narrow = useNarrow();
+  const label = useRegionLabel();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [region, setRegion] = useState<string | null>(null);
@@ -76,12 +77,12 @@ export function ServicesPage({ services, selected, onOpen, onAdd, onRefresh, onD
     setRegion(null);
   };
   return (
-    <section aria-label="Services" className="flex min-h-0 flex-1 flex-col gap-stack-md p-inset-lg">
+    <section aria-label={label("Services")} className="flex min-h-0 flex-1 flex-col gap-stack-md p-inset-lg">
       <header className="flex items-start gap-inline-sm">
         <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
-          <h1 data-part="title" className="truncate text-subtitle-1">
+          <BlockHeading data-part="title" className="truncate text-subtitle-1">
             Services
-          </h1>
+          </BlockHeading>
           <p className="truncate text-caption-1 text-fg-muted">
             {services.length} services in {regions.length} regions
           </p>
@@ -112,7 +113,7 @@ export function ServicesPage({ services, selected, onOpen, onAdd, onRefresh, onD
           </EmptyStateActions>
         </EmptyState>
       ) : (
-        <Table aria-label="Services" size="small" className="min-h-0 flex-1">
+        <Table aria-label={label("List of services")} size="small" className="min-h-0 flex-1">
           <TableHeader>
             <TableRow data-part="header-row">
               <TableHead className="w-full">Name</TableHead>
@@ -202,7 +203,7 @@ export interface BlockTableProps extends BlockProps, Omit<ServicesPageProps, "se
 /** A table page in an app shell: navigation, tabs, filters and fifteen services. */
 export function BlockTable({ long = false, contained, className, services = long ? longServices : sampleServices, selected = "orders-api", ...page }: BlockTableProps) {
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="Table" contained={contained} className={className}>
       <BlockShell page="services" tabs={["Services", "Orders", "payments-api"]}>
         <ServicesPage services={services} selected={selected} {...page} />
       </BlockShell>

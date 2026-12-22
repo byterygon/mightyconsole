@@ -4,7 +4,7 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
 import { flyoutItem, flyoutLabel, flyoutMotion, flyoutSeparator, flyoutSurface } from "@/lib/control";
 import { Checkmark, ChevronRight, Circle } from "@/lib/icons";
-import { tokenPx, useMergedRef, usePopupContainer, useThemeScope, type ThemeScope } from "@/lib/theme-scope";
+import { tokenPx, useContainedModal, useMergedRef, usePopupContainer, useThemeScope, type ThemeScope } from "@/lib/theme-scope";
 
 // A menu of actions opened from a button, on Base UI's Menu: `DropdownMenu` is the root, the
 // parts are shadcn's (DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, CheckboxItem,
@@ -180,7 +180,7 @@ export function DropdownMenu({ onOpenChange, ...props }: DropdownMenuProps) {
   const { value, onOpenChange: handleOpenChange } = useMenuScope(onOpenChange);
   return (
     <MenuScopeContext value={value}>
-      <MenuPrimitive.Root onOpenChange={handleOpenChange} {...props} />
+      <MenuPrimitive.Root {...useContainedModal()} onOpenChange={handleOpenChange} {...props} />
     </MenuScopeContext>
   );
 }

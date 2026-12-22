@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from "@/blocks/block-shell";
+import { BlockFrame, BlockHeading, BlockShell, LONG_NAME, type BlockProps } from "@/blocks/block-shell";
 import { Badge } from "@/components/badge/badge";
 import { EmptyState, EmptyStateTitle } from "@/components/empty-state/empty-state";
 import { Icon } from "@/components/icon/icon";
@@ -72,8 +72,9 @@ export function BlockLogs({ long = false, contained, className, entries = long ?
     [session],
   );
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="Logs and terminal" contained={contained} className={className}>
       <BlockShell page="logs" tabs={["orders-worker", "Terminal"]}>
+        <BlockHeading className="sr-only">Log of orders-worker</BlockHeading>
         <div className="flex items-center gap-inline-sm border-b border-border-subtle px-inset-md py-inset-sm">
           <SearchInput aria-label="Search lines" placeholder="Search lines" value={query} onValueChange={setQuery} className="min-w-0 max-w-panel-xs flex-1" />
           <ToggleGroup aria-label="Level" data-part="level-filter" value={[filter]} onValueChange={([next]) => next && setFilter(next as keyof typeof levels)}>
@@ -115,10 +116,10 @@ export function BlockLogs({ long = false, contained, className, entries = long ?
             </TableBody>
           </Table>
         )}
-        <h2 className="flex items-center gap-inline-sm border-y border-border-subtle bg-inset px-inset-md py-inset-xs text-caption-1-strong">
+        <BlockHeading level={2} className="flex items-center gap-inline-sm border-y border-border-subtle bg-inset px-inset-md py-inset-xs text-caption-1-strong">
           <Icon icon={WindowConsole} size="sm" />
           Terminal
-        </h2>
+        </BlockHeading>
         <Terminal ref={terminal} aria-label="Terminal of orders-worker" onData={onTerminalData} className="min-h-0 flex-1 rounded-none border-0" />
       </BlockShell>
     </BlockFrame>

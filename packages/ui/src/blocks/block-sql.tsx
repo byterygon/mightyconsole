@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from "@/blocks/block-shell";
+import { BlockFrame, BlockHeading, BlockShell, LONG_NAME, useRegionLabel, type BlockProps } from "@/blocks/block-shell";
 import { Button } from "@/components/button/button";
 import { Icon } from "@/components/icon/icon";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/resizable/resizable";
@@ -71,8 +71,9 @@ export interface BlockSqlProps extends BlockProps {
 export function BlockSql({ long = false, contained, className, defaultSql = sampleSql, result = long ? longResult : sampleResult, target = long ? LONG_NAME : "orders on db.shop.example", onRun, onFormat, onExplain }: BlockSqlProps) {
   const [sql, setSql] = useState(defaultSql);
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="SQL editor" contained={contained} className={className}>
       <BlockShell page="databases" tabs={["Late orders.sql", "orders"]}>
+        <BlockHeading className="sr-only">Late orders.sql</BlockHeading>
         <div className="flex items-center gap-inline-sm border-b border-border-subtle px-inset-md py-inset-sm">
           <Tooltip>
             <TooltipTrigger render={<Button appearance="primary" data-part="main-action" onClick={() => onRun?.(sql)} />}>
@@ -99,49 +100,58 @@ export function BlockSql({ long = false, contained, className, defaultSql = samp
           <ResizablePanel minSize={20}>
             <div className="flex h-full min-h-0 flex-col">
               <div data-part="result-bar" className="flex items-center gap-inline-sm border-b border-border-subtle bg-inset px-inset-md py-inset-xs text-caption-1">
-                <h2 className="text-caption-1-strong">Result</h2>
+                <BlockHeading level={2} className="text-caption-1-strong">
+                  Result
+                </BlockHeading>
                 <span className="text-fg-muted">
                   {result.rows.length} rows in {result.milliseconds} ms
                 </span>
                 <span className="ms-auto text-fg-muted">Read only</span>
               </div>
-              <Table aria-label="Result" size="small" className="min-h-0 flex-1">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead align="end" aria-label="Row" />
-                    {result.columns.map((column) => (
-                      <TableHead key={column.name} align={isNumber(column) ? "end" : "start"} data-part={isNumber(column) ? "number" : undefined}>
-                        <span className="inline-flex items-center gap-inline-xs">
-                          {column.name}
-                          <TypeBadge type={column.type} label={column.typeName} />
-                        </span>
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {result.rows.map((row, index) => (
-                    <TableRow key={index}>
-                      <TableCell align="end" className="text-caption-1 text-fg-muted">
-                        {index + 1}
-                      </TableCell>
-                      {result.columns.map((column, at) => {
-                        const value = row[at] ?? null;
-                        return (
-                          <TableCell key={column.name} align={isNumber(column) ? "end" : "start"} data-part={isNumber(column) ? "number" : undefined} title={value === null ? undefined : String(value)}>
-                            {value === null ? <TableNull data-part="null" /> : typeof value === "number" ? value.toLocaleString() : value}
-                          </TableCell>
-                        );
-                      })}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <ResultTable result={result} />
             </div>
           </ResizablePanel>
         </Resizable>
       </BlockShell>
     </BlockFrame>
+  );
+}
+
+function ResultTable({ result }: { result: QueryResult }) {
+  const label = useRegionLabel();
+  return (
+    <Table aria-label={label("Result")} size="small" className="min-h-0 flex-1">
+      <TableHeader>
+        <TableRow>
+          <TableHead align="end" aria-label="Row" />
+          {result.columns.map((column) => (
+            <TableHead key={column.name} align={isNumber(column) ? "end" : "start"} data-part={isNumber(column) ? "number" : undefined}>
+              <span className="inline-flex items-center gap-inline-xs">
+                {column.name}
+                <TypeBadge type={column.type} label={column.typeName} />
+              </span>
+            </TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {result.rows.map((row, index) => (
+          <TableRow key={index}>
+            <TableCell align="end" className="text-caption-1 text-fg-muted">
+              {index + 1}
+            </TableCell>
+            {result.columns.map((column, at) => {
+              const value = row[at] ?? null;
+              return (
+                <TableCell key={column.name} align={isNumber(column) ? "end" : "start"} data-part={isNumber(column) ? "number" : undefined} title={value === null ? undefined : String(value)}>
+                  {value === null ? <TableNull data-part="null" /> : typeof value === "number" ? value.toLocaleString() : value}
+                </TableCell>
+              );
+            })}
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 

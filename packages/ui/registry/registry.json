@@ -1958,6 +1958,8 @@
       "dependencies": [],
       "registryDependencies": [
         "@byterygon/block-shell",
+        "@byterygon/breadcrumb",
+        "@byterygon/button",
         "@byterygon/icons",
         "@byterygon/select",
         "@byterygon/settings-card",

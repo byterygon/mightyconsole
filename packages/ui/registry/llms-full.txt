@@ -4320,7 +4320,7 @@ Usage: Use Select when the user picks one value from a fixed list of about five 
 - Parts: SelectItem (data-slot select-item): One option, role="option": its text, and a check mark while chosen; color.interactive.hover while highlighted.; SelectGroup (data-slot select-group): A group of options, role="group", named by its SelectGroupLabel.; SelectGroupLabel (data-slot select-group-label): A group's heading in type.caption and color.fg.subtle.; SelectSeparator (data-slot select-separator): A 1 px line in color.border.default between options or groups.
 - appearance: outline, underline, filled-darker, filled-lighter
 - size: small, medium, large
-- Props: items (Record<string, ReactNode> | { value, label }[]); value (Value | null); defaultValue (Value | null); onValueChange ((value: Value | null, details) => void); placeholder (ReactNode); appearance ("outline" | "underline" | "filled-darker" | "filled-lighter", default "outline"); size ("small" | "medium" | "large", default "medium"); size (sm, md, lg) ("sm" | "md" | "lg", deprecated: use small, medium or large); open (boolean); name (string); required (boolean, default false); disabled (boolean, default false); readOnly (boolean, default false); aria-label (string); aria-labelledby (string); aria-describedby (string); className (string); ref (Ref<HTMLButtonElement>)
+- Props: items (Record<string, ReactNode> | { value, label }[]); value (Value | null); defaultValue (Value | null); onValueChange ((value: Value | null, details) => void); placeholder (ReactNode); title (string); appearance ("outline" | "underline" | "filled-darker" | "filled-lighter", default "outline"); size ("small" | "medium" | "large", default "medium"); size (sm, md, lg) ("sm" | "md" | "lg", deprecated: use small, medium or large); open (boolean); name (string); required (boolean, default false); disabled (boolean, default false); readOnly (boolean, default false); aria-label (string); aria-labelledby (string); aria-describedby (string); className (string); ref (Ref<HTMLButtonElement>)
 - States: focus-visible (focus-visible), open (data-popup-open), entering (data-starting-style), placeholder (data-placeholder), highlighted (data-highlighted), invalid (data-invalid), disabled (data-disabled)
 - Tokens: color.accent.subtle-fg, color.bg.inset, color.bg.layer-alt, color.bg.overlay, color.bg.surface, color.border.control-bottom, color.border.disabled, color.border.subtle, color.fg.default, color.fg.disabled, color.fg.muted, color.fg.subtle, color.interactive.hover, color.status.danger.border, color.status.danger.stroke, elevation.flyout.shadow, font.sans, motion.duration.fast, motion.duration.faster, motion.duration.normal, motion.easing.accelerate-mid, motion.easing.decelerate-mid, motion.easing.easy-ease, radius.lg, radius.md, shadow.focus-underline, size.control.lg, size.control.md, size.control.sm, size.icon.lg, size.icon.md, size.icon.xl, space.control.x, space.inline.md, space.inline.sm, space.inline.xs, space.inset.md, space.inset.xs, text.body-1-strong.leading, text.body-1-strong.size, text.body-1-strong.tracking, text.body-1-strong.weight, text.body-1.leading, text.body-1.size, text.body-1.tracking, text.body-1.weight, text.body-2.leading, text.body-2.size, text.body-2.tracking, text.body-2.weight, text.caption-1-strong.leading, text.caption-1-strong.size, text.caption-1-strong.tracking, text.caption-1-strong.weight, text.caption-1.leading, text.caption-1.size, text.caption-1.tracking, text.caption-1.weight, z.popover
 - Accessibility: The trigger is a <button role="combobox"> with aria-haspopup="listbox" and aria-expanded, named by its FieldLabel (aria-labelledby) or aria-label; the popup is a role="listbox" of role="option" items with aria-selected. Enter, Space, ArrowDown and ArrowUp open the popup; arrow keys, Home and End move the highlight, typing jumps to the option that starts with the text, Enter chooses and Escape closes, and focus returns to the trigger. Disabled options are skipped by the keyboard and shown in color.fg.disabled; a group's label names the group (aria-labelledby). The chosen option shows a check mark as well as its place in the trigger, so the state does not rest on colour; the trigger's bottom edge is color.border.control-bottom (3:1 on every fill and surface). The popup takes the trigger's theme and density even when they are set on a region rather than <html>, so its contrast matches the page it opened from.
@@ -6742,7 +6742,7 @@ Whole interfaces built only from the components above: install one, then put you
 
 ```tsx
 import { useMemo, useState } from "react";
-import { BlockFrame, BlockShell, LONG_NAME, statusVariant, useNarrow, type BlockProps, type ServiceStatus } from "@/components/block-shell";
+import { BlockFrame, BlockHeading, BlockShell, LONG_NAME, statusVariant, useNarrow, useRegionLabel, type BlockProps, type ServiceStatus } from "@/components/block-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -6807,6 +6807,7 @@ export interface ServicesPageProps {
 /** Many things of one kind (guidelines 4.3): a header, one row of filters, the table, and what no match shows. */
 export function ServicesPage({ services, selected, onOpen, onAdd, onRefresh, onDelete }: ServicesPageProps) {
   const narrow = useNarrow();
+  const label = useRegionLabel();
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const [region, setRegion] = useState<string | null>(null);
@@ -6819,12 +6820,12 @@ export function ServicesPage({ services, selected, onOpen, onAdd, onRefresh, onD
     setRegion(null);
   };
   return (
-    <section aria-label="Services" className="flex min-h-0 flex-1 flex-col gap-stack-md p-inset-lg">
+    <section aria-label={label("Services")} className="flex min-h-0 flex-1 flex-col gap-stack-md p-inset-lg">
       <header className="flex items-start gap-inline-sm">
         <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
-          <h1 data-part="title" className="truncate text-subtitle-1">
+          <BlockHeading data-part="title" className="truncate text-subtitle-1">
             Services
-          </h1>
+          </BlockHeading>
           <p className="truncate text-caption-1 text-fg-muted">
             {services.length} services in {regions.length} regions
           </p>
@@ -6855,7 +6856,7 @@ export function ServicesPage({ services, selected, onOpen, onAdd, onRefresh, onD
           </EmptyStateActions>
         </EmptyState>
       ) : (
-        <Table aria-label="Services" size="small" className="min-h-0 flex-1">
+        <Table aria-label={label("List of services")} size="small" className="min-h-0 flex-1">
           <TableHeader>
             <TableRow data-part="header-row">
               <TableHead className="w-full">Name</TableHead>
@@ -6945,7 +6946,7 @@ export interface BlockTableProps extends BlockProps, Omit<ServicesPageProps, "se
 /** A table page in an app shell: navigation, tabs, filters and fifteen services. */
 export function BlockTable({ long = false, contained, className, services = long ? longServices : sampleServices, selected = "orders-api", ...page }: BlockTableProps) {
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="Table" contained={contained} className={className}>
       <BlockShell page="services" tabs={["Services", "Orders", "payments-api"]}>
         <ServicesPage services={services} selected={selected} {...page} />
       </BlockShell>
@@ -6958,7 +6959,7 @@ export function BlockTable({ long = false, contained, className, services = long
 
 ```tsx
 import { useState } from "react";
-import { BlockFrame, BlockShell, LONG_NAME, statusVariant, useNarrow, type BlockProps, type ServiceStatus } from "@/components/block-shell";
+import { BlockFrame, BlockHeading, BlockShell, LONG_NAME, statusVariant, useNarrow, useRegionLabel, type BlockProps, type ServiceStatus } from "@/components/block-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -7029,7 +7030,7 @@ export interface BlockDetailProps extends BlockProps {
 /** One thing in depth (guidelines 4.4): its name and status, a few numbers, its parts as tabs, a chart and its events. */
 export function BlockDetail({ long = false, contained, className, service = long ? { ...sampleDetail, name: LONG_NAME } : sampleDetail, onRestart, onScale, onDelete }: BlockDetailProps) {
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="Detail page" contained={contained} className={className}>
       <BlockShell page="services" tabs={[service.name, "Services"]}>
         <DetailPage service={service} onRestart={onRestart} onScale={onScale} onDelete={onDelete} />
       </BlockShell>
@@ -7039,15 +7040,16 @@ export function BlockDetail({ long = false, contained, className, service = long
 
 function DetailPage({ service, onRestart, onScale, onDelete }: Omit<BlockDetailProps, keyof BlockProps> & { service: ServiceDetail }) {
   const narrow = useNarrow();
+  const label = useRegionLabel();
   const [tab, setTab] = useState("overview");
   return (
-    <section aria-label={service.name} className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-y-auto p-inset-lg">
+    <section aria-label={label(service.name)} className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-y-auto p-inset-lg">
       <header className="flex items-start gap-inline-sm">
         <div className="flex min-w-0 flex-1 flex-col gap-stack-xs">
           <div className="flex min-w-0 items-center gap-inline-sm">
-            <h1 title={service.name} className="truncate text-subtitle-1">
+            <BlockHeading title={service.name} className="truncate text-subtitle-1">
               {service.name}
-            </h1>
+            </BlockHeading>
             <Badge variant={statusVariant[service.status]} data-part="status" className="shrink-0">
               {service.status}
             </Badge>
@@ -7090,9 +7092,13 @@ function DetailPage({ service, onRestart, onScale, onDelete }: Omit<BlockDetailP
         </TabsList>
         <TabsContent value="overview" className="flex flex-col gap-stack-md">
           <Card data-part="chart" className="flex flex-col gap-stack-sm p-inset-md">
-            <h2 className="text-body-1-strong">Requests per second</h2>
+            <BlockHeading level={2} className="text-body-1-strong">
+              Requests per second
+            </BlockHeading>
             <Chart
               type="line"
+              // As low as the drawing's, so that the events under it show without scrolling.
+              className="[&_[data-slot=chart-plot]]:h-field"
               aria-label="Requests per second by result over one hour"
               data={service.requests.map((point) => ({ ...point }))}
               x="time"
@@ -7117,9 +7123,10 @@ function DetailPage({ service, onRestart, onScale, onDelete }: Omit<BlockDetailP
 }
 
 function Events({ events }: { events: readonly ServiceEvent[] }) {
+  const label = useRegionLabel();
   const [now] = useState(() => Date.now());
   return (
-    <Table aria-label="Events" size="small">
+    <Table aria-label={label("Events")} size="small">
       <TableHeader>
         <TableRow>
           <TableHead>Time</TableHead>
@@ -7145,8 +7152,9 @@ function Events({ events }: { events: readonly ServiceEvent[] }) {
 }
 
 function Replicas({ replicas }: { replicas: ServiceDetail["replicas"] }) {
+  const label = useRegionLabel();
   return (
-    <Table aria-label="Replicas" size="small">
+    <Table aria-label={label("Replicas")} size="small">
       <TableHeader>
         <TableRow>
           <TableHead className="w-full">Name</TableHead>
@@ -7174,7 +7182,7 @@ function Replicas({ replicas }: { replicas: ServiceDetail["replicas"] }) {
 
 ```tsx
 import { useState } from "react";
-import { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from "@/components/block-shell";
+import { BlockFrame, BlockHeading, BlockShell, LONG_NAME, useRegionLabel, type BlockProps } from "@/components/block-shell";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
@@ -7246,8 +7254,9 @@ export interface BlockSqlProps extends BlockProps {
 export function BlockSql({ long = false, contained, className, defaultSql = sampleSql, result = long ? longResult : sampleResult, target = long ? LONG_NAME : "orders on db.shop.example", onRun, onFormat, onExplain }: BlockSqlProps) {
   const [sql, setSql] = useState(defaultSql);
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="SQL editor" contained={contained} className={className}>
       <BlockShell page="databases" tabs={["Late orders.sql", "orders"]}>
+        <BlockHeading className="sr-only">Late orders.sql</BlockHeading>
         <div className="flex items-center gap-inline-sm border-b border-border-subtle px-inset-md py-inset-sm">
           <Tooltip>
             <TooltipTrigger render={<Button appearance="primary" data-part="main-action" onClick={() => onRun?.(sql)} />}>
@@ -7274,49 +7283,58 @@ export function BlockSql({ long = false, contained, className, defaultSql = samp
           <ResizablePanel minSize={20}>
             <div className="flex h-full min-h-0 flex-col">
               <div data-part="result-bar" className="flex items-center gap-inline-sm border-b border-border-subtle bg-inset px-inset-md py-inset-xs text-caption-1">
-                <h2 className="text-caption-1-strong">Result</h2>
+                <BlockHeading level={2} className="text-caption-1-strong">
+                  Result
+                </BlockHeading>
                 <span className="text-fg-muted">
                   {result.rows.length} rows in {result.milliseconds} ms
                 </span>
                 <span className="ms-auto text-fg-muted">Read only</span>
               </div>
-              <Table aria-label="Result" size="small" className="min-h-0 flex-1">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead align="end" aria-label="Row" />
-                    {result.columns.map((column) => (
-                      <TableHead key={column.name} align={isNumber(column) ? "end" : "start"} data-part={isNumber(column) ? "number" : undefined}>
-                        <span className="inline-flex items-center gap-inline-xs">
-                          {column.name}
-                          <TypeBadge type={column.type} label={column.typeName} />
-                        </span>
-                      </TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {result.rows.map((row, index) => (
-                    <TableRow key={index}>
-                      <TableCell align="end" className="text-caption-1 text-fg-muted">
-                        {index + 1}
-                      </TableCell>
-                      {result.columns.map((column, at) => {
-                        const value = row[at] ?? null;
-                        return (
-                          <TableCell key={column.name} align={isNumber(column) ? "end" : "start"} data-part={isNumber(column) ? "number" : undefined} title={value === null ? undefined : String(value)}>
-                            {value === null ? <TableNull data-part="null" /> : typeof value === "number" ? value.toLocaleString() : value}
-                          </TableCell>
-                        );
-                      })}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+              <ResultTable result={result} />
             </div>
           </ResizablePanel>
         </Resizable>
       </BlockShell>
     </BlockFrame>
+  );
+}
+
+function ResultTable({ result }: { result: QueryResult }) {
+  const label = useRegionLabel();
+  return (
+    <Table aria-label={label("Result")} size="small" className="min-h-0 flex-1">
+      <TableHeader>
+        <TableRow>
+          <TableHead align="end" aria-label="Row" />
+          {result.columns.map((column) => (
+            <TableHead key={column.name} align={isNumber(column) ? "end" : "start"} data-part={isNumber(column) ? "number" : undefined}>
+              <span className="inline-flex items-center gap-inline-xs">
+                {column.name}
+                <TypeBadge type={column.type} label={column.typeName} />
+              </span>
+            </TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {result.rows.map((row, index) => (
+          <TableRow key={index}>
+            <TableCell align="end" className="text-caption-1 text-fg-muted">
+              {index + 1}
+            </TableCell>
+            {result.columns.map((column, at) => {
+              const value = row[at] ?? null;
+              return (
+                <TableCell key={column.name} align={isNumber(column) ? "end" : "start"} data-part={isNumber(column) ? "number" : undefined} title={value === null ? undefined : String(value)}>
+                  {value === null ? <TableNull data-part="null" /> : typeof value === "number" ? value.toLocaleString() : value}
+                </TableCell>
+              );
+            })}
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
   );
 }
 
@@ -7327,7 +7345,7 @@ const isNumber = (column: ResultColumn) => column.type === "integer" || column.t
 
 ```tsx
 import { useCallback, useState } from "react";
-import { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from "@/components/block-shell";
+import { BlockFrame, BlockHeading, BlockShell, LONG_NAME, type BlockProps } from "@/components/block-shell";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, EmptyStateTitle } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
@@ -7400,8 +7418,9 @@ export function BlockLogs({ long = false, contained, className, entries = long ?
     [session],
   );
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="Logs and terminal" contained={contained} className={className}>
       <BlockShell page="logs" tabs={["orders-worker", "Terminal"]}>
+        <BlockHeading className="sr-only">Log of orders-worker</BlockHeading>
         <div className="flex items-center gap-inline-sm border-b border-border-subtle px-inset-md py-inset-sm">
           <SearchInput aria-label="Search lines" placeholder="Search lines" value={query} onValueChange={setQuery} className="min-w-0 max-w-panel-xs flex-1" />
           <ToggleGroup aria-label="Level" data-part="level-filter" value={[filter]} onValueChange={([next]) => next && setFilter(next as keyof typeof levels)}>
@@ -7443,10 +7462,10 @@ export function BlockLogs({ long = false, contained, className, entries = long ?
             </TableBody>
           </Table>
         )}
-        <h2 className="flex items-center gap-inline-sm border-y border-border-subtle bg-inset px-inset-md py-inset-xs text-caption-1-strong">
+        <BlockHeading level={2} className="flex items-center gap-inline-sm border-y border-border-subtle bg-inset px-inset-md py-inset-xs text-caption-1-strong">
           <Icon icon={WindowConsole} size="sm" />
           Terminal
-        </h2>
+        </BlockHeading>
         <Terminal ref={terminal} aria-label="Terminal of orders-worker" onData={onTerminalData} className="min-h-0 flex-1 rounded-none border-0" />
       </BlockShell>
     </BlockFrame>
@@ -7454,11 +7473,13 @@ export function BlockLogs({ long = false, contained, className, entries = long ?
 }
 ```
 
-- [block-settings](block-settings.json) (Settings): A settings page whose changes apply at once: sections on the left, one card per setting with its control on the right, and a disabled setting that says why. Follows guidelines 4.1. Uses badge, icon, select, settings-card, settings-group, sidebar, status-bar, switch, tabs, toggle-group.
+- [block-settings](block-settings.json) (Settings): A settings page whose changes apply at once: sections on the left, one card per setting with its control on the right, and a disabled setting that says why. Follows guidelines 4.1. Uses badge, breadcrumb, button, icon, select, settings-card, settings-group, sidebar, status-bar, switch, tabs, toggle-group.
 
 ```tsx
 import { useState } from "react";
-import { BlockFrame, BlockShell, LONG_NAME, useNarrow, type BlockProps } from "@/components/block-shell";
+import { BlockFrame, BlockHeading, BlockShell, LONG_NAME, useNarrow, useRegionLabel, type BlockProps } from "@/components/block-shell";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
+import { Button } from "@/components/ui/button";
 import { Select, SelectItem } from "@/components/ui/select";
 import { SettingsCard } from "@/components/ui/settings-card";
 import { SettingsGroup } from "@/components/ui/settings-group";
@@ -7493,7 +7514,7 @@ export interface BlockSettingsProps extends BlockProps {
 /** Settings that apply at once (guidelines 4.1): sections on the left, one card per setting, the control on the right. */
 export function BlockSettings({ long = false, contained, className, defaultValues = long ? { ...sampleSettings, theme: LONG_NAME } : sampleSettings, themes = [defaultValues.theme, "High contrast", "Warm"], onChange, onSectionChange }: BlockSettingsProps) {
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="Settings" contained={contained} className={className}>
       <BlockShell page="settings" tabs={["Settings", "Services"]}>
         <SettingsPage key={defaultValues.theme} defaultValues={defaultValues} themes={themes} onChange={onChange} onSectionChange={onSectionChange} />
       </BlockShell>
@@ -7503,6 +7524,9 @@ export function BlockSettings({ long = false, contained, className, defaultValue
 
 function SettingsPage({ defaultValues, themes, onChange, onSectionChange }: Omit<BlockSettingsProps, keyof BlockProps> & { defaultValues: SettingsValues; themes: readonly string[] }) {
   const narrow = useNarrow();
+  const label = useRegionLabel();
+  // Narrow, the sections are a page of their own, one step back from the section.
+  const [listing, setListing] = useState(false);
   const [values, setValues] = useState(defaultValues);
   const set = (change: Partial<SettingsValues>) => {
     const next = { ...values, ...change };
@@ -7510,56 +7534,105 @@ function SettingsPage({ defaultValues, themes, onChange, onSectionChange }: Omit
     onChange?.(next);
   };
   const section = "Appearance";
+  const groups = (
+    <>
+      <SettingsGroup label="Look">
+        <SettingsCard
+          data-part="setting"
+          icon={Star}
+          label="Theme"
+          control={
+            <Select items={themes.map((theme) => ({ value: theme, label: theme }))} value={values.theme} title={values.theme} onValueChange={(theme) => theme !== null && set({ theme })} className="w-panel-xs">
+              {themes.map((theme) => (
+                <SelectItem key={theme} value={theme}>
+                  {theme}
+                </SelectItem>
+              ))}
+            </Select>
+          }
+        />
+        <SettingsCard data-part="setting" icon={Window} label="Colour scheme" control={<Choice options={["System", "Light", "Dark"]} value={values.scheme} onChange={(scheme) => set({ scheme })} />} />
+        <SettingsCard
+          data-part="setting"
+          icon={List}
+          label="Density"
+          description={<span data-part="help">Compact fits more rows</span>}
+          control={<Choice options={["Comfortable", "Compact"]} value={values.density} onChange={(density) => set({ density })} />}
+        />
+      </SettingsGroup>
+      <SettingsGroup label="Notifications">
+        <SettingsCard data-part="setting" icon={Flash} label="Sound on failure" control={<Switch checked={values.sound} onCheckedChange={(sound) => set({ sound })} />} />
+        <SettingsCard
+          data-part="setting"
+          icon={History}
+          label="Daily summary"
+          description={<span data-part="help">Sent at 08:00</span>}
+          control={<Switch checked={values.summary} onCheckedChange={(summary) => set({ summary })} />}
+        />
+        <SettingsCard data-part="setting" icon={LockClosed} label="Send to email" disabled disabledReason={<span data-part="reason">Managed by the administrator</span>} control={<Switch disabled />} />
+      </SettingsGroup>
+    </>
+  );
+  if (narrow) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-stack-xl overflow-y-auto p-inset-lg">
+        {listing ? (
+          <>
+            <BlockHeading className="text-title-3">Settings</BlockHeading>
+            <ul aria-label={label("Settings sections")} className="flex flex-col gap-stack-xs">
+              {sections.map((name) => (
+                <li key={name}>
+                  <Button
+                    appearance="subtle"
+                    className="w-full justify-start"
+                    onClick={() => {
+                      setListing(false);
+                      onSectionChange?.(name);
+                    }}
+                  >
+                    {name}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <>
+            <Breadcrumb aria-label={label("Settings path")}>
+              <BreadcrumbList className="text-title-3">
+                <BreadcrumbItem>
+                  <BreadcrumbLink render={<button type="button" />} onClick={() => setListing(true)}>
+                    Settings
+                  </BreadcrumbLink>
+                </BreadcrumbItem>
+                <BreadcrumbSeparator />
+                <BreadcrumbItem>
+                  <BlockHeading data-part="title" aria-current="page" className="text-fg">
+                    {section}
+                  </BlockHeading>
+                </BreadcrumbItem>
+              </BreadcrumbList>
+            </Breadcrumb>
+            {groups}
+          </>
+        )}
+      </div>
+    );
+  }
   return (
     <Tabs orientation="vertical" value={section} onValueChange={(value) => onSectionChange?.(String(value))} className="flex min-h-0 flex-1 gap-gap-lg overflow-y-auto p-inset-lg">
-      {narrow ? null : (
-        <TabsList aria-label="Settings sections" className="shrink-0 self-start">
-          {sections.map((name) => (
-            <TabsTrigger key={name} value={name} data-part={name === section ? "section-active" : undefined}>
-              {name}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      )}
+      <TabsList aria-label={label("Settings sections")} className="shrink-0 self-start">
+        {sections.map((name) => (
+          <TabsTrigger key={name} value={name} data-part={name === section ? "section-active" : undefined}>
+            {name}
+          </TabsTrigger>
+        ))}
+      </TabsList>
       <TabsContent value={section} className="flex min-w-0 max-w-reading flex-1 flex-col gap-stack-xl">
-        <h1 data-part="title" className="text-title-3">
+        <BlockHeading data-part="title" className="text-title-3">
           Settings › {section}
-        </h1>
-        <SettingsGroup label="Look">
-          <SettingsCard
-            data-part="setting"
-            icon={Star}
-            label="Theme"
-            control={
-              <Select items={themes.map((theme) => ({ value: theme, label: theme }))} value={values.theme} onValueChange={(theme) => theme !== null && set({ theme })} className="w-panel-xs">
-                {themes.map((theme) => (
-                  <SelectItem key={theme} value={theme}>
-                    {theme}
-                  </SelectItem>
-                ))}
-              </Select>
-            }
-          />
-          <SettingsCard data-part="setting" icon={Window} label="Colour scheme" control={<Choice options={["System", "Light", "Dark"]} value={values.scheme} onChange={(scheme) => set({ scheme })} />} />
-          <SettingsCard
-            data-part="setting"
-            icon={List}
-            label="Density"
-            description={<span data-part="help">Compact fits more rows</span>}
-            control={<Choice options={["Comfortable", "Compact"]} value={values.density} onChange={(density) => set({ density })} />}
-          />
-        </SettingsGroup>
-        <SettingsGroup label="Notifications">
-          <SettingsCard data-part="setting" icon={Flash} label="Sound on failure" control={<Switch checked={values.sound} onCheckedChange={(sound) => set({ sound })} />} />
-          <SettingsCard
-            data-part="setting"
-            icon={History}
-            label="Daily summary"
-            description={<span data-part="help">Sent at 08:00</span>}
-            control={<Switch checked={values.summary} onCheckedChange={(summary) => set({ summary })} />}
-          />
-          <SettingsCard data-part="setting" icon={LockClosed} label="Send to email" disabled disabledReason={<span data-part="reason">Managed by the administrator</span>} control={<Switch disabled />} />
-        </SettingsGroup>
+        </BlockHeading>
+        {groups}
       </TabsContent>
     </Tabs>
   );
@@ -7583,7 +7656,7 @@ function Choice<T extends string>({ options, value, onChange, ...props }: { opti
 
 ```tsx
 import { revalidateLogic, useForm } from "@tanstack/react-form";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from "@/components/block-shell";
 import { sampleServices, ServicesPage, type Service } from "@/components/block-table";
 import { Button } from "@/components/ui/button";
@@ -7649,9 +7722,9 @@ export function BlockForm({ long = false, contained, className, services = sampl
   const [open, setOpen] = useState(defaultOpen);
   // A preview that starts open leaves the focus where the person is.
   const [quiet, setQuiet] = useState(contained === true && defaultOpen);
-  const values = long ? { ...defaultValues, name: LONG_NAME } : defaultValues;
+  const values = useMemo(() => (long ? { ...defaultValues, name: LONG_NAME } : defaultValues), [long, defaultValues]);
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="Form" covered={open} contained={contained} className={className}>
       <BlockShell page="services" tabs={["Services", "Orders", "payments-api"]}>
         <ServicesPage services={services} selected="orders-api" onAdd={() => setOpen(true)} />
         <Sheet
@@ -7692,9 +7765,11 @@ function ServiceForm({ defaultValues, checked, onSave, onTest }: { defaultValues
     },
     onSubmit: ({ value }) => onSave(value),
   });
+  // Once, when the form appears: run again after an edit, it would save what the person is still typing.
   useEffect(() => {
     if (checked && Object.keys(check(defaultValues)).length > 0) void form.handleSubmit();
-  }, [checked, defaultValues, form]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the first values only
+  }, []);
   return (
     <Form form={form} aria-label="Add service" className="contents">
       <SheetHeader>
@@ -7856,7 +7931,7 @@ export function BlockDelete({ long = false, contained, className, services = sam
     setQuiet(false);
   };
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="Delete dialog" covered={open} contained={contained} className={className}>
       <BlockShell page="services" tabs={["Services", "Orders", "payments-api"]}>
         <ServicesPage
           services={services}
@@ -7924,7 +7999,7 @@ function Confirmation({ name, versions, typed, onConfirm }: { name: string; vers
 - [block-states](block-states.json) (Empty and failed): What a region shows instead of its content: nothing added yet with the next step, and a failure with what to check, Try again and the system's message. Follows guidelines 4.10. Uses alert, badge, button, code, collapsible, empty-state, icon, sidebar, status-bar, tabs.
 
 ```tsx
-import { BlockFrame, BlockShell, LONG_NAME, type BlockProps } from "@/components/block-shell";
+import { BlockFrame, BlockHeading, BlockShell, LONG_NAME, type BlockProps } from "@/components/block-shell";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Code } from "@/components/ui/code";
@@ -7946,8 +8021,9 @@ export interface BlockStatesProps extends BlockProps {
 /** What a region shows instead of its content (guidelines 4.10), two of them side by side: nothing added yet, and failed. */
 export function BlockStates({ long = false, contained, className, server = long ? LONG_NAME : "db.shop.example", message = "connect ETIMEDOUT 10.0.0.5:5432", onAdd, onImport, onRetry }: BlockStatesProps) {
   return (
-    <BlockFrame contained={contained} className={className}>
+    <BlockFrame name="Empty and failed" contained={contained} className={className}>
       <BlockShell page="databases" tabs={["Databases", "Orders"]}>
+        <BlockHeading className="sr-only">Databases</BlockHeading>
         <div className="grid min-h-0 flex-1 grid-cols-2 overflow-y-auto">
           <div className="flex min-w-0 items-center justify-center border-e border-border-subtle">
             <EmptyState>
