@@ -579,7 +579,8 @@ export default {
           await shot("consumer billing, filtered: share");
           // The consumer opened in the same tab (TSK-105): Back returns to the stream.
           await run(`__mc.click([...document.querySelectorAll("[role=tabpanel]:not([hidden]) [role=toolbar][aria-label=Location] button")].find((b) => b.getAttribute("aria-label") === "Back"))`);
-          await until(`__mc.has("1,051")`, "back to the stream");
+          // On its Consumers view, where the stream's message count is not shown (TSK-345).
+          await until(`${vbutton("billing")} && ${vbutton("New consumer…")}`, "back to the stream");
           await run(`__mc.click([...document.querySelectorAll('[role=tabpanel]:not([hidden]) [aria-label="Stream views"] [role=tab]')].find((t) => (t.textContent || "").startsWith("Consumers")))`);
           await until(vbutton("New consumer…"), "the stream's consumers again");
           await run(`__mc.click(${vbutton("New consumer…")})`);
