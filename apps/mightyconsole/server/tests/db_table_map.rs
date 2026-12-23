@@ -169,7 +169,21 @@ async fn a_tile_has_the_shapes_of_every_kind_of_column() {
             "CREATE TABLE hard (id int PRIMARY KEY, g geometry(Geometry, 4326))",
             "INSERT INTO hard VALUES (1, 'SRID=4326;POLYGON((-180 -90, 180 -90, 180 -60, -180 -60, -180 -90))'), \
                (2, 'SRID=4326;CIRCULARSTRING(0 0, 20 20, 40 0)'), \
-               (3, 'SRID=4326;POLYGON((100 50, 100.0001 50, 100.0001 50.0001, 100 50))')",
+               (3, 'SRID=4326;POLYGON((100 50, 100.0001 50, 100.0001 50.0001, 100 50))'), \
+               (4, 'SRID=4326;TRIANGLE((60 0, 80 0, 60 20, 60 0))'), \
+               (5, 'SRID=4326;TIN(((90 0, 110 0, 90 20, 90 0)), ((110 0, 110 20, 90 20, 110 0)))'), \
+               (6, 'SRID=4326;POLYHEDRALSURFACE(((120 0, 140 0, 140 20, 120 20, 120 0)), ((140 0, 150 0, 150 20, 140 20, 140 0)))'), \
+               (7, 'SRID=4326;GEOMETRYCOLLECTION(POINT(-60 0), GEOMETRYCOLLECTION(TIN(((-60 0, -40 0, -60 20, -60 0)))), \
+                    POLYHEDRALSURFACE(((-90 0, -80 0, -80 20, -90 0))), CIRCULARSTRING(0 0, 1 1, 2 0))'), \
+               (8, 'SRID=4326;TIN EMPTY'), (9, 'SRID=4326;POINT(200 95)')",
+            // Degrees on other datums, with rows no projection takes.
+            "CREATE TABLE nad83 (id int PRIMARY KEY, g geometry(Geometry, 4269))",
+            "INSERT INTO nad83 SELECT id, ST_SetSRID(g, 4269) FROM hard",
+            "CREATE TABLE etrs (id int PRIMARY KEY, g geometry(Geometry, 4258))",
+            "INSERT INTO etrs SELECT id, ST_SetSRID(g, 4258) FROM hard",
+            "CREATE TABLE long (id text PRIMARY KEY, g geometry(Point, 4326))",
+            "ALTER TABLE long ALTER id SET STORAGE MAIN",
+            "INSERT INTO long VALUES (repeat('k', 20000), 'SRID=4326;POINT(1 1)')",
             "CREATE TABLE parts (id int, g geometry(Point, 4326), PRIMARY KEY (id)) PARTITION BY RANGE (id)",
             "CREATE TABLE parts1 PARTITION OF parts FOR VALUES FROM (1) TO (10)",
             "INSERT INTO parts VALUES (5, 'SRID=4326;POINT(105.8 21)')",
@@ -286,13 +300,48 @@ async fn a_tile_has_the_shapes_of_every_kind_of_column() {
     let hollow = open_table(&mut me, &conn, "public", "hollow").await;
     assert_eq!(hollow["empty"], true, "{hollow}");
 
-    let hard = open_table(&mut me, &conn, "public", "hard").await;
-    let found = tile(&mut me, &conn, &hard["mapId"], [0, 0, 0])
-        .await
-        .unwrap()
-        .0;
-    let kinds: Vec<_> = found.iter().map(|(kind, key)| (*kind, &*key[0])).collect();
-    assert_eq!(kinds, [(1, "3"), (2, "2"), (3, "1")]);
+    let mut hard = Value::Null;
+    for table in ["etrs", "nad83", "hard"] {
+        hard = open_table(&mut me, &conn, "public", table).await;
+        assert!(hard["bounds"].is_array(), "{hard}");
+        for z in [0, 1] {
+            let found = tile(&mut me, &conn, &hard["mapId"], at(z, 100.0, 50.0)).await;
+            let kinds: Vec<_> = found.unwrap().0;
+            let kinds: Vec<_> = kinds.iter().map(|(kind, k)| (*kind, &*k[0])).collect();
+            let all = [
+                (1, "3"),
+                (2, "2"),
+                (3, "1"),
+                (3, "4"),
+                (3, "5"),
+                (3, "6"),
+                (3, "7"),
+            ];
+            let want = if z == 0 { &all[..] } else { &kinds[..] };
+            assert_eq!(kinds, want, "{table}");
+        }
+        // Closer, and at the pole's edge.
+        for (z, lng, lat, key) in [
+            (6, 95.0, 5.0, "5"),
+            (6, 145.0, 5.0, "6"),
+            (8, 10.0, -84.0, "1"),
+        ] {
+            let found = tile(&mut me, &conn, &hard["mapId"], at(z, lng, lat)).await;
+            assert_eq!(keys(&found), [key], "{table} {z}");
+        }
+        if table != "hard" {
+            let input = json!({ "connId": conn, "mapId": hard["mapId"] });
+            done(&mut me, "db.map.closeTable", input).await;
+        }
+    }
+    let long = open_table(&mut me, &conn, "public", "long").await;
+    let input = json!({ "connId": conn, "mapId": long["mapId"], "key": ["k".repeat(20_000)] });
+    let e = ask(&mut me, "db.map.row", input).await;
+    assert_eq!(e["kind"], "Invalid", "{e}");
+    let words = e["message"].as_str().unwrap();
+    assert!(words.contains("longer than 16 KiB"), "{words}");
+    let input = json!({ "connId": conn, "mapId": long["mapId"] });
+    done(&mut me, "db.map.closeTable", input).await;
     done(
         &mut me,
         "db.map.closeTable",

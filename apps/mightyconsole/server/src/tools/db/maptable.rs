@@ -191,6 +191,8 @@ struct Layer {
     geography: bool,
     srid: i32,
     srid_from_rows: bool,
+    /// Coordinates are degrees from Greenwich, as in 4326, on whatever datum.
+    degrees: bool,
     key: Vec<String>,
     /// The columns of the popup, by name.
     fields: Vec<String>,
@@ -348,6 +350,35 @@ impl Layer {
         }
     }
 
+    /// The column in points, lines and polygons, all that a tile holds: arcs as short lines, the
+    /// faces of a TIN or a polyhedral surface as polygons, also inside a collection.
+    fn drawable(&self) -> String {
+        let (gis, shape, eq) = (&self.gis, self.geometry(), op("="));
+        format!(
+            "CASE WHEN {gis}.ST_GeometryType({shape}) {eq} ANY \
+               ('{{ST_Triangle,ST_Tin,ST_PolyhedralSurface,ST_GeometryCollection}}'::pg_catalog.text[]) \
+             THEN (SELECT {gis}.ST_Collect(CASE WHEN {gis}.ST_GeometryType(d.geom) {eq} 'ST_Triangle'::pg_catalog.text \
+                 THEN {gis}.ST_MakePolygon({gis}.ST_ExteriorRing(d.geom)) ELSE {gis}.ST_CurveToLine(d.geom) END) \
+               FROM {gis}.ST_Dump({shape}) d WHERE NOT {gis}.ST_IsEmpty(d.geom)) \
+             ELSE {gis}.ST_CurveToLine({shape}) END"
+        )
+    }
+
+    /// Whether the column's SRID counts in degrees from Greenwich.
+    fn degrees_sql(&self) -> String {
+        let (eq, gt) = (op("="), op(">"));
+        let at = |text: &str| format!("pg_catalog.strpos(s.srtext, '{text}')");
+        format!(
+            "SELECT pg_catalog.to_json({} {eq} 1 AND {} {gt} 0 AND {} {gt} 0)::pg_catalog.text \
+             FROM {}.spatial_ref_sys s WHERE s.srid {eq} {}",
+            at("GEOG"),
+            at("UNIT[\"degree\""),
+            at("PRIMEM[\"Greenwich\""),
+            self.gis,
+            self.srid
+        )
+    }
+
     /// How many of the first rows have a shape, and their SRIDs, the commonest first.
     fn sample_sql(&self) -> String {
         let Self { gis, table, .. } = self;
@@ -363,7 +394,9 @@ impl Layer {
 
     /// Where the shapes are, in degrees: `extent` is a `box2d` in the column's SRID.
     fn bounds_sql(&self, extent: &str) -> String {
-        let Self { gis, srid, .. } = self;
+        let gis = &self.gis;
+        // A datum's shift is too small to see here, and a row past a pole would fail a transform.
+        let srid = if self.degrees { 4326 } else { self.srid };
         format!(
             "WITH b AS MATERIALIZED ( \
                SELECT {gis}.ST_Transform({gis}.ST_SetSRID(({extent})::{gis}.geometry, {srid}), 4326) AS g \
@@ -400,6 +433,7 @@ impl Layer {
     ///
     /// - Shapes smaller than half a pixel become a point, or a table of houses would be empty from
     ///   afar.
+    /// - From afar a datum's shift is within the margin, so any degrees are taken for the tile's own.
     /// - A shape in degrees is cut to the tile (and a margin) before it is transformed: EPSG:3857
     ///   has no poles.
     fn tile_sql(&self, z: u8, x: u32, y: u32, indexed: bool) -> String {
@@ -432,7 +466,7 @@ impl Layer {
                 .to_degrees()
         };
         let degrees = [lon(area[0]), lat(area[1]), lon(area[2]), lat(area[3])];
-        let shape = format!("{gis}.ST_CurveToLine({})", self.geometry());
+        let shape = self.drawable();
         let overlaps = format!("OPERATOR({gis}.&&)");
         let cut = |to: &str| {
             format!("{gis}.ST_Transform({gis}.ST_ClipByBox2D({shape}, {to}::{gis}.box2d), 3857)")
@@ -440,11 +474,11 @@ impl Layer {
         let (drawn, mut found) = if self.srid == 3857 {
             let area = rect(area, 3857);
             (shape, format!("{} {overlaps} {area}", self.geometry()))
-        } else if self.srid == 4326 {
-            let area = rect(degrees, 4326);
+        } else if self.srid == 4326 || (self.degrees && !indexed) {
+            let area = rect(degrees, self.srid);
             let mut found = format!("{} {overlaps} {area}", self.geometry());
             // A geography's index is over the globe, where an area over half of it has no inside.
-            if self.geography && z >= 3 {
+            if self.geography && self.srid == 4326 && z >= 3 {
                 let [w, s, e, n] = degrees;
                 let area = rect([w.max(-180.0), s, e.min(180.0), n], 4326);
                 let step = (e - w) / 16.0;
@@ -616,6 +650,7 @@ pub(super) async fn open(
         geography,
         srid: column.srid,
         srid_from_rows: false,
+        degrees: false,
         key: out.key.iter().map(|k| identifier(k)).collect(),
         more: fields.len().saturating_sub(MAX_FIELDS) as u32,
         fields: fields.into_iter().take(MAX_FIELDS).collect(),
@@ -632,6 +667,14 @@ pub(super) async fn open(
             return cannot(out, DbMapTableProblem::NoSrid);
         }
     }
+    layer.degrees = match layer.srid {
+        4326 => true,
+        0 | 3857 => false,
+        // Without an answer its shapes are transformed whole from afar, as a projection's are.
+        _ => ask::<bool>(&sessions, layer.degrees_sql())
+            .await
+            .is_ok_and(|found| found == [true]),
+    };
     (out.srid, out.srid_from_rows) = (layer.srid, layer.srid_from_rows);
     if !out.empty {
         out.bounds = bounds(
@@ -739,8 +782,11 @@ impl OpenTable {
 
     pub(super) async fn row(&self, key: &[String]) -> Result<DbMapRow, ToolError> {
         let layer = &self.layer;
-        let bytes: usize = key.iter().map(String::len).sum();
-        if key.is_empty() || key.len() != layer.key.len() || bytes > MAX_KEY_BYTES {
+        if key.iter().map(String::len).sum::<usize>() > MAX_KEY_BYTES {
+            let words = "this row's primary key is longer than 16 KiB, so its other columns cannot be looked up";
+            return Err(ToolError::invalid(TOOL, "key", words));
+        }
+        if key.is_empty() || key.len() != layer.key.len() {
             let words = "one value for each column of the primary key";
             return Err(ToolError::invalid(TOOL, "key", words));
         }
@@ -823,6 +869,7 @@ mod tests {
             geography,
             srid,
             srid_from_rows: srid == 25832,
+            degrees: matches!(srid, 4326 | 4269),
             key: vec!["\"id\"".into(), "\"n\"".into()],
             fields: vec!["id".into()],
             more: 0,
@@ -836,9 +883,16 @@ mod tests {
             EXTENSION.to_owned(),
             facts_sql("\"g\"", "it's", "t\\").unwrap(),
         ];
-        for (srid, geography) in [(3857, false), (4326, false), (4326, true), (25832, false)] {
+        for (srid, geography) in [
+            (3857, false),
+            (4326, false),
+            (4326, true),
+            (4269, false),
+            (25832, false),
+        ] {
             let l = layer(srid, geography);
             all.push(l.sample_sql());
+            all.push(l.degrees_sql());
             all.push(l.bounds_sql(&l.sampled_extent()));
             all.push(l.row_sql(&["1".into(), "x' OR 1 = 1".into()]).unwrap());
             for (z, indexed) in [(0, true), (0, false), (12, true)] {
@@ -885,6 +939,7 @@ mod tests {
                     "COALESCE",
                     "AND",
                     "WHEN",
+                    "THEN",
                     "ANY",
                     "MATERIALIZED",
                     "OVER",
