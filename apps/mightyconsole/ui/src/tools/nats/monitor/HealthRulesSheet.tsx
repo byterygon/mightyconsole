@@ -178,8 +178,8 @@ export function HealthRulesSheet({ open, onOpenChange, stream, consumers, existi
       </tr>
     </thead>
   );
-  const table = (body: ReactNode) => (
-    <table className="w-full table-fixed border-collapse text-body-1">
+  const table = (label: string, body: ReactNode) => (
+    <table aria-label={label} className="w-full table-fixed border-collapse text-body-1">
       {head}
       <tbody>{body}</tbody>
     </table>
@@ -211,6 +211,7 @@ export function HealthRulesSheet({ open, onOpenChange, stream, consumers, existi
             ) : null}
             <h3 className="text-body-1-strong">{t(($) => $.monitor.rules.forStream)}</h3>
             {table(
+              t(($) => $.monitor.rules.forStream),
               STREAM_RULES.map((rule) => {
                 switch (rule) {
                   case "nearLimit":
@@ -241,6 +242,7 @@ export function HealthRulesSheet({ open, onOpenChange, stream, consumers, existi
               {consumers.length > 0 ? <span className="truncate text-caption-1 font-normal text-fg-muted">{consumers.join(", ")}</span> : null}
             </h3>
             {table(
+              t(($) => $.monitor.rules.forConsumers),
               CONSUMER_RULES.map((rule) => {
                 switch (rule) {
                   case "backlogGrows":

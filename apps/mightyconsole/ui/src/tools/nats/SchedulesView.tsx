@@ -121,7 +121,9 @@ export function SchedulesView({ stream, show, ttlAllowed, consumers, active, pro
           <Input size="small" aria-label={t(($) => $.schedules.filter)} value={filter} onValueChange={setFilter} onBlur={apply} className="w-field font-mono" spellCheck={false} aria-invalid={problem !== null} title={problem ?? undefined} />
         </form>
         <span className="text-body-1 text-fg-muted">{t(($) => $.schedules.waiting, { count: schedules.length })}</span>
-        <span className="flex-1 text-caption-1 text-fg-muted">{t(($) => $.schedules.zoneNote, { zone })}</span>
+        <span className="min-w-0 flex-1 truncate text-caption-1 text-fg-muted" title={t(($) => $.schedules.zoneNote, { zone })}>
+          {t(($) => $.schedules.zoneNote, { zone })}
+        </span>
         <AutoRefreshControl auto={auto} />
         <Gated refusal={createGate}>
           <Button appearance="primary" onClick={() => setSheet({})}>
