@@ -89,7 +89,7 @@
       "volumes": "Volume"
     },
     "lastSeen": "Thấy lần cuối",
-    "lastSeenWith": "{{at}} với {{containers}}, {{services}}",
+    "lastSeenWith": "<ago/> với {{containers}}, {{services}}",
     "menu": "Compose",
     "menuFor": "Thao tác Compose cho {{project}}",
     "noContainerLeft": "đã down: không còn container nào",
@@ -209,7 +209,6 @@
     "envIncluded": "<code>docker inspect {{name}}</code> · gồm cả giá trị biến môi trường",
     "exitedAgo": "đã thoát ({{code}}) {{span}} trước",
     "force": "Force: dừng trước",
-    "gone": "{{name}} không còn tồn tại",
     "id": "container ID",
     "isNotRunning": "không chạy",
     "isRunning": "đang chạy",
@@ -263,7 +262,7 @@
     "stopProject": "Dừng project {{project}}?",
     "stopped": "Cập nhật trực tiếp đã dừng: {{error}}. Đang thử lại…",
     "title": "Container",
-    "updated": "Cập nhật từ docker.events · sự kiện cuối {{ago}} ({{name}} {{action}})",
+    "updated": "Sự kiện cuối <ago/> ({{name}} {{action}})",
     "withoutForce": "Không có Force, Docker từ chối xoá container đang chạy. Các container khác vẫn bị xoá."
   },
   "count": {

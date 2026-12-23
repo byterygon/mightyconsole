@@ -6,7 +6,7 @@
 // results and the container's recent events), Logs (LogsPanel), Stats (StatsPanel), Terminal
 // (TerminalPanel, an exec), Files (FilesPanel, read only, batch 4c) and Inspect (the JsonViewer of
 // `docker inspect`). The header follows the container's events, so a restart or a health change
-// shows without a refresh.
+// shows without a refresh; removed, here or elsewhere, the tab says so with the way back.
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -23,19 +23,21 @@ import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CopyButton, NoticeContext, Page, PageHeader } from "@/app/page";
 import { DisconnectedState, EmptyPart, ErrorState, LoadingRows } from "@/app/states";
-import { useTabView } from "@/app/tab-view";
 import type { ContainerInspectOutput, ContainerOverview } from "@/gen/api";
 import { ArrowClockwise, CheckmarkCircle, ChevronDown, ChevronRight, Delete, ErrorCircle, Eye, EyeOff, List, MoreHorizontal, Play, Stop, WindowConsole } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps } from "../types";
 import { StateBadge } from "./ContainersTab";
-import { type DockerEvent, changesRows, clockText, commandLine, fmt, imageLabel, shortId, spanWords, verbDone, verbFailed } from "./format";
+import { type ContainerVerb, type DockerEvent, changesRows, clockText, commandLine, fmt, imageLabel, shortId, spanWords, verbDone } from "./format";
 import { useDockerEvents } from "./live";
 import { FilesPanel } from "./FilesPanel";
 import { LogsPanel } from "./LogsPanel";
 import { StatsPanel } from "./StatsPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { deniedItem, useGateFor } from "@/app/access-ui";
+import { linkTo, useTabView } from "@/app/tab-view";
+import { Gone, isMissing, useReloadWhenShown } from "../nats/parts";
+import { FailureAlert, FullText, When, useDockerAction } from "./parts";
 
 /** The container's views, the last word of its URL (DOC-21 §3.7). */
 export const CONTAINER_VIEWS = ["overview", "logs", "stats", "terminal", "files", "inspect"] as const;
@@ -43,14 +45,6 @@ export type ContainerView = (typeof CONTAINER_VIEWS)[number];
 
 /** Events kept for the Overview's "Recent events". */
 const RECENT_EVENTS = 8;
-
-/** `18 Nov, 07:12` from an RFC 3339 time. */
-function when(rfc3339: string | undefined): string {
-  if (!rfc3339) return "—";
-  const d = new Date(rfc3339);
-  if (Number.isNaN(d.getTime())) return rfc3339;
-  return `${d.toLocaleDateString(fmt().locale, { day: "numeric", month: "short" })}, ${d.toLocaleTimeString(fmt().locale, { hour: "2-digit", minute: "2-digit" })}`;
-}
 
 /** `up 3 hours`, `exited (3) 2 minutes ago` for the subtitle. */
 export function runningFor(o: ContainerOverview, now = Date.now()): string {
@@ -90,7 +84,7 @@ function Pair({ term, children }: { term: string; children: React.ReactNode }) {
 
 const mono = "font-mono text-code";
 
-export function ContainerTab({ tab, profile, connId, client, note, onLive, useTabActions, navigate, active }: TabProps) {
+export function ContainerTab({ tab, profile, connId, client, note, onLive, useTabActions, navigate, openTab, go: goProp, active }: TabProps) {
   const { t } = useTranslation("docker");
   const removeGate = useGateFor("docker.containers.remove", t(($) => $.refusal.removeContainer), profile);
   const notify = useContext(NoticeContext);
@@ -99,13 +93,29 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
   const [data, setData] = useState<ContainerInspectOutput | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
   const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
+  // The header's Start, Stop and Restart, and the Remove dialog's: a failure stays where it happened.
+  const direct = useDockerAction(note);
+  const confirmed = useDockerAction(note);
+  const busy = direct.busy ?? confirmed.busy;
+  const cancel = useRef<HTMLButtonElement>(null);
+  const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
+  const gone = isMissing(error, "container");
   const [removing, setRemoving] = useState(false);
   const [removeVolumes, setRemoveVolumes] = useState(true);
   const [force, setForce] = useState(false);
   const [recent, setRecent] = useState<DockerEvent[]>([]);
   const generation = useRef(0);
   const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  /** The container is gone: nothing of it stays on, and an answer on its way is dropped. */
+  const markGone = useCallback((missing: DescribedError) => {
+    generation.current++;
+    setLoading(false);
+    setData(null);
+    setRemoving(false);
+    setRecent([]);
+    setError(missing);
+  }, []);
 
   const load = useCallback(async () => {
     if (connId === null || id === "") return;
@@ -117,16 +127,20 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
       setData(out);
       setError(null);
     } catch (e) {
-      if (mine === generation.current) setError(note(e));
+      if (mine !== generation.current) return;
+      const described = note(e);
+      if (isMissing(described, "container")) markGone(described);
+      else setError(described);
     } finally {
       if (mine === generation.current) setLoading(false);
     }
-  }, [client, connId, id, note]);
+  }, [client, connId, id, note, markGone]);
+  useReloadWhenShown(gone, active, load);
   useEffect(() => {
     void load();
   }, [load]);
   useEffect(() => () => void (reloadTimer.current && clearTimeout(reloadTimer.current)), []);
-  useTabActions(view === "logs" || view === "stats" || view === "files" ? {} : { refresh: () => void load() });
+  useTabActions(!gone && (view === "logs" || view === "stats" || view === "files") ? {} : { refresh: () => void load() });
   // The terminal stays mounted once shown: its exec lives while the tab does.
   const [terminalSeen, setTerminalSeen] = useState(view === "terminal");
   useEffect(() => {
@@ -150,21 +164,15 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const o = data?.overview;
 
-  const act = async (verb: "start" | "stop" | "restart" | "remove") => {
+  const act = async (verb: ContainerVerb) => {
     if (!o) return;
-    setBusy(verb);
-    try {
-      const [result] = verb === "remove" ? await client.docker.containers.remove({ connId, ids: [o.id], force, volumes: removeVolumes }) : await client.docker.containers[verb]({ connId, ids: [o.id], timeoutSec: null });
-      if (result?.error) notify({ title: verbFailed(verb, o.name), description: result.error, type: "warning" });
-      else notify({ title: verbDone(verb, o.name), type: "success" });
-      if (verb === "remove" && !result?.error) setRemoving(false);
-    } catch (e) {
-      const d = note(e);
-      notify({ title: d.title, ...(d.description ? { description: d.description } : {}), type: "warning" });
-    } finally {
-      setBusy(null);
-      void load();
+    direct.clear();
+    const out = await (verb === "remove" ? confirmed : direct).run(verb, [o], () => (verb === "remove" ? client.docker.containers.remove({ connId, ids: [o.id], force, volumes: removeVolumes }) : client.docker.containers[verb]({ connId, ids: [o.id], timeoutSec: null })));
+    if (out && out.failed.length === 0) {
+      notify({ title: verbDone(verb, o.name), type: "success" });
+      if (verb === "remove") return markGone({ title: `No such container: ${id}`, kind: "NotFound", resource: "container" });
     }
+    void load();
   };
 
   const stoppable = o !== undefined && (o.running || o.restarting || o.paused);
@@ -172,7 +180,7 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
   return (
     <Page>
       <PageHeader
-        title={o?.name ?? id}
+        title={<FullText text={o?.name ?? id} />}
         adornment={
           o ? (
             <>
@@ -239,6 +247,7 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
+                    danger
                     {...deniedItem(removeGate)}
                     onClick={() => {
                       setForce(false);
@@ -254,7 +263,14 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
           ) : null
         }
       />
-      {error ? (
+      {direct.failure && !gone ? (
+        <div className="px-inset-lg pt-stack-md">
+          <FailureAlert failure={direct.failure} onClose={direct.clear} />
+        </div>
+      ) : null}
+      {gone ? (
+        <Gone name={id} back={t(($) => $.container.back)} onBack={(e) => go({ kind: "docker.containers", params: {}, title: t(($) => $.nav.containersOn, { profile: profile.name }) }, e)} />
+      ) : error ? (
         <div className="px-inset-lg pt-stack-md">
           <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} />
         </div>
@@ -296,8 +312,15 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
           </TabsContent>
         </Tabs>
       ) : null}
-      <AlertDialog open={removing} onOpenChange={(open) => !open && busy === null && setRemoving(false)}>
-        <AlertDialogContent>
+      <AlertDialog
+        open={removing}
+        onOpenChange={(open) => {
+          if (open || busy !== null) return;
+          confirmed.clear();
+          setRemoving(false);
+        }}
+      >
+        <AlertDialogContent initialFocus={cancel}>
           <AlertDialogHeader>
             <AlertDialogTitle>{t(($) => $.containers.removeTitle, { what: o?.name ?? "" })}</AlertDialogTitle>
             <AlertDialogDescription>
@@ -312,9 +335,11 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
               <Checkbox checked={force} disabled={!stoppable} onCheckedChange={(c) => setForce(c === true)} /> {t(($) => $.container.force)}
               <span className="text-fg-muted">· {stoppable ? t(($) => $.container.isRunning) : t(($) => $.container.isNotRunning)}</span>
             </label>
+            {stoppable && !force ? <p className="text-caption-1 text-fg-muted">{t(($) => $.containers.needsForce)}</p> : null}
           </AlertDialogBody>
+          <FailureAlert failure={confirmed.failure} onClose={confirmed.clear} />
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy !== null}>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
+            <AlertDialogCancel ref={cancel} disabled={busy !== null}>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
             <AlertDialogAction appearance="danger" loading={busy === "remove"} disabled={stoppable && !force} onClick={() => void act("remove")}>
               {t(($) => $.container.removeButton)}
             </AlertDialogAction>
@@ -336,9 +361,11 @@ function Overview({ o, recent }: { o: ContainerOverview; recent: readonly Docker
     <div className="flex min-h-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col gap-stack-lg overflow-auto px-inset-lg py-inset-md">
         <dl aria-label={t(($) => $.overview.facts)} className="m-0 flex flex-wrap gap-x-inline-xl gap-y-stack-sm">
-          <Fact term={t(($) => $.overview.created)}>{when(o.created)}</Fact>
+          <Fact term={t(($) => $.overview.created)}>
+            <When ms={Date.parse(o.created)} />
+          </Fact>
           <Fact term={t(($) => $.overview.started)}>
-            {o.startedAt ? when(o.startedAt) : t(($) => $.overview.never)} · {t(($) => $.overview.restarts, { count: o.restartCount })}
+            {o.startedAt ? <When ms={Date.parse(o.startedAt)} /> : t(($) => $.overview.never)} · {t(($) => $.overview.restarts, { count: o.restartCount })}
           </Fact>
           <Fact term={t(($) => $.overview.restartPolicy)}>{o.restartPolicy}</Fact>
           <Fact term={t(($) => $.overview.health)}>{health ? (health.intervalSec ? t(($) => $.overview.every, { status: health.status, n: health.intervalSec }) : health.status) : t(($) => $.overview.noCheck)}</Fact>
@@ -503,11 +530,8 @@ function Overview({ o, recent }: { o: ContainerOverview; recent: readonly Docker
         </section>
         <section className="flex flex-col gap-stack-sm">
           <h3 className="text-body-1-strong text-fg">{t(($) => $.overview.recent)}</h3>
-          <p className="text-caption-1 text-fg-muted">
-            <Trans t={t} i18nKey={($) => $.overview.recentFrom} components={{ code: <span className={mono} /> }} />
-          </p>
           {recent.length === 0 ? (
-            <p className="text-body-1 text-fg-muted">{t(($) => $.overview.noneYet)}</p>
+            <p className="text-body-1 text-fg-muted">{t(($) => $.event.none)}</p>
           ) : (
             <ol className="flex flex-col gap-stack-xs">
               {recent.map((e) => (

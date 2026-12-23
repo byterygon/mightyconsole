@@ -15,7 +15,7 @@ import { TableHead } from "@/components/ui/table";
 import { cn } from "@/lib/cn";
 import { ArrowSortDown, ErrorCircle, type IconDefinition, Search, Warning } from "@/lib/icons";
 import { useTranslation } from "react-i18next";
-import type { DescribedError } from "@/tools/types";
+import type { DescribedError, LinkEvent } from "@/tools/types";
 import { formatPercent, formatUs } from "./format";
 import type { NearLimit } from "./monitor/rules";
 
@@ -97,7 +97,7 @@ export function useReloadWhenShown(gone: boolean, active: boolean, load: () => P
 }
 
 /** The object of a tab was deleted, here or elsewhere (guidelines §4.10, "Gone"): its name and the way back. */
-export function Gone({ name, onBack }: { name: string; onBack(): void }) {
+export function Gone({ name, back: label, onBack }: { name: string; back?: string; onBack(event: LinkEvent): void }) {
   const { t } = useTranslation("nats");
   const back = useRef<HTMLButtonElement>(null);
   // Deleted from here: the menu that opened the dialog is off now, so the closed dialog has nothing
@@ -118,7 +118,7 @@ export function Gone({ name, onBack }: { name: string; onBack(): void }) {
       <EmptyStateTitle render={<p />}>{t(($) => $.gone.title, { name })}</EmptyStateTitle>
       <EmptyStateActions>
         <Button ref={back} appearance="primary" onClick={onBack}>
-          {t(($) => $.gone.back)}
+          {label ?? t(($) => $.gone.back)}
         </Button>
       </EmptyStateActions>
     </EmptyState>

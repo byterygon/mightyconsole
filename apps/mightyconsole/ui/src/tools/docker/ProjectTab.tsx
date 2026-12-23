@@ -8,12 +8,12 @@
 // container left shows as Down, with Up…, Clean up… and Forget (frame c-down-done). While Up runs,
 // the tab shows Compose's output (frames c-up-run, st-up-fail).
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { deniedItem, Gated, useGateFor } from "@/app/access-ui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { NoticeContext, Page, PageHeader } from "@/app/page";
@@ -26,8 +26,9 @@ import type { DescribedError, TabProps } from "../types";
 import { CleanupDialog, ComposeResultLines, DownDialog, cleanupToast, downToast, type ComposeResult } from "./compose-actions";
 import { UpDialog, UpRun, notSshReason, upSpan, useTransport, useUpRequest, type UpStart } from "./compose-up";
 import { ContainersTab } from "./ContainersTab";
-import { changesRows, clockText, countWords } from "./format";
+import { changesRows, countWords } from "./format";
 import { useDockerEvents } from "./live";
+import { When } from "./parts";
 import { ProjectLogs } from "./ProjectLogs";
 import { RELOAD_DEBOUNCE_MS } from "./resources";
 import { StatsView } from "./StatsWatch";
@@ -138,10 +139,11 @@ export function ProjectTab(props: TabProps) {
           <DropdownMenuItem {...upItem} onClick={() => setDialog("up")}>
             <Icon icon={ArrowUpload} /> {t(($) => $.compose.up.item)}
           </DropdownMenuItem>
-          <DropdownMenuItem {...deniedItem(downGate)} onClick={() => setDialog("down")}>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem danger {...deniedItem(downGate)} onClick={() => setDialog("down")}>
             <Icon icon={ArrowDownload} /> {t(($) => $.compose.downItem)}
           </DropdownMenuItem>
-          <DropdownMenuItem {...deniedItem(cleanupGate)} onClick={() => setDialog("cleanup")}>
+          <DropdownMenuItem danger {...deniedItem(cleanupGate)} onClick={() => setDialog("cleanup")}>
             <Icon icon={Delete} /> {t(($) => $.compose.cleanupItem)}
           </DropdownMenuItem>
         </DropdownMenuGroup>
@@ -257,18 +259,15 @@ export function ProjectTab(props: TabProps) {
             <DescriptionListItem>
               <DescriptionListTerm>{t(($) => $.compose.lastSeen)}</DescriptionListTerm>
               <DescriptionListDetails>
-                {t(($) => $.compose.lastSeenWith, {
-                  at: clockText(remembered.lastSeenMs),
-                  containers: t(($) => $.count.container, { count: remembered.lastContainers ?? 0 }),
-                  services: t(($) => $.count.service, { count: remembered.lastServices ?? 0 }),
-                })}
+                <Trans
+                  t={t}
+                  i18nKey={($) => $.compose.lastSeenWith}
+                  values={{ containers: t(($) => $.count.container, { count: remembered.lastContainers ?? 0 }), services: t(($) => $.count.service, { count: remembered.lastServices ?? 0 }) }}
+                  components={{ ago: <When ms={remembered.lastSeenMs} /> }}
+                />
               </DescriptionListDetails>
             </DescriptionListItem>
           ) : null}
-          <DescriptionListItem>
-            <DescriptionListTerm>{t(($) => $.compose.savedBy)}</DescriptionListTerm>
-            <DescriptionListDetails>{t(($) => $.compose.savedFrom)}</DescriptionListDetails>
-          </DescriptionListItem>
         </DescriptionList>
       ) : null}
       {result ? (

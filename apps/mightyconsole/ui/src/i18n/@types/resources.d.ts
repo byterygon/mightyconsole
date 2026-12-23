@@ -2566,7 +2566,7 @@ export default interface Resources {
         "volumes": "Volumes"
       },
       "lastSeen": "Last seen",
-      "lastSeenWith": "{{at}} with {{containers}}, {{services}}",
+      "lastSeenWith": "<ago/> with {{containers}}, {{services}}",
       "menu": "Compose",
       "menuFor": "Compose actions for {{project}}",
       "noContainerLeft": "down: no container left",
@@ -2686,7 +2686,6 @@ export default interface Resources {
       "envIncluded": "<code>docker inspect {{name}}</code> · environment values included",
       "exitedAgo": "exited ({{code}}) {{span}} ago",
       "force": "Force: stop it first",
-      "gone": "{{name}} no longer exists",
       "id": "container ID",
       "isNotRunning": "it is not running",
       "isRunning": "it is running",
@@ -2740,7 +2739,7 @@ export default interface Resources {
       "stopProject": "Stop the project {{project}}?",
       "stopped": "Live updates stopped: {{error}}. Trying again…",
       "title": "Containers",
-      "updated": "Updated from docker.events · last event {{ago}} ({{name}} {{action}})",
+      "updated": "Last event <ago/> ({{name}} {{action}})",
       "withoutForce": "Without Force, Docker refuses to remove a running container. The others are removed."
     },
     "count": {
