@@ -5,6 +5,8 @@ import { bytesOf, checkVectorTile, type TileServer } from "./basemap";
 
 /** Tiles asked for at once; the others wait here, where one that has left the screen costs nothing. */
 export const MAX_ASKED = 4;
+/** Times a tile's polygons may paint it: ten times this holds up each frame, on a good GPU too. */
+const MAX_PAINTED = 1_000;
 
 export interface TableTiles {
   /** One tile, checked, and whether the table has more shapes there than it holds. */
@@ -41,7 +43,7 @@ export function tableTiles({ map, connId }: TileServer, mapId: string): TableTil
         const data = await bytesOf(call, signal);
         const { full } = await call.result;
         if (data.byteLength === 0) return { data: null, full };
-        checkVectorTile(data);
+        if (checkVectorTile(data) > MAX_PAINTED) return { data: null, full: true };
         return { data, full };
       } finally {
         asked -= 1;

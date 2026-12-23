@@ -88,6 +88,18 @@ describe("the tiles", () => {
     await expect(got[2]).rejects.toThrow("damaged");
   });
 
+  test("polygons that paint the tile over and over are left out, and that is told", async () => {
+    const zigzag = (n: number) => path(Array.from({ length: n }, (_, i): [number, number] => [i % 2 ? 4096 : 0, (i * 1021) % 4096]), true);
+    const { asked, tiles } = server((x) => Uint8Array.from(layer("shapes", x === 2 ? 2 : 3, zigzag(x === 0 ? 100 : 9000))));
+    const got = [0, 1, 2].map((x) => tiles.tile(5, x, 0, live()));
+    await settle(1);
+    asked.forEach((a) => a.answer());
+    expect((await got[0]!).data).not.toBeNull();
+    expect(await got[1]).toEqual({ data: null, full: true });
+    // The same as a line paints next to nothing.
+    expect((await got[2]!).full).toBe(false);
+  });
+
   test("the tiles in view, over the date line and past the deepest zoom", () => {
     const berlin = covers([13, 52, 14, 53], 8.7, 22);
     expect(["8/137/83", "8/137/84", "8/136/84", "7/68/41"].map(berlin)).toEqual([true, true, false, false]);

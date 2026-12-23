@@ -189,7 +189,9 @@ pub async fn open(
     via: Via,
     access: AccessMode,
 ) -> Result<Box<dyn Connection>, ToolError> {
-    Ok(open_with_broker(profile, target, via, access).await?.0)
+    Ok(open_with_broker(profile, target, via, access, true)
+        .await?
+        .0)
 }
 
 /// [`open`], with the session's broker: it keeps why a later dial failed (a cancel's).
@@ -198,6 +200,7 @@ pub async fn open_with_broker(
     target: &TargetRef,
     via: Via,
     access: AccessMode,
+    jit: bool,
 ) -> Result<(Box<dyn Connection>, Arc<ProfileBroker>), ToolError> {
     let target_id = format!("{}:{}", target.kind, target.id);
     let tls_on = profile.tls_on();
@@ -229,7 +232,7 @@ pub async fn open_with_broker(
         via,
         bound,
     ));
-    let settings = Arc::new(ProfileSettings::new(
+    let settings = ProfileSettings::new(
         target_id.clone(),
         std::mem::take(&mut profile.user),
         std::mem::take(&mut profile.database),
@@ -237,8 +240,8 @@ pub async fn open_with_broker(
         pg_tls,
         access,
         profile.password.take().map(Password::new),
-    ));
-    let driver = PostgresDriver::new(Arc::clone(&broker) as _, settings);
+    );
+    let driver = PostgresDriver::new(Arc::clone(&broker) as _, Arc::new(settings.jit(jit)));
     driver
         .connect(&*broker, &target_id, None)
         .await

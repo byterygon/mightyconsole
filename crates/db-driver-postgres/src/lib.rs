@@ -115,6 +115,9 @@ pub struct PgSettings {
     pub tls: PgTls,
     pub access: AccessMode,
     pub application_name: String,
+    /// Whether the server may compile what it runs (its `jit` setting, on by default). Off, for
+    /// a session whose statements the planner takes for much dearer than they are.
+    pub jit: bool,
     /// Bound on open, TLS negotiation, startup and authentication together.
     pub connect_timeout: Duration,
     /// Largest row (a `DataRow` message, its header included) or other server message the

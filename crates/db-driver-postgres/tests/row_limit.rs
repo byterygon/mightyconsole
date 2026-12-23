@@ -184,6 +184,7 @@ impl SettingsSource for Settings {
                 tls: PgTls::Disabled,
                 access: AccessMode::ReadWrite,
                 application_name: "test".into(),
+                jit: true,
                 connect_timeout: Duration::from_secs(5),
                 max_row_bytes: LIMIT,
             })

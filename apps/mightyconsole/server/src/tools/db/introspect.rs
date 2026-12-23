@@ -926,9 +926,12 @@ impl DbMapApi {
                 ("table", input.table.clone()),
             ],
         );
-        let (a, b) = tokio::try_join!(
-            super::open(profile.clone(), &target, via.clone(), AccessMode::ReadOnly),
-            super::open(profile, &target, via, AccessMode::ReadOnly),
+        // The planner takes PostGIS's functions for so dear that it would compile each tile's
+        // statement, for longer than the tile then takes.
+        let only = AccessMode::ReadOnly;
+        let ((a, _), (b, _)) = tokio::try_join!(
+            super::open_with_broker(profile.clone(), &target, via.clone(), only, false),
+            super::open_with_broker(profile, &target, via, only, false),
         )?;
         let sessions = [a, b].map(|s| Arc::new(tokio::sync::Mutex::new(s)));
         let (mut out, map) = maptable::open(sessions, &input).await?;

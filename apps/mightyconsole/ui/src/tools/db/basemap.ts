@@ -145,6 +145,8 @@ class Wire {
 const LAYER = 26;
 const FEATURE = 18;
 const EXTENT = 40;
+/** A feature's type; 3 is a polygon. */
+const TYPE = 24;
 const TAGS = 18;
 const GEOMETRY = 34;
 
@@ -153,33 +155,58 @@ const GEOMETRY = 34;
  * length: whatever runs past its field makes it read on somewhere this did not look, so nothing
  * here may (each message ends where its length says, attributes come in pairs, and the commands
  * are ones the geometry's own bytes can hold).
+ *
+ * Its answer is about how many times over its polygons paint the tile: one that crosses itself is
+ * cut in triangles that lie over one another, and each is painted at each frame.
  */
-export function checkVectorTile(data: ArrayBuffer): void {
+export function checkVectorTile(data: ArrayBuffer): number {
   let total = 0;
+  let painted = 0;
   for (const [layerTag, layer] of new Wire(new Uint8Array(data)).fields()) {
     if (layerTag !== LAYER) continue;
+    let extent = 4096;
+    let area = 0;
     for (const [tag, feature, value] of layer.fields()) {
       if (tag === EXTENT && (value === 0 || value > 0xffffffff)) throw new Error("damaged");
+      if (tag === EXTENT) extent = value;
       // An attribute's value is a message too.
       if (tag === 34) for (const _ of feature.fields());
       if (tag !== FEATURE) continue;
       // A feature costs something without a vertex too.
       total++;
-      for (const [field, body] of feature.fields()) {
+      let type = 0;
+      let covered = 0;
+      for (const [field, body, number] of feature.fields()) {
+        if (field === TYPE) type = number;
         if (field === TAGS)
           while (body.at < body.end) {
             body.uint32();
             body.uint32();
           }
-        if (field === GEOMETRY) total += vertices(body);
+        if (field === GEOMETRY) {
+          const drawn = drawing(body);
+          total += drawn.vertices;
+          covered += drawn.area;
+        }
         if (total > MAX_TILE_VERTICES) throw new Error("too large");
       }
+      if (type === 3) area += covered;
     }
+    painted += area / extent ** 2;
   }
+  return painted;
 }
 
-function vertices(geometry: Wire): number {
+/** A geometry's vertices, and the area of the triangles from each ring's first point to its edges. */
+function drawing(geometry: Wire): { vertices: number; area: number } {
   let vertices = 0;
+  let area = 0;
+  // The point before, seen from the ring's first one.
+  let [dx, dy] = [0, 0];
+  const step = () => {
+    const n = geometry.uint32();
+    return n % 2 === 0 ? n / 2 : -(n + 1) / 2;
+  };
   while (geometry.at < geometry.end) {
     const command = geometry.uint32();
     const n = Math.floor(command / 8);
@@ -187,10 +214,19 @@ function vertices(geometry: Wire): number {
     // ClosePath takes no bytes, so its count is the one that must be 1.
     if (id === 7 ? n !== 1 : (id !== 1 && id !== 2) || n > geometry.end - geometry.at) throw new Error("damaged");
     vertices += n;
-    if (id !== 7) for (let i = 0; i < n * 2; i++) geometry.uint32();
+    if (id === 7) continue;
+    for (let i = 0; i < n; i++) {
+      const [x, y] = [step(), step()];
+      if (id === 1) [dx, dy] = [0, 0];
+      else {
+        area += Math.abs(dx * y - dy * x) / 2;
+        dx += x;
+        dy += y;
+      }
+    }
   }
   if (vertices > MAX_FEATURE_VERTICES) throw new Error("too large");
-  return vertices;
+  return { vertices, area };
 }
 
 /** A PNG's, JPEG's or WebP's width and height from its first bytes, or `null`. */

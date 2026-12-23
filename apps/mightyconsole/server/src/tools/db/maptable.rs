@@ -12,6 +12,10 @@
 //!   every function, type and operator here is named with its schema: `pg_catalog`, or the one the
 //!   PostGIS extension is installed in. PostGIS itself reads `spatial_ref_sys` with a bare `=`, so
 //!   a statement that transforms puts `pg_catalog` first for itself (`Layer::safe_path`).
+//! - **PostGIS itself does not stop.** A timeout or a cancel waits for the function that runs, so
+//!   none here takes more than a time in proportion to a shape's vertices, which are bounded: no
+//!   `ST_AsMVTGeom`, no other that makes a shape valid, and `ST_ClipByBox2D` only of a polygon that
+//!   crosses the edge a bounded number of times.
 //! - **Bounds.** Shapes, vertices and bytes of a tile, the time of a statement, the maps of a
 //!   connection and the calls that wait for one. A tile that leaves shapes out says so (`full`).
 //! - **Nobody waits for a tile that is not wanted**: when its call ends, its statement is cancelled.
@@ -48,6 +52,13 @@ pub const MAX_ZOOM: u8 = 22;
 pub const MAX_SHAPES: usize = 10_000;
 /// Vertices of one shape in a tile: what the browser's check takes (`basemap.ts`).
 const MAX_SHAPE_VERTICES: usize = 65_536;
+/// Vertices of a stored shape. PostGIS looks at a cancel or a timeout between two of its functions,
+/// not within one, and each takes a time in proportion to these.
+const MAX_ROW_VERTICES: usize = 1_048_576;
+/// The same of one with arcs, each of which becomes up to 128 lines.
+const MAX_ARC_VERTICES: usize = 65_536;
+/// Times a polygon crosses its tile's edge: cutting it takes the square of this.
+const MAX_CROSSINGS: usize = 4_096;
 /// Eight bytes for a vertex and the key's own: what the shapes of one tile may add up to.
 const MAX_TILE_WEIGHT: usize = 2 * 1024 * 1024;
 /// Rows looked at to learn a column's SRID, and where its shapes are.
@@ -374,7 +385,8 @@ impl Layer {
     ///
     /// Never `ST_Dump` on a collection: nested more than 32 deep it fails, and deeper it breaks the
     /// stack of the server's process, which ends every session of the server (PostGIS 3.5.2).
-    /// `ST_AsMVTGeom` does not come back from one either, so a collection is made flat here.
+    /// So a collection is made flat here. Of a mixed one each tile draws what it has of the highest
+    /// kind: beside a surface neither lines, arcs nor points.
     /// shortcut: a TIN or triangle in a collection is not drawn, until PostGIS extracts them.
     fn drawable(&self) -> String {
         let (gis, shape, eq) = (&self.gis, self.geometry(), op("="));
@@ -459,10 +471,42 @@ impl Layer {
         format!(" AND {gis}.ST_SRID({}) {eq} {}", self.geometry(), self.srid)
     }
 
+    /// The shape `from`.g cut to `area`, `to`.g; `to`.torn when it crosses the area's edge too often
+    /// to be cut in a bounded time, and is left out.
+    fn cut(&self, from: &str, to: &str, area: &str) -> String {
+        let (gis, most) = (&self.gis, op("<="));
+        let clip = |shape: &str| format!("{gis}.ST_ClipByBox2D({shape}, {area}::{gis}.box2d)");
+        let few = format!("{gis}.ST_NPoints({from}.g) {most} {MAX_CROSSINGS}");
+        format!(
+            " CROSS JOIN LATERAL ( \
+               SELECT {whole} AS g, {from}.torn WHERE {few} \
+               UNION ALL SELECT q.g, {from}.torn OR q.torn FROM ( \
+                 SELECT {gis}.ST_Collect(CASE WHEN p.inside THEN p.g WHEN p.easy THEN {part} END) AS g, \
+                   pg_catalog.bool_or(NOT p.easy) AS torn \
+                 FROM (SELECT d.g, d.inside, d.inside OR {gis}.ST_Dimension(d.g) {less} 2 \
+                     OR {gis}.ST_NPoints(d.g) {most} {MAX_CROSSINGS} \
+                     OR {gis}.ST_NumGeometries({rings}) {most} {MAX_CROSSINGS} AS easy \
+                   FROM (SELECT e.g, {area} OPERATOR({gis}.~) e.g AS inside FROM ( \
+                     SELECT {gis}.ST_CollectionExtract({from}.g, 1) AS g \
+                     UNION ALL SELECT {gis}.ST_CollectionExtract({from}.g, 2) \
+                     UNION ALL SELECT f.geom FROM {gis}.ST_Dump({gis}.ST_CollectionExtract({from}.g, 3)) f) e \
+                     WHERE NOT {gis}.ST_IsEmpty(e.g)) d OFFSET 0) p \
+               ) q WHERE ({few}) IS NOT TRUE) {to}",
+            whole = clip(&format!("{from}.g")),
+            part = clip("p.g"),
+            less = op("<"),
+            rings = clip(&format!(
+                "(SELECT {gis}.ST_Collect({gis}.ST_ExteriorRing(r.geom)) FROM {gis}.ST_DumpRings(d.g) r)"
+            )),
+        )
+    }
+
     /// The one statement of a tile. `indexed` finds the shapes through the column's own index;
     /// without it each is transformed first, for a tile whose edge the column's coordinate system
     /// cannot hold (the far side of the world of a national grid).
     ///
+    /// - Not `ST_AsMVTGeom`: it makes each polygon valid, which for one row that crosses itself takes
+    ///   minutes that neither a timeout nor a cancel ends. A tile needs no valid polygons.
     /// - Shapes smaller than half a pixel become a point, or a table of houses would be empty from
     ///   afar.
     /// - From afar a datum's shift is within the margin, so any degrees are taken for the tile's own.
@@ -471,17 +515,19 @@ impl Layer {
     fn tile_sql(&self, z: u8, x: u32, y: u32, indexed: bool) -> String {
         let Self { gis, table, .. } = self;
         let width = 2.0 * EARTH / f64::from(1u32 << z);
-        // Twice what the tile itself keeps around it, so that a cut's edge is never seen.
-        let margin = width / 32.0;
         let (west, north) = (f64::from(x) * width - EARTH, EARTH - f64::from(y) * width);
-        let area = [
-            west - margin,
-            north - width - margin,
-            west + width + margin,
-            north + margin,
-        ];
+        // What a tile keeps around it, so that the edge of a cut is never seen.
+        let around = |margin: f64| {
+            [
+                west - margin,
+                north - width - margin,
+                west + width + margin,
+                north + margin,
+            ]
+        };
+        let area = around(width / 64.0);
+        let n8 = |v: f64| format!("'{v}'::pg_catalog.float8");
         let rect = |[w, s, e, n]: [f64; 4], srid: i32| {
-            let n8 = |v: f64| format!("'{v}'::pg_catalog.float8");
             format!(
                 "{gis}.ST_MakeEnvelope({}, {}, {}, {}, {srid})",
                 n8(w),
@@ -498,14 +544,17 @@ impl Layer {
                 .to_degrees()
         };
         let degrees = [lon(area[0]), lat(area[1]), lon(area[2]), lat(area[3])];
-        let shape = self.drawable();
         let overlaps = format!("OPERATOR({gis}.&&)");
-        let cut = |to: &str| {
-            format!("{gis}.ST_Transform({gis}.ST_ClipByBox2D({shape}, {to}::{gis}.box2d), 3857)")
+        let web = |from: &str, to: &str| {
+            format!(
+                " CROSS JOIN LATERAL (SELECT {gis}.ST_Transform({from}.g, 3857) AS g, {from}.torn OFFSET 0) {to}"
+            )
         };
-        let (drawn, mut found) = if self.srid == 3857 {
-            let area = rect(area, 3857);
-            (shape, format!("{} {overlaps} {area}", self.geometry()))
+        let last = rect(area, 3857);
+        // From `a`, the whole shape, to `d`, what the tile has of it in EPSG:3857.
+        let (steps, mut found) = if self.srid == 3857 {
+            let found = format!("{} {overlaps} {last}", self.geometry());
+            (self.cut("a", "d", &last), found)
         } else if self.srid == 4326 || (self.degrees && !indexed) {
             let area = rect(degrees, self.srid);
             let mut found = format!("{} {overlaps} {area}", self.geometry());
@@ -515,28 +564,33 @@ impl Layer {
                 let area = rect([w.max(-180.0), s, e.min(180.0), n], 4326);
                 let step = (e - w) / 16.0;
                 found += &format!(
-                    " AND t.{} {overlaps} {gis}.ST_Segmentize({area}, '{step}'::pg_catalog.float8)::{gis}.geography",
-                    self.column
+                    " AND t.{} {overlaps} {gis}.ST_Segmentize({area}, {})::{gis}.geography",
+                    self.column,
+                    n8(step)
                 );
             }
-            (cut(&area), found)
+            (self.cut("a", "b", &area) + &web("b", "d"), found)
         } else if indexed {
-            let world = area.map(|v| v.clamp(-EARTH, EARTH));
-            let step = width / 16.0;
+            // Its edges are curves here, so twice the margin, and cut again after.
+            let world = around(width / 32.0).map(|v| v.clamp(-EARTH, EARTH));
             // Its SRID waits for the path, or the planner would transform a constant before that.
             let area = format!(
                 "(SELECT {gis}.ST_Transform({gis}.ST_Segmentize({gis}.ST_SetSRID({}, \
-                   CASE WHEN {} IS NULL THEN 0 ELSE 3857 END), '{step}'::pg_catalog.float8), {}))",
+                   CASE WHEN {} IS NULL THEN 0 ELSE 3857 END), {}), {}))",
                 rect(world, 3857),
                 self.safe_path(),
+                n8(width / 16.0),
                 self.srid
             );
             let found = format!("{} {overlaps} {area}", self.geometry());
-            (cut(&area), found)
+            let steps = self.cut("a", "b", &area) + &web("b", "c") + &self.cut("c", "d", &last);
+            (steps, found)
         } else {
-            let drawn = format!("{gis}.ST_Transform({shape}, 3857)");
-            let found = format!("{drawn} {overlaps} {}", rect(area, 3857));
-            (drawn, found)
+            let found = format!(
+                "{gis}.ST_Transform({}, 3857) {overlaps} {last}",
+                self.geometry()
+            );
+            (web("a", "c") + &self.cut("c", "d", &last), found)
         };
         found += &self.only_srid();
         let keys: Vec<String> = (0..self.key.len()).map(|i| format!("k{i}")).collect();
@@ -555,21 +609,31 @@ impl Layer {
             .collect();
         let small = |max: &str, min: &str| {
             format!(
-                "({gis}.{max}(h.g) {minus} {gis}.{min}(h.g)) {less} '{}'::pg_catalog.float8",
-                width / 1024.0
+                "({gis}.{max}(h.g) {minus} {gis}.{min}(h.g)) {less} {}",
+                n8(width / 1024.0)
             )
         };
+        let raw = self.geometry();
+        let points = format!("{gis}.ST_NPoints({raw}) {most}");
+        let fits = format!(
+            "({points} {MAX_ROW_VERTICES} AND ({points} {MAX_ARC_VERTICES} OR NOT {gis}.ST_HasArc({raw})))"
+        );
         format!(
             "WITH h AS MATERIALIZED ( \
-               SELECT {drawn} AS g{read} FROM {table} t WHERE (SELECT {path}) IS NOT NULL AND {found} LIMIT {hits} \
+               SELECT d.g, d.torn{read} FROM {table} t \
+               CROSS JOIN LATERAL (SELECT CASE WHEN {fits} THEN {shape} END AS g, NOT {fits} AS torn OFFSET 0) a{steps} \
+               WHERE (SELECT {path}) IS NOT NULL AND {found} LIMIT {hits} \
              ), c AS ( \
-               SELECT {gis}.ST_AsMVTGeom(CASE WHEN {narrow} AND {low} THEN {gis}.ST_Centroid(h.g) ELSE h.g END, \
-                 {gis}.ST_TileEnvelope({z}, {x}, {y})::{gis}.box2d, 4096, 64, true) AS geom{of_h} FROM h \
+               SELECT CASE WHEN h.torn IS NOT TRUE AND NOT {gis}.ST_IsEmpty(v.g) \
+                 THEN {gis}.ST_ForcePolygonCCW({gis}.ST_CollectionExtract(v.g, {gis}.ST_Dimension(v.g) {add} 1)) END AS geom, h.torn{of_h} \
+               FROM h CROSS JOIN LATERAL (SELECT {gis}.ST_SnapToGrid({gis}.ST_TransScale( \
+                 CASE WHEN {narrow} AND {low} THEN {gis}.ST_Centroid(h.g) ELSE h.g END, \
+                 {left}, {top}, {scale}, {flip}), {unit}) AS g OFFSET 0) v \
              ), w AS MATERIALIZED ( \
                SELECT c.*, {gis}.ST_NPoints(c.geom) AS n, pg_catalog.sum(CASE \
                  WHEN {gis}.ST_NPoints(c.geom) {most} {MAX_SHAPE_VERTICES} \
                  THEN {gis}.ST_NPoints(c.geom) {times} 8{bytes} ELSE 0 END) OVER (ROWS UNBOUNDED PRECEDING) AS weight \
-               FROM c WHERE c.geom IS NOT NULL \
+               FROM c WHERE c.geom IS NOT NULL OR c.torn \
              ), k AS MATERIALIZED ( \
                SELECT w.geom{of_w} FROM w \
                WHERE w.n {most} {MAX_SHAPE_VERTICES} AND w.weight {most} {MAX_TILE_WEIGHT}::pg_catalog.numeric \
@@ -580,6 +644,12 @@ impl Layer {
                'tile', (SELECT pg_catalog.encode({gis}.ST_AsMVT(k.*, 'shapes', 4096, 'geom'), 'base64') FROM k) \
              )::pg_catalog.text",
             path = self.safe_path(),
+            shape = self.drawable(),
+            left = n8(-west),
+            top = n8(-north),
+            scale = n8(4096.0 / width),
+            flip = n8(-4096.0 / width),
+            unit = n8(1.0),
             hits = MAX_SHAPES + 1,
             narrow = small("ST_XMax", "ST_XMin"),
             low = small("ST_YMax", "ST_YMin"),
@@ -941,7 +1011,7 @@ mod tests {
                     bare.push_str(part);
                 }
             }
-            for name in ["=", ">", "<", "<=", "+", "-", "*", "&&"] {
+            for name in ["=", ">", "<", "<=", "+", "-", "*", "&&", "~"] {
                 for schema in ["pg_catalog", "\"g\""] {
                     bare = bare.replace(&format!("OPERATOR({schema}.{name})"), "");
                 }
@@ -974,6 +1044,9 @@ mod tests {
                     "AND",
                     "WHEN",
                     "THEN",
+                    "LATERAL",
+                    "OR",
+                    "NOT",
                     "ANY",
                     "MATERIALIZED",
                     "OVER",

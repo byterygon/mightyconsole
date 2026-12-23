@@ -453,6 +453,89 @@ async fn a_deeply_nested_collection_does_not_break_the_server() {
     run(&*own, "SELECT 1").await.unwrap();
 }
 
+/// Shapes that cross themselves and the tile's edge over and over: PostGIS would take minutes to make
+/// one valid, or to cut it, and look at neither a timeout nor a cancel meanwhile.
+#[tokio::test]
+async fn a_tangled_shape_holds_up_neither_its_tile_nor_a_cancel() {
+    let Some(c) = cluster() else { return };
+    let ring = |n: u32| {
+        format!(
+            "SELECT {n}, ST_MakePolygon(ST_AddPoint(l, ST_StartPoint(l))) FROM ( \
+               SELECT ST_MakeLine(ST_SetSRID(ST_MakePoint(hashint4(i) / 200.0, hashint4(-i) / 200.0), 3857) \
+                 ORDER BY i) l FROM generate_series(1, {n}) i) x"
+        )
+    };
+    let setup = [
+        "CREATE TABLE web (id int PRIMARY KEY, g geometry(Geometry, 3857))".to_owned(),
+        format!("INSERT INTO web {}", ring(1_000)),
+        format!("INSERT INTO web {}", ring(60_000)),
+        "INSERT INTO web SELECT 1, ST_Collect(ST_Buffer(ST_SetSRID(ST_MakePoint( \
+             i * 7919 % 10007 * 1000.0 - 5e6, i * 6271 % 10009 * 1000.0 - 5e6), 3857), 2e6, 2)) FROM generate_series(1, 5000) i"
+            .to_owned(),
+        "INSERT INTO web SELECT 2, ST_Collect(g, ST_SetSRID(ST_MakePoint(0, 0), 3857)) FROM web WHERE id = 1"
+            .to_owned(),
+        "INSERT INTO web SELECT 3, ST_SetSRID(('POLYHEDRALSURFACE(' || string_agg(format( \
+             '((%1$s %1$s, %2$s %1$s, %2$s %2$s, %1$s %2$s, %1$s %1$s))', i * 1000, i * 1000 + 1000000), ',') || ')')::geometry, 3857) \
+           FROM generate_series(1, 400) i"
+            .to_owned(),
+        "CREATE TABLE degrees (id int PRIMARY KEY, g geometry(Geometry, 4326))".to_owned(),
+        "INSERT INTO degrees SELECT id, ST_Transform(g, 4326) FROM web".to_owned(),
+        // One after another, longer than a statement may take.
+        "CREATE TABLE again (n int, g geometry(Geometry, 3857))".to_owned(),
+        "INSERT INTO again SELECT n, g FROM web, generate_series(1, 2000) n WHERE id = 1000".to_owned(),
+        "CREATE VIEW plain AS SELECT 1 AS id, CASE current_setting('jit') WHEN 'off' THEN \
+             ST_SetSRID(ST_MakePoint(1, 1), 3857) END::geometry(Point, 3857) AS g"
+            .to_owned(),
+        "CREATE VIEW slow AS SELECT a.n, w.g FROM again a, web w WHERE w.id = 1".to_owned(),
+    ];
+    let setup: Vec<&str> = setup.iter().map(String::as_str).collect();
+    let Some(own) = gis(c, "mc_tiles_tangled", &setup).await else {
+        return;
+    };
+    let (_t, mut me, conn) = on_it(c, "mc_tiles_tangled").await;
+    for table in ["web", "degrees"] {
+        let map = open_table(&mut me, &conn, "public", table).await["mapId"].clone();
+        for zxy in [[0, 0, 0], [1, 1, 0], [4, 8, 7]] {
+            let began = Instant::now();
+            let (found, full) = tile(&mut me, &conn, &map, zxy).await.unwrap();
+            assert!(began.elapsed() < Duration::from_secs(5), "{table} {zxy:?}");
+            let mut found: Vec<_> = found.iter().map(|(kind, k)| (*kind, &*k[0])).collect();
+            found.sort_unstable();
+            let mut want = vec![(3, "1"), (3, "1000"), (3, "2"), (3, "3")];
+            // Within the tile the long ring needs no cut; over its edge it is left out, and told.
+            if zxy[0] == 0 {
+                want.push((3, "60000"));
+            }
+            assert_eq!((found, full), (want, zxy[0] != 0), "{table} {zxy:?}");
+        }
+    }
+
+    // Compiling so long a statement would take longer than the tile.
+    let plain = open_table(&mut me, &conn, "public", "plain").await["mapId"].clone();
+    let found = tile(&mut me, &conn, &plain, [0, 0, 0]).await;
+    assert_eq!(keys(&found), [""]);
+
+    let slow = open_table(&mut me, &conn, "public", "slow").await["mapId"].clone();
+    let running = async |want: i64, within: u64| {
+        let deadline = Instant::now() + Duration::from_secs(within);
+        let sql = format!(
+            "SELECT 1 / (count(*) = {want})::int FROM pg_stat_activity \
+             WHERE datname = 'mc_tiles_tangled' AND usename = 'app' AND state = 'active'"
+        );
+        while run(&*own, &sql).await.is_err() {
+            assert!(Instant::now() < deadline, "not {want} statements");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    let input = json!({ "connId": conn, "mapId": slow, "z": 1, "x": 1, "y": 0 });
+    me.call(1, "db.map.tile", input).await;
+    running(1, 5).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    running(1, 1).await;
+    me.cancel(1).await;
+    running(0, 3).await;
+}
+
 #[tokio::test]
 async fn an_overfull_tile_says_so_and_a_wrong_one_is_refused() {
     let Some(c) = cluster() else { return };
