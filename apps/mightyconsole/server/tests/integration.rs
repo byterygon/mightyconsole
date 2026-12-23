@@ -57,6 +57,8 @@ mod preferences;
 mod profiles;
 mod rabbitmq;
 mod rabbitmq_lab;
+mod rabbitmq_moves;
+mod rabbitmq_moves_lab;
 mod redaction;
 mod registry_path;
 mod roles;

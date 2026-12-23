@@ -2,16 +2,21 @@
 //! ([`amqp`], over the stream `transport` hands to lapin). Connect, Test connection and
 //! disconnect are here; the lists in [`lists`] and [`dead_letters`]; looking at a queue's messages
 //! and publishing in [`messages`], whose copies [`message`] turns into the messaging core's.
+//! Returning, moving and discarding messages in [`moves`], which [`routes`] tells where a message
+//! would go, over [`holding`] and [`publisher`]; creating, deleting and purging in [`changes`].
 
 pub mod amqp;
+pub mod changes;
 pub mod client;
 pub mod dead_letters;
 pub mod holding;
 pub mod lists;
 pub mod message;
 pub mod messages;
+pub mod moves;
 pub mod profile;
 pub mod publisher;
+pub mod routes;
 mod transport;
 
 use std::sync::Arc;
@@ -327,7 +332,11 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(lists::RabbitmqExchangesApi(Arc::clone(hub)))?;
     router.mount(lists::RabbitmqBindingsApi(Arc::clone(hub)))?;
     router.mount(dead_letters::RabbitmqDeadLettersApi(Arc::clone(hub)))?;
-    router.mount(messages::RabbitmqMessagesApi(Arc::clone(hub)))
+    router.mount(messages::RabbitmqMessagesApi(Arc::clone(hub)))?;
+    router.mount(moves::RabbitmqMovesApi(Arc::clone(hub)))?;
+    router.mount(changes::RabbitmqQueueChangesApi(Arc::clone(hub)))?;
+    router.mount(changes::RabbitmqExchangeChangesApi(Arc::clone(hub)))?;
+    router.mount(changes::RabbitmqBindingChangesApi(Arc::clone(hub)))
 }
 
 #[cfg(test)]

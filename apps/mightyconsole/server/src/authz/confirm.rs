@@ -57,7 +57,7 @@ pub const WHOLE_NAME: [&str; 2] = ["db.explain.destroy", "db.query.destroy"];
 /// field that names it. A list (Docker removes several at once) is confirmed by its one name, or
 /// by its count (`3 containers`). The completeness test fails for a Destructive procedure
 /// missing here.
-pub const SUBJECTS: [(&str, &str, &str); 40] = [
+pub const SUBJECTS: [(&str, &str, &str); 47] = [
     ("admin.groups.delete", "group", "name"),
     ("admin.roles.delete", "role", "roleId"),
     ("admin.users.delete", "user", "username"),
@@ -93,6 +93,13 @@ pub const SUBJECTS: [(&str, &str, &str); 40] = [
     ("nats.obj.delete", "object", "name"),
     ("profiles.delete", "profile", "name"),
     ("proxies.delete", "proxy", "name"),
+    ("rabbitmq.bindings.delete", "binding", "destination"),
+    ("rabbitmq.exchanges.delete", "exchange", "name"),
+    ("rabbitmq.messages.discard", "queue", "queue"),
+    ("rabbitmq.messages.move", "queue", "queue"),
+    ("rabbitmq.messages.moveAll", "queue", "queue"),
+    ("rabbitmq.queues.delete", "queue", "name"),
+    ("rabbitmq.queues.purge", "queue", "name"),
     ("sshHosts.delete", "SSH host", "name"),
     ("temporal.activities.terminate", "activity", "activityId"),
     ("temporal.schedules.delete", "schedule", "scheduleId"),

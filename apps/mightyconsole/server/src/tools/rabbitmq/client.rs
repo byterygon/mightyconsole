@@ -95,6 +95,11 @@ fn encode_segment(name: &str) -> String {
     out
 }
 
+fn api_path(path: &[&str]) -> String {
+    let names: Vec<String> = path.iter().map(|p| encode_segment(p)).collect();
+    format!("/api/{}", names.join("/"))
+}
+
 impl HttpApi {
     /// The client of `profile`, reached `via` its path; `Invalid` names the profile's field.
     pub fn new(profile: &ConnectRabbitmqProfile, via: Via) -> Result<HttpApi, ToolError> {
@@ -143,6 +148,11 @@ impl HttpApi {
         })
     }
 
+    /// The profile's user.
+    pub fn username(&self) -> &str {
+        &self.username
+    }
+
     /// `GET /api/<path>`, each part one name; `resource` is what a 404 means (`queue`, ...).
     pub async fn get(&self, path: &[&str], resource: &str) -> Result<Value, ToolError> {
         self.get_with(path, &[], resource).await
@@ -173,6 +183,30 @@ impl HttpApi {
             .await
     }
 
+    /// `PUT`, `POST` or `DELETE /api/<path>` that changes something and answers with no body;
+    /// whether it made what was not there before (201).
+    pub async fn change(
+        &self,
+        method: Method,
+        path: &[&str],
+        query: &[(&str, &str)],
+        body: Option<&Value>,
+        resource: &str,
+    ) -> Result<bool, ToolError> {
+        self.exchange(method, path, query, body, resource, self.timeout)
+            .await
+            .map(|(status, _)| status == StatusCode::CREATED)
+            .map_err(|failure| {
+                let mut error = failure.error;
+                if failure.unanswered {
+                    error
+                        .message
+                        .push_str("; it may have been done all the same");
+                }
+                error
+            })
+    }
+
     async fn call(
         &self,
         method: Method,
@@ -182,9 +216,25 @@ impl HttpApi {
         resource: &str,
         limit: Duration,
     ) -> Result<Value, Failure> {
-        let names: Vec<String> = path.iter().map(|p| encode_segment(p)).collect();
-        let path = format!("/api/{}", names.join("/"));
-        let mut url = format!("{}{path}", self.base);
+        let (_, reply) = self
+            .exchange(method, path, query, body, resource, limit)
+            .await?;
+        serde_json::from_slice(&reply).map_err(|_| Failure {
+            error: self.not_rabbitmq(&api_path(path)),
+            unanswered: true,
+        })
+    }
+
+    async fn exchange(
+        &self,
+        method: Method,
+        path: &[&str],
+        query: &[(&str, &str)],
+        body: Option<&Value>,
+        resource: &str,
+        limit: Duration,
+    ) -> Result<(StatusCode, Bytes), Failure> {
+        let mut url = format!("{}{}", self.base, api_path(path));
         for (i, (key, value)) in query.iter().enumerate() {
             url.push(if i == 0 { '?' } else { '&' });
             url.push_str(&format!("{key}={}", encode_segment(value)));
@@ -196,7 +246,8 @@ impl HttpApi {
                 USER_AGENT,
                 concat!("mightyconsole/", env!("CARGO_PKG_VERSION")),
             )
-            .header(ACCEPT, "application/json")
+            // Not only JSON: RabbitMQ answers a purge, which has no body, with 406 then.
+            .header(ACCEPT, "application/json, */*;q=0.5")
             .header(AUTHORIZATION, self.authorization.clone());
         if body.is_some() {
             request = request.header(CONTENT_TYPE, "application/json");
@@ -217,10 +268,7 @@ impl HttpApi {
                 unanswered: status.is_server_error(),
             });
         }
-        serde_json::from_slice(&body).map_err(|_| Failure {
-            error: self.not_rabbitmq(&path),
-            unanswered: true,
-        })
+        Ok((status, body))
     }
 
     async fn send(&self, request: Request<Full<Bytes>>) -> Result<(StatusCode, Bytes), Failure> {
@@ -331,6 +379,9 @@ impl HttpApi {
                     self.username
                 ),
             ),
+            // The login is right, and RabbitMQ refuses this one thing (a virtual host, an exchange
+            // of its own).
+            401 if body["reason"] == "Access refused." => error(ToolErrorKind::Forbidden, said),
             401 => error(
                 ToolErrorKind::Auth,
                 match reason.as_deref() {
@@ -344,6 +395,13 @@ impl HttpApi {
             403 => error(ToolErrorKind::Forbidden, said),
             404 => ToolError::not_found(TOOL, resource, said),
             409 => error(ToolErrorKind::Conflict, said),
+            // It is there already, with other settings.
+            400 if reason
+                .as_deref()
+                .is_some_and(|r| r.starts_with("inequivalent arg")) =>
+            {
+                error(ToolErrorKind::Conflict, said)
+            }
             400 | 422 => error(ToolErrorKind::Invalid, said),
             300..=399 => error(
                 ToolErrorKind::Remote,

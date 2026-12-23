@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:1226477acd353db8c52806fcfaff5d130336719d4fb32fb39fb0cb40fd0115bc";
+export const SCHEMA_HASH = "sha256:f5e9bcadbc70c79120c661dcbe1389c1c8b62a8d09c86dde72b4f8881ba0aff2";
 
 // ---- Types
 
@@ -6934,11 +6934,63 @@ bytes: number,
  */
 stopped?: Stopped, ms: number, };
 
+/**
+ * All messages of a queue that are ready now.
+ */
+export type RabbitmqAllInput = { connId: string, vhost: string, queue: string, };
+
+/**
+ * How a batch ended.
+ */
+export type RabbitmqBatchEnd = "done" | "stopped" | "cancelled" | "time" | "broken";
+
+/**
+ * What became of a batch. Nothing here is a message's content.
+ */
+export type RabbitmqBatchSummary = { 
+/**
+ * Messages that left the queue: returned, moved or discarded.
+ */
+done: number, 
+/**
+ * Messages asked for: the selected ones, or those that were ready at the start.
+ */
+total: number, 
+/**
+ * Messages that may be there twice (a Discard: that may still be there), because it broke off
+ * between RabbitMQ's confirm and the removal of the original.
+ */
+maybeTwice: number, 
+/**
+ * Returned messages whose routing key is now the queue's name: through their own exchange they
+ * would have reached other queues too, or not this one.
+ */
+rekeyed: number, end: RabbitmqBatchEnd, stopped?: RabbitmqStopped, 
+/**
+ * Hashes of selected messages that are no longer in the queue, or too far back in it; only
+ * when `end` is `done`.
+ */
+notFound: Array<string>, 
+/**
+ * What was held and did not go went back with `basic.nack`. When false the connection broke
+ * first: RabbitMQ puts it back by itself, and that counts as a delivery.
+ */
+givenBack: boolean, error?: ToolError, };
+
 export type RabbitmqBinding = { vhost: string, 
 /**
  * The exchange; empty is the default one, which is bound to every queue by its name.
  */
 source: string, destination: string, destinationType: RabbitmqDestinationType, routingKey: string, arguments: Record<string, unknown>, };
+
+/**
+ * One binding: to create, or, with the same routing key and arguments, to delete.
+ */
+export type RabbitmqBindingInput = { connId: string, vhost: string, 
+/**
+ * The exchange; not the default one, whose bindings RabbitMQ makes itself.
+ */
+source: string, destination: string, destinationType: RabbitmqDestinationType, routingKey: string, arguments?: Record<string, unknown>, };
 
 /**
  * A column the binding list sorts by.
@@ -7018,6 +7070,58 @@ active?: boolean, user?: string,
 connection?: string, channel?: string, };
 
 /**
+ * What the copies of a Move keep.
+ */
+export type RabbitmqCopyOptions = { 
+/**
+ * Keep `x-death` and the other headers that count deliveries. Applications that count retries
+ * may give up on such a message at once.
+ */
+keepDeathHeaders?: boolean | null, 
+/**
+ * Set the `expiration` again that RabbitMQ removed when the message became a dead letter.
+ */
+restoreExpiration?: boolean | null, };
+
+export type RabbitmqCreateExchangeInput = { connId: string, vhost: string, name: string, 
+/**
+ * `direct`, `fanout`, `topic`, `headers`, or a plugin's.
+ */
+type: string, 
+/**
+ * It outlives a restart; the default.
+ */
+durable?: boolean | null, 
+/**
+ * It deletes itself when its last binding goes.
+ */
+autoDelete?: boolean | null, 
+/**
+ * Only other exchanges may send to it.
+ */
+internal?: boolean | null, arguments?: Record<string, unknown>, };
+
+export type RabbitmqCreateQueueInput = { connId: string, vhost: string, name: string, type: RabbitmqQueueType, 
+/**
+ * It outlives a restart; the default.
+ */
+durable?: boolean | null, 
+/**
+ * It deletes itself when its last consumer leaves.
+ */
+autoDelete?: boolean | null, 
+/**
+ * RabbitMQ's `x-` arguments, as they are; the type has its own field.
+ */
+arguments?: Record<string, unknown>, };
+
+export type RabbitmqCreated = { 
+/**
+ * False when it was there already, with the same settings.
+ */
+created: boolean, };
+
+/**
  * A queue that receives dead letters.
  */
 export type RabbitmqDeadLetterQueue = { 
@@ -7084,7 +7188,57 @@ search?: string | null,
  */
 sort?: RabbitmqDeadLetterSort | null, descending?: boolean | null, };
 
+export type RabbitmqDeleteExchangeInput = { connId: string, vhost: string, name: string, 
+/**
+ * Only when nothing is bound to it.
+ */
+ifUnused?: boolean | null, };
+
+export type RabbitmqDeleteQueueInput = { connId: string, vhost: string, name: string, 
+/**
+ * Only when it has no messages. RabbitMQ refuses this for a quorum queue, and deletes nothing.
+ */
+ifEmpty?: boolean | null, 
+/**
+ * Only when it has no consumers. RabbitMQ refuses this for a quorum queue, and deletes nothing.
+ */
+ifUnused?: boolean | null, };
+
+/**
+ * A queue that gets a copy of what is moved.
+ */
+export type RabbitmqDestination = { queue: string, 
+/**
+ * Every message gets there; when false it depends on the message or on a plugin's exchange.
+ */
+certain: boolean, 
+/**
+ * Only because nothing else takes the message (an alternate exchange).
+ */
+alternate: boolean, 
+/**
+ * It goes away by itself: exclusive, auto-delete, or it expires. Absent when that could not be
+ * read.
+ */
+temporary?: boolean, };
+
 export type RabbitmqDestinationType = "queue" | "exchange";
+
+export type RabbitmqDestinations = { 
+/**
+ * By name, at most 100; `count` counts them all. Live views are left out.
+ */
+queues: Array<RabbitmqDestination>, count: number, 
+/**
+ * Live views that would get a copy too. They are no destination.
+ */
+live: number, 
+/**
+ * Other queues may get a copy: not everything could be read.
+ */
+unknown: boolean, };
+
+export type RabbitmqDestinationsInput = { connId: string, vhost: string, target: RabbitmqMoveTarget, };
 
 export type RabbitmqExchange = { arguments: Record<string, unknown>, 
 /**
@@ -7232,6 +7386,25 @@ delaysReturned: boolean, };
 
 export type RabbitmqMember = { node: string, online: boolean, leader: boolean, };
 
+export type RabbitmqMoveAllInput = { target: RabbitmqMoveTarget, copies?: RabbitmqCopyOptions | null, connId: string, vhost: string, queue: string, };
+
+export type RabbitmqMoveInput = { target: RabbitmqMoveTarget, copies?: RabbitmqCopyOptions | null, connId: string, vhost: string, queue: string, 
+/**
+ * The `hash` of each selected message, from its `properties`. Of messages that are the same,
+ * as many are taken as the hash is given times.
+ */
+messages: Array<string>, 
+/**
+ * How many messages the look that showed them took (`taken`): at most twice as many are taken
+ * to find them again.
+ */
+looked: number, };
+
+/**
+ * Where a Move takes messages, in the same virtual host.
+ */
+export type RabbitmqMoveTarget = { "kind": "queue", name: string, } | { "kind": "exchange", name: string, routingKey: string, };
+
 export type RabbitmqNameInput = { connId: string, vhost: string, 
 /**
  * The queue's or the exchange's; empty is the default exchange.
@@ -7342,6 +7515,8 @@ inRate?: number, deliverRate?: number, ackRate?: number, consumers?: number, pol
  */
 export type RabbitmqQueueSort = "name" | "vhost" | "type" | "state" | "ready" | "unacked" | "inRate" | "deliverRate" | "ackRate" | "consumers" | "policy";
 
+export type RabbitmqQueueType = "classic" | "quorum" | "stream";
+
 export type RabbitmqQueues = { queues: Array<RabbitmqQueueRow>, 
 /**
  * The page these are, which is not the one asked for when that is past the end.
@@ -7384,6 +7559,21 @@ export type RabbitmqSample = {
 at: number, value: number, };
 
 /**
+ * Selected messages of a queue.
+ */
+export type RabbitmqSelectedInput = { connId: string, vhost: string, queue: string, 
+/**
+ * The `hash` of each selected message, from its `properties`. Of messages that are the same,
+ * as many are taken as the hash is given times.
+ */
+messages: Array<string>, 
+/**
+ * How many messages the look that showed them took (`taken`): at most twice as many are taken
+ * to find them again.
+ */
+looked: number, };
+
+/**
  * What the HTTP API says of the server and of the profile's user.
  */
 export type RabbitmqServer = { 
@@ -7421,6 +7611,20 @@ queueTotals: boolean, };
  * What a row calls out (DOC-36 §6.2). None shows when the server does not collect its figures.
  */
 export type RabbitmqSignal = "noConsumers" | "growing" | "nearLimit" | "membersDown";
+
+/**
+ * Why a batch stopped at a message, which went back to its queue.
+ */
+export type RabbitmqStopReason = "refused" | "unroutable" | "notConfirmed" | "onlyLive" | "onlySource" | "routeUnknown" | "notDeadLetter" | "queueGone" | "sameQueue" | "exclusive" | "autoDelete" | "notDurable" | "queueType" | "messageTtl" | "expires" | "lengthLimit" | "unreadable";
+
+/**
+ * Why a batch stopped at a message.
+ */
+export type RabbitmqStopped = { reason: RabbitmqStopReason, 
+/**
+ * In RabbitMQ's words where it said something.
+ */
+message: string, };
 
 /**
  * Test connection's two lines (DOC-36 §5.1), each with its own result.
@@ -9907,16 +10111,29 @@ export interface Procedures {
   readonly "proxies.import": ProcedureDef<"mutation", ProxyImportInput, ProxyImportOutput, ToolError>;
   readonly "proxies.list": ProcedureDef<"query", Empty, ProxiesOutput, ToolError>;
   readonly "proxies.update": ProcedureDef<"mutation", ProxyUpdateInput, ProxyUpdateOutput, ToolError>;
+  readonly "rabbitmq.bindings.create": ProcedureDef<"mutation", RabbitmqBindingInput, Empty, ToolError>;
+  readonly "rabbitmq.bindings.delete": ProcedureDef<"mutation", RabbitmqBindingInput, Empty, ToolError>;
   readonly "rabbitmq.bindings.list": ProcedureDef<"query", RabbitmqBindingsInput, RabbitmqBindings, ToolError>;
   readonly "rabbitmq.connect": ProcedureDef<"mutation", RabbitmqConnectInput, RabbitmqConnectOutput, ToolError>;
   readonly "rabbitmq.deadLetters.queues": ProcedureDef<"query", RabbitmqDeadLettersInput, RabbitmqDeadLetterQueues, ToolError>;
   readonly "rabbitmq.disconnect": ProcedureDef<"mutation", RabbitmqConnIdInput, Empty, ToolError>;
+  readonly "rabbitmq.exchanges.create": ProcedureDef<"mutation", RabbitmqCreateExchangeInput, RabbitmqCreated, ToolError>;
+  readonly "rabbitmq.exchanges.delete": ProcedureDef<"mutation", RabbitmqDeleteExchangeInput, Empty, ToolError>;
   readonly "rabbitmq.exchanges.get": ProcedureDef<"query", RabbitmqNameInput, RabbitmqExchange, ToolError>;
   readonly "rabbitmq.exchanges.list": ProcedureDef<"query", RabbitmqExchangesInput, RabbitmqExchanges, ToolError>;
+  readonly "rabbitmq.messages.destinations": ProcedureDef<"query", RabbitmqDestinationsInput, RabbitmqDestinations, ToolError>;
+  readonly "rabbitmq.messages.discard": ProcedureDef<"mutation", RabbitmqSelectedInput, RabbitmqBatchSummary, ToolError>;
   readonly "rabbitmq.messages.get": ProcedureDef<"stream", RabbitmqGetInput, RabbitmqGetSummary, ToolError>;
+  readonly "rabbitmq.messages.move": ProcedureDef<"mutation", RabbitmqMoveInput, RabbitmqBatchSummary, ToolError>;
+  readonly "rabbitmq.messages.moveAll": ProcedureDef<"stream", RabbitmqMoveAllInput, RabbitmqBatchSummary, ToolError>;
   readonly "rabbitmq.messages.publish": ProcedureDef<"mutation", RabbitmqPublishInput, RabbitmqPublishOutput, ToolError>;
+  readonly "rabbitmq.messages.return": ProcedureDef<"mutation", RabbitmqSelectedInput, RabbitmqBatchSummary, ToolError>;
+  readonly "rabbitmq.messages.returnAll": ProcedureDef<"stream", RabbitmqAllInput, RabbitmqBatchSummary, ToolError>;
+  readonly "rabbitmq.queues.create": ProcedureDef<"mutation", RabbitmqCreateQueueInput, RabbitmqCreated, ToolError>;
+  readonly "rabbitmq.queues.delete": ProcedureDef<"mutation", RabbitmqDeleteQueueInput, Empty, ToolError>;
   readonly "rabbitmq.queues.get": ProcedureDef<"query", RabbitmqNameInput, RabbitmqQueue, ToolError>;
   readonly "rabbitmq.queues.list": ProcedureDef<"query", RabbitmqQueuesInput, RabbitmqQueues, ToolError>;
+  readonly "rabbitmq.queues.purge": ProcedureDef<"mutation", RabbitmqNameInput, Empty, ToolError>;
   readonly "rabbitmq.test": ProcedureDef<"mutation", ToolTestInput, RabbitmqTestOutput, ToolError>;
   readonly "secrets.remove": ProcedureDef<"mutation", SecretFieldInput, SecretRemoveOutput, ToolError>;
   readonly "secrets.set": ProcedureDef<"mutation", SecretSetInput, SecretRow, ToolError>;
@@ -10533,6 +10750,8 @@ export interface Api {
   };
   readonly rabbitmq: {
     readonly bindings: {
+      readonly create: Procedures["rabbitmq.bindings.create"];
+      readonly delete: Procedures["rabbitmq.bindings.delete"];
       readonly list: Procedures["rabbitmq.bindings.list"];
     };
     readonly connect: Procedures["rabbitmq.connect"];
@@ -10541,16 +10760,27 @@ export interface Api {
     };
     readonly disconnect: Procedures["rabbitmq.disconnect"];
     readonly exchanges: {
+      readonly create: Procedures["rabbitmq.exchanges.create"];
+      readonly delete: Procedures["rabbitmq.exchanges.delete"];
       readonly get: Procedures["rabbitmq.exchanges.get"];
       readonly list: Procedures["rabbitmq.exchanges.list"];
     };
     readonly messages: {
+      readonly destinations: Procedures["rabbitmq.messages.destinations"];
+      readonly discard: Procedures["rabbitmq.messages.discard"];
       readonly get: Procedures["rabbitmq.messages.get"];
+      readonly move: Procedures["rabbitmq.messages.move"];
+      readonly moveAll: Procedures["rabbitmq.messages.moveAll"];
       readonly publish: Procedures["rabbitmq.messages.publish"];
+      readonly return: Procedures["rabbitmq.messages.return"];
+      readonly returnAll: Procedures["rabbitmq.messages.returnAll"];
     };
     readonly queues: {
+      readonly create: Procedures["rabbitmq.queues.create"];
+      readonly delete: Procedures["rabbitmq.queues.delete"];
       readonly get: Procedures["rabbitmq.queues.get"];
       readonly list: Procedures["rabbitmq.queues.list"];
+      readonly purge: Procedures["rabbitmq.queues.purge"];
     };
     readonly test: Procedures["rabbitmq.test"];
   };
@@ -14408,6 +14638,26 @@ export const procedures: Api = {
   },
   rabbitmq: {
     bindings: {
+      create: {
+        name: "rabbitmq.bindings.create",
+        kind: "mutation",
+        perm: "rabbitmq.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      delete: {
+        name: "rabbitmq.bindings.delete",
+        kind: "mutation",
+        perm: "rabbitmq.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       list: {
         name: "rabbitmq.bindings.list",
         kind: "query",
@@ -14452,6 +14702,26 @@ export const procedures: Api = {
       timeoutMaxMs: 300000,
     },
     exchanges: {
+      create: {
+        name: "rabbitmq.exchanges.create",
+        kind: "mutation",
+        perm: "rabbitmq.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      delete: {
+        name: "rabbitmq.exchanges.delete",
+        kind: "mutation",
+        perm: "rabbitmq.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       get: {
         name: "rabbitmq.exchanges.get",
         kind: "query",
@@ -14474,6 +14744,26 @@ export const procedures: Api = {
       },
     },
     messages: {
+      destinations: {
+        name: "rabbitmq.messages.destinations",
+        kind: "query",
+        perm: "rabbitmq.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      discard: {
+        name: "rabbitmq.messages.discard",
+        kind: "mutation",
+        perm: "rabbitmq.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 120000,
+        timeoutMaxMs: 300000,
+      },
       get: {
         name: "rabbitmq.messages.get",
         kind: "stream",
@@ -14483,6 +14773,26 @@ export const procedures: Api = {
         deprecated: false,
         timeoutDefaultMs: 300000,
         timeoutMaxMs: 3600000,
+      },
+      move: {
+        name: "rabbitmq.messages.move",
+        kind: "mutation",
+        perm: "rabbitmq.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 120000,
+        timeoutMaxMs: 300000,
+      },
+      moveAll: {
+        name: "rabbitmq.messages.moveAll",
+        kind: "stream",
+        perm: "rabbitmq.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 3600000,
+        timeoutMaxMs: 43200000,
       },
       publish: {
         name: "rabbitmq.messages.publish",
@@ -14494,8 +14804,48 @@ export const procedures: Api = {
         timeoutDefaultMs: 60000,
         timeoutMaxMs: 300000,
       },
+      return: {
+        name: "rabbitmq.messages.return",
+        kind: "mutation",
+        perm: "rabbitmq.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 120000,
+        timeoutMaxMs: 300000,
+      },
+      returnAll: {
+        name: "rabbitmq.messages.returnAll",
+        kind: "stream",
+        perm: "rabbitmq.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 3600000,
+        timeoutMaxMs: 43200000,
+      },
     },
     queues: {
+      create: {
+        name: "rabbitmq.queues.create",
+        kind: "mutation",
+        perm: "rabbitmq.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      delete: {
+        name: "rabbitmq.queues.delete",
+        kind: "mutation",
+        perm: "rabbitmq.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       get: {
         name: "rabbitmq.queues.get",
         kind: "query",
@@ -14511,6 +14861,16 @@ export const procedures: Api = {
         kind: "query",
         perm: "rabbitmq.read",
         risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      purge: {
+        name: "rabbitmq.queues.purge",
+        kind: "mutation",
+        perm: "rabbitmq.destroy",
+        risk: "Destructive",
         agent: "hidden",
         deprecated: false,
         timeoutDefaultMs: 30000,

@@ -1,6 +1,8 @@
 //! A RabbitMQ message as the messaging core's (DOC-36 §7), read over AMQP or through the HTTP API.
 //! Both ways show the same: headers that are text as text, everything else as JSON text, and what
 //! has no column of its own (the other properties, the exchange, redelivered) in `properties`.
+//! Over AMQP `properties` also has `hash`, by which a selected message is found again ([`hash`]).
+//! [`copy_of`] is what the copy of a moved message carries (DOC-36 §6.7).
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -9,6 +11,7 @@ use lapin::message::Delivery;
 use lapin::types::{AMQPValue, FieldTable};
 use message_codecs::{Header, Message, TimestampKind};
 use serde_json::{Map, Value, json};
+use sha2::{Digest as _, Sha256};
 
 /// The last moment a browser's date can hold, in seconds. A `timestamp` property past it (some
 /// clients write nanoseconds) is no time.
@@ -29,8 +32,198 @@ const PROPERTIES: [(&str, &str); 11] = [
     ("cluster_id", "clusterId"),
 ];
 
+/// The headers a queue changes each time it delivers a message.
+const COUNTS: [&str; 2] = ["x-delivery-count", "x-acquired-count"];
+
+/// The headers that tell of a dead letter's past, beside `x-first-death-*` and `x-last-death-*`.
+const DEATHS: &str = "x-death";
+
+/// RabbitMQ would send a copy to each of the queues they name.
+const EXTRA_COPIES: [&str; 2] = ["CC", "BCC"];
+
+/// Added to the copy of a moved message.
+pub const MOVED_FROM: &str = "x-mightyconsole-moved-from";
+pub const MOVED_AT: &str = "x-mightyconsole-moved-at";
+
+/// By what a selected message is found again: its properties, body, exchange and routing key,
+/// without what changes from one delivery to the next. Two messages with the same hash are the same
+/// to anyone who reads them.
+pub fn hash(delivery: &Delivery) -> String {
+    let p = &delivery.properties;
+    let mut h = Hasher(Sha256::new());
+    h.bytes(delivery.exchange.as_str().as_bytes());
+    h.bytes(delivery.routing_key.as_str().as_bytes());
+    for text in [
+        p.content_type(),
+        p.content_encoding(),
+        p.correlation_id(),
+        p.reply_to(),
+        p.expiration(),
+        p.message_id(),
+        p.kind(),
+        p.user_id(),
+        p.app_id(),
+        p.cluster_id(),
+    ] {
+        h.some(text.is_some());
+        h.bytes(text.as_ref().map_or(&[][..], |t| t.as_str().as_bytes()));
+    }
+    for number in [
+        p.delivery_mode().map(u64::from),
+        p.priority().map(u64::from),
+        *p.timestamp(),
+    ] {
+        h.some(number.is_some());
+        h.0.update(number.unwrap_or_default().to_be_bytes());
+    }
+    let headers = p.headers().as_ref().map(FieldTable::inner);
+    let headers = headers.into_iter().flatten();
+    // No headers at all and an empty table are the same.
+    h.table(headers.filter(|(name, _)| !COUNTS.contains(&name.as_str())));
+    h.bytes(&delivery.data);
+    h.0.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Every part with its type and length, so no two messages give the same input.
+struct Hasher(Sha256);
+
+impl Hasher {
+    fn some(&mut self, there: bool) {
+        self.0.update([u8::from(there)]);
+    }
+
+    fn bytes(&mut self, bytes: &[u8]) {
+        self.0.update((bytes.len() as u64).to_be_bytes());
+        self.0.update(bytes);
+    }
+
+    fn table<'a>(
+        &mut self,
+        entries: impl Iterator<Item = (&'a lapin::types::ShortString, &'a AMQPValue)>,
+    ) {
+        for (name, value) in entries {
+            self.0.update(b"+");
+            self.bytes(name.as_str().as_bytes());
+            self.value(value);
+        }
+        self.0.update(b".");
+    }
+
+    fn value(&mut self, value: &AMQPValue) {
+        let mut fixed = |kind: &[u8; 1], bytes: &[u8]| {
+            self.0.update(kind);
+            self.0.update(bytes);
+        };
+        match value {
+            AMQPValue::Boolean(v) => fixed(b"t", &[u8::from(*v)]),
+            AMQPValue::ShortShortInt(v) => fixed(b"b", &v.to_be_bytes()),
+            AMQPValue::ShortShortUInt(v) => fixed(b"B", &v.to_be_bytes()),
+            AMQPValue::ShortInt(v) => fixed(b"s", &v.to_be_bytes()),
+            AMQPValue::ShortUInt(v) => fixed(b"u", &v.to_be_bytes()),
+            AMQPValue::LongInt(v) => fixed(b"I", &v.to_be_bytes()),
+            AMQPValue::LongUInt(v) => fixed(b"i", &v.to_be_bytes()),
+            AMQPValue::LongLongInt(v) => fixed(b"l", &v.to_be_bytes()),
+            AMQPValue::Float(v) => fixed(b"f", &v.to_bits().to_be_bytes()),
+            AMQPValue::Double(v) => fixed(b"d", &v.to_bits().to_be_bytes()),
+            AMQPValue::DecimalValue(v) => {
+                fixed(b"D", &[v.scale]);
+                self.0.update(v.value.to_be_bytes());
+            }
+            AMQPValue::Timestamp(v) => fixed(b"T", &v.to_be_bytes()),
+            AMQPValue::Void => fixed(b"V", &[]),
+            AMQPValue::ShortString(v) => {
+                fixed(b"z", &[]);
+                self.bytes(v.as_str().as_bytes());
+            }
+            AMQPValue::LongString(v) => {
+                fixed(b"S", &[]);
+                self.bytes(v.as_bytes());
+            }
+            AMQPValue::ByteArray(v) => {
+                fixed(b"x", &[]);
+                self.bytes(v.as_slice());
+            }
+            AMQPValue::FieldArray(v) => {
+                fixed(b"A", &(v.as_slice().len() as u64).to_be_bytes());
+                for v in v.as_slice() {
+                    self.value(v);
+                }
+            }
+            AMQPValue::FieldTable(v) => {
+                fixed(b"F", &[]);
+                self.table(v.inner().iter());
+            }
+        }
+    }
+}
+
+/// What the copy of a moved message is given or keeps.
+pub struct Copying<'a> {
+    /// The queue it is moved from, and when.
+    pub from: &'a str,
+    pub at: &'a str,
+    /// The connection's user: RabbitMQ refuses another one's `user_id`.
+    pub user: &'a str,
+    /// Keep what tells of a dead letter's past.
+    pub keep_deaths: bool,
+    /// The copy's `expiration`.
+    pub expiration: Option<lapin::types::ShortString>,
+}
+
+/// The properties of the copy of a message with `p`: always persistent, and nothing in it that
+/// would send it elsewhere, make an application give up on it, or have RabbitMQ refuse it.
+pub fn copy_of(p: &BasicProperties, how: &Copying<'_>) -> BasicProperties {
+    let mut table = FieldTable::default();
+    for (name, value) in p.headers().iter().flat_map(FieldTable::inner) {
+        let n = name.as_str();
+        let past = n == DEATHS
+            || n.starts_with("x-first-death-")
+            || n.starts_with("x-last-death-")
+            || COUNTS.contains(&n);
+        if EXTRA_COPIES.contains(&n) || (past && !how.keep_deaths) {
+            continue;
+        }
+        table.insert(name.clone(), value.clone());
+    }
+    for (name, value) in [(MOVED_FROM, how.from), (MOVED_AT, how.at)] {
+        table.insert(name.into(), AMQPValue::LongString(value.into()));
+    }
+    let mut out = BasicProperties::default()
+        .with_delivery_mode(2)
+        .with_headers(table);
+    macro_rules! same {
+        ($($get:ident $set:ident),*) => {
+            $(if let Some(v) = p.$get() {
+                out = out.$set(v.clone());
+            })*
+        };
+    }
+    same!(
+        content_type with_content_type,
+        content_encoding with_content_encoding,
+        priority with_priority,
+        correlation_id with_correlation_id,
+        reply_to with_reply_to,
+        message_id with_message_id,
+        timestamp with_timestamp,
+        kind with_type,
+        app_id with_app_id,
+        cluster_id with_cluster_id
+    );
+    if let Some(user) = p.user_id()
+        && user.as_str() == how.user
+    {
+        out = out.with_user_id(user.clone());
+    }
+    if let Some(expiration) = &how.expiration {
+        out = out.with_expiration(expiration.clone());
+    }
+    out
+}
+
 /// A message of `queue` as AMQP delivers it, read at `now_us`.
 pub fn from_amqp(queue: &str, delivery: Delivery, now_us: i64) -> Message {
+    let hash = hash(&delivery);
     let p: &BasicProperties = &delivery.properties;
     let text = |v: &Option<lapin::types::ShortString>| {
         v.as_ref().map(|v| Value::from(v.as_str().to_owned()))
@@ -52,6 +245,7 @@ pub fn from_amqp(queue: &str, delivery: Delivery, now_us: i64) -> Message {
         .iter()
         .zip(values)
         .filter_map(|((_, ours), value)| Some(((*ours).to_owned(), value?)))
+        .chain([("hash".to_owned(), hash.into())])
         .collect();
     let headers = p.headers().as_ref().map(headers).unwrap_or_default();
     build(Parts {
@@ -215,8 +409,11 @@ mod tests {
         &all.iter().find(|h| h.name == name).unwrap().value
     }
 
+    /// Without the hash, which has tests of its own.
     fn properties(m: &Message) -> Value {
-        serde_json::from_str(m.properties.as_deref().unwrap()).unwrap()
+        let mut p: Value = serde_json::from_str(m.properties.as_deref().unwrap()).unwrap();
+        p.as_object_mut().unwrap().remove("hash");
+        p
     }
 
     fn delivery(properties: BasicProperties) -> Delivery {
@@ -335,5 +532,130 @@ mod tests {
         .unwrap();
         assert_eq!((m.payload.as_slice(), m.full_size), (&b"x"[..], None));
         assert!(from_http("q", &json!({}), 1).is_none());
+    }
+
+    fn table(entries: &[(&str, AMQPValue)]) -> FieldTable {
+        let mut t = FieldTable::default();
+        for (name, value) in entries {
+            t.insert((*name).into(), value.clone());
+        }
+        t
+    }
+
+    fn string(s: &str) -> AMQPValue {
+        AMQPValue::LongString(s.into())
+    }
+
+    #[test]
+    fn a_message_has_the_same_hash_each_time_it_is_delivered() {
+        let with = |entries: &[(&str, AMQPValue)]| {
+            delivery(BasicProperties::default().with_headers(table(entries)))
+        };
+        let first = with(&[("a", string("1"))]);
+        let mut again = with(&[
+            ("a", string("1")),
+            ("x-delivery-count", AMQPValue::LongLongInt(3)),
+            ("x-acquired-count", AMQPValue::LongLongInt(4)),
+        ]);
+        again.redelivered = false;
+        again.delivery_tag = 9;
+        assert_eq!(hash(&first), hash(&again));
+        assert_eq!(hash(&first).len(), 64);
+        let only_counts = with(&[("x-delivery-count", AMQPValue::LongLongInt(1))]);
+        assert_eq!(
+            hash(&delivery(BasicProperties::default())),
+            hash(&only_counts)
+        );
+        // Everything else tells two messages apart.
+        let mut other_body = with(&[("a", string("1"))]);
+        other_body.data = b"bodz".to_vec();
+        let mut other_key = with(&[("a", string("1"))]);
+        other_key.routing_key = "orders.old".into();
+        let others = [
+            other_body,
+            other_key,
+            with(&[("a", string("2"))]),
+            with(&[("a", AMQPValue::LongInt(1))]),
+            with(&[("a", AMQPValue::LongLongInt(1))]),
+            with(&[("b", string("1"))]),
+            with(&[("a", string("1")), ("x-death", AMQPValue::Void)]),
+            delivery(BasicProperties::default().with_message_id("a".into())),
+            delivery(BasicProperties::default().with_app_id("a".into())),
+            delivery(BasicProperties::default().with_priority(0)),
+            delivery(BasicProperties::default()),
+        ];
+        let mut seen = std::collections::HashSet::from([hash(&first)]);
+        for d in &others {
+            assert!(seen.insert(hash(d)), "{d:?}");
+        }
+    }
+
+    #[test]
+    fn a_copy_leaves_out_what_would_send_it_elsewhere_or_have_it_refused() {
+        let original = BasicProperties::default()
+            .with_content_type("text/plain".into())
+            .with_delivery_mode(1)
+            .with_priority(3)
+            .with_correlation_id("c".into())
+            .with_reply_to("r".into())
+            .with_expiration("5000".into())
+            .with_message_id("m".into())
+            .with_timestamp(7)
+            .with_type("t".into())
+            .with_user_id("someone".into())
+            .with_app_id("a".into())
+            .with_cluster_id("cl".into())
+            .with_content_encoding("gzip".into())
+            .with_headers(table(&[
+                ("mine", AMQPValue::ShortInt(-4)),
+                ("CC", string("x")),
+                ("BCC", string("x")),
+                ("x-death", string("x")),
+                ("x-first-death-queue", string("x")),
+                ("x-last-death-reason", string("x")),
+                ("x-delivery-count", AMQPValue::LongLongInt(1)),
+                ("x-acquired-count", AMQPValue::LongLongInt(1)),
+                (MOVED_FROM, string("before")),
+            ]));
+        let mut how = Copying {
+            from: "failed",
+            at: "now",
+            user: "app",
+            keep_deaths: false,
+            expiration: None,
+        };
+        let names = |p: &BasicProperties| -> Vec<String> {
+            let table = p.headers().as_ref().unwrap().inner();
+            table.keys().map(|k| k.as_str().to_owned()).collect()
+        };
+        let copy = copy_of(&original, &how);
+        assert_eq!(names(&copy), ["mine", MOVED_AT, MOVED_FROM]);
+        let expected = BasicProperties::default()
+            .with_content_type("text/plain".into())
+            .with_content_encoding("gzip".into())
+            .with_delivery_mode(2)
+            .with_priority(3)
+            .with_correlation_id("c".into())
+            .with_reply_to("r".into())
+            .with_message_id("m".into())
+            .with_timestamp(7)
+            .with_type("t".into())
+            .with_app_id("a".into())
+            .with_cluster_id("cl".into())
+            .with_headers(table(&[
+                ("mine", AMQPValue::ShortInt(-4)),
+                (MOVED_FROM, string("failed")),
+                (MOVED_AT, string("now")),
+            ]));
+        assert_eq!(copy, expected);
+
+        how.keep_deaths = true;
+        how.user = "someone";
+        how.expiration = Some("9".into());
+        let copy = copy_of(&original, &how);
+        assert_eq!(copy.user_id().as_ref().unwrap().as_str(), "someone");
+        assert_eq!(copy.expiration().as_ref().unwrap().as_str(), "9");
+        assert_eq!(names(&copy).len(), 8, "{:?}", names(&copy));
+        assert!(!names(&copy).iter().any(|n| n == "CC" || n == "BCC"));
     }
 }

@@ -31,19 +31,19 @@ fn file(path: &str) -> String {
         .unwrap_or_else(|e| panic!("lab/.generated/{path} ({e}): run `lab up rabbitmq` first"))
 }
 
-fn creds() -> Value {
+pub(crate) fn creds() -> Value {
     serde_json::from_str::<Value>(&file("credentials.json")).unwrap()["rabbitmq"].clone()
 }
 
 /// The two nodes: their version and the HTTP API's address (4.2's is under a path prefix).
-fn nodes(c: &Value) -> [(&'static str, Value); 2] {
+pub(crate) fn nodes(c: &Value) -> [(&'static str, Value); 2] {
     [
         ("4.4.", c["managementUrl"].clone()),
         ("4.2.", c["v42"]["managementUrl"].clone()),
     ]
 }
 
-fn profile(c: &Value, url: &Value, tag: &str) -> Value {
+pub(crate) fn profile(c: &Value, url: &Value, tag: &str) -> Value {
     let user = &c["users"][tag];
     // The AMQP address of the same node.
     let old = *url == c["v42"]["managementUrl"];
@@ -231,24 +231,29 @@ async fn amqp_over_tls_is_checked_and_its_failure_does_not_stop_connect() {
 // --- Messages ----------------------------------------------------------------------------------
 
 /// A connection of the test itself, to make and count its own queues.
-struct Own {
+pub(crate) struct Own {
     amqp: Amqp,
 }
 
 impl Own {
-    fn new(c: &Value, url: &Value) -> Own {
+    pub(crate) fn new(c: &Value, url: &Value) -> Own {
         let connect = serde_json::from_value(profile(c, url, "administrator")).unwrap();
         Own {
             amqp: Amqp::new(&connect, Via::Direct).unwrap().unwrap(),
         }
     }
 
-    async fn channel(&self) -> (Lease, Channel) {
+    pub(crate) async fn channel(&self) -> (Lease, Channel) {
         self.amqp.channel("/", Purpose::Publish).await.unwrap()
     }
 
     /// Makes a queue of `kind`, new each run.
-    async fn declare(&self, tag: &str, kind: &str, more: &[(&str, AMQPValue)]) -> String {
+    pub(crate) async fn declare(
+        &self,
+        tag: &str,
+        kind: &str,
+        more: &[(&str, AMQPValue)],
+    ) -> String {
         let name = format!("mc-labtest.{}.{tag}", std::process::id());
         let mut arguments = FieldTable::default();
         arguments.insert("x-queue-type".into(), AMQPValue::LongString(kind.into()));
@@ -268,7 +273,7 @@ impl Own {
     }
 
     /// The messages ready now, by the broker itself (the HTTP API's counts lag).
-    async fn ready(&self, queue: &str) -> u32 {
+    pub(crate) async fn ready(&self, queue: &str) -> u32 {
         let (_lease, channel) = self.channel().await;
         let options = QueueDeclareOptions {
             passive: true,
@@ -281,7 +286,7 @@ impl Own {
             .message_count()
     }
 
-    async fn ready_is(&self, queue: &str, expected: u32) {
+    pub(crate) async fn ready_is(&self, queue: &str, expected: u32) {
         let until = Instant::now() + Duration::from_secs(20);
         loop {
             let ready = self.ready(queue).await;
@@ -293,7 +298,7 @@ impl Own {
         }
     }
 
-    async fn fill(&self, queue: &str, bodies: impl IntoIterator<Item = Vec<u8>>) {
+    pub(crate) async fn fill(&self, queue: &str, bodies: impl IntoIterator<Item = Vec<u8>>) {
         let (_lease, channel) = self.channel().await;
         channel
             .confirm_select(lapin::options::ConfirmSelectOptions::default())
@@ -314,7 +319,7 @@ impl Own {
         }
     }
 
-    async fn delete(&self, queue: &str) {
+    pub(crate) async fn delete(&self, queue: &str) {
         let (_lease, channel) = self.channel().await;
         channel
             .queue_delete(queue.into(), QueueDeleteOptions::default())
@@ -328,16 +333,16 @@ fn number(n: i64) -> AMQPValue {
 }
 
 /// A tab with one connection, and the ids of its calls.
-struct Session {
-    server: TestServer,
-    tab: Tab,
-    conn: Value,
+pub(crate) struct Session {
+    pub(crate) server: TestServer,
+    pub(crate) tab: Tab,
+    pub(crate) conn: Value,
     id: u32,
     password: String,
 }
 
 impl Session {
-    async fn open(profile: Value) -> Session {
+    pub(crate) async fn open(profile: Value) -> Session {
         let server = start().await;
         let browser = server.browser().await;
         let mut tab = server.tab(&browser).await;
@@ -353,28 +358,28 @@ impl Session {
         }
     }
 
-    async fn send(&mut self, procedure: &str, mut input: Value) -> u32 {
+    pub(crate) async fn send(&mut self, procedure: &str, mut input: Value) -> u32 {
         self.id += 1;
         input["connId"] = self.conn.clone();
-        self.tab.call(self.id, procedure, input).await;
+        self.tab.call_answered(self.id, procedure, input).await;
         self.id
     }
 
-    async fn ask(&mut self, procedure: &str, input: Value) -> Value {
+    pub(crate) async fn ask(&mut self, procedure: &str, input: Value) -> Value {
         let id = self.send(procedure, input).await;
         let answer = self.tab.result(id).await;
         assert!(!answer.to_string().contains(&self.password), "{procedure}");
         answer
     }
 
-    async fn refused(&mut self, procedure: &str, input: Value, code: Code) -> Value {
+    pub(crate) async fn refused(&mut self, procedure: &str, input: Value, code: Code) -> Value {
         let id = self.send(procedure, input).await;
         let error = self.tab.error(id, code).await;
         assert!(!format!("{error:?}").contains(&self.password));
         error.details.unwrap()
     }
 
-    fn look(&self, queue: &str, more: Value) -> Value {
+    pub(crate) fn look(&self, queue: &str, more: Value) -> Value {
         let mut input =
             json!({ "streamId": format!("s{}", self.id), "vhost": "/", "queue": queue });
         input
@@ -385,7 +390,11 @@ impl Session {
     }
 
     /// Looks at `queue`: the bodies, whether each came back marked redelivered, the summary.
-    async fn get(&mut self, queue: &str, more: Value) -> (Vec<String>, Vec<bool>, Value) {
+    pub(crate) async fn get(
+        &mut self,
+        queue: &str,
+        more: Value,
+    ) -> (Vec<String>, Vec<bool>, Value) {
         let input = self.look(queue, more);
         let id = self.send("rabbitmq.messages.get", input).await;
         let (batches, summary) = read_messages(&mut self.tab, id).await;
@@ -514,7 +523,7 @@ async fn on_4_2_a_look_uses_up_a_delivery() {
     own.delete(&queue).await;
 }
 
-fn numbered(n: usize) -> Vec<String> {
+pub(crate) fn numbered(n: usize) -> Vec<String> {
     (0..n).map(|i| format!("{i:04}")).collect()
 }
 
@@ -801,7 +810,11 @@ async fn both_ways_show_a_message_the_same() {
             .map(|name| json!(texts(&batches, name)))
             .collect();
         let properties = texts(&batches, "properties").remove(0).unwrap();
-        row.push(serde_json::from_str(&properties).unwrap());
+        let mut properties: Value = serde_json::from_str(&properties).unwrap();
+        // Only AMQP gives what a message is found again by.
+        let hash = properties.as_object_mut().unwrap().remove("hash");
+        assert_eq!(hash.is_some(), rows.is_empty());
+        row.push(properties);
         rows.push(row);
     }
     assert_eq!(rows[0], rows[1]);
@@ -943,7 +956,7 @@ async fn admin(c: &Value, method: &str, path: &str) -> u16 {
     admin_at(c, &c["managementUrl"], method, path).await
 }
 
-async fn admin_at(c: &Value, url: &Value, method: &str, path: &str) -> u16 {
+pub(crate) async fn admin_at(c: &Value, url: &Value, method: &str, path: &str) -> u16 {
     use base64::Engine as _;
     use tokio::io::AsyncWriteExt as _;
     let user = &c["users"]["administrator"];

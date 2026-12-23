@@ -24461,6 +24461,130 @@
       ],
       "type": "object"
     },
+    "RabbitmqAllInput": {
+      "description": "All messages of a queue that are ready now.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "queue": {
+          "type": "string"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "vhost",
+        "queue"
+      ],
+      "type": "object"
+    },
+    "RabbitmqBatchEnd": {
+      "description": "How a batch ended.",
+      "oneOf": [
+        {
+          "enum": [
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "done",
+          "description": "Every message asked for was looked for.",
+          "type": "string"
+        },
+        {
+          "const": "stopped",
+          "description": "At a message that could not go: `stopped` says why. It is still in the queue.",
+          "type": "string"
+        },
+        {
+          "const": "time",
+          "description": "Selected messages: the others are held for 10 seconds at most. The rest was not looked for.",
+          "type": "string"
+        },
+        {
+          "const": "broken",
+          "description": "The connection or the channel broke; `error` says why.",
+          "type": "string"
+        }
+      ]
+    },
+    "RabbitmqBatchSummary": {
+      "description": "What became of a batch. Nothing here is a message's content.",
+      "properties": {
+        "done": {
+          "description": "Messages that left the queue: returned, moved or discarded.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "end": {
+          "$ref": "#/$defs/RabbitmqBatchEnd"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "givenBack": {
+          "description": "What was held and did not go went back with `basic.nack`. When false the connection broke\nfirst: RabbitMQ puts it back by itself, and that counts as a delivery.",
+          "type": "boolean"
+        },
+        "maybeTwice": {
+          "description": "Messages that may be there twice (a Discard: that may still be there), because it broke off\nbetween RabbitMQ's confirm and the removal of the original.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "notFound": {
+          "description": "Hashes of selected messages that are no longer in the queue, or too far back in it; only\nwhen `end` is `done`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "rekeyed": {
+          "description": "Returned messages whose routing key is now the queue's name: through their own exchange they\nwould have reached other queues too, or not this one.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stopped": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RabbitmqStopped"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "total": {
+          "description": "Messages asked for: the selected ones, or those that were ready at the start.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "done",
+        "total",
+        "maybeTwice",
+        "rekeyed",
+        "end",
+        "notFound",
+        "givenBack"
+      ],
+      "type": "object"
+    },
     "RabbitmqBinding": {
       "properties": {
         "arguments": {
@@ -24491,6 +24615,47 @@
         "destinationType",
         "routingKey",
         "arguments"
+      ],
+      "type": "object"
+    },
+    "RabbitmqBindingInput": {
+      "description": "One binding: to create, or, with the same routing key and arguments, to delete.",
+      "properties": {
+        "arguments": {
+          "additionalProperties": true,
+          "default": null,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "connId": {
+          "type": "string"
+        },
+        "destination": {
+          "type": "string"
+        },
+        "destinationType": {
+          "$ref": "#/$defs/RabbitmqDestinationType"
+        },
+        "routingKey": {
+          "type": "string"
+        },
+        "source": {
+          "description": "The exchange; not the default one, whose bindings RabbitMQ makes itself.",
+          "type": "string"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "vhost",
+        "source",
+        "destination",
+        "destinationType",
+        "routingKey"
       ],
       "type": "object"
     },
@@ -24817,6 +24982,144 @@
       ],
       "type": "object"
     },
+    "RabbitmqCopyOptions": {
+      "description": "What the copies of a Move keep.",
+      "properties": {
+        "keepDeathHeaders": {
+          "default": null,
+          "description": "Keep `x-death` and the other headers that count deliveries. Applications that count retries\nmay give up on such a message at once.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "restoreExpiration": {
+          "default": null,
+          "description": "Set the `expiration` again that RabbitMQ removed when the message became a dead letter.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RabbitmqCreateExchangeInput": {
+      "properties": {
+        "arguments": {
+          "additionalProperties": true,
+          "default": null,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "autoDelete": {
+          "default": null,
+          "description": "It deletes itself when its last binding goes.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "connId": {
+          "type": "string"
+        },
+        "durable": {
+          "default": null,
+          "description": "It outlives a restart; the default.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "internal": {
+          "default": null,
+          "description": "Only other exchanges may send to it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "description": "`direct`, `fanout`, `topic`, `headers`, or a plugin's.",
+          "type": "string"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "vhost",
+        "name",
+        "type"
+      ],
+      "type": "object"
+    },
+    "RabbitmqCreateQueueInput": {
+      "properties": {
+        "arguments": {
+          "additionalProperties": true,
+          "default": null,
+          "description": "RabbitMQ's `x-` arguments, as they are; the type has its own field.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "autoDelete": {
+          "default": null,
+          "description": "It deletes itself when its last consumer leaves.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "connId": {
+          "type": "string"
+        },
+        "durable": {
+          "default": null,
+          "description": "It outlives a restart; the default.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/RabbitmqQueueType"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "vhost",
+        "name",
+        "type"
+      ],
+      "type": "object"
+    },
+    "RabbitmqCreated": {
+      "properties": {
+        "created": {
+          "description": "False when it was there already, with the same settings.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "created"
+      ],
+      "type": "object"
+    },
     "RabbitmqDeadLetterQueue": {
       "description": "A queue that receives dead letters.",
       "properties": {
@@ -25057,12 +25360,155 @@
       ],
       "type": "object"
     },
+    "RabbitmqDeleteExchangeInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "ifUnused": {
+          "default": null,
+          "description": "Only when nothing is bound to it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "vhost",
+        "name"
+      ],
+      "type": "object"
+    },
+    "RabbitmqDeleteQueueInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "ifEmpty": {
+          "default": null,
+          "description": "Only when it has no messages. RabbitMQ refuses this for a quorum queue, and deletes nothing.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "ifUnused": {
+          "default": null,
+          "description": "Only when it has no consumers. RabbitMQ refuses this for a quorum queue, and deletes nothing.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "vhost",
+        "name"
+      ],
+      "type": "object"
+    },
+    "RabbitmqDestination": {
+      "description": "A queue that gets a copy of what is moved.",
+      "properties": {
+        "alternate": {
+          "description": "Only because nothing else takes the message (an alternate exchange).",
+          "type": "boolean"
+        },
+        "certain": {
+          "description": "Every message gets there; when false it depends on the message or on a plugin's exchange.",
+          "type": "boolean"
+        },
+        "queue": {
+          "type": "string"
+        },
+        "temporary": {
+          "description": "It goes away by itself: exclusive, auto-delete, or it expires. Absent when that could not be\nread.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "queue",
+        "certain",
+        "alternate"
+      ],
+      "type": "object"
+    },
     "RabbitmqDestinationType": {
       "enum": [
         "queue",
         "exchange"
       ],
       "type": "string"
+    },
+    "RabbitmqDestinations": {
+      "properties": {
+        "count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "live": {
+          "description": "Live views that would get a copy too. They are no destination.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queues": {
+          "description": "By name, at most 100; `count` counts them all. Live views are left out.",
+          "items": {
+            "$ref": "#/$defs/RabbitmqDestination"
+          },
+          "type": "array"
+        },
+        "unknown": {
+          "description": "Other queues may get a copy: not everything could be read.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "queues",
+        "count",
+        "live",
+        "unknown"
+      ],
+      "type": "object"
+    },
+    "RabbitmqDestinationsInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/RabbitmqMoveTarget"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "vhost",
+        "target"
+      ],
+      "type": "object"
     },
     "RabbitmqExchange": {
       "description": "An exchange in a list.",
@@ -25555,6 +26001,132 @@
         "leader"
       ],
       "type": "object"
+    },
+    "RabbitmqMoveAllInput": {
+      "description": "All messages of a queue that are ready now.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "copies": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RabbitmqCopyOptions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "queue": {
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/RabbitmqMoveTarget"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "vhost",
+        "queue",
+        "target"
+      ],
+      "type": "object"
+    },
+    "RabbitmqMoveInput": {
+      "description": "Selected messages of a queue.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "copies": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RabbitmqCopyOptions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "looked": {
+          "description": "How many messages the look that showed them took (`taken`): at most twice as many are taken\nto find them again.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "messages": {
+          "description": "The `hash` of each selected message, from its `properties`. Of messages that are the same,\nas many are taken as the hash is given times.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "queue": {
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/RabbitmqMoveTarget"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "vhost",
+        "queue",
+        "messages",
+        "looked",
+        "target"
+      ],
+      "type": "object"
+    },
+    "RabbitmqMoveTarget": {
+      "description": "Where a Move takes messages, in the same virtual host.",
+      "oneOf": [
+        {
+          "description": "One queue, through the default exchange: the routing key becomes the queue's name.",
+          "properties": {
+            "kind": {
+              "const": "queue",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Every queue the exchange takes a message with this routing key to.",
+          "properties": {
+            "kind": {
+              "const": "exchange",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "routingKey": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "routingKey"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "RabbitmqNameInput": {
       "properties": {
@@ -26090,6 +26662,14 @@
       ],
       "type": "string"
     },
+    "RabbitmqQueueType": {
+      "enum": [
+        "classic",
+        "quorum",
+        "stream"
+      ],
+      "type": "string"
+    },
     "RabbitmqQueues": {
       "properties": {
         "matched": {
@@ -26215,6 +26795,41 @@
       ],
       "type": "object"
     },
+    "RabbitmqSelectedInput": {
+      "description": "Selected messages of a queue.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "looked": {
+          "description": "How many messages the look that showed them took (`taken`): at most twice as many are taken\nto find them again.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "messages": {
+          "description": "The `hash` of each selected message, from its `properties`. Of messages that are the same,\nas many are taken as the hash is given times.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "queue": {
+          "type": "string"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "vhost",
+        "queue",
+        "messages",
+        "looked"
+      ],
+      "type": "object"
+    },
     "RabbitmqServer": {
       "description": "What the HTTP API says of the server and of the profile's user.",
       "properties": {
@@ -26298,6 +26913,113 @@
           "type": "string"
         }
       ]
+    },
+    "RabbitmqStopReason": {
+      "description": "Why a batch stopped at a message, which went back to its queue.",
+      "oneOf": [
+        {
+          "const": "refused",
+          "description": "RabbitMQ did not take the copy.",
+          "type": "string"
+        },
+        {
+          "const": "unroutable",
+          "description": "The copy reached no queue.",
+          "type": "string"
+        },
+        {
+          "const": "notConfirmed",
+          "description": "No answer in time, or the connection broke: the copy may be there too.",
+          "type": "string"
+        },
+        {
+          "const": "onlyLive",
+          "description": "Move: only Live views would get the copy.",
+          "type": "string"
+        },
+        {
+          "const": "onlySource",
+          "description": "Move: the message would only come back to the queue it is in.",
+          "type": "string"
+        },
+        {
+          "const": "routeUnknown",
+          "description": "Move: a Live view may be the only one to get the copy.",
+          "type": "string"
+        },
+        {
+          "const": "notDeadLetter",
+          "description": "Return: the message has no `x-death`, so it is no dead letter.",
+          "type": "string"
+        },
+        {
+          "const": "queueGone",
+          "description": "Return: the queue the message came from no longer exists.",
+          "type": "string"
+        },
+        {
+          "const": "sameQueue",
+          "description": "Return: the message came from the queue it is in now.",
+          "type": "string"
+        },
+        {
+          "const": "exclusive",
+          "description": "Return: the queue it came from is exclusive.",
+          "type": "string"
+        },
+        {
+          "const": "autoDelete",
+          "description": "Return: the queue it came from deletes itself.",
+          "type": "string"
+        },
+        {
+          "const": "notDurable",
+          "description": "Return: the queue it came from does not outlive a restart.",
+          "type": "string"
+        },
+        {
+          "const": "queueType",
+          "description": "Return: a queue of that name is there, but a stream or a plugin's type.",
+          "type": "string"
+        },
+        {
+          "const": "messageTtl",
+          "description": "Return: the queue it came from has a message TTL.",
+          "type": "string"
+        },
+        {
+          "const": "expires",
+          "description": "Return: the queue it came from expires when unused.",
+          "type": "string"
+        },
+        {
+          "const": "lengthLimit",
+          "description": "Return: the queue it came from has a length limit that drops messages.",
+          "type": "string"
+        },
+        {
+          "const": "unreadable",
+          "description": "Return: what is needed to decide could not be read.",
+          "type": "string"
+        }
+      ]
+    },
+    "RabbitmqStopped": {
+      "description": "Why a batch stopped at a message.",
+      "properties": {
+        "message": {
+          "description": "In RabbitMQ's words where it said something.",
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/RabbitmqStopReason"
+        }
+      },
+      "required": [
+        "reason",
+        "message"
+      ],
+      "type": "object"
     },
     "RabbitmqTestOutput": {
       "description": "Test connection's two lines (DOC-36 §5.1), each with its own result.",
@@ -40904,6 +41626,48 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/RabbitmqBindingInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "rabbitmq.bindings.create",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "rabbitmq.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqBindingInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "rabbitmq.bindings.delete",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "rabbitmq.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/RabbitmqBindingsInput"
       },
       "kind": "query",
@@ -40989,6 +41753,48 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/RabbitmqCreateExchangeInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "rabbitmq.exchanges.create",
+      "output": {
+        "$ref": "#/$defs/RabbitmqCreated"
+      },
+      "perm": "rabbitmq.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqDeleteExchangeInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "rabbitmq.exchanges.delete",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "rabbitmq.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/RabbitmqNameInput"
       },
       "kind": "query",
@@ -41031,6 +41837,48 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/RabbitmqDestinationsInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "rabbitmq.messages.destinations",
+      "output": {
+        "$ref": "#/$defs/RabbitmqDestinations"
+      },
+      "perm": "rabbitmq.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqSelectedInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "rabbitmq.messages.discard",
+      "output": {
+        "$ref": "#/$defs/RabbitmqBatchSummary"
+      },
+      "perm": "rabbitmq.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 120000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/RabbitmqGetInput"
       },
       "kind": "stream",
@@ -41052,6 +41900,48 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/RabbitmqMoveInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "rabbitmq.messages.move",
+      "output": {
+        "$ref": "#/$defs/RabbitmqBatchSummary"
+      },
+      "perm": "rabbitmq.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 120000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqMoveAllInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "rabbitmq.messages.moveAll",
+      "output": {
+        "$ref": "#/$defs/RabbitmqBatchSummary"
+      },
+      "perm": "rabbitmq.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 3600000,
+      "timeout_max_ms": 43200000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/RabbitmqPublishInput"
       },
       "kind": "mutation",
@@ -41064,6 +41954,90 @@
       "redact": [],
       "risk": "Write",
       "timeout_default_ms": 60000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqSelectedInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "rabbitmq.messages.return",
+      "output": {
+        "$ref": "#/$defs/RabbitmqBatchSummary"
+      },
+      "perm": "rabbitmq.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 120000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqAllInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "rabbitmq.messages.returnAll",
+      "output": {
+        "$ref": "#/$defs/RabbitmqBatchSummary"
+      },
+      "perm": "rabbitmq.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 3600000,
+      "timeout_max_ms": 43200000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqCreateQueueInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "rabbitmq.queues.create",
+      "output": {
+        "$ref": "#/$defs/RabbitmqCreated"
+      },
+      "perm": "rabbitmq.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqDeleteQueueInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "rabbitmq.queues.delete",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "rabbitmq.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
     {
@@ -41105,6 +42079,27 @@
       "perm": "rabbitmq.read",
       "redact": [],
       "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqNameInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "rabbitmq.queues.purge",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "rabbitmq.destroy",
+      "redact": [],
+      "risk": "Destructive",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
@@ -42515,5 +43510,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:1226477acd353db8c52806fcfaff5d130336719d4fb32fb39fb0cb40fd0115bc"
+  "schema_hash": "sha256:f5e9bcadbc70c79120c661dcbe1389c1c8b62a8d09c86dde72b4f8881ba0aff2"
 }
