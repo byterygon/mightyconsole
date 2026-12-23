@@ -20,7 +20,8 @@
 //! as a download ([`export`]).
 //!
 //! The browser session is READ ONLY for everyone: only fixed statements over the catalogue run on
-//! it, the schema tree's and those of [`introspect`] (relations, PostGIS columns, type names).
+//! it: the schema tree's, those of [`introspect`] (relations, PostGIS columns, type names) and
+//! those of [`perf`] over the statistics.
 //! [`compare`] and [`snapshots`] work on what those read.
 
 pub mod basemaps;
@@ -30,6 +31,7 @@ mod columnar;
 pub mod compare;
 pub mod export;
 pub mod introspect;
+pub mod perf;
 pub mod profile;
 pub mod query;
 pub mod schema;

@@ -605,6 +605,27 @@ fn the_procedures_of_the_spec() {
         ),
         ("db.map.basemaps", Query, "db.read", Risk::Read, defaults),
         ("db.map.detect", Query, "db.read", Risk::Read, defaults),
+        ("db.perf.activity", Query, "db.read", Risk::Read, defaults),
+        ("db.perf.indexes", Query, "db.read", Risk::Read, defaults),
+        ("db.perf.locks", Query, "db.read", Risk::Read, defaults),
+        ("db.perf.progress", Query, "db.read", Risk::Read, defaults),
+        (
+            "db.perf.replication",
+            Query,
+            "db.read",
+            Risk::Read,
+            defaults,
+        ),
+        // DOC-19 §6: until the view closes, as `app.events`.
+        (
+            "db.perf.sample",
+            Subscription,
+            "db.read",
+            Risk::Read,
+            (None, None),
+        ),
+        ("db.perf.statements", Query, "db.read", Risk::Read, defaults),
+        ("db.perf.tables", Query, "db.read", Risk::Read, defaults),
         ("db.query.classify", Query, "db.read", Risk::Read, defaults),
         // DOC-33 §5.2: the statement's risk selects the procedure.
         (
