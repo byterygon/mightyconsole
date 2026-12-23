@@ -71,6 +71,9 @@ export function SessionMenu({ session: s, target, onOpen, onSignal }: { session:
   );
 }
 
+/** Codes that, without a tool's own details, do not say whether the call got to PostgreSQL. */
+const UNANSWERED = ["Unavailable", "DeadlineExceeded", "Internal", "Cancelled"];
+
 /** Why nothing (or perhaps nothing) was signalled. */
 type Failure = { refusal: Refusal } | { title: string; words?: string; detail?: string };
 
@@ -97,7 +100,7 @@ export function SignalDialog({ signal: { kind, session: s }, target: { client, c
     if (e.kind === "Conflict") return { title: t(($) => $.signal.changed), detail: t(($) => $.signal.changedDetail, { pid }) };
     // Lost before the signal, the server lets it be tried again; lost after it, or on the way to the server, nobody knows.
     if (e.kind === "Connect" && isRpcError(error) && (error.details as Partial<ToolError>).retryable) return { title: t(($) => $.signal.failed), words: e.title, detail: t(($) => $.signal.notSent) };
-    if (e.kind === "Connect" || (e.code === "Unavailable" && !e.kind)) return { title: t(($) => $.signal.noAnswer), words: e.title, detail: t(($) => $.signal.noAnswerDetail, { pid }) };
+    if (e.kind === "Connect" || (!e.kind && UNANSWERED.includes(e.code ?? ""))) return { title: t(($) => $.signal.noAnswer), words: e.title, detail: t(($) => $.signal.noAnswerDetail, { pid }) };
     return { title: t(($) => $.signal.failed), words: e.title };
   };
   const send = async () => {

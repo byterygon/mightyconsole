@@ -170,6 +170,7 @@ describe("cancel and terminate", () => {
       [remote("FailedPrecondition", "changed", { kind: "Conflict" }), ["The query has ended"]],
       [remote("Unavailable", "no answer; the signal to session 48211 may have been sent", { kind: "Connect", retryable: false }), ["No answer came", "the signal to session 48211 may have been sent. Refresh"]],
       [remote("Unavailable", "the connection to the server was lost", {}), ["No answer came", "the signal to session 48211 may have been sent. Refresh"]],
+      [remote("DeadlineExceeded", "deadline exceeded", {}), ["No answer came", "the signal to session 48211 may have been sent. Refresh"]],
       [remote("Unavailable", "the database closed the connection", { kind: "Connect", retryable: true }), ["The signal failed", "Nothing was sent."]],
       [remote("PermissionDenied", "permission denied", { perm: "db.destroy", reason: "missing" }), ["needs db.destroy"]],
     ] as const;
