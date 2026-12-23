@@ -4,13 +4,13 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NoticeContext, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { KafkaGroupDetail } from "@/gen/api";
-import { ArrowClockwise, ArrowCounterclockwise } from "@/lib/icons";
+import { ArrowClockwise, ArrowCounterclockwise, Person, Stream } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { stateVariant } from "./GroupsTab";
 import { ResetDialog } from "./ResetDialog";
@@ -97,7 +97,7 @@ export function GroupTab({ tab, profile, connId, client, useTabActions, note, ac
             <section aria-label={t(($) => $.group.members)}>
               <h3 className="px-inset-lg pb-stack-xs text-subtitle-2 text-fg">{t(($) => $.group.membersCount, { count: detail.members.length })}</h3>
               {detail.members.length === 0 ? (
-                <EmptyLine>{t(($) => $.group.noMembers)}</EmptyLine>
+                <EmptyPart icon={Person} title={t(($) => $.group.noMembers)} className="px-inset-lg" />
               ) : (
                 <Table aria-label={t(($) => $.group.members)} className={gutterTable}>
                   <TableHeader>
@@ -124,7 +124,7 @@ export function GroupTab({ tab, profile, connId, client, useTabActions, note, ac
             <section aria-label={t(($) => $.group.offsets)}>
               <h3 className="px-inset-lg pb-stack-xs text-subtitle-2 text-fg">{t(($) => $.group.offsets)}</h3>
               {detail.offsets.length === 0 ? (
-                <EmptyLine>{t(($) => $.group.noOffsets)}</EmptyLine>
+                <EmptyPart icon={Stream} title={t(($) => $.group.noOffsets)} className="px-inset-lg" />
               ) : (
                 <Table aria-label={t(($) => $.group.offsets)} className={gutterTable}>
                   <TableHeader>

@@ -5,7 +5,7 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CopyButton, gutterTable, LinkButton, PageBar, PageFooter, PageRegion } from "@/app/page";
-import { EmptyLine } from "@/app/states";
+import { EmptyPart } from "@/app/states";
 import { columnWidths, type SortTab, useTableSort } from "@/app/table-prefs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { DbPerfActivity, DbPerfIndex, DbPerfIndexes, DbPerfLock, DbPerfLocks, DbPerfProgress, DbPerfReplication, DbPerfSession, DbPerfStatement, DbPerfStatements, DbPerfStatementSort, DbPerfTable, DbPerfTables } from "@/gen/api";
 import { useFormat } from "@/i18n/format";
 import { cn } from "@/lib/cn";
-import { List, Warning } from "@/lib/icons";
+import { List, Search, Warning } from "@/lib/icons";
 import { type ActivityView, blockingTree, type BlockNode, hitRatio, indexShare, mostlyScanned, type PerfParams, sizeText, STATEMENT_SORTS } from "./perf";
 import { SessionMenu, type Signal, SignalDialog, type SignalTarget } from "./SignalDialog";
 
@@ -109,17 +109,13 @@ function HiddenHint({ user }: { user: string }) {
 /** An empty list: nothing there, or nothing that matches the search. */
 function NoRows({ none, search, onClear }: { none: string; search: string; onClear(): void }) {
   const { t } = useTranslation("db");
-  if (search === "") return <EmptyLine>{none}</EmptyLine>;
+  if (search === "") return <EmptyPart icon={List} title={none} className="px-inset-lg" />;
   return (
-    <EmptyLine
-      action={
-        <Button size="small" appearance="subtle" onClick={onClear}>
-          {t(($) => $.perf.clearSearch)}
-        </Button>
-      }
-    >
-      {t(($) => $.perf.noMatch, { search })}
-    </EmptyLine>
+    <EmptyPart icon={Search} title={t(($) => $.perf.noMatch, { search })} className="px-inset-lg">
+      <Button size="small" appearance="secondary" onClick={onClear}>
+        {t(($) => $.perf.clearSearch)}
+      </Button>
+    </EmptyPart>
   );
 }
 
@@ -405,7 +401,7 @@ export function Activity({ params, set, place, user, failed, activity, locks, ta
         ) : show === "locks" ? (
           shownLocks.length > 0 ? <Locks list={shownLocks} place={place} /> : none
         ) : show === "blocking" ? (
-          tree.length > 0 ? <Blocking nodes={tree} user={user} {...actions} /> : <EmptyLine>{t(($) => $.perf.noBlocking)}</EmptyLine>
+          tree.length > 0 ? <Blocking nodes={tree} user={user} {...actions} /> : <EmptyPart icon={List} title={t(($) => $.perf.noBlocking)} className="px-inset-lg" />
         ) : sessions.length > 0 ? (
           <Sessions list={sessions} place={place} user={user} {...actions} />
         ) : (
@@ -696,7 +692,7 @@ export function Relations({ params, set, place, failed, tables, indexes }: ListP
         {!data ? (
           <Loading failed={failed} />
         ) : listed === 0 ? (
-          <EmptyLine>{show === "tables" ? t(($) => $.perf.noTables) : t(($) => $.perf.noIndexes)}</EmptyLine>
+          <EmptyPart icon={List} title={show === "tables" ? t(($) => $.perf.noTables) : t(($) => $.perf.noIndexes)} className="px-inset-lg" />
         ) : show === "tables" ? (
           <TableRows data={tables!} place={place} />
         ) : (

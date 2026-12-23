@@ -17,11 +17,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, chipClass, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { i18n } from "@/i18n/i18n";
 import type { VolumeRow } from "@/gen/api";
-import { ArrowClockwise } from "@/lib/icons";
+import { ArrowClockwise, HardDrive } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { LinkEvent, TabProps } from "../types";
 import { formatBytes } from "./format";
@@ -87,6 +87,10 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
     }
   };
 
+  const clearFilters = () => {
+    setSearch("");
+    setFilter("all");
+  };
   return (
     <Page>
       <PageHeader
@@ -127,7 +131,13 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
           </div>
         ) : null}
         {list.data === null && list.loading ? <LoadingRows label={t(($) => $.volumes.loading)} /> : null}
-        {list.data !== null && shown.length === 0 && !list.error ? <EmptyLine>{volumes.length === 0 ? t(($) => $.volumes.none) : t(($) => $.volumes.noMatch)}</EmptyLine> : null}
+        {list.data !== null && shown.length === 0 && !list.error ? (
+          volumes.length === 0 ? (
+            <EmptyPart icon={HardDrive} title={t(($) => $.volumes.none)} className="px-inset-lg" />
+          ) : (
+            <NoMatch title={search.trim() ? t(($) => $.volumes.noMatchFor, { filter: search.trim() }) : t(($) => $.volumes.noMatch)} onClear={clearFilters} className="px-inset-lg" />
+          )
+        ) : null}
         {shown.length > 0 ? (
           <Table aria-label={t(($) => $.nav.volumes)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("docker.volumes")}>
             <TableHeader>

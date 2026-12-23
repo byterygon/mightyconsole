@@ -1,8 +1,8 @@
 // Small parts the NATS screens share: a fact of a DescriptionList, a usage meter against a limit
 // (the Server's JetStream account, a stream's limits), the time head of a newest-first table, a
-// JetStream time as a relative one, the empty states (nothing yet, nothing found, nothing in a part of
-// a screen, no longer exists), the width under which a table leaves columns out, and a form sheet's
-// warning that what it edits changed meanwhile.
+// JetStream time as a relative one, the empty states (nothing yet, nothing found, no longer exists; the
+// inline one is EmptyPart in app/states), the width under which a table leaves columns out, and a form
+// sheet's warning that what it edits changed meanwhile.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -134,19 +134,6 @@ export function NothingFound({ title, onClear }: { title: string; onClear(): voi
         {t(($) => $.action.clearFilters)}
       </Button>
     </FirstUse>
-  );
-}
-
-/** A part of a screen with nothing in it: one line where its content would be. */
-export function EmptyPart({ icon, title, className, children }: { icon: IconDefinition; title: string; className?: string; children?: ReactNode }) {
-  return (
-    <EmptyState variant="inline" {...(className ? { className } : {})}>
-      <EmptyStateIcon>
-        <Icon icon={icon} />
-      </EmptyStateIcon>
-      <EmptyStateTitle render={<p />}>{title}</EmptyStateTitle>
-      {children ? <EmptyStateActions>{children}</EmptyStateActions> : null}
-    </EmptyState>
   );
 }
 

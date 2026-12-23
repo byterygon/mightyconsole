@@ -3,13 +3,14 @@
 // learns where it is. A long value stays on one line with a copy button.
 import { useTranslation } from "react-i18next";
 import { CopyButton } from "@/app/page";
+import { EmptyPart } from "@/app/states";
 import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { ReadingFrame } from "@/components/ui/reading-frame";
 import type { NatsStreamInfo } from "@/gen/api";
 import { cn } from "@/lib/cn";
 import { List } from "@/lib/icons";
 import { formatCount, formatDuration, formatSize, formatUs } from "./format";
-import { EmptyPart, Section } from "./parts";
+import { Section } from "./parts";
 import { SERVER_LABEL, publishingLine, retentionName } from "./stream-form";
 
 /** Past this many characters a value is likely cut: it gets a copy button. */

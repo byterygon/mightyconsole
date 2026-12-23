@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import { formatCount } from "@/app/messages";
 import { LinkButton, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { PlaceRowButton } from "@/app/place-link";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,7 +16,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { KafkaGroupSummary, KafkaGroupsList } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
-import { ArrowClockwise } from "@/lib/icons";
+import { ArrowClockwise, Person } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { MightyClient } from "@/app/client";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
@@ -139,7 +139,13 @@ export function GroupsTab({ profile, connId, client, useTabActions, note, openTa
           </div>
         ) : null}
         {list === null && loading ? <LoadingRows label={t(($) => $.groups.loading)} /> : null}
-        {list !== null && shown.length === 0 && !error ? <EmptyLine>{find.trim() ? t(($) => $.groups.noneMatching, { text: find.trim() }) : t(($) => $.groups.none)}</EmptyLine> : null}
+        {list !== null && shown.length === 0 && !error ? (
+          find.trim() ? (
+            <NoMatch title={t(($) => $.groups.noneMatching, { text: find.trim() })} onClear={() => setFind("")} className="px-inset-lg" />
+          ) : (
+            <EmptyPart icon={Person} title={t(($) => $.groups.none)} className="px-inset-lg" />
+          )
+        ) : null}
         {shown.length > 0 ? <GroupsTable groups={shown} label={groupsTitle()} open={(id, e) => go(groupPlace(id), e)} /> : null}
       </PageRegion>
     </Page>

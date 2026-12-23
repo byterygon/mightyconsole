@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator } from "@/components/ui/toolbar";
-import { EmptyLine, ErrorState, LiveBadge } from "@/app/states";
+import { ErrorState, LiveBadge } from "@/app/states";
 import { ArrowDownload, Copy, PanelBottom, PanelLeft, Pause, Play, Stop, Subtract, Window } from "@/lib/icons";
 import type { LastPosition } from "@/gen/api";
 import type { ArrowBatch } from "@byterygon/ambidex/arrow";
@@ -295,7 +295,7 @@ export function MessageViewer({ system, tail, maxMessages = DEFAULT_MAX_MESSAGES
                 headerLink={headerLink}
               />
             ) : (
-              <EmptyLine>{words.select}</EmptyLine>
+              <p className="p-inset-sm text-body-1 text-fg-muted">{words.select}</p>
             )}
           </ResizablePanel>
         </Resizable>

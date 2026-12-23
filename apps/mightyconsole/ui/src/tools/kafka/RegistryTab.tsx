@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Gated, useGateFor } from "@/app/access-ui";
 import { LinkButton, NoticeContext, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { PlaceRowButton } from "@/app/place-link";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { KafkaRegistryInfo, KafkaSubjectSummary } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
-import { ArrowClockwise } from "@/lib/icons";
+import { ArrowClockwise, BookOpen } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import { registryOf } from "@/messaging/schemas/registry";
 import type { DescribedError, TabProps } from "../types";
@@ -79,15 +79,11 @@ export function RegistryTab({ profile, connId, client, useTabActions, note, open
     return (
       <Page>
         <PageHeader title={registryTitle()} subtitle={profile.name} />
-        <EmptyLine
-          action={
-            <Button appearance="secondary" onClick={() => openTab({ kind: "kafka.schemas", params: { create: "registry" }, title: schemasTitle() })}>
-              {t(($) => $.registry.add)}
-            </Button>
-          }
-        >
-          {t(($) => $.registry.none)}
-        </EmptyLine>
+        <EmptyPart icon={BookOpen} title={t(($) => $.registry.none)} className="px-inset-lg">
+          <Button appearance="secondary" onClick={() => openTab({ kind: "kafka.schemas", params: { create: "registry" }, title: schemasTitle() })}>
+            {t(($) => $.registry.add)}
+          </Button>
+        </EmptyPart>
       </Page>
     );
   }
@@ -130,7 +126,13 @@ export function RegistryTab({ profile, connId, client, useTabActions, note, open
           </div>
         ) : null}
         {subjects === null && loading ? <LoadingRows label={t(($) => $.registry.loading)} /> : null}
-        {subjects !== null && shown.length === 0 && !error ? <EmptyLine>{find.trim() ? t(($) => $.registry.noneMatching, { text: find.trim() }) : t(($) => $.registry.noSubjects)}</EmptyLine> : null}
+        {subjects !== null && shown.length === 0 && !error ? (
+          find.trim() ? (
+            <NoMatch title={t(($) => $.registry.noneMatching, { text: find.trim() })} onClear={() => setFind("")} className="px-inset-lg" />
+          ) : (
+            <EmptyPart icon={BookOpen} title={t(($) => $.registry.noSubjects)} className="px-inset-lg" />
+          )
+        ) : null}
         {shown.length > 0 ? (
           <Table aria-label={t(($) => $.registry.subjects)} className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>

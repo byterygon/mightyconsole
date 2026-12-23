@@ -19,11 +19,11 @@ import { CopyButton, LinkButton, PageBar, PageHeader, gutterTable } from "@/app/
 import { PlaceRowButton, placeButton, usePlaceLinks } from "@/app/place-link";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select, SelectItem } from "@/components/ui/select";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { useTabView } from "@/app/tab-view";
 import { cn } from "@/lib/cn";
 import type * as api from "@/gen/api";
-import { Add, ArrowClockwise, History } from "@/lib/icons";
+import { Add, ArrowClockwise, Braces, History } from "@/lib/icons";
 import type { TabProps } from "../types";
 import { GraphPanel, type XrayChoice, xrayOf } from "./assistant-graph";
 import { SchemasPanel } from "./assistant-schemas";
@@ -89,8 +89,17 @@ export function AssistantsTab({ tab, navigate, profile, connId, client, active, 
       <div className="mt-stack-md flex min-h-0 flex-1 flex-col overflow-auto border-t border-border-subtle">
         {error ? <ErrorState error={error} onRetry={() => void reload()} onRefresh={() => void reload()} /> : null}
         {loading && data === null ? <LoadingRows label={t(($) => $.assistants.loading)} /> : null}
-        {data !== null && data.length === 0 ? <EmptyLine>{t(($) => $.assistants.none)}</EmptyLine> : null}
-        {data !== null && data.length > 0 && groups.length === 0 ? <EmptyLine>{t(($) => $.assistants.noMatch)}</EmptyLine> : null}
+        {data !== null && data.length === 0 ? <EmptyPart icon={Braces} title={t(($) => $.assistants.none)} className="px-inset-lg" /> : null}
+        {data !== null && data.length > 0 && groups.length === 0 ? (
+          <NoMatch
+            title={query.trim() ? t(($) => $.assistants.noMatchFor, { filter: query.trim() }) : t(($) => $.assistants.noMatch)}
+            onClear={() => {
+              setQuery("");
+              setGraphFilter(ANY_GRAPH);
+            }}
+            className="px-inset-lg"
+          />
+        ) : null}
         {groups.length > 0 ? (
           <Table aria-label={t(($) => $.nav.assistants)} className={gutterTable} {...columnWidths("langgraph.assistants")}>
             <TableHeader>

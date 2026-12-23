@@ -8,9 +8,10 @@ import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { useTranslation } from "react-i18next";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { type SortTab, columnWidths, useTableSort } from "@/app/table-prefs";
-import { EmptyLine, ErrorState } from "@/app/states";
+import { EmptyPart, ErrorState } from "@/app/states";
 import type { ContainerTop } from "@/gen/api";
 import { cn } from "@/lib/cn";
+import { List } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { processColumns } from "./format";
 
@@ -76,7 +77,7 @@ export function ProcessesPanel({ client, connId, note, container, active, tab, n
       ) : null}
       {top && cols ? (
         top.processes.length === 0 ? (
-          <EmptyLine>{t(($) => $.processes.none)}</EmptyLine>
+          <EmptyPart icon={List} title={t(($) => $.processes.none)} />
         ) : (
           <Table key={widths} {...columnWidths(widths)} aria-label={t(($) => $.processes.title)} size="small" className="[&_td:first-child]:ps-inset-md [&_td:last-child]:pe-inset-md [&_th:first-child]:ps-inset-md [&_th:last-child]:pe-inset-md">
             <TableHeader>

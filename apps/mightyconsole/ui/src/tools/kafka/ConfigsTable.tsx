@@ -3,13 +3,14 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { gutterTable } from "@/app/page";
-import { EmptyLine } from "@/app/states";
+import { EmptyPart, NoMatch } from "@/app/states";
 import { Badge } from "@/components/ui/badge";
 import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { KafkaConfigEntry } from "@/gen/api";
 import { cn } from "@/lib/cn";
 import { i18n } from "@/i18n/i18n";
+import { List } from "@/lib/icons";
 
 /** Where a config's value comes from, in the UI's language. */
 export function sourceLabel(source: string): string {
@@ -40,8 +41,10 @@ export function ConfigsTable({ entries, label }: { entries: readonly KafkaConfig
       <div className="px-inset-lg">
         <SearchInput aria-label={t(($) => $.configs.find)} value={find} onValueChange={setFind} placeholder={t(($) => $.configs.findPlaceholder)} className="max-w-panel-md font-mono" />
       </div>
-      {shown.length === 0 ? (
-        <EmptyLine>{t(($) => $.configs.none)}</EmptyLine>
+      {shown.length === 0 && find.trim() ? (
+        <NoMatch title={t(($) => $.configs.noneMatching, { text: find.trim() })} onClear={() => setFind("")} className="px-inset-lg" />
+      ) : shown.length === 0 ? (
+        <EmptyPart icon={List} title={t(($) => $.configs.none)} className="px-inset-lg" />
       ) : (
         <Table aria-label={label} className={cn("shrink-0", gutterTable)}>
           <TableHeader>

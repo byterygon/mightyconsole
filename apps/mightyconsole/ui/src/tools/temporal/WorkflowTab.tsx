@@ -17,12 +17,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Timeline } from "@/components/ui/timeline";
 import { CopyButton, NoticeContext, Page, PageHeader, chipClass, gutterTable } from "@/app/page";
 import { useStoreIfAny } from "@/app/store";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import { useTabView } from "@/app/tab-view";
 import { cn } from "@/lib/cn";
 import type { EventCategory, HistoryEvent, WorkflowDetail } from "@/gen/api";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Add, ArrowClockwise, ArrowCounterclockwise, CheckmarkCircle, Checkmark, ChevronLeft, ChevronRight, Code, Dismiss, ErrorCircle, Flash, MoreHorizontal, Stop } from "@/lib/icons";
+import { Add, ArrowClockwise, ArrowCounterclockwise, Checkmark, CheckmarkCircle, ChevronLeft, ChevronRight, Clock, Code, Dismiss, ErrorCircle, Flash, List, MoreHorizontal, Server, Stop } from "@/lib/icons";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { IconButton } from "@/components/ui/icon-button";
@@ -536,7 +536,7 @@ function TimelinePanel({ store, total, order, onOrderChange, hasMore, loadingMor
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [data.items, lanes, version, pending],
   );
-  if (store.size === 0) return <EmptyLine>{t(($) => $.timeline.noHistory)}</EmptyLine>;
+  if (store.size === 0) return <EmptyPart icon={List} title={t(($) => $.timeline.noHistory)} className="px-inset-lg" />;
   const selectedId = selected === null ? null : (data.itemOfEvent.get(selected) ?? null);
   const picked = selectedId ? data.info.get(selectedId) : undefined;
   const whole = Math.max(total, store.size);
@@ -724,7 +724,7 @@ function InputResultPanel({ store, shown, detail, client, connId, note, workflow
       </Section>
       {io.closedBy === undefined ? (
         <Section title={t(($) => $.data.Result)}>
-          <EmptyLine>{t(($) => $.io.stillRunning)}</EmptyLine>
+          <EmptyPart icon={Clock} title={t(($) => $.io.stillRunning)} />
         </Section>
       ) : chain.length > 0 ? (
         <Section title={t(($) => $.timeline.failure)}>
@@ -746,7 +746,7 @@ function InputResultPanel({ store, shown, detail, client, connId, note, workflow
         </Section>
       ) : (
         <Section title={t(($) => $.data.Result)}>
-          <EmptyLine>{t(($) => $.io.closedBy, { how: stateText(CLOSE_WORD[io.closedBy!] ?? io.closedBy!).toLocaleLowerCase() })}</EmptyLine>
+          <EmptyPart icon={Clock} title={t(($) => $.io.closedBy, { how: stateText(CLOSE_WORD[io.closedBy!] ?? io.closedBy!).toLocaleLowerCase() })} />
         </Section>
       )}
       {hasMemo ? (
@@ -787,7 +787,7 @@ function StackPanel({ active, running, client, connId, namespace, workflowId, ru
     if (active && running && stack === null && error === null && !busy) void ask();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, running]);
-  if (!running) return <EmptyLine>{t(($) => $.stack.notRunning)}</EmptyLine>;
+  if (!running) return <EmptyPart icon={Code} title={t(($) => $.stack.notRunning)} />;
   return (
     <div className="flex flex-col gap-stack-sm">
       <div>
@@ -797,7 +797,7 @@ function StackPanel({ active, running, client, connId, namespace, workflowId, ru
       </div>
       {error ? (
         error.kind === "Connect" ? (
-          <EmptyLine>{t(($) => $.stack.noWorker)}</EmptyLine>
+          <EmptyPart icon={Server} title={t(($) => $.stack.noWorker)} />
         ) : (
           <ErrorState error={error} onRetry={() => void ask()} />
         )

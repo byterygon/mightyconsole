@@ -4,6 +4,7 @@
 // the cluster with the mirror and sources. The settings are in the Configuration view (StreamConfig).
 import { useTranslation } from "react-i18next";
 import { LinkButton } from "@/app/page";
+import { EmptyPart } from "@/app/states";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { ReadingFrame } from "@/components/ui/reading-frame";
@@ -16,7 +17,7 @@ import type { ReactNode } from "react";
 import { ClusterPart, type ClusterPartProps } from "./ClusterPart";
 import { formatCount, formatDuration, formatLongCount, formatShortCount, formatSize } from "./format";
 import type { NearLimit } from "./monitor/rules";
-import { Ago, EmptyPart, Section, SectionRow, Usage } from "./parts";
+import { Ago, Section, SectionRow, Usage } from "./parts";
 import { discardLine } from "./stream-form";
 
 /** One number of the stream; with `open` the card is the way to the tab that lists it. */

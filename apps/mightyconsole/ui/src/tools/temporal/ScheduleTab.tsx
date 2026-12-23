@@ -22,10 +22,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { columnWidths } from "@/app/table-prefs";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CopyButton, LinkButton, NoticeContext, Page, PageFooter, PageHeader, Pager, gutterTable } from "@/app/page";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import { cn } from "@/lib/cn";
 import type { ScheduleDetail, ScheduleOverlap, ScheduleRun, ScheduleRunsOutput } from "@/gen/api";
-import { ArrowClockwise, Clock, Code, Copy, Delete, Edit, History, MoreHorizontal, Pause, Play } from "@/lib/icons";
+import { ArrowClockwise, CalendarClock, Clock, Code, Copy, Delete, Edit, History, MoreHorizontal, Pause, Play } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { BackfillDialog, DeleteScheduleDialog, PauseDialog, TriggerDialog, useAction } from "./ActionDialogs";
 import { scheduleCommand } from "./cli";
@@ -290,7 +290,7 @@ export function ScheduleTab({ tab, profile, connId, client, active, useTabAction
   };
   const openWorkflow = (workflowId: string, runId?: string, event?: LinkEvent) => go(workflowPlace(namespace, workflowId, runId), event);
 
-  if (deleted) return <EmptyLine>{t(($) => $.scheduleTab.deleted, { id: scheduleId })}</EmptyLine>;
+  if (deleted) return <EmptyPart icon={CalendarClock} title={t(($) => $.scheduleTab.deleted, { id: scheduleId })} className="px-inset-lg" />;
   const s = detail?.summary;
   const form = detail?.form;
   const tz = form?.spec.timezone || "UTC";
@@ -405,7 +405,7 @@ export function ScheduleTab({ tab, profile, connId, client, active, useTabAction
               </TabsContent>
               <TabsContent value="upcoming" className="min-h-0 flex-1 overflow-auto">
                 {next.length === 0 ? (
-                  <EmptyLine>{s.paused ? t(($) => $.scheduleTab.pausedNoRun) : t(($) => $.scheduleTab.noRun)}</EmptyLine>
+                  <EmptyPart icon={CalendarClock} title={s.paused ? t(($) => $.scheduleTab.pausedNoRun) : t(($) => $.scheduleTab.noRun)} className="px-inset-lg" />
                 ) : (
                   <Table aria-label={t(($) => $.scheduleTab.upcomingTable)} className={gutterTable} {...columnWidths("temporal.upcomingRuns")}>
                     <TableHeader>
@@ -582,7 +582,7 @@ function RunsTable({ runs, nextAt, now, namespace, onOpenWorkflow }: { runs: Ret
     <>
       <div className="min-h-0 flex-1 overflow-auto">
         {rows.length === 0 && nextAt === null ? (
-          <EmptyLine>{t(($) => $.scheduleTab.notRun)}</EmptyLine>
+          <EmptyPart icon={CalendarClock} title={t(($) => $.scheduleTab.notRun)} className="px-inset-lg" />
         ) : (
           <Table aria-label={t(($) => $.scheduleTab.runsTable)} className={cn(gutterTable, "[&_td]:whitespace-nowrap [&_th]:whitespace-nowrap")} {...columnWidths("temporal.scheduleRuns")}>
             <TableHeader>

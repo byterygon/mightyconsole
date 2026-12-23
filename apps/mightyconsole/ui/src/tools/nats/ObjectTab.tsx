@@ -29,7 +29,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { MightyClient } from "@/app/client";
 import { CopyButton, NoticeContext, Page, PageBar, PageHeader, gutterTable } from "@/app/page";
-import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import type * as api from "@/gen/api";
 import { describeError } from "@/messaging/compose-helpers";
 import { cn } from "@/lib/cn";
@@ -46,7 +46,7 @@ import { formatCount, formatDuration, formatSize, formatUs } from "./format";
 import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 import { MAX_OBJECT_BYTES, downloadObject, fileNameOf, saveBlob, uploadObject, type UploadProgress } from "./objects-io";
-import { Ago, EmptyPart, Fact, FirstUse, Gone, NothingFound, isMissing, useNarrow, useReloadWhenShown } from "./parts";
+import { Ago, Fact, FirstUse, Gone, NothingFound, isMissing, useNarrow, useReloadWhenShown } from "./parts";
 import { reloadStreams } from "./tree-data";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 

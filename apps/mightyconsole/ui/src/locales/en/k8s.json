@@ -126,6 +126,7 @@
     "namespace": "Namespace",
     "none": "No {{kind}} here.",
     "noneFound": "Nothing named like “{{find}}”.",
+    "noneLabelled": "No {{kind}} here matches “{{labels}}”",
     "title": "{{kind}} · {{context}}",
     "wide": "Wide"
   },

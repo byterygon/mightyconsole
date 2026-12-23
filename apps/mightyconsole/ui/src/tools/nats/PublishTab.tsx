@@ -20,7 +20,7 @@ import { Icon } from "@/components/ui/icon";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useGateFor } from "@/app/access-ui";
 import { CopyButton, Page, PageHeader } from "@/app/page";
-import { DisconnectedState } from "@/app/states";
+import { DisconnectedState, EmptyPart } from "@/app/states";
 import type * as api from "@/gen/api";
 import { Composer, type ComposerDraft, type ComposerTemplate, EMPTY_DRAFT, headerInputs } from "@/messaging/Composer";
 import { describeError, schemaChoices } from "@/messaging/compose-helpers";
@@ -32,7 +32,6 @@ import { TtlField } from "./TtlField";
 import { bigText, isIncrement } from "./CountersView";
 import { EMPTY_TTL, type TtlDraft, ttlHeader, ttlOf, ttlProblem } from "./ttl";
 import { Info, Send } from "@/lib/icons";
-import { EmptyPart } from "./parts";
 import { Trans, useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 

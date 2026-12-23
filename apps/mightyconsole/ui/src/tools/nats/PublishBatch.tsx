@@ -5,6 +5,7 @@
 // while typing (batch-lines.ts); the server repeats them.
 import { useEffect, useState } from "react";
 import { isRpcError } from "@byterygon/ambidex";
+import { EmptyPart } from "@/app/states";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -21,7 +22,6 @@ import { deniedItem, useGateFor } from "@/app/access-ui";
 import { headerInputs } from "@/messaging/Composer";
 import { describeError } from "@/messaging/compose-helpers";
 import { ArrowDown, ArrowImport, ArrowUp, Copy, Delete, Edit, Send } from "@/lib/icons";
-import { EmptyPart } from "./parts";
 import type * as api from "@/gen/api";
 import { useTranslation } from "react-i18next";
 import type { TabProps } from "../types";

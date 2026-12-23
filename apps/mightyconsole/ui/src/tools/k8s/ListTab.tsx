@@ -10,7 +10,7 @@ import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { useGateFor } from "@/app/access-ui";
 import { useTranslation } from "react-i18next";
 import { LinkButton, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -21,7 +21,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ArrowClockwise, Code } from "@/lib/icons";
+import { ArrowClockwise, Code, Folder } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { TableRow as ObjectRow } from "@/gen/api";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
@@ -140,6 +140,11 @@ export function ListTab({ tab, profile, connId: profileConn, client, active, use
     });
   const applyPlace = { kind: "k8s.apply", params: { context, ...(namespace ? { namespace } : {}) }, title: t(($) => $.apply.tabTitle, { context }) };
 
+  const clearFilters = () => {
+    setFind("");
+    setLabels("");
+    setAppliedLabels("");
+  };
   return (
     <Page>
       <PageHeader
@@ -208,7 +213,15 @@ export function ListTab({ tab, profile, connId: profileConn, client, active, use
         ) : null}
         {list?.cut && sort.active ? <p className="px-inset-lg py-inset-xs text-body-1 text-warning-fg">{t(($) => $.table.sortedLoadedOnly, { ns: "common" })}</p> : null}
         {list === null && loading ? <LoadingRows label={t(($) => $.list.loading, { kind: kind.kind })} /> : null}
-        {list !== null && rows.length === 0 && !error ? <EmptyLine>{needle ? t(($) => $.list.noneFound, { find: find.trim() }) : t(($) => $.list.none, { kind: kind.kind })}</EmptyLine> : null}
+        {list !== null && rows.length === 0 && !error ? (
+          needle ? (
+            <NoMatch title={t(($) => $.list.noneFound, { find: find.trim() })} onClear={clearFilters} className="px-inset-lg" />
+          ) : appliedLabels.trim() ? (
+            <NoMatch title={t(($) => $.list.noneLabelled, { kind: kind.kind, labels: appliedLabels.trim() })} onClear={clearFilters} className="px-inset-lg" />
+          ) : (
+            <EmptyPart icon={Folder} title={t(($) => $.list.none, { kind: kind.kind })} className="px-inset-lg" />
+          )
+        ) : null}
         {list !== null && rows.length > 0 ? (
           <Table key={widths} {...columnWidths(widths)} aria-label={kind.kind} className={cn("min-h-0 flex-1", gutterTable)}>
             <TableHeader>

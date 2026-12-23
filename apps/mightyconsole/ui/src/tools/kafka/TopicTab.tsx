@@ -7,7 +7,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatCount } from "@/app/messages";
 import { NoticeContext, Page, PageHeader, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import { useTabView } from "@/app/tab-view";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { Icon } from "@/components/ui/icon";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { KafkaPartition, KafkaTopicDetail } from "@/gen/api";
-import { ArrowClockwise, ArrowUp, Delete } from "@/lib/icons";
+import { ArrowClockwise, ArrowUp, Delete, Person } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps } from "../types";
 import { ConfigsTable } from "./ConfigsTable";
@@ -229,7 +229,7 @@ function TopicConsumers({ topic, connId, client, note, open }: { topic: string; 
         </div>
       ) : null}
       {list === null && loading ? <LoadingRows label={t(($) => $.groups.loading)} /> : null}
-      {list !== null && list.groups.length === 0 && !error ? <EmptyLine>{t(($) => $.topic.noConsumers, { topic })}</EmptyLine> : null}
+      {list !== null && list.groups.length === 0 && !error ? <EmptyPart icon={Person} title={t(($) => $.topic.noConsumers, { topic })} className="px-inset-lg" /> : null}
       {list !== null && list.groups.length > 0 ? <GroupsTable groups={list.groups} label={t(($) => $.topic.consumers)} open={open} /> : null}
     </div>
   );

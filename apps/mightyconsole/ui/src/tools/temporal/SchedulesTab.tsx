@@ -10,10 +10,10 @@ import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { PlaceRowButton, placeButton, usePlaceLinks } from "@/app/place-link";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import { cn } from "@/lib/cn";
 import type { ScheduleSummary } from "@/gen/api";
-import { Add, ArrowClockwise } from "@/lib/icons";
+import { Add, ArrowClockwise, CalendarClock } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { formatTime, statusLabel } from "./format";
 import { useTranslation } from "react-i18next";
@@ -119,7 +119,7 @@ export function SchedulesTab({ tab, navigate, profile, connId, client, active, u
       {loading && rows.length === 0 ? (
         <LoadingRows label={t(($) => $.schedules.loading)} />
       ) : rows.length === 0 && !error ? (
-        <EmptyLine>{t(($) => $.schedules.empty, { namespace })}</EmptyLine>
+        <EmptyPart icon={CalendarClock} title={t(($) => $.schedules.empty, { namespace })} className="px-inset-lg" />
       ) : rows.length > 0 ? (
         <div className="flex min-h-0 flex-1 flex-col">
           <Table aria-label={t(($) => $.schedules.title)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("temporal.schedules")}>

@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { liveTimeout } from "@/app/client";
 import { PageBar } from "@/app/page";
-import { EmptyLine, ErrorState, LiveBadge } from "@/app/states";
+import { EmptyPart, ErrorState, LiveBadge } from "@/app/states";
 import { useActiveGate } from "@/app/while-active";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -16,7 +16,7 @@ import { Icon } from "@/components/ui/icon";
 import { LogViewer, type LogLine, type LogViewerHandle } from "@/components/ui/log-viewer";
 import { Select, SelectItem } from "@/components/ui/select";
 import * as api from "@/gen/api";
-import { History, Play, Stop } from "@/lib/icons";
+import { Clock, History, Play, Stop } from "@/lib/icons";
 import type { DescribedError, LiveState, TabProps } from "../types";
 import { type PodContainer, type PodLogLine, newerLines } from "./model";
 
@@ -275,20 +275,16 @@ export function LogsPanel({ client, connId, note, onLive, useTabActions, active,
       ) : null}
       {waiting !== null ? (
         <div className="px-inset-lg pb-stack-sm" role="status">
-          <EmptyLine
-            action={
-              <Button appearance="secondary" size="small" onClick={() => setPrevious(true)}>
-                <Icon icon={History} /> {t(($) => $.logs.showPrevious)}
-              </Button>
-            }
-          >
-            {t(($) => $.logs.waiting, { container, reason: waiting })}
-          </EmptyLine>
+          <EmptyPart icon={Clock} title={t(($) => $.logs.waiting, { container, reason: waiting })}>
+            <Button appearance="secondary" size="small" onClick={() => setPrevious(true)}>
+              <Icon icon={History} /> {t(($) => $.logs.showPrevious)}
+            </Button>
+          </EmptyPart>
         </div>
       ) : null}
       {noPrevious ? (
         <div className="px-inset-lg pb-stack-sm" role="status">
-          <EmptyLine>{t(($) => $.logs.noPrevious, { container })}</EmptyLine>
+          <EmptyPart icon={History} title={t(($) => $.logs.noPrevious, { container })} />
         </div>
       ) : null}
       <LogViewer

@@ -15,7 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { type SortTab, columnWidths, useTableSort } from "@/app/table-prefs";
 import { liveTimeout } from "@/app/client";
 import { CopyButton, LinkButton, PageBar, PageFooter, gutterTable } from "@/app/page";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import * as api from "@/gen/api";
 import type { FileEntry, FileKind, FileReadOutput, FilesListOutput } from "@/gen/api";
 import { ArrowDownload, Document, Folder, Link } from "@/lib/icons";
@@ -242,7 +242,7 @@ export function FilesPanel({ client, connId, note, useTabActions, container, tab
             </div>
           ) : null}
           {loading && list === null ? <LoadingRows label={t(($) => $.files.reading)} /> : null}
-          {list !== null && entries.length === 0 && !error ? <EmptyLine>{t(($) => $.files.empty)}</EmptyLine> : null}
+          {list !== null && entries.length === 0 && !error ? <EmptyPart icon={Folder} title={t(($) => $.files.empty)} className="px-inset-lg" /> : null}
           {entries.length > 0 ? (
             <Table aria-label={t(($) => $.files.table)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("docker.files")}>
               <TableHeader>

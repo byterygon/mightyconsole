@@ -12,7 +12,7 @@ import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 import { readOwn, writeOwn } from "@/app/browser-data";
 import type { MightyClient } from "@/app/client";
 import { gutterTable } from "@/app/page";
-import { ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import { columnWidths } from "@/app/table-prefs";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,6 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { NatsConsumerInfo, NatsSchedule, NatsSchedulesListOutput } from "@/gen/api";
 import { useFormat } from "@/i18n/format";
 import { Add, CalendarClock, Code, Copy, DismissCircle, Edit, MoreHorizontal } from "@/lib/icons";
-import { EmptyPart } from "./parts";
 import { cn } from "@/lib/cn";
 import { subjectMatches } from "@/messaging/schemas/model";
 import type { ProfileRecord } from "@/profiles/record";

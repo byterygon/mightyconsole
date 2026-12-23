@@ -15,7 +15,7 @@ import { useTranslation } from "react-i18next";
 import { JsonView } from "@/app/json-view";
 import { linkTo, useTabView } from "@/app/tab-view";
 import { CopyButton, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
@@ -24,7 +24,7 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { EventRow, SecretValue } from "@/gen/api";
-import { ArrowClockwise, ColumnTriple, Eye, EyeOff, List, WindowConsole } from "@/lib/icons";
+import { ArrowClockwise, ColumnTriple, Eye, EyeOff, Key, List, WindowConsole } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { ReactNode } from "react";
 import type { DescribedError, TabProps } from "../types";
@@ -276,7 +276,7 @@ export function ObjectTab({ tab, profile, connId: profileConn, client, useTabAct
                     </div>
                     {revealError ? <ErrorState error={revealError} /> : null}
                     {values === null ? <p className="text-body-1 text-fg-muted">{t(($) => $.secret.hidden)}</p> : null}
-                    {values !== null && values.length === 0 ? <EmptyLine>{t(($) => $.secret.none)}</EmptyLine> : null}
+                    {values !== null && values.length === 0 ? <EmptyPart icon={Key} title={t(($) => $.secret.none)} /> : null}
                     {values !== null && values.length > 0 ? (
                       <Table aria-label={t(($) => $.secret.values)} className={cn(gutterTable)}>
                         <TableHeader>
@@ -345,7 +345,7 @@ export function ObjectTab({ tab, profile, connId: profileConn, client, useTabAct
           <TabsContent value="events" className="flex min-h-0 flex-1 flex-col overflow-auto border-t border-border-subtle px-inset-lg py-stack-md">
                 <section aria-label={t(($) => $.events.title)} className="flex flex-col gap-stack-sm">
                   {eventsError ? <ErrorState error={eventsError} /> : null}
-                  {events !== null && events.length === 0 ? <EmptyLine>{t(($) => $.events.none)}</EmptyLine> : null}
+                  {events !== null && events.length === 0 ? <EmptyPart icon={List} title={t(($) => $.events.none)} /> : null}
                   {events !== null && events.length > 0 ? (
                     <Table aria-label={t(($) => $.events.title)} className={cn(gutterTable)} {...columnWidths("k8s.object.events")}>
                       <TableHeader>

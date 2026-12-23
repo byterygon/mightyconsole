@@ -17,7 +17,7 @@ import { columnWidths } from "@/app/table-prefs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { CopyButton, LinkButton, NoticeContext, Page, PageFooter, PageHeader, PageRegion, Pager, gutterTable } from "@/app/page";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { cn } from "@/lib/cn";
 import type { ActivityRow, ActivityStatus, NamespaceSummary } from "@/gen/api";
@@ -103,6 +103,10 @@ export function ActivitiesTab(props: TabProps) {
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
   const chip = statusOf(draft) as ActivityStatus | null;
+  const clearQuery = () => {
+    setDraft("");
+    show(namespace, "");
+  };
   const pickStatus = (picked: ActivityStatus | null) => {
     const q = withStatus(draft, picked);
     setDraft(q);
@@ -244,8 +248,10 @@ export function ActivitiesTab(props: TabProps) {
         ) : null}
         {loading && rows.length === 0 ? (
           <LoadingRows label={t(($) => $.activities.loading)} />
-        ) : rows.length === 0 && !error && !invalid ? (
-          <EmptyLine>{query === "" ? t(($) => $.activities.empty, { namespace }) : t(($) => $.activities.noMatch)}</EmptyLine>
+        ) : rows.length === 0 && !error && !invalid ? query === "" ? (
+          <EmptyPart icon={Flash} title={t(($) => $.activities.empty, { namespace })} className="px-inset-lg" />
+        ) : (
+          <NoMatch title={t(($) => $.activities.noMatch, { query })} onClear={clearQuery} className="px-inset-lg" />
         ) : rows.length > 0 ? (
           <>
             <Table ref={table} aria-label={t(($) => $.activities.table)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("temporal.activities")}>

@@ -11,9 +11,10 @@ import { GraphView } from "@/components/ui/graph-view";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Select, SelectItem } from "@/components/ui/select";
 import { LinkButton, PageBar } from "@/app/page";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import type * as api from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
+import { Flash } from "@/lib/icons";
 import type { LinkEvent, TabPlace } from "../types";
 import { formatDuration } from "./state-diff";
 import { preview, shortId, toGraphView, type useLoad } from "./shared";
@@ -67,7 +68,7 @@ export function GraphPanel({ name, graph, stats, xray, onXray, selected, onSelec
           <div className="flex h-full min-h-0 flex-col px-inset-lg py-inset-md">
             {graph.error ? <ErrorState error={graph.error} onRetry={() => void graph.reload()} onRefresh={() => void graph.reload()} /> : null}
             {graph.loading && !view ? <LoadingRows label={t(($) => $.graph.loading)} /> : null}
-            {view && view.nodes.length === 0 ? <EmptyLine>{t(($) => $.graph.empty)}</EmptyLine> : null}
+            {view && view.nodes.length === 0 ? <EmptyPart icon={Flash} title={t(($) => $.graph.empty)} /> : null}
             {view && view.nodes.length > 0 ? <GraphView aria-label={t(($) => $.graph.of, { name })} nodes={view.nodes} edges={view.edges} groups={view.groups} selectedId={selected} onNodeSelect={(id) => onSelect(id === selected ? null : id)} className="min-h-0 flex-1" /> : null}
           </div>
         </ResizablePanel>

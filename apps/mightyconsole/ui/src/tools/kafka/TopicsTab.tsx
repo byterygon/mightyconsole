@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { formatCount } from "@/app/messages";
 import { LinkButton, NoticeContext, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { PlaceRowButton } from "@/app/place-link";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo, useCreateRequest } from "@/app/tab-view";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { KafkaTopicSummary } from "@/gen/api";
-import { Add, ArrowClockwise } from "@/lib/icons";
+import { Add, ArrowClockwise, Stream } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
 import { TopicSheet } from "./TopicSheet";
@@ -93,15 +93,15 @@ export function TopicsTab({ tab, profile, connId, client, useTabActions, note, o
         ) : null}
         {topics === null && loading ? <LoadingRows label={t(($) => $.topics.loading)} /> : null}
         {topics !== null && shown.length === 0 && !error ? (
-          <EmptyLine
-            action={
+          find.trim() ? (
+            <NoMatch title={t(($) => $.topics.noneMatching, { text: find.trim() })} onClear={() => setFind("")} className="px-inset-lg" />
+          ) : (
+            <EmptyPart icon={Stream} title={t(($) => $.topics.none)} className="px-inset-lg">
               <Button appearance="secondary" onClick={() => setCreating(true)}>
                 {t(($) => $.topicForm.title)}
               </Button>
-            }
-          >
-            {find.trim() ? t(($) => $.topics.noneMatching, { text: find.trim() }) : t(($) => $.topics.none)}
-          </EmptyLine>
+            </EmptyPart>
+          )
         ) : null}
         {shown.length > 0 ? (
           <Table aria-label={t(($) => $.topics.title)} className={cn("min-h-0 flex-1", gutterTable)}>

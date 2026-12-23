@@ -11,7 +11,7 @@ import { Code } from "@/components/ui/code";
 import { EmptyState, EmptyStateActions, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { Skeleton } from "@/components/ui/skeleton";
-import { PlugDisconnected } from "@/lib/icons";
+import { type IconDefinition, PlugDisconnected, Search } from "@/lib/icons";
 import type { DescribedError, LiveState } from "@/tools/types";
 import { AccessNotice, useRefusals } from "./access-ui";
 import { remedyOf } from "./messages";
@@ -66,13 +66,28 @@ export function LoadingRows({ label }: { label: string }) {
   );
 }
 
-/** One line of empty text with the action that fills the list. */
-export function EmptyLine({ children, action }: { children: ReactNode; action?: ReactNode }) {
+/** A part of a screen with nothing in it: one line where its content would be. */
+export function EmptyPart({ icon, title, className, children }: { icon: IconDefinition; title: string; className?: string; children?: ReactNode }) {
   return (
-    <p className="flex items-center gap-inline-sm p-inset-sm text-body-1 text-fg-muted">
-      {children}
-      {action}
-    </p>
+    <EmptyState variant="inline" {...(className ? { className } : {})}>
+      <EmptyStateIcon>
+        <Icon icon={icon} />
+      </EmptyStateIcon>
+      <EmptyStateTitle render={<p />}>{title}</EmptyStateTitle>
+      {children ? <EmptyStateActions>{children}</EmptyStateActions> : null}
+    </EmptyState>
+  );
+}
+
+/** A list its filters emptied (guidelines §4.10): the title names the filter, and the way back is to clear it. */
+export function NoMatch({ title, onClear, className }: { title: string; onClear: () => void; className?: string }) {
+  const { t } = useTranslation("common");
+  return (
+    <EmptyPart icon={Search} title={title} {...(className ? { className } : {})}>
+      <Button appearance="secondary" size="small" onClick={onClear}>
+        {t(($) => $.action.clearFilters)}
+      </Button>
+    </EmptyPart>
   );
 }
 

@@ -12,11 +12,11 @@ import { DescriptionList, DescriptionListDetails, DescriptionListItem, Descripti
 import { Icon } from "@/components/ui/icon";
 import { JsonView } from "@/app/json-view";
 import { CopyButton, LinkButton, Page, PageHeader, PageRegion } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { linkTo } from "@/app/tab-view";
 import type { ActivityDetail } from "@/gen/api";
-import { ArrowClockwise, Dismiss, Stop } from "@/lib/icons";
+import { ArrowClockwise, Dismiss, Flash, Stop } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { CancelDialog, TerminateDialog, useAction } from "./ActionDialogs";
 import { activityStatusLabel } from "./ActivitiesTab";
@@ -260,7 +260,7 @@ export function ActivityTab(props: TabProps) {
               </Section>
             ) : (
               <Section title={t(($) => $.activityTab.result)}>
-                <EmptyLine>{runningNow ? t(($) => $.activityTab.stillRunning) : t(($) => $.activityTab.noResult)}</EmptyLine>
+                <EmptyPart icon={Flash} title={runningNow ? t(($) => $.activityTab.stillRunning) : t(($) => $.activityTab.noResult)} />
               </Section>
             )}
             {runningNow && Object.keys(lastFailure).length > 0 ? (
@@ -278,7 +278,7 @@ export function ActivityTab(props: TabProps) {
             </Section>
           </div>
         ) : null}
-        {detail === null && error === null && activityId === "" ? <EmptyLine>{t(($) => $.activityTab.unnamed)}</EmptyLine> : null}
+        {detail === null && error === null && activityId === "" ? <EmptyPart icon={Flash} title={t(($) => $.activityTab.unnamed)} className="px-inset-lg" /> : null}
       </PageRegion>
     </Page>
   );

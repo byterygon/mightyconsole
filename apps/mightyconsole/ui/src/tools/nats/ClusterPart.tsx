@@ -5,6 +5,7 @@
 // only peer loses every message (lab, NATS 2.12.15), so both are off there with the reason; on one
 // server there is no cluster part.
 import { useState } from "react";
+import { EmptyPart } from "@/app/states";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,7 +24,7 @@ import { useTranslation } from "react-i18next";
 import type { DescribedError } from "../types";
 import { ConfirmDialog } from "./JetStreamDialogs";
 import { formatCount } from "./format";
-import { EmptyPart, Section, SectionRow } from "./parts";
+import { Section, SectionRow } from "./parts";
 
 /** Whether the stream has another server to move to or to lose: more than one replica. */
 export const hasPeers = (info: NatsStreamInfo): boolean => (info.cluster?.replicas.length ?? 0) > 0;

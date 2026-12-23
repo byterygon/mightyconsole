@@ -21,9 +21,9 @@ import { columnWidths } from "@/app/table-prefs";
 import { useToast } from "@/components/ui/toast";
 import { Tree, type TreeNode } from "@/components/ui/tree";
 import { CopyButton, PageHeader, gutterTable } from "@/app/page";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import type * as api from "@/gen/api";
-import { Add, ArrowClockwise, Code, Delete, Folder } from "@/lib/icons";
+import { Add, ArrowClockwise, Code, DatabaseMultiple, Delete, Folder } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { sizeText } from "./cut-value";
 import { JsonField, parseJson, preview, seenKeysSchema, useLoad } from "./shared";
@@ -110,6 +110,14 @@ export function StoreTab({ tab, profile, connId, client, active, useTabActions, 
     setTried(!filter.ok);
     if (filter.ok) setApplied({ query: query.trim() || null, filter: (filter.value ?? null) as api.JsonValue | null });
   };
+  const clearFilters = () => {
+    setQuery("");
+    setFilterText("");
+    setTried(false);
+    setApplied({ query: null, filter: null });
+  };
+  /** The filters the last search sent, as text; empty without one. */
+  const filters = [applied.query ?? "", applied.filter !== null ? JSON.stringify(applied.filter) : ""].filter(Boolean).join(" · ");
   useTabActions({ refresh: reload, primary: search });
   const auto = useAutoRefresh({
     kind: tab.kind,
@@ -179,7 +187,7 @@ export function StoreTab({ tab, profile, connId, client, active, useTabActions, 
         }
       />
       {error ? <ErrorState error={error} onRetry={() => setError(null)} /> : null}
-      {unavailable ? <EmptyLine>{t(($) => $.store.unavailable)}</EmptyLine> : namespaces.error ? <ErrorState error={namespaces.error} onRetry={reload} onRefresh={reload} /> : null}
+      {unavailable ? <EmptyPart icon={DatabaseMultiple} title={t(($) => $.store.unavailable)} className="px-inset-lg" /> : namespaces.error ? <ErrorState error={namespaces.error} onRetry={reload} onRefresh={reload} /> : null}
       <Resizable orientation="horizontal" className="mt-stack-md min-h-0 flex-1 border-t border-border-subtle">
         <ResizablePanel defaultSize={18} minSize={12}>
           <div className="flex h-full min-h-0 flex-col py-inset-sm ps-inset-sm pe-inset-xs">
@@ -219,15 +227,15 @@ export function StoreTab({ tab, profile, connId, client, active, useTabActions, 
             {items.error && !unavailable ? <ErrorState error={items.error} onRetry={() => void items.reload()} /> : null}
             {items.loading && !items.data ? <LoadingRows label={t(($) => $.store.loadingItems)} /> : null}
             {items.data?.length === 0 ? (
-              <EmptyLine
-                action={
+              filters ? (
+                <NoMatch title={t(($) => $.store.noMatch, { filter: filters })} onClear={clearFilters} className="px-inset-lg" />
+              ) : (
+                <EmptyPart icon={DatabaseMultiple} title={prefix.length > 0 ? t(($) => $.store.noItemsIn, { namespace: showNamespace(prefix) }) : t(($) => $.store.noItems)} className="px-inset-lg">
                   <Button appearance="secondary" size="small" onClick={putNew}>
                     {t(($) => $.store.put)}
                   </Button>
-                }
-              >
-                {prefix.length > 0 ? t(($) => $.store.noItemsIn, { namespace: showNamespace(prefix) }) : t(($) => $.store.noItems)}
-              </EmptyLine>
+                </EmptyPart>
+              )
             ) : null}
             {items.data && items.data.length > 0 ? (
               <div className="min-h-0 flex-1 overflow-auto border-t border-border-subtle">

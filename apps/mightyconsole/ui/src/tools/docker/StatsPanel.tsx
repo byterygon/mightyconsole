@@ -15,7 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { liveTimeout } from "@/app/client";
 import { PageBar, chipClass, gutterTable } from "@/app/page";
-import { EmptyLine, ErrorState, LiveBadge } from "@/app/states";
+import { EmptyPart, ErrorState, LiveBadge } from "@/app/states";
 import * as api from "@/gen/api";
 import type { ContainerOverview } from "@/gen/api";
 import { cn } from "@/lib/cn";
@@ -23,6 +23,7 @@ import type { DescribedError, LiveState, TabProps } from "../types";
 import { type StatsPoint, type StatsSample, clockText, fixed, formatBytes, formatMiB, formatRate, parseLines, withRates } from "./format";
 import { ProcessesPanel } from "./ProcessesPanel";
 import { type SortTab, columnWidths } from "@/app/table-prefs";
+import { BoxMultiple } from "@/lib/icons";
 
 /** Samples kept: 5 minutes at one a second. */
 export const STATS_WINDOW = 300;
@@ -122,9 +123,7 @@ export function StatsPanel({ client, connId, note, onLive, useTabActions, contai
 
   if (!running) {
     return (
-      <EmptyLine>
-        {t(($) => $.stats.notRunning, { container, state: overview.state })}
-      </EmptyLine>
+      <EmptyPart icon={BoxMultiple} title={t(($) => $.stats.notRunning, { container, state: overview.state })} className="px-inset-lg" />
     );
   }
   const base = now ? cpuBase(overview, now) : null;
@@ -148,7 +147,7 @@ export function StatsPanel({ client, connId, note, onLive, useTabActions, contai
         {/* A container: the tiles and charts wrap by the room beside Processes, not by the window. */}
         <div className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-stack-md overflow-auto px-inset-lg py-inset-md">
           {!now ? (
-            <EmptyLine>{t(($) => $.stats.waiting)}</EmptyLine>
+            <EmptyPart icon={BoxMultiple} title={t(($) => $.stats.waiting)} />
           ) : (
             <>
               <div role="group" aria-label={t(($) => $.stats.now)} className="grid grid-cols-2 gap-inline-lg @xl:grid-cols-3 @3xl:grid-cols-5">

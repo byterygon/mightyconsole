@@ -16,10 +16,11 @@ import { columnWidths } from "@/app/table-prefs";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CopyButton, PageBar, PageFooter, chipClass, gutterTable } from "@/app/page";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import type * as api from "@/gen/api";
 import { cn } from "@/lib/cn";
 import { formatShortTime } from "@/lib/time";
+import { Flash, History } from "@/lib/icons";
 import type { TabProps } from "../types";
 import { CHIP_MODES, type ChipMode, type EventRow, eventRows, modeCounts, rowInMode, sinceStart } from "./event-rows";
 import type { RunEvent } from "./run-events";
@@ -94,7 +95,8 @@ export function EventsView({ threadId, events, runId, running, runs, picked, onP
           <ResizablePanel defaultSize={70} minSize={40}>
             <div className="flex h-full min-h-0 flex-col">
               <div className="min-h-0 flex-1 overflow-auto">
-                {shown.length === 0 ? <EmptyLine>{running ? t(($) => $.events.waiting) : t(($) => $.events.none)}</EmptyLine> : null}
+                {rows.length === 0 ? <EmptyPart icon={Flash} title={running ? t(($) => $.events.waiting) : t(($) => $.events.none)} className="px-inset-lg" /> : null}
+                {rows.length > 0 && shown.length === 0 ? <NoMatch title={t(($) => $.events.noMatch, { filter: mode === "errors" ? t(($) => $.events.errors) : mode })} onClear={() => setMode("all")} className="px-inset-lg" /> : null}
                 {shown.length > 0 ? (
                   <Table aria-label={t(($) => $.run.events)} className={gutterTable} {...columnWidths("langgraph.runEvents")}>
                     <TableHeader>
@@ -210,7 +212,7 @@ function PastRun({ run, threadId, connId, client, note }: { run: api.Run; thread
       <p className="px-inset-lg py-stack-sm text-body-1 text-fg-muted">{t(($) => $.events.past, { id: shortId(run.runId) })}</p>
       {steps.error ? <ErrorState error={steps.error} onRetry={() => void steps.reload()} /> : null}
       {steps.loading && !steps.data ? <LoadingRows label={t(($) => $.events.loadingPast)} /> : null}
-      {steps.data && items.length === 0 ? <EmptyLine>{t(($) => $.events.pastNone)}</EmptyLine> : null}
+      {steps.data && items.length === 0 ? <EmptyPart icon={History} title={t(($) => $.events.pastNone)} className="px-inset-lg" /> : null}
       {items.length > 0 ? (
         <Table aria-label={t(($) => $.events.pastTable)} className={gutterTable} {...columnWidths("langgraph.pastEvents")}>
           <TableHeader>
