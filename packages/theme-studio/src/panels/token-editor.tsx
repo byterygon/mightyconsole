@@ -62,8 +62,10 @@ function TokenRow({ token, edited, onSelect }: { token: Token; edited: boolean; 
 
 export function TokenList({ session, derived, onEdit, filter, onFilter, onToken }: TokenListProps) {
   const { theme } = session.now;
+  const base = session.start.theme;
   const { query, tier, edited: editedOnly } = filter;
-  const edited = useMemo(() => new Set(overriddenTokens(theme)), [theme]);
+  // Changed since the start: a look has values of its own, and Reset goes back to those.
+  const edited = useMemo(() => new Set([...overriddenTokens(theme), ...overriddenTokens(base)].filter((path) => !sameValue(overrideOf(theme, path) ?? null, overrideOf(base, path) ?? null))), [theme, base]);
   const groups = useMemo(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     const out = new Map<string, Token[]>();
@@ -121,11 +123,13 @@ export function TokenList({ session, derived, onEdit, filter, onFilter, onToken 
             <Collapsible key={`${group}-${open}`} defaultOpen={open}>
               <div className="flex items-center gap-inline-xs">
                 <CollapsibleTrigger className="min-w-0 flex-1">
-                  <span className="truncate font-mono">{group}</span>
-                  <span className="text-caption text-fg-muted">{tokens.length}</span>
+                  <span className="flex min-w-0 items-baseline gap-inline-sm">
+                    <span className="truncate font-mono">{group}</span>
+                    <span className="text-caption-1 text-fg-muted">{tokens.length}</span>
+                  </span>
                 </CollapsibleTrigger>
                 {groupEdited && (
-                  <Button appearance="subtle" size="small" onClick={() => onEdit(resetGroup(theme, group, session.start.theme), `Reset ${group}`)} aria-label={`Reset group ${group}`}>
+                  <Button appearance="subtle" size="small" onClick={() => onEdit(resetGroup(theme, group, base), `Reset ${group}`)} aria-label={`Reset group ${group}`}>
                     Reset group
                   </Button>
                 )}
@@ -217,7 +221,7 @@ export function TokenDetail({ session, derived, onEdit, token: path, onToken }: 
         <div className="flex flex-wrap items-center gap-inline-sm">
           <Badge>{token.tier}</Badge>
           <Badge appearance="outline">{token.type}</Badge>
-          {own !== undefined && <Badge variant="accent">edited</Badge>}
+          {!sameValue(own ?? null, started ?? null) && <Badge variant="accent">edited</Badge>}
         </div>
         <p className="text-body-1 text-fg-muted">{token.description}</p>
         <p className="font-mono text-caption-1 wrap-anywhere text-fg-muted">--by-{path.replace(/\./g, "-")}</p>

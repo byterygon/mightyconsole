@@ -117,7 +117,7 @@ function RampRow({ ramp, scheme }: { ramp: string; scheme: "light" | "dark" }) {
             title={`color.${group}.${step}`}
             aria-label={`color.${group}.${step}`}
             className="flex h-control-md items-end justify-center rounded-xs border border-border-muted pb-inline-xs font-mono text-caption"
-            style={{ background: cssVar(`color.${group}.${step}`), color: cssVar(step >= 9 ? `color.${group}.contrast` : `color.${group}.12`) }}
+            style={{ background: cssVar(`color.${group}.${step}`), color: cssVar(step >= 11 ? `color.${group}.1` : step >= 9 ? `color.${group}.contrast` : `color.${group}.12`) }}
           >
             {step}
           </span>

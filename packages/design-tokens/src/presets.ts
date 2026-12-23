@@ -32,7 +32,7 @@ export const PRESET_SUMMARIES: Readonly<Record<string, string>> = {
   paper: "Warm cream, larger text",
   midnight: "Dark, deep blue",
   terminal: "Dark, green, code-style text",
-  "high-contrast": "Strongest text, thick focus outline",
+  "high-contrast": "Strongest text, thick outline",
 };
 
 /** A preset's label: its entry in `PRESET_LABELS`, else its name with dashes as spaces, capitalised. */

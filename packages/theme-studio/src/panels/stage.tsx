@@ -13,9 +13,10 @@ import { type View, schemeOf, spacingOf } from "../state/view.ts";
 import { GalleryPane, SwatchBoard } from "./preview.tsx";
 import { RuleMarks } from "./rule-marks.tsx";
 
-/** Narrower than this a block takes its narrow layout, so it is scaled down instead. */
-export const SAMPLE_WIDTH = 768;
+/** Narrower than this a block takes its narrow layout, so it is scaled down instead; the table needs more to show its names. */
+export const sampleWidth = (id: string) => (id === "block-table" ? 920 : 768);
 const FIRST = blocks[0]!;
+const THUMBNAIL_WIDTH = sampleWidth(FIRST.id);
 export type Compare = "one" | "schemes" | "changes";
 const COMPONENTS = "components";
 const SWATCHES = "swatches";
@@ -60,7 +61,7 @@ export interface ScreenProps {
 /** One sample screen in a box, at least as wide as a small window and scaled to fit. */
 export function Screen({ block, look, view, long = false, label, rules, onScale }: ScreenProps) {
   const { width, height, element, ref } = useSize();
-  const scale = width === 0 ? 1 : Math.min(1, width / SAMPLE_WIDTH);
+  const scale = width === 0 ? 1 : Math.min(1, width / sampleWidth(block.id));
   useEffect(() => onScale?.(scale), [scale, onScale]);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-stack-xs">
@@ -98,11 +99,11 @@ export function Thumbnail({ look, theme }: { look: string; theme: Session["now"]
     return () => watch.disconnect();
   }, [seen, element]);
   useLook(look, seen ? theme : undefined);
-  const scale = width === 0 ? 0.4 : width / SAMPLE_WIDTH;
+  const scale = width === 0 ? 0.3 : width / THUMBNAIL_WIDTH;
   return (
     <div ref={ref} aria-hidden="true" inert className="relative overflow-hidden border-b border-border-subtle" style={{ aspectRatio: "2 / 1" }}>
       {seen ? (
-        <Look look={look} mode={schemeOf(theme)} density={spacingOf(theme)} className="absolute top-0 left-0 origin-top-left" style={{ width: SAMPLE_WIDTH, height: SAMPLE_WIDTH / 2, transform: `scale(${scale})` }}>
+        <Look look={look} mode={schemeOf(theme)} density={spacingOf(theme)} className="absolute top-0 left-0 origin-top-left" style={{ width: THUMBNAIL_WIDTH, height: THUMBNAIL_WIDTH / 2, transform: `scale(${scale})` }}>
           <Sample block={FIRST} long={false} />
         </Look>
       ) : null}
@@ -153,7 +154,7 @@ export function Stage({ session, derived, advanced, onMode }: StageProps) {
         <div className="flex shrink-0 flex-wrap items-center gap-inline-md px-inset-md pt-inset-xs">
           <Choice
             label="Preview"
-            value={compare}
+            value={block ? compare : undefined}
             options={[
               ["one", "One screen"],
               ["schemes", "Light and dark"],
@@ -181,7 +182,8 @@ export function Stage({ session, derived, advanced, onMode }: StageProps) {
               Show rules
             </label>
           ) : null}
-          {block && scale < 0.995 ? <span className="text-caption-1 text-fg-muted">Shown at {Math.round(scale * 100)} %</span> : null}
+          {/* Close to full size it says nothing and only pushes the row onto a second line. */}
+          {block && scale < 0.85 ? <span className="text-caption-1 text-fg-muted">Shown at {Math.round(scale * 100)} %</span> : null}
           <span className="ms-auto flex items-center gap-inline-xs">
             {advanced && block ? (
               <ToggleButton appearance="subtle" size="small" pressed={longNames} onPressedChange={setLong}>

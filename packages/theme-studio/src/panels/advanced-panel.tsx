@@ -61,7 +61,8 @@ export function AdvancedPanel(props: AdvancedPanelProps) {
     <TabsContent value={value} className="min-h-0 flex-1">
       {/* Another token starts at its top; the list keeps its place while its filters change. */}
       <ScrollArea key={value === "tokens" ? (token ?? "") : value} className="h-full" aria-label={label}>
-        <div className="flex flex-col gap-stack-md px-inset-md py-inset-sm">{content}</div>
+        {/* Never wider than the panel, whatever a field would like. */}
+        <div className="flex w-0 min-w-full flex-col gap-stack-md px-inset-md py-inset-sm">{content}</div>
       </ScrollArea>
     </TabsContent>
   );

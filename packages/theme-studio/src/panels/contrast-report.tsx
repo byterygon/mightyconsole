@@ -92,17 +92,19 @@ function RoleGroup({ group, derived, onSelect, onApply }: { group: Group; derive
       {group.fix && <FixActions fix={group.fix} onApply={onApply} />}
       <ul aria-label={`${group.fg} pairs`} className="flex flex-col gap-stack-xs">
         {shown.map((m, index) => (
-          <li key={`${m.bg} ${JSON.stringify(m.over)} ${index}`} className="flex flex-wrap items-center gap-inline-sm">
+          <li key={`${m.bg} ${JSON.stringify(m.over)} ${index}`} className="flex items-center gap-inline-sm">
             <PairSample m={m} look="now" derived={derived} />
             <Badge variant={m.pass ? "success" : "danger"}>
               {m.ratio.toFixed(2)} / {m.required}
             </Badge>
-            <span className="text-caption-1 text-fg-muted">on</span>
-            <Button appearance="subtle" size="small" className="h-auto min-w-0 font-mono whitespace-normal wrap-anywhere" onClick={() => onSelect(m.bg)}>
-              {m.bg}
-            </Button>
-            {m.over !== undefined && <span className="font-mono text-caption-1 text-fg-muted">over {(typeof m.over === "string" ? [m.over] : [...m.over].reverse()).join(" over ")}</span>}
-            <span className="text-caption-1 text-fg-muted">APCA Lc {Math.abs(m.apca).toFixed(1)}</span>
+            <span className="flex min-w-0 flex-1 flex-col items-start">
+              <Button appearance="subtle" size="small" className="h-auto min-w-0 px-0 font-mono text-start whitespace-normal wrap-anywhere" aria-label={`on ${m.bg}`} onClick={() => onSelect(m.bg)}>
+                {m.bg}
+              </Button>
+              <span className="text-caption-1 wrap-anywhere text-fg-muted">
+                {m.over === undefined ? "" : `over ${(typeof m.over === "string" ? [m.over] : [...m.over].reverse()).join(" over ")}, `}APCA Lc {Math.abs(m.apca).toFixed(1)}
+              </span>
+            </span>
           </li>
         ))}
       </ul>

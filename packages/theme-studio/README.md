@@ -1,9 +1,9 @@
 # @byterygon/theme-studio
 
-Byterygon Theme Studio: tune the design tokens visually. Change the seeds (hue, chroma, tint,
-radius, font size, fonts, default mode, density, contrast level) or any token, see real Byterygon
-UI components and every colour ramp and role change at once in Light, Dark, Comfortable and
-Compact, and keep the result as a theme file that `by-tokens` builds.
+Byterygon Theme Studio: pick a look, change the main colour, corners, text size, font and spacing in
+everyday words, and see it at once on realistic screens in light and dark. It says when a text is hard
+to read and fixes it. Advanced has every seed and token. Take the theme away as files for an app or as
+a link; `by-tokens` builds the same files.
 
 A static app: build it once, then open `dist/index.html` from a folder or serve `dist/` from any
 web server. It makes no network requests.

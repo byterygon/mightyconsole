@@ -330,6 +330,11 @@ describe("Advanced", () => {
   test("a token per mode, its contrast pairs, and back", async () => {
     const { last } = await advanced();
     tab("Tokens");
+    // What the look itself sets is not a change.
+    const editedOnly = () => $('[aria-label="Advanced"]')!.closest('[data-slot="tabs"]')!.querySelector('[role="switch"]');
+    click(editedOnly());
+    expect(document.body.textContent).toContain("0 tokens in 0 groups");
+    click(editedOnly());
     type(labelled<HTMLInputElement>("Search tokens")!, "color.fg.link", false);
     await waitFor(() => expect(byText("button span", "color.fg.link")).toBeTruthy());
     click(byText("button span", "color.fg.link")!.closest("button"));

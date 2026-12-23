@@ -367,7 +367,7 @@ export function Studio({ embedded = false, theme, view, onThemeChange, origin = 
                   />
                 ) : (
                   <ScrollArea className="min-h-0 flex-1" aria-label="Theme settings">
-                    <div className="px-inset-md py-inset-sm">
+                    <div className="w-0 min-w-full px-inset-md py-inset-sm">
                       <BasicPanel {...editing} />
                     </div>
                   </ScrollArea>
