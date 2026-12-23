@@ -2,7 +2,7 @@
 //! statistics say about the server and the connection's database. It only reads.
 //!
 //! - **Fixed statements**, as in [`super::introspect`]: each runs READ ONLY on the connection's
-//!   browser session, one at a time, for at most [`DEADLINE_MS`], and answers one JSON text. Rows
+//!   browser session, one at a time, for at most `DEADLINE_MS`, and answers one JSON text. Rows
 //!   and the length of a query's text are bounded; `total` says how many there were.
 //! - **Nothing piles up.** `db.perf.sample` reads, sends, then waits the interval; a slow answer
 //!   makes the next one later, never doubled.
