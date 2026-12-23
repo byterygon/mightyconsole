@@ -51,17 +51,18 @@ pub const SHORT_PHRASE: usize = 12;
 
 /// Procedures whose name is typed whole however long it is: a Destructive statement is confirmed
 /// by the connection's whole name (DOC-33 Open questions 1 and 21).
-pub const WHOLE_NAME: [&str; 1] = ["db.query.destroy"];
+pub const WHOLE_NAME: [&str; 2] = ["db.explain.destroy", "db.query.destroy"];
 
 /// What each Destructive procedure asks a person to type: the kind of resource and the input
 /// field that names it. A list (Docker removes several at once) is confirmed by its one name, or
 /// by its count (`3 containers`). The completeness test fails for a Destructive procedure
 /// missing here.
-pub const SUBJECTS: [(&str, &str, &str); 37] = [
+pub const SUBJECTS: [(&str, &str, &str); 38] = [
     ("admin.groups.delete", "group", "name"),
     ("admin.roles.delete", "role", "roleId"),
     ("admin.users.delete", "user", "username"),
     ("admin.workspaces.delete", "workspace", "name"),
+    ("db.explain.destroy", "connection", "connectionName"),
     ("db.query.destroy", "connection", "connectionName"),
     ("docker.compose.cleanup", "project", "project"),
     ("docker.compose.down", "project", "project"),

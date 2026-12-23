@@ -36,6 +36,7 @@ import type { DescribedError } from "../types";
 import { type ChartConfig } from "./chart-data";
 import { ChartPanel } from "./ChartPanel";
 import { type PivotConfig, PivotPanel } from "./PivotPanel";
+import { PlanView } from "./PlanView";
 import { ProfilePanel } from "./ProfilePanel";
 import type { TileServer } from "./basemap";
 import { isShape, MapPanel } from "./MapPanel";
@@ -46,7 +47,8 @@ export type RunState =
   | { status: "done"; stream?: ArrowStream<DbQuerySummary>; sql?: string; summary: DbQuerySummary; at: Date; confirmedBy?: string }
   | { status: "cancelled"; stream?: ArrowStream<DbQuerySummary>; sql?: string; elapsedMs: number; at: Date }
   | { status: "error"; error: DbQueryError | null; described: DescribedError }
-  | { status: "refused"; refusal: Refusal; statementKind: string; destructive: boolean };
+  | { status: "plan"; json: string; analyze: boolean; summary: DbQuerySummary; at: Date }
+  | { status: "refused"; refusal: Refusal; statementKind: string; destructive: boolean; explain?: boolean };
 
 export interface ResultsPanelProps {
   run: RunState | null;
@@ -136,6 +138,8 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
     );
   }
 
+  if (run.status === "plan") return <PlanView key={run.at.getTime()} json={run.json} analyze={run.analyze} summary={run.summary} at={run.at} />;
+
   let status: ReactNode;
   let body: ReactNode = null;
   const facts = (items: [string, ReactNode][]) => (
@@ -210,7 +214,15 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
       body = (
         <div className="flex flex-col gap-stack-md p-inset-lg" data-testid="db-refused" data-perm={run.refusal.perm}>
           <Alert intent="danger" icon={<Icon icon={LockClosed} />}>
-            <AlertTitle>{run.destructive ? t(($) => $.result.refusedDestroy, { kind: run.statementKind }) : t(($) => $.result.refusedWrite, { kind: run.statementKind })}</AlertTitle>
+            <AlertTitle>
+              {run.explain
+                ? run.destructive
+                  ? t(($) => $.result.refusedExplainDestroy, { kind: run.statementKind })
+                  : t(($) => $.result.refusedExplainWrite, { kind: run.statementKind })
+                : run.destructive
+                  ? t(($) => $.result.refusedDestroy, { kind: run.statementKind })
+                  : t(($) => $.result.refusedWrite, { kind: run.statementKind })}
+            </AlertTitle>
             <AlertDescription>
               <span className="flex flex-col gap-stack-xs">
                 <RefusalLines refusal={run.refusal} />
@@ -227,7 +239,7 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
     case "error": {
       const e = run.error;
       const title =
-        e?.kind === "Syntax" ? t(($) => $.error.syntax) : e?.kind === "Database" ? t(($) => $.error.database) : e?.kind === "Connection" ? t(($) => $.error.connection, { name: connection }) : e?.kind === "StandardStringsOff" ? t(($) => $.error.standardStrings) : e?.kind === "OneStatement" ? t(($) => $.error.oneStatement, { count: e.statements }) : run.described.title;
+        e?.kind === "Syntax" ? t(($) => $.error.syntax) : e?.kind === "Database" ? t(($) => $.error.database) : e?.kind === "Connection" ? t(($) => $.error.connection, { name: connection }) : e?.kind === "StandardStringsOff" ? t(($) => $.error.standardStrings) : e?.kind === "OneStatement" ? t(($) => $.error.oneStatement, { count: e.statements }) : e?.kind === "ExplainOfExplain" ? t(($) => $.error.explainOfExplain) : e?.kind === "ExplainAnalyzeNeedsRead" ? t(($) => $.error.explainAnalyze) : run.described.title;
       status = (
         <>
           <Icon icon={ErrorCircle} size="sm" tone="danger" />

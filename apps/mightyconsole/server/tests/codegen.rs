@@ -576,6 +576,22 @@ fn the_procedures_of_the_spec() {
         ("db.compare", Query, "db.read", Risk::Read, defaults),
         ("db.connect", Mutation, "db.read", Risk::Read, defaults),
         ("db.disconnect", Mutation, "db.read", Risk::Read, defaults),
+        // DOC-33 §4: a plan is authorised as its statement.
+        (
+            "db.explain.destroy",
+            Stream,
+            "db.destroy",
+            Risk::Destructive,
+            statements,
+        ),
+        ("db.explain.read", Stream, "db.read", Risk::Read, statements),
+        (
+            "db.explain.write",
+            Stream,
+            "db.write",
+            Risk::Write,
+            statements,
+        ),
         // DOC-33 §4: Read statements only, streamed as a download.
         ("db.export", Stream, "db.read", Risk::Read, statements),
         ("db.map.basemap", Query, "db.read", Risk::Read, defaults),

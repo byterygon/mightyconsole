@@ -7,8 +7,9 @@ import { type ArrowStream, decodeArrow } from "@byterygon/ambidex/arrow";
 import type { StreamCall } from "@byterygon/ambidex";
 import { approvalIdOf } from "@/app/confirmations";
 import { type Services, liveTimeout } from "@/app/client";
-import type { DbDestroyInput, DbQueryError, DbQueryInput, DbQuerySummary, SqlRisk } from "@/gen/api";
+import type { DbDestroyInput, DbExplainDestroyInput, DbExplainInput, DbQueryError, DbQueryInput, DbQuerySummary, SqlRisk } from "@/gen/api";
 import * as api from "@/gen/api";
+import { MAX_PLAN_BYTES } from "./plan";
 
 export type Procedure = "read" | "write" | "destroy";
 
@@ -18,6 +19,33 @@ export const procedureOf = (risk: SqlRisk): Procedure => (risk === "Read" ? "rea
 export type Opened = { kind: "rows"; stream: ArrowStream<DbQuerySummary> } | { kind: "none"; summary: DbQuerySummary };
 
 export type RunInput = DbQueryInput | DbDestroyInput;
+
+/** `analyze` marks a plan rather than a run. */
+export type ExplainInput = (DbExplainInput | DbExplainDestroyInput) & { analyze: boolean };
+
+/** Asks `db.explain.<procedure>` for a plan: its JSON, whole; `cancel` stops it at any time. */
+export function startExplain(services: Services, procedure: Procedure, input: ExplainInput): { done: Promise<{ json: string; summary: DbQuerySummary }>; cancel(): void } {
+  const x = services.client.db.explain;
+  const def = api.procedures.db.explain[procedure];
+  const call: StreamCall<DbQuerySummary, Uint8Array> =
+    procedure === "destroy" ? x.destroy(input as DbExplainDestroyInput, liveTimeout(def)) : procedure === "write" ? x.write(input, liveTimeout(def)) : x.read(input, liveTimeout(def));
+  const done = (async () => {
+    const text = new TextDecoder();
+    let json = "";
+    let bytes = 0;
+    for await (const chunk of call.chunks()) {
+      bytes += chunk.byteLength;
+      if (bytes > MAX_PLAN_BYTES) {
+        call.cancel();
+        throw new Error("the plan is too large");
+      }
+      json += text.decode(chunk, { stream: true });
+    }
+    return { json: json + text.decode(), summary: await call.result };
+  })();
+  done.catch(() => {});
+  return { done, cancel: () => call.cancel() };
+}
 
 /** Starts `procedure` with `input`; `cancel` stops it at any time. */
 export function start(services: Services, procedure: Procedure, input: RunInput): { opened: Promise<Opened>; cancel(): void } {
@@ -52,7 +80,7 @@ export function start(services: Services, procedure: Procedure, input: RunInput)
 export function queryErrorOf(error: unknown): DbQueryError | null {
   if (!isRpcError(error)) return null;
   const d = error.details as { kind?: unknown } | undefined;
-  const kinds = ["Syntax", "Database", "Connection", "Cancelled", "Unsupported", "NeedsProcedure", "OneStatement", "WrongConnectionName", "StandardStringsOff", "ExportNeedsRead", "TooLarge", "NotFound"];
+  const kinds = ["Syntax", "Database", "Connection", "Cancelled", "Unsupported", "NeedsProcedure", "OneStatement", "WrongConnectionName", "StandardStringsOff", "ExportNeedsRead", "TooLarge", "ExplainOfExplain", "ExplainAnalyzeNeedsRead", "NotFound"];
   return typeof d?.kind === "string" && kinds.includes(d.kind) ? (d as DbQueryError) : null;
 }
 

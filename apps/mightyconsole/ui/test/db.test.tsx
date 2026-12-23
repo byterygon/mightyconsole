@@ -20,7 +20,7 @@ import { dbTool } from "@/tools/db";
 import { profile as schema } from "@/tools/db/profile";
 import { analyze, type AnalysisInput } from "@/tools/db/analytics-data";
 import { QueryTab } from "@/tools/db/QueryTab";
-import { changesSchema, released } from "@/tools/db/state";
+import { changesSchema, dbTreeData, released, treeOf } from "@/tools/db/state";
 import { shortType } from "@/tools/db/tree";
 import type { TabActionHandlers, TabProps } from "@/tools/types";
 import { fake as monaco } from "../../../../packages/ui/test/fakes/monaco.ts";
@@ -56,6 +56,13 @@ function call<T>(chunks: Uint8Array[], end: T, error?: unknown): StreamCall<T, U
 
 const rows = () => ipcChunks(A.tableFromArrays({ id: Int32Array.from([1, 2]), email: ["a@example.org", "b@example.org"] }));
 
+/** A plan as `db.explain.*` streams it: the JSON in chunks. */
+const PLAN = JSON.stringify([{ Plan: { "Node Type": "Sort", "Plan Rows": 100, "Actual Rows": 100, "Actual Total Time": 100, "Actual Loops": 1, Plans: [{ "Node Type": "Seq Scan", "Relation Name": "orders", "Plan Rows": 10, "Actual Rows": 9000, "Actual Total Time": 90, "Actual Loops": 1, Filter: "(status = 'x')" }] }, "Execution Time": 101 }]);
+const planned = (json: string = PLAN) => {
+  const bytes = new TextEncoder().encode(json);
+  return call([bytes.slice(0, 7), bytes.slice(7)], summary({ rowsReturned: null }));
+};
+
 /** What classify answers, as the server's classifier would for these statements. */
 function classifyOf(sql: string): api.Classification {
   const s = sql.trim().toUpperCase();
@@ -70,6 +77,7 @@ interface Db {
   write: ReturnType<typeof vi.fn>;
   destroy: ReturnType<typeof vi.fn>;
   confirm: ReturnType<typeof vi.fn>;
+  explain: { read: ReturnType<typeof vi.fn>; write: ReturnType<typeof vi.fn>; destroy: ReturnType<typeof vi.fn> };
   open: ReturnType<typeof vi.fn>;
 }
 
@@ -80,6 +88,7 @@ function setup(options: { me?: Partial<api.Me>; readOnly?: boolean; sql?: string
     write: vi.fn(() => call([], summary({ rowsReturned: null, rowsAffected: 1, statementKind: "UPDATE", risk: "Write" }))),
     destroy: vi.fn(() => call([], summary({ rowsReturned: null, rowsAffected: 3, statementKind: "DELETE", risk: "Destructive" }))),
     confirm: vi.fn(async () => ({})),
+    explain: { read: vi.fn(() => planned()), write: vi.fn(() => planned()), destroy: vi.fn(() => planned()) },
     open: vi.fn(async () => ({ sessionId: "s1", readOnly: options.readOnly ?? false })),
   };
   const raw = fake.services.client as unknown as Record<string, unknown>;
@@ -90,6 +99,7 @@ function setup(options: { me?: Partial<api.Me>; readOnly?: boolean; sql?: string
     sessions: { open: db.open, close: vi.fn(async () => ({})) },
     schema: { schemas: vi.fn(async () => ["public"]), tables: vi.fn(async () => []), columns: vi.fn(async () => []) },
     export: vi.fn(),
+    explain: db.explain,
   };
   (raw["app"] as Record<string, unknown>)["confirmations"] = { confirm: db.confirm, get: vi.fn() };
   // The app's client: Destructive procedures wrapped for the shared dialog (streams are left alone).
@@ -266,6 +276,94 @@ describe("the query tab", () => {
       expect($("[data-testid=db-profile]")).toBeNull();
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  test("Explain analyze shows the plan with the slowest step and the worst estimate, as a tree, a table and JSON", async () => {
+    const { db, actions, container } = await mount();
+    await badge("Read");
+    actions.latest.explainAnalyze!();
+    await waitFor(() => $("[data-testid=db-plan]") !== null, "the plan");
+    expect(db.explain.read.mock.calls[0]![0]).toMatchObject({ connId: "c1", sessionId: "s1", analyze: true });
+    expect(db.read).not.toHaveBeenCalled();
+    const plan = () => $("[data-testid=db-plan]")!.textContent!;
+    expect(plan()).toContain("Slowest");
+    expect(plan()).toContain("Estimate ×900");
+    // The slowest step is selected: its facts are beside the tree.
+    expect($("[data-testid=db-plan] aside")!.textContent).toContain("(status = 'x')");
+    expect(await axeViolations(container)).toEqual([]);
+    const view = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("[data-testid=db-plan] button")].find((b) => b.textContent === name)!;
+    await click(view("Table"));
+    expect(document.querySelectorAll("[data-testid=db-plan] tbody tr")).toHaveLength(2);
+    expect(await axeViolations(container)).toEqual([]);
+    await click(view("Sort"));
+    expect($("[data-testid=db-plan] aside h3")!.textContent).toBe("Sort");
+    await click(view("JSON"));
+    expect($("[data-testid=db-plan] aside")).toBeNull();
+    expect(plan()).toContain("Execution Time");
+  });
+
+  test("Explain calls the procedure the risk names; Explain analyze of a write calls read, and shows the server's refusal", async () => {
+    const { db, actions } = await mount({ sql: "UPDATE public.orders SET status = 'x' WHERE id = 1;" });
+    await badge("Write");
+    actions.latest.explain!();
+    await waitFor(() => $("[data-testid=db-plan]") !== null, "the plan");
+    expect(db.explain.write.mock.calls[0]![0]).toMatchObject({ analyze: false });
+    expect($("[data-testid=db-status]")!.textContent).toContain("estimates only, not run");
+    db.explain.read.mockImplementationOnce(() => call([], summary(), new RpcError("InvalidArgument", "EXPLAIN ANALYZE runs the statement", { details: { kind: "ExplainAnalyzeNeedsRead", risk: "Write", statementKind: "UPDATE" } })));
+    actions.latest.explainAnalyze!();
+    await waitFor(() => $("[data-testid=db-error]")?.getAttribute("data-kind") === "ExplainAnalyzeNeedsRead", "the refusal");
+    expect($("[data-testid=db-error]")!.textContent).toContain("run it in the query tab");
+    expect([db.explain.write.mock.calls.length, db.write.mock.calls.length]).toEqual([1, 0]);
+  });
+
+  test("a late plan does not replace a newer one", async () => {
+    const { db, actions } = await mount();
+    await badge("Read");
+    const answers: (() => void)[] = [];
+    const held = (type: string) => {
+      let open!: () => void;
+      const gate = new Promise<void>((r) => (open = r));
+      answers.push(open);
+      const bytes = new TextEncoder().encode(JSON.stringify([{ Plan: { "Node Type": type } }]));
+      return {
+        result: gate.then(() => summary()),
+        // Its cancel has not reached the server: the answer still comes.
+        cancel: () => {},
+        async *chunks() {
+          await gate;
+          yield bytes;
+        },
+      };
+    };
+    db.explain.read.mockImplementationOnce(() => held("Older")).mockImplementationOnce(() => held("Newer"));
+    // Two presses before the first call is made.
+    actions.latest.explain!();
+    actions.latest.explain!();
+    await waitFor(() => answers.length === 2, "both calls");
+    answers[1]!();
+    await waitFor(() => $("[data-testid=db-plan]") !== null, "the newer plan");
+    answers[0]!();
+    await settle(3);
+    expect($("[data-testid=db-plan]")!.textContent).toContain("Newer");
+    expect($("[data-testid=db-plan]")!.textContent).not.toContain("Older");
+  });
+
+  test("a row limit that is not a positive whole number is neither restored nor kept", async () => {
+    for (const maxRows of [-5, 1.5, 0]) {
+      const s = setup();
+      await dbTool.connect(s.client as MightyClient, record());
+      render(s.wrapIn(<QueryTab {...s.props} tab={{ ...s.props.tab, params: { ...s.props.tab.params, maxRows } }} />));
+      const limit = () => $<HTMLInputElement>('input[aria-label="Row limit"]')!;
+      await waitFor(() => limit() !== null, "the row limit");
+      expect(limit().value).toBe("");
+      await type(limit(), String(maxRows));
+      limit().blur();
+      await settle(2);
+      const kept = (s.props.navigate as ReturnType<typeof vi.fn>).mock.calls.map(([place]) => place.params.maxRows);
+      expect(kept.filter((n) => n !== undefined && n !== null && !(Number.isInteger(n) && n > 0))).toEqual([]);
+      cleanup();
+      released("c1");
     }
   });
 
@@ -518,6 +616,23 @@ describe("the query tab in Vietnamese and in the pseudo-language", () => {
 });
 
 describe("the schema tree", () => {
+  test("a schema whose tables cannot be listed keeps its own error; the others still show", async () => {
+    const s = setup();
+    const raw = s.fake.services.client as unknown as { db: { schema: Record<string, ReturnType<typeof vi.fn>> } };
+    raw.db.schema["schemas"]!.mockImplementation(async () => ["big", "public"]);
+    raw.db.schema["tables"]!.mockImplementation(async ({ schema: name }: { schema: string }) => {
+      if (name === "big") throw new RpcError("Unavailable", "frame too large");
+      return [{ schema: name, name: "orders", kind: "table" }];
+    });
+    await dbTool.connect(s.client as MightyClient, record());
+    dbTreeData.load({ connId: "c1", client: s.client as MightyClient });
+    await waitFor(() => treeOf("c1").schemas !== undefined, "the tree");
+    expect(treeOf("c1").tables.get("public")?.items).toHaveLength(1);
+    expect(treeOf("c1").tables.get("big")?.error).toBeTruthy();
+    expect(treeOf("c1").error).toBeUndefined();
+  });
+
+
   test("connect reads the schemas and their tables; a table's columns load when it opens; Enter opens a SELECT of it", async () => {
     const { App } = await import("@/app/App");
     const { loadPersisted, StoreProvider } = await import("@/app/store");

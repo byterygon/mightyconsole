@@ -8544,6 +8544,67 @@
       ],
       "type": "object"
     },
+    "DbExplainDestroyInput": {
+      "description": "Input of `db.explain.destroy`: also the connection's name, the phrase of the confirmation.",
+      "properties": {
+        "analyze": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "connId": {
+          "type": "string"
+        },
+        "connectionName": {
+          "description": "The connection's (profile's) name, whole: what the person types to confirm.",
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "sql": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "sessionId",
+        "sql",
+        "connectionName"
+      ],
+      "type": "object"
+    },
+    "DbExplainInput": {
+      "description": "Input of `db.explain.read` and `db.explain.write`.",
+      "properties": {
+        "analyze": {
+          "default": null,
+          "description": "Run the statement and measure it (`EXPLAIN ANALYZE`); only for a Read statement.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "connId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        },
+        "sql": {
+          "description": "One statement, without `EXPLAIN`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "sessionId",
+        "sql"
+      ],
+      "type": "object"
+    },
     "DbExportInput": {
       "description": "Input of `db.export`.",
       "properties": {
@@ -9010,6 +9071,40 @@
           "required": [
             "kind",
             "maxBytes"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The text to explain starts with `EXPLAIN` itself.",
+          "properties": {
+            "kind": {
+              "const": "ExplainOfExplain",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`EXPLAIN ANALYZE` runs the statement, so it takes only a Read statement.",
+          "properties": {
+            "kind": {
+              "const": "ExplainAnalyzeNeedsRead",
+              "type": "string"
+            },
+            "risk": {
+              "$ref": "#/$defs/SqlRisk"
+            },
+            "statementKind": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "risk",
+            "statementKind"
           ],
           "type": "object"
         },
@@ -31630,6 +31725,69 @@
     },
     {
       "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/DbQueryError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbExplainDestroyInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "db.explain.destroy",
+      "output": {
+        "$ref": "#/$defs/DbQuerySummary"
+      },
+      "perm": "db.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 300000,
+      "timeout_max_ms": 3600000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/DbQueryError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbExplainInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "db.explain.read",
+      "output": {
+        "$ref": "#/$defs/DbQuerySummary"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 300000,
+      "timeout_max_ms": 3600000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/DbQueryError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbExplainInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "db.explain.write",
+      "output": {
+        "$ref": "#/$defs/DbQuerySummary"
+      },
+      "perm": "db.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 300000,
+      "timeout_max_ms": 3600000
+    },
+    {
+      "agent": "hidden",
       "audit": "always",
       "deprecated": false,
       "error": {
@@ -38321,5 +38479,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:34972356dc1b822aee111c8147c31942738f4ccd80326138b55a2fc43c11782a"
+  "schema_hash": "sha256:5952fb80f76cd268e513e836f3cd483335b46a679e4f6fc02036179c508fccdc"
 }

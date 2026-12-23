@@ -329,7 +329,6 @@ async fn relations_read_every_shape_of_key_and_name() {
     }
 }
 
-/// The metadata of the only column of a result.
 #[tokio::test]
 async fn the_tree_has_row_estimates_and_marks_keys() {
     let Some(c) = cluster() else { return };
@@ -402,6 +401,7 @@ async fn the_tree_has_row_estimates_and_marks_keys() {
     assert_eq!(missing["remote"]["code"], "42P01", "{missing}");
 }
 
+/// The metadata of the only column of a result.
 fn header(chunks: &[Vec<u8>]) -> std::collections::HashMap<String, String> {
     let reader = StreamReader::try_new(std::io::Cursor::new(chunks.concat()), None).unwrap();
     let schema = reader.schema();

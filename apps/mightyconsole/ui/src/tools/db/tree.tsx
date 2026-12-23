@@ -160,6 +160,8 @@ export function dbTree(p: ProfileRecord, connId: string): readonly ResourceNode[
   return [
     refreshRow,
     ...tree.schemas.map((s): ResourceNode => {
+      const failed = tree.tables.get(s);
+      if (failed?.error && !failed.items) return { id: node.schema(p.id, s), label: s, icon: <Icon icon={Folder} />, hasChildren: true, error: failed.error, retry: () => void refresh(connId) };
       const all = tree.tables.get(s)?.items ?? [];
       const tables = all.filter((x) => x.kind === "table" || x.kind === "partitioned table");
       const views = all.filter((x) => !tables.includes(x));
