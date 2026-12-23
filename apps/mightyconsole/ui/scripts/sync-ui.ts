@@ -118,7 +118,7 @@ function main(args: string[]): number {
     }
   }
   if (stale.length > 0) {
-    console.error(`sync-ui: ${stale.length} file(s) out of date with packages/ui/registry:\n  ${stale.join("\n  ")}\nRun: pnpm --filter @byterygon/dbee sync:ui`);
+    console.error(`sync-ui: ${stale.length} file(s) out of date with packages/ui/registry:\n  ${stale.join("\n  ")}\nRun: pnpm --filter @byterygon/mightyconsole sync:ui`);
     return 3;
   }
   console.log(`sync-ui: ${files.length} files from ${closure(ITEMS).length} items are current`);

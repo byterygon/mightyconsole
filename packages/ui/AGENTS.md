@@ -509,7 +509,7 @@ key also goes into Mightyconsole's `uiStringsFor` and its `ui.json` in en and vi
   `test/fakes/monaco.ts`. The real editor is checked by `scripts/browser-check.ts` (CI runs it with
   the runner's Chrome in a network namespace; `BYTERYGON_REQUIRE_BROWSER=1` makes a missing browser
   a failure, `BYTERYGON_BROWSER` names one). Its internal-network case serves the same build from a
-  sub-path (`/intranet/dbee/`) under each CSP Byterygon apps send (`INTERNAL_CSPS`: the DBee server's
+  sub-path (`/intranet/app/`) under each CSP Byterygon apps send (`INTERNAL_CSPS`: the Mightyconsole server's
   and the Tauri desktop's) and fails on a CSP violation, a request outside the sub-path or a worker
   that does not start. Monaco needs no network, no CDN, no AMD loader and no `unsafe-eval`; it does
   create `<style>` elements at run time (no nonce support), so a CSP without
@@ -601,7 +601,7 @@ registry item, which `@byterygon/icon` depends on.
   ScrollArea, Resizable, StatusBar, Toolbar, Separator (TSK-55 batch 1); Breadcrumb, Pagination,
   Stepper, NavigationMenu, Tree (batch 2); Code, CodeBlock, JsonViewer, Chart, DescriptionList, Stat,
   TypeBadge, RelativeTime, Avatar, Progress, Skeleton, EmptyState, Kbd and the SqlEditor and CodeInput
-  frames (batch 3). `REPLACEMENTS` is now empty and a test keeps apps/dbee/ui free of hand-drawn svgs.
+  frames (batch 3). `REPLACEMENTS` is now empty.
 
 | Was hand-drawn | Fluent icon |
 | --- | --- |
@@ -628,7 +628,7 @@ registry item, which `@byterygon/icon` depends on.
 | Tree folder, table, database (Tree, CommandPalette, Sidebar, Avatar, EmptyState, StatusBar examples) | Folder, Table, Database |
 | IconButton refresh, delete | ArrowClockwise, Delete |
 | Spinner | none: it stays an animated arc |
-| DBee shell (apps/dbee/ui/src/app/icons.tsx): Plus, Play, Stop, Database, Schema, Table, View, Column, Gear, Download, More, Refresh, Help | Add, Play, Stop, Database, Folder, Table, Eye, ColumnTriple, Settings, ArrowDownload, MoreHorizontal, ArrowClockwise, QuestionCircle |
+| DBee shell (removed, TSK-317): Plus, Play, Stop, Database, Schema, Table, View, Column, Gear, Download, More, Refresh, Help | Add, Play, Stop, Database, Folder, Table, Eye, ColumnTriple, Settings, ArrowDownload, MoreHorizontal, ArrowClockwise, QuestionCircle |
 
 DBee also gets the icons its screens will need (TSK-55): Key, Link, Filter, Document, Save, Code,
 Braces, NumberSymbol, TextT, CalendarClock, Clock, LockClosed, Shield, Server, PlugConnected,

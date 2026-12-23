@@ -14,10 +14,6 @@ members = [
     "crates/message-codecs",
     "crates/audit-jsonl",
     "crates/net-route",
-    "apps/dbee/core",
-    "apps/dbee/rpc-gen",
-    "apps/dbee/server",
-    "apps/dbee/desktop",
     "apps/mightyconsole/server",
     "apps/mightyconsole/rpc-gen",
 ]

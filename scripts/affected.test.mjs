@@ -44,26 +44,25 @@ test("globs: * stays in a segment, ** crosses segments", () => {
   assert.ok(globToRegExp("**/*.md").test("README.md"));
   assert.ok(globToRegExp("**/*.md").test("packages/ui/AGENTS.md"));
   assert.ok(globToRegExp(".github/**").test(".github/workflows/ci.yml"));
-  assert.ok(!globToRegExp("apps/*/LICENSE").test("apps/dbee/ui/LICENSE"));
-  assert.ok(globToRegExp("apps/dbee/ui/src/gen/**").test("apps/dbee/ui/src/gen/api.ts"));
+  assert.ok(!globToRegExp("apps/*/LICENSE").test("apps/mightyconsole/ui/LICENSE"));
+  assert.ok(globToRegExp("apps/mightyconsole/ui/src/gen/**").test("apps/mightyconsole/ui/src/gen/api.ts"));
 });
 
 test("the workspace is read: every pnpm package and Cargo crate", () => {
-  for (const name of ["@byterygon/ui", "@byterygon/dbee", "@byterygon/mightyconsole", "@byterygon/design-tokens"]) assert.ok(packages.has(name), name);
-  for (const name of ["ambidex", "dbee-desktop", "mightyconsole-server", "db-driver-postgres"]) assert.ok(crates.has(name), name);
+  for (const name of ["@byterygon/ui", "@byterygon/mightyconsole", "@byterygon/design-tokens"]) assert.ok(packages.has(name), name);
+  for (const name of ["ambidex", "mightyconsole-server", "db-driver-postgres"]) assert.ok(crates.has(name), name);
   assert.deepEqual(packages.get("@byterygon/ui").dir, "packages/ui");
-  assert.deepEqual(crates.get("dbee-desktop").dir, "apps/dbee/desktop");
+  assert.deepEqual(crates.get("mightyconsole-server").dir, "apps/mightyconsole/server");
 });
 
-test("packages/ui affects both products, JS and Rust", () => {
+test("packages/ui affects the product, JS and Rust", () => {
   const r = affected(["packages/ui/src/components/button/button.tsx"]);
   assert.equal(r.all, false);
-  for (const p of ["@byterygon/ui", "@byterygon/dbee", "@byterygon/mightyconsole", "@byterygon/theme-studio", "@byterygon/ui-mcp"]) assert.ok(r.packages.includes(p), p);
+  for (const p of ["@byterygon/ui", "@byterygon/mightyconsole", "@byterygon/theme-studio", "@byterygon/ui-mcp"]) assert.ok(r.packages.includes(p), p);
   assert.ok(!r.packages.includes("@byterygon/design-tokens"), "a dependency is not a dependent");
-  assert.ok(r.crates.includes("dbee-desktop"), "the desktop app embeds the DBee UI");
   assert.ok(r.crates.includes("mightyconsole-server"), "the server embeds the Mightyconsole UI");
   assert.ok(!r.crates.includes("ambidex"));
-  assert.deepEqual(r.jobs, { rust: true, typescript: true, dbee_desktop: true, mightyconsole: true });
+  assert.deepEqual(r.jobs, { rust: true, typescript: true, mightyconsole: true });
 });
 
 test("apps/mightyconsole only affects Mightyconsole", () => {
@@ -73,18 +72,11 @@ test("apps/mightyconsole only affects Mightyconsole", () => {
     assert.ok(r.packages.every((p) => p === "@byterygon/mightyconsole"), `${file}: ${r.packages}`);
     assert.ok(r.crates.every((c) => c.startsWith("mightyconsole-")), `${file}: ${r.crates}`);
     assert.equal(r.jobs.mightyconsole, true, file);
-    assert.equal(r.jobs.dbee_desktop, false, file);
   }
 });
 
-test("DBee's by-hand acceptance scripts run no job", () => {
-  const r = affected(["apps/dbee/acceptance/acceptance.sh", "apps/dbee/acceptance/compose.yaml"]);
-  assert.equal(r.all, false);
-  assert.ok(Object.values(r.jobs).every((v) => v === false));
-});
-
 test("a generated file inside a UI package affects the Rust crate that drift-checks it", () => {
-  assert.ok(affected(["apps/dbee/ui/src/gen/api.ts"]).crates.includes("dbee-core"));
+  assert.ok(affected(["apps/mightyconsole/ui/src/gen/api.ts"]).crates.includes("mightyconsole-server"));
   assert.ok(affected(["packages/ambidex/test/conformance/api.ts"]).crates.includes("ambidex-conformance"));
   assert.ok(affected(["crates/ambidex-conformance/src/cases.rs"]).packages.includes("@byterygon/ambidex"), "the TS runtime tests run against the Rust server");
 });
@@ -123,7 +115,7 @@ test("the merge queue runs everything", () => {
 });
 
 test("documentation only runs none of the conditional jobs", () => {
-  const r = affected(["README.md", "packages/ui/AGENTS.md", "apps/dbee/INSTALL.md", "LICENSE-MIT", "deny.toml"]);
+  const r = affected(["README.md", "packages/ui/AGENTS.md", "apps/mightyconsole/README.md", "LICENSE-MIT", "deny.toml"]);
   assert.equal(r.all, false);
   assert.deepEqual(r.crates, []);
   assert.deepEqual(r.packages, []);
@@ -163,7 +155,7 @@ test("pnpm-lock.yaml: one line of one importer affects that package and its depe
   assert.deepEqual(r.crates, []);
 
   const ui = affected(["pnpm-lock.yaml"], { pnpmLock: { old: pnpmLockText, new: editImporterVersion(pnpmLockText, "packages/ui") } });
-  for (const p of ["@byterygon/ui", "@byterygon/dbee", "@byterygon/mightyconsole", "@byterygon/theme-studio"]) assert.ok(ui.packages.includes(p), p);
+  for (const p of ["@byterygon/ui", "@byterygon/mightyconsole", "@byterygon/theme-studio"]) assert.ok(ui.packages.includes(p), p);
 });
 
 test("pnpm-lock.yaml: a transitive snapshot change affects every importer that reaches it", () => {
@@ -283,7 +275,7 @@ test("a package's or crate's own tests run alone: no dependents, no embedding cr
   assert.deepEqual(ui.packages, ["@byterygon/ui"]);
   assert.deepEqual(ui.crates, []);
   assert.deepEqual(ui.tests_only, ["@byterygon/ui"]);
-  assert.deepEqual(ui.jobs, { rust: false, typescript: true, dbee_desktop: false, mightyconsole: false });
+  assert.deepEqual(ui.jobs, { rust: false, typescript: true, mightyconsole: false });
   const engine = affected(["crates/ambidex/tests/frames.rs"]);
   assert.deepEqual(engine.crates, ["ambidex"], "ambidex's dependents do not compile its tests");
   assert.deepEqual(engine.packages, []);
@@ -299,7 +291,7 @@ test("a package's or crate's own tests run alone: no dependents, no embedding cr
 
 test("test files other projects' tests import, and files only tests read, follow test-only edges", () => {
   const fakes = affected(["packages/ui/test/fakes/monaco.ts"]);
-  assert.deepEqual(fakes.packages, ["@byterygon/dbee", "@byterygon/mightyconsole", "@byterygon/theme-studio", "@byterygon/ui"]);
+  assert.deepEqual(fakes.packages, ["@byterygon/mightyconsole", "@byterygon/theme-studio", "@byterygon/ui"]);
   assert.deepEqual(fakes.crates, []);
   assert.deepEqual(affected(["packages/data-grid/test/support.ts"]).packages, ["@byterygon/data-grid", "@byterygon/mightyconsole"]);
   // The conformance cases' generated TypeScript is still drift-checked by the Rust crate.

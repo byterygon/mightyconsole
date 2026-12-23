@@ -8,8 +8,6 @@ job builds the affected crates' tests once and runs them once, offline, inside a
 with only loopback (TSK-124; spec §12: the conformance suite must pass network-disconnected; `sudo`
 clears the environment, so the cargo settings the step needs are passed in). Protocol behaviour that must hold
 on every transport goes in `crates/ambidex-conformance/src/cases.rs`, not in one transport's tests.
-CI builds and tests `dbee-desktop` on Linux only, in the Rust job: no Windows or macOS build, no
-performance budget and no cold-start measurement (TSK-240; DBee desktop is cancelled in this phase).
 The Rust toolchain is pinned in `rust-toolchain.toml`; pnpm is pinned via `packageManager`.
 
 On pull requests CI runs only what the change affects (TSK-89): `node scripts/affected.mjs --pretty`

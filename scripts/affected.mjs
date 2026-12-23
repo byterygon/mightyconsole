@@ -481,7 +481,6 @@ export function computeAffected({ files, event = "pull_request", packages, crate
     jobs: {
       rust: crateList.length > 0,
       typescript: packageList.length > 0,
-      dbee_desktop: has(crateList, "dbee-desktop"),
       mightyconsole: has(crateList, "mightyconsole-server") || has(packageList, "@byterygon/mightyconsole"),
     },
     args: {

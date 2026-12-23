@@ -1,6 +1,6 @@
 // The vendored Fluent UI System Icons (icons/) and src/lib/icons.ts: the module is current, every
 // vendored file matches its manifest entry, the MIT notice travels in the module, the curated set
-// covers every icon drawn by hand in the components and DBee (TSK-53/55 swap them), and icons are
+// covers every icon drawn by hand in the components (TSK-53/55 swap them), and icons are
 // added from a copy on disk, never the network.
 import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -20,7 +20,7 @@ const temp = () => {
 };
 
 /**
- * The hand-drawn svgs still in packages/ui/src/components and apps/dbee/ui (inventory of
+ * The hand-drawn svgs still in packages/ui/src/components (inventory of
  * 2026-11-16) and the Fluent icon that replaces each; packages/ui/AGENTS.md ("Icons") carries the
  * same table. A component leaves a key when its svgs are swapped (TSK-53/55); from then on the
  * test below fails if one comes back.
@@ -55,22 +55,6 @@ describe("hand-drawn icons", () => {
     for (const name of done) {
       expect(Object.keys(REPLACEMENTS).filter((key) => new RegExp(`(?<![a-z-])${name}(?![a-z-])`).test(key)), name).toEqual([]);
     }
-  });
-});
-
-describe("DBee icons", () => {
-  test("apps/dbee/ui draws no svg of its own: its icons are Fluent icons through Icon", () => {
-    const src = join(import.meta.dirname, "..", "..", "..", "apps", "dbee", "ui", "src");
-    const offenders: string[] = [];
-    const walk = (dir: string) => {
-      for (const entry of readdirSync(dir, { withFileTypes: true })) {
-        const path = join(dir, entry.name);
-        if (entry.isDirectory()) walk(path);
-        else if (/\.tsx$/.test(entry.name) && !path.includes(join("components", "ui", "")) && /<svg[\s>]/.test(readFileSync(path, "utf8"))) offenders.push(path.slice(src.length + 1));
-      }
-    };
-    walk(src);
-    expect(offenders).toEqual([]);
   });
 });
 
@@ -112,7 +96,7 @@ describe("vendored icons", () => {
     expect(icons.map((icon) => icon.name)).toEqual([...ICON_NAMES]);
   });
 
-  test("the curated set replaces every hand-drawn icon in the components and DBee", () => {
+  test("the curated set replaces every hand-drawn icon in the components", () => {
     const missing = [...new Set(Object.values(REPLACEMENTS))].filter((name) => !(ICON_NAMES as readonly string[]).includes(name));
     expect(missing).toEqual([]);
   });

@@ -47,7 +47,7 @@ swap as an editor suggestion (never an automatic fix: the right family is a judg
 
 ## Use
 
-In this repository `packages/ui`, `packages/theme-studio` and `apps/dbee/ui` run it with
+In this repository `packages/ui` and `packages/theme-studio` run it with
 `pnpm lint` (each package: `eslint . && stylelint "**/*.css"`; CI runs it after `pnpm build`,
 because the rules load the token engine from `@byterygon/design-tokens/dist`).
 

@@ -93,7 +93,7 @@ test("ci.yml: only a green pull_request run for main leaves the marker, and only
   assert.equal(yaml.split(`if: \${{ ${marker} }}`).length - 1, 2);
   assert.ok(yaml.indexOf("name: Every job passed or was not needed") < yaml.indexOf(marker));
   assert.match(yaml, /if: \$\{\{ github\.event_name == 'merge_group' \}\}\n\s+env:[\s\S]{0,400}node scripts\/queue-pass\.mjs/);
-  for (const job of ["rust", "typescript", "dbee_desktop", "mightyconsole"]) {
+  for (const job of ["rust", "typescript", "mightyconsole"]) {
     assert.ok(yaml.includes(`${job}: \${{ steps.queue.outputs.skip == 'true' && 'false' || steps.affected.outputs.${job} }}`), job);
   }
 });

@@ -2,7 +2,7 @@
 
 Dials `host:port` directly or through a **route** (an ordered list of hops) and hands back a byte
 stream; the caller runs its own protocol and TLS over it. DOC-23 "Connection routes" sections 4
-and 5, TSK-115. Licence: MIT OR Apache-2.0, so DBee and Mightyconsole both use it; it never
+and 5, TSK-115. Licence: MIT OR Apache-2.0, so any product can use it; it never
 depends on `apps/`.
 
 The crate takes **resolved** hops (DOC-23 (ab)): addresses, logins and keys as values. SSH hosts,

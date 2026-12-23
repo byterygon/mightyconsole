@@ -166,7 +166,7 @@ const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javas
 
 /**
  * A static server on loopback. `prefix` serves the build under a sub-path (an intranet reverse
- * proxy, `https://intranet/dbee/`); `csp` sends that Content-Security-Policy with every response.
+ * proxy, `https://intranet/app/`); `csp` sends that Content-Security-Policy with every response.
  */
 function serve(dir: string, { prefix = "", csp }: { prefix?: string; csp?: string } = {}): Promise<Server> {
   const server = createServer((req, res) => {
@@ -395,13 +395,13 @@ async function producesFrames(page: Page): Promise<boolean> {
 
 /**
  * The Content-Security-Policies Byterygon apps serve, with connections narrowed to the page itself
- * (the check has no Ambidex endpoint). Kept in step with apps/dbee/server/src/static_ui.rs and
+ * (the check has no Ambidex endpoint). Kept in step with apps/mightyconsole/server/src/static_ui.rs and
  * crates/ambidex-tauri/src/lib.rs (`CSP`); the Tauri one is the strictest: no inline styles, no
  * data: images.
  */
 export const INTERNAL_CSPS: Readonly<Record<string, { csp: string; knownIssue?: string }>> = {
-  "dbee-server": {
-    csp: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
+  "mightyconsole-server": {
+    csp: "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   },
   // ambidex_tauri::CSP with `connect-src` narrowed to the page (test/internal-csp.test.ts keeps
   // the two in step). Its `style-src 'unsafe-inline'` exists because Monaco and lib/monaco create
@@ -419,7 +419,7 @@ export const INTERNAL_CSPS: Readonly<Record<string, { csp: string; knownIssue?: 
 async function internalNetwork(cdp: Cdp, out: string) {
   const results: Record<string, { violations: string[]; outside: string[]; styled: boolean; worker: boolean; knownIssue?: string }> = {};
   for (const [name, { csp, knownIssue }] of Object.entries(INTERNAL_CSPS)) {
-    const prefix = "/intranet/dbee";
+    const prefix = "/intranet/app";
     const server = await serve(out, { prefix, csp });
     try {
       const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}${prefix}`;
@@ -978,7 +978,7 @@ async function main(argv: string[]): Promise<number> {
     report.terminal = await within(60_000, "Terminal", terminal(page));
     step("tab strip and scrollbars");
     report.tabStrip = await within(30_000, "tab strip", tabStrip(page));
-    step("internal network: sub-path and DBee CSPs");
+    step("internal network: sub-path and the apps' CSPs");
     report.internalNetwork = await within(120_000, "internal network", internalNetwork(cdp, out));
     if (screenshotPath) {
       await page.evaluate(`window.__check.setPreset("default"), window.__check.setTheme("light"), window.__check.setValue("select id, email from users where id = 1;\\nselect count(*) from orders;\\n"), ${frames()}`);
