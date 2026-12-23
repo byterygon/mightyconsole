@@ -151,14 +151,14 @@ export interface ErCard {
   height: number;
 }
 
-/** Sized from the names' lengths, not measured: the layout runs before anything is drawn. */
-export function cardOf(table: ErTable, schema: string, columns: "all" | "keys"): ErCard {
+/** Sized from the names' lengths, not measured: the layout runs before anything is drawn. `marked` (a comparison's changed columns) are always on the card, which leaves room for the mark. */
+export function cardOf(table: ErTable, schema: string, columns: "all" | "keys", marked?: ReadonlySet<string>): ErCard {
   const isKey = (c: ErColumn) => c.pk || c.references.length > 0;
-  const rows = table.columns.filter((c, i) => isKey(c) || (columns === "all" && i < MAX_ROWS));
+  const rows = table.columns.filter((c, i) => isKey(c) || marked?.has(c.name) || (columns === "all" && i < MAX_ROWS));
   const more = table.columns.length - rows.length;
   const title = tableLabel(table, schema);
   const widest = Math.max(title.length * 7.6 + 48, ...rows.map((c) => c.name.length * 6.4 + c.type.length * 7.2 + (c.nullable ? 34 : 0) + 56));
-  const width = Math.round(Math.min(CARD.maxWidth, Math.max(CARD.minWidth, widest)));
+  const width = Math.round(Math.min(CARD.maxWidth, Math.max(CARD.minWidth, widest + (marked ? 72 : 0))));
   return { table, title, rows, more, width, height: CARD.head + (rows.length + (more > 0 ? 1 : 0)) * CARD.row + 2 * CARD.border };
 }
 

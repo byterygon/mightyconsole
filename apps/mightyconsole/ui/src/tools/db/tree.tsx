@@ -12,9 +12,10 @@ import { formatLocaleOf, i18n } from "@/i18n/i18n";
 import { ArrowClockwise, ColumnTriple, Eye, Folder, Key, Link, List, Subtract } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceAction, ResourceNode } from "../types";
+import { comparePlace, type CompareSide } from "./compare-place";
 import { diagramPlace } from "./diagram-place";
 import { quoteIdent } from "./sql";
-import { autoOf, columnsKey, loadColumns, refresh, treeOf } from "./state";
+import { autoOf, columnsKey, loadColumns, refresh, snapshotOf, treeOf } from "./state";
 
 const t = i18n.t;
 
@@ -22,6 +23,21 @@ const showDiagram = (schema: string, table?: string): ResourceAction => ({
   label: t(($) => $.diagram.showDiagram, { ns: "db" }),
   run: ({ openTab }) => openTab(diagramPlace({ schema, ...(table !== undefined ? { table } : {}) })),
 });
+
+/** A schema's Compare schemas… and Save snapshot; a saved one is shown as From, against the schema now. */
+const compareActions = (profileId: string, connId: string, schema: string): ResourceAction[] => {
+  const to: CompareSide = { kind: "live", profileId, schema };
+  return [
+    { label: t(($) => $.compare.open, { ns: "db" }), run: ({ openTab }) => openTab(comparePlace({ schema, to })) },
+    {
+      label: t(($) => $.snapshots.save, { ns: "db" }),
+      run: async ({ openTab }) => {
+        const saved = await snapshotOf(connId, schema);
+        if (saved) openTab(comparePlace({ schema, from: { kind: "snapshot", id: saved.id }, to }));
+      },
+    },
+  ];
+};
 
 /** The node ids under a profile; the tabs map back to them (`nodeOfTab`). */
 export const node = {
@@ -159,7 +175,7 @@ export function dbTree(p: ProfileRecord, connId: string): readonly ResourceNode[
         label: s,
         icon: <Icon icon={Folder} />,
         meta: count(all.length),
-        actions: [showDiagram(s)],
+        actions: [showDiagram(s), ...compareActions(p.id, connId, s)],
         children: [group(node.tables(p.id, s), t(($) => $.tree.tables, { ns: "db" }), ColumnTriple, tables, t(($) => $.tree.noTables, { ns: "db", schema: s })), ...(views.length > 0 ? [group(node.views(p.id, s), t(($) => $.tree.views, { ns: "db" }), Eye, views, "")] : [])],
       };
     }),

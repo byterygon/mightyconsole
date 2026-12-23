@@ -6,7 +6,7 @@
 import { type AutoRefresh, storedInterval } from "@/app/auto-refresh";
 import type { MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
-import type { DbColumnInfo, DbConnectOutput, DbTableInfo } from "@/gen/api";
+import type { DbColumnInfo, DbConnectOutput, DbSnapshotInfo, DbTableInfo } from "@/gen/api";
 import type { DescribedError, SidebarData } from "../types";
 
 export interface Loaded<T> {
@@ -107,6 +107,20 @@ export function released(connId: string): void {
 
 /** PostgreSQL's own schemas, which the tree leaves out (OQ 62). */
 const SYSTEM_SCHEMAS = new Set(["pg_catalog", "information_schema"]);
+/** Saves a snapshot of a schema on the server, named after it and the time (DOC-33 OQ 44). */
+export function saveSnapshot(client: MightyClient, connId: string, schema: string): Promise<DbSnapshotInfo> {
+  const now = new Date();
+  const time = new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 19).replace("T", " ");
+  // A name has 1 to 100 characters and no control character.
+  const name = `${[...schema.replace(/\p{Cc}/gu, " ")].slice(0, 80).join("")} ${time}`;
+  return client.db.snapshot({ connId, schema, name });
+}
+
+/** `saveSnapshot` for the tree, which has the connection's client only here. */
+export async function snapshotOf(connId: string, schema: string): Promise<DbSnapshotInfo | null> {
+  const client = conns.get(connId)?.client;
+  return client ? saveSnapshot(client, connId, schema) : null;
+}
 
 async function readSchemas(connId: string, client: MightyClient): Promise<{ schemas: string[]; tables: Map<string, Loaded<DbTableInfo[]>> }> {
   const schemas = (await client.db.schema.schemas({ connId })).filter((s) => !SYSTEM_SCHEMAS.has(s));

@@ -183,6 +183,17 @@ describe("DiagramCanvas", () => {
     expect(v.y + 420 * v.k).toBeCloseTo(100);
   });
 
+  test("a tone marks a node and an edge until they are selected; a dashed edge has dashes", () => {
+    const nodes = NODES.map((n, i) => (i === 0 ? { ...n, tone: "success" as const } : n));
+    const edges = EDGES.map((e, i) => (i === 0 ? { ...e, tone: "danger" as const, dashed: true } : e));
+    const first = render(<DiagramCanvas nodes={nodes} edges={edges} renderNode={body} />).container;
+    const tones = (root: Element) => [...root.querySelectorAll('[data-slot="diagram-canvas-node"][data-tone], [data-slot="diagram-canvas-edge"][data-tone]')].map((el) => el.getAttribute("data-tone")).sort();
+    expect(tones(first)).toEqual(["danger", "success"]);
+    expect(first.querySelectorAll("path[stroke-dasharray]")).toHaveLength(1);
+    const picked = render(<DiagramCanvas nodes={nodes} edges={edges} renderNode={body} selectedId={nodes[0]!.id} />).container;
+    expect(tones(picked)).not.toContain("success");
+  });
+
   test("no nodes says so; the ref reaches the root", () => {
     const ref = createRef<HTMLDivElement>();
     render(<DiagramCanvas ref={ref} nodes={[]} renderNode={body} />);

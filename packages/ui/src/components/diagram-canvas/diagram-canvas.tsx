@@ -27,6 +27,8 @@ export interface DiagramCanvasNode extends PanZoomBox {
   label: string;
   /** A dashed border: a node that is not itself part of what the diagram shows. */
   dashed?: boolean;
+  /** A coloured border: a node that came, goes or differs. Say it in `label` too. */
+  tone?: "success" | "warning" | "danger";
 }
 
 export interface DiagramCanvasEdge {
@@ -37,6 +39,10 @@ export interface DiagramCanvasEdge {
   path: string;
   sourceEnd?: DiagramEnd;
   targetEnd?: DiagramEnd;
+  /** A coloured line: an edge that came, goes or differs. Say it in `label` too. */
+  tone?: "success" | "warning" | "danger";
+  /** A dashed line: an edge that is not itself part of what the diagram shows. */
+  dashed?: boolean;
   /** The edge in words, for the text list; "source to target" when missing. */
   label?: string;
 }
@@ -76,12 +82,13 @@ const classes = {
   viewport: "absolute inset-0 cursor-grab touch-none overflow-clip data-panning:cursor-grabbing",
   canvas: "absolute top-0 left-0 origin-top-left",
   svg: "pointer-events-none absolute top-0 left-0 overflow-visible",
-  edge: "fill-none stroke-border-strong data-active:stroke-accent-compound",
+  edge: "fill-none stroke-border-strong data-[tone=success]:stroke-success-border data-[tone=warning]:stroke-warning-border data-[tone=danger]:stroke-danger-border data-active:stroke-accent-compound",
   end: "fill-none stroke-fg-muted",
   endOn: "fill-none stroke-accent-compound",
   node: [
     "absolute block cursor-pointer overflow-hidden rounded-md border border-border bg-surface text-start text-caption-1 text-fg shadow-layer",
     "data-dashed:border-dashed data-dashed:bg-canvas data-dashed:shadow-none",
+    "data-[tone=success]:border-success-border data-[tone=warning]:border-warning-border data-[tone=danger]:border-danger-border",
     "data-selected:border-accent-compound data-selected:shadow-flyout",
     focusRing,
   ],
@@ -162,7 +169,7 @@ export function DiagramCanvas<N extends DiagramCanvasNode = DiagramCanvasNode>({
             <defs>{(["one", "many"] as const).flatMap((kind) => [marker(kind, false), marker(kind, true)])}</defs>
             {edges.map((e) => {
               const on = selectedId !== null && (e.source === selectedId || e.target === selectedId);
-              return <path key={e.id} data-slot="diagram-canvas-edge" d={e.path} data-active={on ? "" : undefined} strokeWidth={on ? 2 : 1.25} markerStart={end(e.sourceEnd, on)} markerEnd={end(e.targetEnd, on)} className={classes.edge} />;
+              return <path key={e.id} data-slot="diagram-canvas-edge" d={e.path} data-active={on ? "" : undefined} data-tone={on ? undefined : e.tone} strokeWidth={on ? 2 : e.tone ? 1.75 : 1.25} strokeDasharray={e.dashed ? "4 3" : undefined} markerStart={end(e.sourceEnd, on)} markerEnd={end(e.targetEnd, on)} className={classes.edge} />;
             })}
           </svg>
           {nodes.map((n) => (
@@ -177,6 +184,7 @@ export function DiagramCanvas<N extends DiagramCanvasNode = DiagramCanvasNode>({
               data-node={n.id}
               data-selected={selectedId === n.id ? "" : undefined}
               data-dashed={n.dashed ? "" : undefined}
+              data-tone={selectedId === n.id ? undefined : n.tone}
               aria-pressed={pressable ? selectedId === n.id : undefined}
               aria-label={n.label}
               className={cn(classes.node)}
