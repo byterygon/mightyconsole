@@ -9,11 +9,14 @@
 //! - `tls`: the CA, client certificate and expected name, for both. Whether TLS is used comes from
 //!   the URL's scheme and from `amqp.tls`.
 //!
+//! The messages' `schemas` and `mappings` come from the record's `extras`.
+//!
 //! Secrets: `password` and `clientKeyPem`, bound to `managementUrl`, `amqp`, `tls.caPem` and
 //! `tls.serverName`.
 
 use std::fmt;
 
+use message_codecs::{Codecs, CodecsConfig, LocalSchema, SchemaIssue, SchemaMapping};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -54,6 +57,27 @@ pub struct ConnectRabbitmqProfile {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub tls: Option<TlsOptions>,
+    /// The profile's `extras.schemas`.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub schemas: Option<Vec<LocalSchema>>,
+    /// The profile's `extras.mappings` (queues and exchanges).
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub mappings: Option<Vec<SchemaMapping>>,
+}
+
+/// The connection's message codecs and what is wrong with the schemas and mappings left out. There
+/// is no registry, so the Confluent wire format is looked for only where a mapping says so.
+pub fn codecs(profile: &ConnectRabbitmqProfile) -> (Codecs, Vec<SchemaIssue>) {
+    let codecs = Codecs::new(CodecsConfig {
+        wire_format_on: Some(Vec::new()),
+        local_schemas: profile.schemas.clone().unwrap_or_default(),
+        mappings: profile.mappings.clone().unwrap_or_default(),
+        ..CodecsConfig::default()
+    });
+    let issues = codecs.issues().to_vec();
+    (codecs, issues)
 }
 
 impl fmt::Debug for ConnectRabbitmqProfile {

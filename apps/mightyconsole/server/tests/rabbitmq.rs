@@ -1,5 +1,6 @@
-//! The `rabbitmq` tool against a stand-in HTTP API on loopback (DOC-36, TSK-347): what connect and
-//! Test connection ask and answer, refusals, and that the password goes nowhere but the server it
+//! The `rabbitmq` tool against a stand-in HTTP API on loopback (DOC-36, TSK-347, TSK-348): what
+//! connect and Test connection ask and answer, refusals, the lists, looking at messages and
+//! publishing where AMQP cannot be reached, and that the password goes nowhere but the server it
 //! was stored for. The real servers are `tests/rabbitmq_lab.rs` (feature `lab-tests`).
 
 use std::net::SocketAddr;
@@ -7,6 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use crate::support::*;
 use ambidex::Code;
+use ambidex::frame::Kind;
+use arrow_array::{Array as _, RecordBatch, StringArray};
 use axum::extract::Request;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -25,10 +28,12 @@ fn login(password: &str) -> String {
     STANDARD.encode(format!("app:{password}"))
 }
 
-/// The stand-in server: the paths it was asked, and whether each request carried a login.
+/// The stand-in server: the paths it was asked, whether each request carried a login, and what
+/// each POST held.
 #[derive(Clone, Default)]
 struct Broker {
     seen: Arc<Mutex<Vec<(String, bool)>>>,
+    posted: Arc<Mutex<Vec<(String, Value)>>>,
 }
 
 impl Broker {
@@ -43,6 +48,13 @@ impl Broker {
         paths.sort();
         paths
     }
+
+    /// The bodies posted to paths that end in `end`.
+    fn posted(&self, end: &str) -> Vec<Value> {
+        let posted = self.posted.lock().unwrap();
+        let bodies = posted.iter().filter(|(path, _)| path.ends_with(end));
+        bodies.map(|(_, body)| body.clone()).collect()
+    }
 }
 
 fn answer(status: u16, body: Value) -> Response {
@@ -50,7 +62,7 @@ fn answer(status: u16, body: Value) -> Response {
 }
 
 /// RabbitMQ 4.4's answers under `/broker`, and other servers under other prefixes.
-fn respond(path: &str, authorization: &str) -> Response {
+fn respond(path: &str, query: &str, authorization: &str, body: &Value) -> Response {
     let (prefix, api) = path.split_once("/api/").unwrap_or((path, ""));
     let right = authorization == format!("Basic {}", login(PASSWORD));
     match prefix {
@@ -77,6 +89,16 @@ fn respond(path: &str, authorization: &str) -> Response {
         }
         _ => {}
     }
+    // Lets the profile connect, then repeats the login in every other answer.
+    if prefix == "/leaky" && !matches!(api, "whoami" | "overview" | "extensions") {
+        return answer(
+            400,
+            json!({ "error": authorization, "reason": format!("{authorization} {PASSWORD}") }),
+        );
+    }
+    if let Some(reply) = objects(api, query, body) {
+        return reply;
+    }
     let old = prefix == "/old";
     match api {
         "whoami" => answer(200, json!({ "name": "app", "tags": ["monitoring"] })),
@@ -101,6 +123,67 @@ fn respond(path: &str, authorization: &str) -> Response {
     }
 }
 
+/// Its queues, exchanges and messages, in the virtual host `shop`.
+fn objects(api: &str, query: &str, body: &Value) -> Option<Response> {
+    let jobs = json!({ "name": "jobs", "vhost": "shop", "type": "quorum", "messages_ready": 3,
+        "message_bytes_ready": 12, "consumers": 0, "members": ["a", "b"], "online": ["a"],
+        "arguments": { "x-dead-letter-exchange": "dead" } });
+    let failed = json!({ "name": "failed", "vhost": "shop", "type": "classic" });
+    let past_the_end = query.contains("page=9");
+    Some(match api {
+        "queues" | "queues/shop" if query.contains("page=") => {
+            if past_the_end {
+                return Some(answer(
+                    400,
+                    json!({ "error": "page_out_of_range", "reason": "Page out of range" }),
+                ));
+            }
+            answer(
+                200,
+                json!({ "items": [jobs, failed], "page": 1, "page_count": 1, "page_size": 100,
+                        "filtered_count": 2, "total_count": 5 }),
+            )
+        }
+        "queues" => answer(200, json!([jobs, failed])),
+        "queues/shop/jobs" => answer(200, jobs),
+        "queues/shop/log" => answer(200, json!({ "name": "log", "type": "stream" })),
+        "queues/shop/jobs/get" => answer(
+            200,
+            json!([
+                { "payload_bytes": 4, "redelivered": true, "exchange": "", "routing_key": "jobs",
+                  "properties": { "headers": { "n": 7 }, "message_id": "m1" },
+                  "payload": STANDARD.encode("one!"), "payload_encoding": "base64" },
+                { "payload_bytes": 9, "redelivered": false, "exchange": "orders",
+                  "routing_key": "eu.new", "properties": [],
+                  "payload": STANDARD.encode("two"), "payload_encoding": "base64" },
+            ]),
+        ),
+        "exchanges" => answer(
+            200,
+            json!([{ "name": "dead", "vhost": "shop", "type": "fanout" }]),
+        ),
+        "bindings" => answer(
+            200,
+            json!([{ "source": "dead", "vhost": "shop", "destination": "failed",
+                     "destination_type": "queue", "routing_key": "" }]),
+        ),
+        "nodes" => answer(
+            200,
+            json!([{ "name": "rabbit@a", "mem_alarm": true, "disk_free_alarm": false }]),
+        ),
+        "exchanges/shop/amq.default/publish" => match body["routing_key"].as_str() {
+            Some("nowhere") => answer(200, json!({ "routed": false })),
+            Some("full") => answer(400, json!({ "error": "rejected", "reason": "nacked" })),
+            Some("slow") => answer(
+                400,
+                json!({ "error": "confirm_timeout", "reason": "no confirm" }),
+            ),
+            _ => answer(200, json!({ "routed": true })),
+        },
+        _ => return None,
+    })
+}
+
 /// The stand-in on loopback; `redirect` answers every request with a 302 to that address.
 async fn start_broker(redirect: Option<SocketAddr>) -> (Broker, SocketAddr) {
     let broker = Broker::default();
@@ -109,6 +192,8 @@ async fn start_broker(redirect: Option<SocketAddr>) -> (Broker, SocketAddr) {
         let recorder = recorder.clone();
         async move {
             let path = request.uri().path().to_owned();
+            let query = request.uri().query().unwrap_or_default().to_owned();
+            let post = request.method() == "POST";
             let authorization = request
                 .headers()
                 .get("authorization")
@@ -120,13 +205,21 @@ async fn start_broker(redirect: Option<SocketAddr>) -> (Broker, SocketAddr) {
                 .lock()
                 .unwrap()
                 .push((path.clone(), !authorization.is_empty()));
+            let body = axum::body::to_bytes(request.into_body(), MAX_BODY)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap_or_default();
+            if post {
+                let mut posted = recorder.posted.lock().unwrap();
+                posted.push((path.clone(), body.clone()));
+            }
             match redirect {
                 Some(to) => (
                     StatusCode::FOUND,
                     [("location", format!("http://{to}{path}"))],
                 )
                     .into_response(),
-                None => respond(&path, &authorization),
+                None => respond(&path, &query, &authorization, &body),
             }
         }
     });
@@ -147,7 +240,7 @@ fn draft(url: &str, password: &str) -> Value {
 }
 
 #[tokio::test]
-async fn connect_says_what_the_server_is_and_amqp_is_not_checked() {
+async fn connect_says_what_the_server_is_and_how_amqp_is() {
     let (broker, addr) = start_broker(None).await;
     let server = start().await;
     let browser = server.browser().await;
@@ -167,7 +260,15 @@ async fn connect_says_what_the_server_is_and_amqp_is_not_checked() {
                 "user": "app", "tags": ["monitoring"], "vhost": "shop", "plugins": ["shovel"],
                 "statistics": true, "queueTotals": false })
     );
-    assert_eq!(connected["amqp"], json!({ "state": "notChecked" }));
+    // Nothing listens at the AMQP address: it is said, and the profile opens all the same.
+    assert_eq!(connected["amqp"]["state"], "error");
+    let error = &connected["amqp"]["error"];
+    assert_eq!(error["kind"], "Connect");
+    assert!(
+        error["message"].as_str().unwrap().contains("127.0.0.1:1"),
+        "{error}"
+    );
+    assert_eq!(connected["schemaIssues"], json!([]));
     assert_eq!(
         broker.paths(),
         [
@@ -274,6 +375,254 @@ async fn names_reach_the_server_percent_encoded() {
     );
 }
 
+/// Connects to the stand-in, whose AMQP address nobody answers.
+async fn connected(tab: &mut Tab, addr: SocketAddr) -> String {
+    let input = json!({ "profile": profile(&format!("http://{addr}/broker"), PASSWORD) });
+    tab.call(1, "rabbitmq.connect", input).await;
+    tab.result(1).await["connId"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn lists_carry_signals_and_a_page_past_the_end_is_the_last() {
+    let (_, addr) = start_broker(None).await;
+    let server = start().await;
+    let browser = server.browser().await;
+    let mut tab = server.tab(&browser).await;
+    let conn = connected(&mut tab, addr).await;
+    for (id, page) in [(2, 1), (3, 9)] {
+        let input = json!({ "connId": conn, "vhost": "shop", "page": page });
+        tab.call(id, "rabbitmq.queues.list", input).await;
+        let list = tab.result(id).await;
+        assert_eq!(
+            (&list["page"], &list["matched"], &list["total"]),
+            (&json!(1), &json!(2), &json!(5))
+        );
+        let jobs = &list["queues"][0];
+        assert_eq!(jobs["signals"], json!(["noConsumers", "membersDown"]));
+        assert_eq!(
+            (&jobs["type"], &jobs["ready"]),
+            (&json!("quorum"), &json!(3))
+        );
+        // What the server does not say is absent, not 0.
+        assert!(list["queues"][1].get("ready").is_none(), "{list}");
+        assert_eq!(list["queues"][1]["signals"], json!([]));
+    }
+    tab.call(4, "rabbitmq.deadLetters.queues", json!({ "connId": conn }))
+        .await;
+    let dead = tab.result(4).await;
+    assert_eq!(dead["queues"][0]["name"], "failed", "{dead}");
+    assert_eq!(dead["queues"][0]["from"], json!(["jobs"]));
+    assert_eq!(dead["total"], 1);
+    for (id, input) in [
+        (5, json!({ "connId": conn, "size": 501 })),
+        (6, json!({ "connId": conn, "page": 0 })),
+    ] {
+        tab.call(id, "rabbitmq.queues.list", input).await;
+        tab.error(id, Code::InvalidArgument).await;
+    }
+}
+
+/// The stream's Arrow batches and its summary.
+pub(crate) async fn read_messages(tab: &mut Tab, id: u32) -> (Vec<RecordBatch>, Value) {
+    let mut ipc = Vec::new();
+    loop {
+        tab.credit(id, 1).await;
+        let frame = tab.frame(id).await;
+        match frame.kind {
+            Kind::Chunk => ipc.extend_from_slice(&frame.payload),
+            Kind::StreamEnd => {
+                let batches = arrow_ipc::reader::StreamReader::try_new(ipc.as_slice(), None)
+                    .unwrap()
+                    .collect::<Result<_, _>>()
+                    .unwrap();
+                return (batches, serde_json::from_slice(&frame.payload).unwrap());
+            }
+            other => panic!("{other:?}: {}", String::from_utf8_lossy(&frame.payload)),
+        }
+    }
+}
+
+/// A text column over all batches.
+pub(crate) fn texts(batches: &[RecordBatch], name: &str) -> Vec<Option<String>> {
+    batches
+        .iter()
+        .flat_map(|b| {
+            let column = b.column_by_name(name).unwrap().clone();
+            let column: &StringArray = column.as_any().downcast_ref().unwrap();
+            column
+                .iter()
+                .map(|v| v.map(str::to_owned))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Without AMQP the HTTP API stands in for a look, in the one mode that gives messages back.
+#[tokio::test]
+async fn messages_are_looked_at_through_the_http_api_without_amqp() {
+    let (broker, addr) = start_broker(None).await;
+    let server = start().await;
+    let browser = server.browser().await;
+    let mut tab = server.tab(&browser).await;
+    let conn = connected(&mut tab, addr).await;
+    let look = |stream: &str, more: Value| {
+        let mut input =
+            json!({ "connId": conn, "streamId": stream, "vhost": "shop", "queue": "jobs" });
+        input
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        input
+    };
+    tab.call(2, "rabbitmq.messages.get", look("a", json!({})))
+        .await;
+    let (batches, summary) = read_messages(&mut tab, 2).await;
+    assert_eq!(summary["way"], "httpApi");
+    assert_eq!(summary["amqpError"]["kind"], "Connect");
+    assert_eq!(
+        (&summary["taken"], &summary["end"], &summary["givenBack"]),
+        (&json!(2), &json!("empty"), &json!(true))
+    );
+    let text = |name| texts(&batches, name);
+    assert_eq!(text("source"), [Some("jobs".into()), Some("jobs".into())]);
+    assert_eq!(
+        text("subject"),
+        [Some("jobs".into()), Some("eu.new".into())]
+    );
+    assert_eq!(text("payloadText")[0].as_deref(), Some("one!"));
+    assert_eq!(text("headers")[0].as_deref(), Some(r#"[["n","7","text"]]"#));
+    let properties: Value =
+        serde_json::from_str(text("properties")[0].as_deref().unwrap()).unwrap();
+    assert_eq!(
+        properties,
+        json!({ "messageId": "m1", "exchange": "", "redelivered": true })
+    );
+    // The second was cut by RabbitMQ: it says how to see more.
+    let error = text("decodeError")[1].clone().unwrap();
+    assert!(error.contains("larger limit"), "{error}");
+    let asked = broker.posted("/jobs/get");
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0]["ackmode"], "ack_requeue_true");
+    assert_eq!(
+        (&asked[0]["count"], &asked[0]["encoding"]),
+        (&json!(50), &json!("base64"))
+    );
+
+    // The routing key filter reads the copies; all that were taken still count.
+    let filter = json!({ "filter": { "routingKey": "eu.#" }, "count": 7 });
+    tab.call(3, "rabbitmq.messages.get", look("b", filter))
+        .await;
+    let (batches, summary) = read_messages(&mut tab, 3).await;
+    assert_eq!(texts(&batches, "subject"), [Some("eu.new".into())]);
+    assert_eq!(
+        (&summary["taken"], &summary["matched"]),
+        (&json!(2), &json!(1))
+    );
+
+    // Refused before anything is taken: a stream, a count out of range, a filter that is wrong.
+    for (id, more) in [
+        (4, json!({ "queue": "log" })),
+        (5, json!({ "count": 501 })),
+        (6, json!({ "count": 0 })),
+        (7, json!({ "filter": { "jq": "(" } })),
+        (8, json!({ "queue": "" })),
+    ] {
+        tab.call(id, "rabbitmq.messages.get", look(&format!("s{id}"), more))
+            .await;
+        tab.error(id, Code::InvalidArgument).await;
+    }
+    assert_eq!(broker.posted("/get").len(), 2);
+}
+
+#[tokio::test]
+async fn a_publish_through_the_http_api_says_what_became_of_it() {
+    let (broker, addr) = start_broker(None).await;
+    let server = start().await;
+    let browser = server.browser().await;
+    let mut tab = server.tab(&browser).await;
+    let conn = connected(&mut tab, addr).await;
+    for (id, key, outcome, says) in [
+        (2, "jobs", "confirmed", ""),
+        (3, "nowhere", "unroutable", "no queue"),
+        (4, "full", "refused", "nacked"),
+        (5, "slow", "notConfirmed", "memory alarm is on at rabbit@a"),
+    ] {
+        let input = json!({ "connId": conn, "vhost": "shop", "exchange": "", "routingKey": key,
+            "payload": { "codec": "json", "text": "{\"a\":1}" },
+            "properties": { "priority": 4 }, "headers": [{ "key": "h", "value": "v" }] });
+        tab.call(id, "rabbitmq.messages.publish", input).await;
+        let out = tab.result(id).await;
+        assert_eq!(out["outcome"], outcome, "{out}");
+        assert_eq!(out["way"], "httpApi");
+        assert_eq!(out["amqpError"]["kind"], "Connect");
+        let reason = out["reason"].as_str().unwrap_or_default();
+        assert!(reason.contains(says), "{reason}");
+    }
+    let sent = &broker.posted("/publish")[0];
+    assert_eq!(sent["payload"], STANDARD.encode("{\"a\":1}"));
+    assert_eq!(
+        sent["properties"],
+        json!({ "delivery_mode": 2, "priority": 4, "headers": { "h": "v" } })
+    );
+}
+
+/// Looking takes messages, so a viewer may not (DOC-36 §8); the refusal is in the audit log.
+#[tokio::test]
+async fn a_viewer_reads_the_lists_and_not_the_messages() {
+    let (broker, addr) = start_broker(None).await;
+    let server = start_with_durable_audit(StartOptions::default()).await;
+    server
+        .server
+        .policy()
+        .update(|p| p.default_role = Some("viewer".into()));
+    let admin = server.server.store().account_by_username("admin");
+    let admin = admin.unwrap().unwrap().principal_id();
+    let admin = server.browser_as(&admin, &[]).await;
+    let mut tab = server.tab(&admin).await;
+    tab.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "rabbitmq", "name": "Team", "owner": { "kind": "shared" },
+            "secrets": { "password": PASSWORD },
+            "fields": { "managementUrl": format!("http://{addr}/broker"), "username": "app" } }),
+    )
+    .await;
+    let team = tab.result(1).await["id"].clone();
+    let viewer = server.browser_as("human:oidc:vera", &[]).await;
+    let mut tab = server.tab(&viewer).await;
+    tab.call(1, "rabbitmq.connect", json!({ "profileId": team }))
+        .await;
+    let conn = tab.result(1).await["connId"].clone();
+    tab.call(2, "rabbitmq.queues.list", json!({ "connId": conn }))
+        .await;
+    tab.result(2).await;
+    let look = json!({ "connId": conn, "streamId": "s", "vhost": "shop", "queue": "jobs" });
+    let publish = json!({ "connId": conn, "vhost": "shop", "exchange": "", "routingKey": "jobs",
+        "payload": { "codec": "utf8", "text": "x" } });
+    for (id, procedure, input) in [
+        (3, "rabbitmq.messages.get", look),
+        (4, "rabbitmq.messages.publish", publish),
+    ] {
+        tab.call(id, procedure, input).await;
+        let error = tab.error(id, Code::PermissionDenied).await;
+        assert_eq!(error.details.unwrap()["perm"], "rabbitmq.write");
+    }
+    assert!(broker.posted("").is_empty());
+    tab.disconnect().await;
+    let data = server._dir.path().to_path_buf();
+    server.server.shutdown().await.unwrap();
+    let audit: String = std::fs::read_dir(data.join("audit"))
+        .unwrap()
+        .map(|f| String::from_utf8_lossy(&std::fs::read(f.unwrap().path()).unwrap()).into_owned())
+        .collect();
+    for procedure in ["rabbitmq.messages.get", "rabbitmq.messages.publish"] {
+        let refused = audit
+            .lines()
+            .any(|l| l.contains(procedure) && l.contains("Deny"));
+        assert!(refused, "{procedure} is not refused in the log");
+    }
+}
+
 #[derive(Default)]
 struct Lines(Mutex<Vec<String>>);
 
@@ -313,6 +662,37 @@ async fn the_password_shows_nowhere() {
             places.push(String::from_utf8_lossy(&frame.payload).into_owned());
         }
     }
+    // A server that takes the login and repeats it whatever it is asked.
+    id += 1;
+    let url = format!("http://{addr}/leaky");
+    let input = json!({ "profile": profile(&url, PASSWORD) });
+    tab.call(id, "rabbitmq.connect", input).await;
+    let connected = tab.result(id).await;
+    places.push(connected.to_string());
+    let queue = json!({ "vhost": "shop", "name": "jobs" });
+    let look = json!({ "vhost": "shop", "queue": "jobs", "streamId": "s" });
+    let publish = json!({ "vhost": "shop", "exchange": "", "routingKey": "jobs",
+        "payload": { "codec": "utf8", "text": "x" } });
+    let calls = [
+        ("rabbitmq.queues.list", json!({})),
+        ("rabbitmq.queues.get", queue.clone()),
+        ("rabbitmq.exchanges.list", json!({})),
+        ("rabbitmq.exchanges.get", queue),
+        ("rabbitmq.bindings.list", json!({})),
+        ("rabbitmq.deadLetters.queues", json!({})),
+        ("rabbitmq.messages.get", look),
+        ("rabbitmq.messages.publish", publish),
+    ];
+    for (procedure, mut input) in calls {
+        id += 1;
+        input["connId"] = connected["connId"].clone();
+        tab.call(id, procedure, input).await;
+        let frame = tab.frame(id).await;
+        assert_eq!(frame.kind, Kind::Error, "{procedure}");
+        let text = String::from_utf8_lossy(&frame.payload).into_owned();
+        assert!(text.contains("400 Bad Request"), "{procedure}: {text}");
+        places.push(text);
+    }
     // A password typed into the URL is refused before it is stored, and not repeated.
     id += 1;
     tab.call(
@@ -336,7 +716,13 @@ async fn the_password_shows_nowhere() {
         .unwrap()
         .map(|f| String::from_utf8_lossy(&std::fs::read(f.unwrap().path()).unwrap()).into_owned())
         .collect();
-    assert!(audit.iter().any(|a| a.contains("rabbitmq.connect")));
+    for procedure in [
+        "rabbitmq.connect",
+        "rabbitmq.messages.get",
+        "rabbitmq.messages.publish",
+    ] {
+        assert!(audit.iter().any(|a| a.contains(procedure)), "{procedure}");
+    }
     places.extend(audit);
     let store = std::fs::read(data.join("store.redb")).unwrap();
     places.push(String::from_utf8_lossy(&store).into_owned());

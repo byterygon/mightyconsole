@@ -1,9 +1,16 @@
-//! RabbitMQ (DOC-36): administration through its HTTP API ([`client`]), messages through AMQP.
-//! So far (TSK-347) connect, Test connection and disconnect, over the HTTP API only: an AMQP
-//! address is answered as [`RabbitmqCheckState::NotChecked`] until the messages task.
+//! RabbitMQ (DOC-36): administration through its HTTP API ([`client`]), messages through AMQP
+//! ([`amqp`], over the stream `transport` hands to lapin). Connect, Test connection and
+//! disconnect are here; the lists in [`lists`] and [`dead_letters`]; looking at a queue's messages
+//! and publishing in [`messages`], whose copies [`message`] turns into the messaging core's.
 
+pub mod amqp;
 pub mod client;
+pub mod dead_letters;
+pub mod lists;
+pub mod message;
+pub mod messages;
 pub mod profile;
+mod transport;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,14 +21,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+use self::amqp::Amqp;
 use self::client::HttpApi;
 use self::profile::ConnectRabbitmqProfile;
 use crate::core::stored::ToolTestInput;
 use crate::core::{Empty, Hub, ToolError, ToolResult};
+use message_codecs::SchemaIssue;
 
 pub const TOOL: &str = "rabbitmq";
-/// The client library, for the About page.
-pub const LIBRARY: &str = "hyper 1.12";
+/// The client libraries, for the About page.
+pub const LIBRARY: &str = "hyper 1.12, lapin 4.13";
 
 /// The oldest RabbitMQ the tool is tested on (DOC-36 §5.2).
 const OLDEST_TESTED: (u32, u32) = (4, 2);
@@ -56,8 +65,6 @@ pub enum RabbitmqCheckState {
     Ok,
     /// The profile has no such address (administration only).
     Missing,
-    /// The profile has an address, and nobody tried it.
-    NotChecked,
     /// It failed: `error` says how.
     Error,
 }
@@ -76,12 +83,22 @@ impl RabbitmqCheck {
         RabbitmqCheck { state, error: None }
     }
 
-    /// AMQP as this version knows it: whether the profile has an address, not whether it answers.
-    fn amqp(profile: &ConnectRabbitmqProfile) -> RabbitmqCheck {
-        RabbitmqCheck::of(match profile.amqp {
-            Some(_) => RabbitmqCheckState::NotChecked,
-            None => RabbitmqCheckState::Missing,
-        })
+    fn failed(error: ToolError) -> RabbitmqCheck {
+        RabbitmqCheck {
+            state: RabbitmqCheckState::Error,
+            error: Some(error),
+        }
+    }
+
+    /// AMQP's line: it opens the profile's virtual host, and takes no message.
+    async fn amqp(amqp: Option<&Amqp>, vhost: &str) -> RabbitmqCheck {
+        match amqp {
+            None => RabbitmqCheck::of(RabbitmqCheckState::Missing),
+            Some(amqp) => match amqp.check(vhost).await {
+                Ok(()) => RabbitmqCheck::of(RabbitmqCheckState::Ok),
+                Err(e) => RabbitmqCheck::failed(e),
+            },
+        }
     }
 }
 
@@ -116,6 +133,8 @@ pub struct RabbitmqConnectOutput {
     pub conn_id: String,
     pub server: RabbitmqServer,
     pub amqp: RabbitmqCheck,
+    /// What is wrong with the profile's local schemas and mappings (they are left out).
+    pub schema_issues: Vec<SchemaIssue>,
 }
 
 /// Test connection's two lines (DOC-36 §5.1), each with its own result.
@@ -133,14 +152,20 @@ pub struct RabbitmqTestOutput {
 /// A live connection.
 pub struct RabbitmqConnection {
     pub http: HttpApi,
+    /// `None` when the profile is for administration only.
+    pub amqp: Option<Arc<Amqp>>,
+    /// RabbitMQ's major and minor version when it connected; `None` when it cannot be read.
+    pub version: Option<(u32, u32)>,
+}
+
+/// `4.4.2` as `(4, 4)`.
+fn version_of(version: &str) -> Option<(u32, u32)> {
+    let mut parts = version.split('.').map(|p| p.parse::<u32>().ok());
+    Some((parts.next()??, parts.next()??))
 }
 
 fn version_tested(version: &str) -> bool {
-    let mut parts = version.split('.').map(|p| p.parse::<u32>().ok());
-    match (parts.next().flatten(), parts.next().flatten()) {
-        (Some(major), Some(minor)) => (major, minor) >= OLDEST_TESTED,
-        _ => false,
-    }
+    version_of(version).is_some_and(|v| v >= OLDEST_TESTED)
 }
 
 /// The user's tags: a list, or the comma-separated text of older servers.
@@ -221,7 +246,8 @@ pub struct RabbitmqApi(pub Arc<Hub>);
 
 #[rpc::router(namespace = "rabbitmq")]
 impl RabbitmqApi {
-    /// Opens a stored profile: the HTTP API takes the login and says what the server is.
+    /// Opens a stored profile: the HTTP API takes the login and says what the server is. AMQP is
+    /// tried beside it; when that fails the profile still opens, and `amqp` says why.
     #[rpc::mutation(perm = "rabbitmq.read", risk = Risk::Read, audit = "always")]
     async fn connect(
         &self,
@@ -232,18 +258,30 @@ impl RabbitmqApi {
             .0
             .connect_profile_via::<ConnectRabbitmqProfile>(&ctx, TOOL, input.profile_id)
             .await?;
-        let http = HttpApi::new(&profile, via)?;
-        let server = describe(&http, &profile.vhost, DESCRIBE_TIMEOUT).await?;
+        let http = HttpApi::new(&profile, via.clone())?;
+        let amqp = Amqp::new(&profile, via)?.map(Arc::new);
+        let (codecs, schema_issues) = profile::codecs(&profile);
+        let (server, checked) =
+            tokio::try_join!(describe(&http, &profile.vhost, DESCRIBE_TIMEOUT), async {
+                Ok(RabbitmqCheck::amqp(amqp.as_deref(), &profile.vhost).await)
+            },)?;
         let handle = self.0.insert_for(
             &ctx.session().id,
             TOOL,
-            Arc::new(RabbitmqConnection { http }),
+            Arc::new(RabbitmqConnection {
+                http,
+                amqp,
+                version: version_of(&server.version),
+            }),
             target,
         );
+        self.0
+            .set_codecs(&ctx.session().id, &handle.conn_id, codecs)?;
         Ok(RabbitmqConnectOutput {
             conn_id: handle.conn_id,
             server,
-            amqp: RabbitmqCheck::amqp(&profile),
+            amqp: checked,
+            schema_issues,
         })
     }
 
@@ -255,20 +293,19 @@ impl RabbitmqApi {
             .0
             .test_profile_via::<ConnectRabbitmqProfile>(&ctx, TOOL, input)
             .await?;
-        let http = HttpApi::new(&profile, via)?;
-        let (http_api, server) = match describe(&http, &profile.vhost, DESCRIBE_TIMEOUT).await {
+        let http = HttpApi::new(&profile, via.clone())?;
+        let amqp = Amqp::new(&profile, via)?;
+        let (described, amqp) = tokio::join!(
+            describe(&http, &profile.vhost, DESCRIBE_TIMEOUT),
+            RabbitmqCheck::amqp(amqp.as_ref(), &profile.vhost),
+        );
+        let (http_api, server) = match described {
             Ok(server) => (RabbitmqCheck::of(RabbitmqCheckState::Ok), Some(server)),
-            Err(e) => (
-                RabbitmqCheck {
-                    state: RabbitmqCheckState::Error,
-                    error: Some(e),
-                },
-                None,
-            ),
+            Err(e) => (RabbitmqCheck::failed(e), None),
         };
         Ok(RabbitmqTestOutput {
             http_api,
-            amqp: RabbitmqCheck::amqp(&profile),
+            amqp,
             server,
         })
     }
@@ -283,7 +320,12 @@ impl RabbitmqApi {
 
 /// Mounts the tool's API.
 pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
-    router.mount(RabbitmqApi(Arc::clone(hub)))
+    router.mount(RabbitmqApi(Arc::clone(hub)))?;
+    router.mount(lists::RabbitmqQueuesApi(Arc::clone(hub)))?;
+    router.mount(lists::RabbitmqExchangesApi(Arc::clone(hub)))?;
+    router.mount(lists::RabbitmqBindingsApi(Arc::clone(hub)))?;
+    router.mount(dead_letters::RabbitmqDeadLettersApi(Arc::clone(hub)))?;
+    router.mount(messages::RabbitmqMessagesApi(Arc::clone(hub)))
 }
 
 #[cfg(test)]
@@ -306,6 +348,7 @@ mod tests {
     async fn a_silent_server_is_told_before_the_call_ends() {
         assert!(DESCRIBE_TIMEOUT < ambidex::procedure::DEFAULT_TIMEOUT);
         assert!(EXTENSIONS_TIMEOUT < DESCRIBE_TIMEOUT);
+        assert!(amqp::OPEN_TIMEOUT < DESCRIBE_TIMEOUT);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let profile = serde_json::from_value(json!({ "name": "mq", "username": "app", "vhost": "/",
             "managementUrl": format!("http://{}", listener.local_addr().unwrap()), "password": "pw" }))

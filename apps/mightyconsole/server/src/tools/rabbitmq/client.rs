@@ -12,9 +12,9 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use bytes::Bytes;
-use http_body_util::{BodyExt as _, Empty, LengthLimitError, Limited};
-use hyper::header::{ACCEPT, AUTHORIZATION, HeaderValue, USER_AGENT};
-use hyper::{Request, StatusCode};
+use http_body_util::{BodyExt as _, Full, LengthLimitError, Limited};
+use hyper::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderValue, USER_AGENT};
+use hyper::{Method, Request, StatusCode};
 use hyper_rustls::HttpsConnector;
 use hyper_util::client::legacy::Client;
 use hyper_util::rt::TokioExecutor;
@@ -39,8 +39,26 @@ pub const MAX_BODY: usize = 16 * 1024 * 1024;
 /// Longest reason of RabbitMQ's kept for Details.
 const MAX_DETAIL: usize = 2000;
 
+/// A call that failed.
+#[derive(Debug)]
+pub struct Failure {
+    pub error: ToolError,
+    /// The request may have reached RabbitMQ, which then never answered it: what it asked for may
+    /// have happened.
+    pub unanswered: bool,
+}
+
+impl From<ToolError> for Failure {
+    fn from(error: ToolError) -> Failure {
+        Failure {
+            error,
+            unanswered: false,
+        }
+    }
+}
+
 pub struct HttpApi {
-    http: Client<HttpsConnector<Connector>, Empty<Bytes>>,
+    http: Client<HttpsConnector<Connector>, Full<Bytes>>,
     /// The API's base URL without a trailing `/` (a path prefix is kept).
     base: String,
     /// `host:port`, for messages.
@@ -126,45 +144,101 @@ impl HttpApi {
 
     /// `GET /api/<path>`, each part one name; `resource` is what a 404 means (`queue`, ...).
     pub async fn get(&self, path: &[&str], resource: &str) -> Result<Value, ToolError> {
+        self.get_with(path, &[], resource).await
+    }
+
+    /// [`HttpApi::get`] with query parameters.
+    pub async fn get_with(
+        &self,
+        path: &[&str],
+        query: &[(&str, &str)],
+        resource: &str,
+    ) -> Result<Value, ToolError> {
+        self.call(Method::GET, path, query, None, resource, self.timeout)
+            .await
+            .map_err(|failure| failure.error)
+    }
+
+    /// `POST /api/<path>` with a JSON body; its reply may take `limit`, because RabbitMQ answers
+    /// some of them only when a queue or a confirm did.
+    pub async fn post(
+        &self,
+        path: &[&str],
+        body: &Value,
+        resource: &str,
+        limit: Duration,
+    ) -> Result<Value, Failure> {
+        self.call(Method::POST, path, &[], Some(body), resource, limit)
+            .await
+    }
+
+    async fn call(
+        &self,
+        method: Method,
+        path: &[&str],
+        query: &[(&str, &str)],
+        body: Option<&Value>,
+        resource: &str,
+        limit: Duration,
+    ) -> Result<Value, Failure> {
         let names: Vec<String> = path.iter().map(|p| encode_segment(p)).collect();
         let path = format!("/api/{}", names.join("/"));
-        let request = Request::get(format!("{}{path}", self.base))
+        let mut url = format!("{}{path}", self.base);
+        for (i, (key, value)) in query.iter().enumerate() {
+            url.push(if i == 0 { '?' } else { '&' });
+            url.push_str(&format!("{key}={}", encode_segment(value)));
+        }
+        let mut request = Request::builder()
+            .method(method)
+            .uri(url)
             .header(
                 USER_AGENT,
                 concat!("mightyconsole/", env!("CARGO_PKG_VERSION")),
             )
             .header(ACCEPT, "application/json")
-            .header(AUTHORIZATION, self.authorization.clone())
-            .body(Empty::new())
-            .map_err(|_| ToolError::invalid(TOOL, "managementUrl", "not an address of HTTP"))?;
-        let (status, body) = tokio::time::timeout(self.timeout, self.send(request))
-            .await
-            .map_err(|_| self.timed_out())??;
-        if !status.is_success() {
-            return Err(self.refused(status, &body, resource));
+            .header(AUTHORIZATION, self.authorization.clone());
+        if body.is_some() {
+            request = request.header(CONTENT_TYPE, "application/json");
         }
-        serde_json::from_slice(&body).map_err(|_| self.not_rabbitmq(&path))
+        let body = body.map(|b| Bytes::from(b.to_string())).unwrap_or_default();
+        let request = request
+            .body(Full::new(body))
+            .map_err(|_| ToolError::invalid(TOOL, "managementUrl", "not an address of HTTP"))?;
+        let (status, body) = tokio::time::timeout(limit, self.send(request))
+            .await
+            .map_err(|_| Failure {
+                error: self.timed_out(),
+                unanswered: true,
+            })??;
+        if !status.is_success() {
+            return Err(self.refused(status, &body, resource).into());
+        }
+        serde_json::from_slice(&body).map_err(|_| self.not_rabbitmq(&path).into())
     }
 
-    async fn send(&self, request: Request<Empty<Bytes>>) -> Result<(StatusCode, Bytes), ToolError> {
-        let response = self
-            .http
-            .request(request)
-            .await
-            .map_err(|e| self.transport_error(&e, e.is_connect()))?;
+    async fn send(&self, request: Request<Full<Bytes>>) -> Result<(StatusCode, Bytes), Failure> {
+        let response = self.http.request(request).await.map_err(|e| Failure {
+            error: self.transport_error(&e, e.is_connect()),
+            unanswered: !e.is_connect(),
+        })?;
         let status = response.status();
         let body = Limited::new(response.into_body(), MAX_BODY)
             .collect()
             .await
             .map_err(|e| {
-                if e.is::<LengthLimitError>() {
-                    return self.remote(format!(
+                let error = if e.is::<LengthLimitError>() {
+                    self.remote(format!(
                         "{} sent a reply of more than {} MiB",
                         self.address,
                         MAX_BODY >> 20
-                    ));
+                    ))
+                } else {
+                    self.transport_error(&*e, false)
+                };
+                Failure {
+                    error,
+                    unanswered: true,
                 }
-                self.transport_error(&*e, false)
             })?;
         Ok((status, body.to_bytes()))
     }
@@ -319,6 +393,8 @@ mod tests {
             password: Some("hunter2".into()),
             vhost: "/".into(),
             tls: None,
+            schemas: None,
+            mappings: None,
         }
     }
 
