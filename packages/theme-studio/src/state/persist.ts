@@ -3,7 +3,7 @@
 // back to the same theme). Both hold the same string: the versioned hash of
 // @byterygon/design-tokens (`#by=1&theme=...&mode=...&density=...`, AGENTS.md "Studio state"),
 // encoded and decoded only by its `encodeState` and `decodeState`. Nothing is sent anywhere.
-import { type Diagnostic, type StudioState, decodeState, encodeState } from "@byterygon/design-tokens";
+import { type Diagnostic, type StudioState, decodeState, encodeState, readThemeFile } from "@byterygon/design-tokens";
 import { PRESETS, newTheme } from "./presets.ts";
 import type { ThemeDoc } from "./theme-edit.ts";
 import { type View, viewOf } from "./view.ts";
@@ -15,6 +15,12 @@ export const NEW_THEME_NAME = "my-theme";
 
 /** The browser-storage key. The value is a Studio hash, so it carries its own version. */
 export const STORAGE_KEY = "byterygon.theme-studio.state";
+
+/**
+ * The state as it was handed over, until its hash is written: making the hash takes a moment a page
+ * that closes does not have, and what this browser keeps would then be newer than its last state.
+ */
+export const PENDING_KEY = `${STORAGE_KEY}.pending`;
 
 export interface Loaded {
   readonly theme: ThemeDoc;
@@ -61,6 +67,9 @@ export async function loadState(hash: string, storage: StorageLike | undefined =
   } catch {
     stored = null;
   }
+  // A link from somewhere is opened as asked; a reload goes on with the last edit.
+  const pending = hash === "" || hash === stored ? readPending(storage) : undefined;
+  if (pending) return { ...pending, source: "storage", diagnostics };
   if (/(^|[#&])by=/.test(hash)) {
     const decoded = await decodeState(hash);
     diagnostics.push(...decoded.diagnostics);
@@ -73,6 +82,41 @@ export async function loadState(hash: string, storage: StorageLike | undefined =
   }
   const theme = startingTheme();
   return { theme, view: viewOf(theme), source: "default", diagnostics };
+}
+
+function readPending(storage: StorageLike | undefined): Pick<Loaded, "theme" | "view"> | undefined {
+  try {
+    const { theme, mode, density } = JSON.parse(storage?.getItem(PENDING_KEY) ?? "null") as { theme: ThemeDoc; mode: string; density: string };
+    const read = readThemeFile(theme).theme;
+    if (typeof read !== "object" || read === null || Array.isArray(read)) return undefined;
+    return { theme: read as ThemeDoc, view: { mode: mode === "dark" ? "dark" : "light", density: density === "compact" ? "compact" : "comfortable" } };
+  } catch {
+    return undefined;
+  }
+}
+
+/** Writes a state at once, for the moment until its hash is there; the function returned takes it away again. */
+export function holdState(theme: ThemeDoc, view: View, storage: StorageLike | undefined = safeStorage()): () => void {
+  const text = JSON.stringify({ theme, mode: view.mode, density: view.density });
+  const remove = () => {
+    try {
+      // Another tab, or a later edit, may have written its own.
+      if (storage?.getItem(PENDING_KEY) === text) (storage as Partial<Storage>).removeItem?.(PENDING_KEY);
+    } catch {
+      // Nothing was held either.
+    }
+  };
+  try {
+    storage?.setItem(PENDING_KEY, text);
+  } catch {
+    // Full: what an earlier edit left must not come back in place of this one.
+    try {
+      (storage as Partial<Storage> | undefined)?.removeItem?.(PENDING_KEY);
+    } catch {
+      // As above.
+    }
+  }
+  return remove;
 }
 
 /** The hash for a state. */
@@ -101,6 +145,7 @@ export function clearState(storage: StorageLike | undefined = safeStorage()): vo
   }
   try {
     (storage as Partial<Storage> | undefined)?.removeItem?.(STORAGE_KEY);
+    (storage as Partial<Storage> | undefined)?.removeItem?.(PENDING_KEY);
   } catch {
     // Nothing was kept either.
   }

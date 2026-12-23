@@ -89,7 +89,7 @@ export function MainColour({ session, derived, onEdit }: EditProps) {
             type="button"
             aria-label={name}
             title={name}
-            aria-pressed={shown === hex}
+            aria-pressed={looksSame(shown, hex)}
             onClick={() => pick(hex)}
             className="size-control-sm cursor-pointer rounded-full border border-border-subtle p-0 outline-none aria-pressed:outline-2 aria-pressed:outline-offset-2 aria-pressed:outline-fg aria-pressed:outline-solid focus-visible:outline-solid focus-visible:outline-[length:var(--by-ring-width)] focus-visible:outline-offset-[var(--by-ring-offset)] focus-visible:outline-ring"
             style={{ background: hex }}

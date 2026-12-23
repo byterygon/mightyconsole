@@ -98,6 +98,12 @@ hash to the Studio URL: `file:///opt/theme-studio/index.html#by=1&theme=...`.
   `label` is the name as typed and `start` a preset's name or `{label, theme}`; both are optional, so
   lists written before TSK-340 load, and are not in the theme file or the link. A name in use gets a
   number. Without storage the Studio says so and offers the file.
+- **No theme is lost** (`src/state/keep.ts`). The list is read again before every write, and a session
+  replaces or removes only the entry it last read or wrote, unchanged; an entry of another tab stays and
+  this theme takes a free name. The last state wins over a different theme kept under its name, which
+  stays too. A theme the browser refused to keep waits on the start screen, with its steps, as long as the
+  page is open. A list that cannot be read whole is copied to `…library.backup` (`.2`, `.3`) before a new
+  one is written. An edit is held in `…state.pending` until its hash is made, for a page that closes.
 - **The last state** is the versioned hash in the address (`replaceState`) and in
   `localStorage["byterygon.theme-studio.state"]`. On load: the address, else the storage, else the start
   screen. A link's theme is kept; a damaged or newer one opens with a notice.

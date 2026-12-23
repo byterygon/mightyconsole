@@ -39,6 +39,9 @@ export interface Library {
   readonly available: boolean;
 }
 
+/** Where the text of a list this version cannot read whole is copied before a new one is written: this, then `.2`, `.3`. */
+export const LIBRARY_BACKUP_KEY = `${LIBRARY_KEY}.backup`;
+
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 export const themeName = (theme: ThemeDoc): string => (typeof theme["name"] === "string" ? theme["name"] : "");
@@ -89,10 +92,28 @@ export function readLibrary(storage: StorageLike | undefined): Library {
   return { themes, diagnostics, available: true };
 }
 
-/** Writes the list; false when storage is missing, full or refuses. */
+/** False when writing a new list would lose something of the stored one: it is damaged, or from a newer Studio. */
+function readsWhole(text: string, storage: StorageLike): boolean {
+  const { themes, diagnostics } = readLibrary(storage);
+  return diagnostics.length === 0 && themes.length === (JSON.parse(text) as { themes: unknown[] }).themes.length;
+}
+
+/** Copies the stored list to a key of its own, never over an earlier copy. Throws when storage refuses. */
+function backUp(text: string, storage: StorageLike): void {
+  for (let n = 1; ; n += 1) {
+    const key = n === 1 ? LIBRARY_BACKUP_KEY : `${LIBRARY_BACKUP_KEY}.${n}`;
+    const there = storage.getItem(key);
+    if (there === text) return;
+    if (there === null) return storage.setItem(key, text);
+  }
+}
+
+/** Writes the list; false when storage is missing, full or refuses. A list that cannot be read whole is copied first. */
 export function writeLibrary(themes: readonly SavedTheme[], storage: StorageLike | undefined): boolean {
   if (!storage) return false;
   try {
+    const text = storage.getItem(LIBRARY_KEY);
+    if (text !== null && !readsWhole(text, storage)) backUp(text, storage);
     storage.setItem(LIBRARY_KEY, JSON.stringify({ version: LIBRARY_VERSION, themes }));
     return true;
   } catch {
@@ -103,10 +124,10 @@ export function writeLibrary(themes: readonly SavedTheme[], storage: StorageLike
 /** What a kept theme is called. */
 export const savedLabel = ({ theme, label }: SavedTheme): string => label ?? labelOf(themeName(theme));
 
-/** The list with `entry` first, replacing the one kept under its name, or under `was` before a rename. */
-export function withSaved(themes: readonly SavedTheme[], entry: Omit<SavedTheme, "savedAt">, was: string | null = null, now: Date = new Date()): SavedTheme[] {
+/** The list with `entry` first, replacing the one kept under its name. */
+export function withSaved(themes: readonly SavedTheme[], entry: Omit<SavedTheme, "savedAt">, now: Date = new Date()): SavedTheme[] {
   const name = themeName(entry.theme);
-  return [{ ...structuredClone(entry), savedAt: now.toISOString() }, ...themes.filter((t) => themeName(t.theme) !== name && themeName(t.theme) !== was)];
+  return [{ ...structuredClone(entry), savedAt: now.toISOString() }, ...themes.filter((t) => themeName(t.theme) !== name)];
 }
 
 /** The list without the theme named `name`. */

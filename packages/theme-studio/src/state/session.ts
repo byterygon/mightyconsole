@@ -2,6 +2,7 @@
 // forward. Pure functions, so undo is tested without a browser. A drag on a slider or fast typing is
 // one step, not fifty: edits with the same key within a moment, or during one press of the pointer,
 // are merged into the step before.
+import type { SavedTheme } from "./library.ts";
 import { type ThemeDoc, sameContent } from "./theme-edit.ts";
 import { type View, schemeOf, spacingOf } from "./view.ts";
 
@@ -35,8 +36,8 @@ export interface Session {
   readonly start: Start;
   readonly past: readonly Step[];
   readonly future: readonly Step[];
-  /** The file name this theme is kept under in this browser, or null. */
-  readonly kept: string | null;
+  /** The entry of this browser's list as this session last read or wrote it (keep.ts), or null. */
+  readonly kept: SavedTheme | null;
   /** Worth keeping even when nothing was changed: opened from a file or link, or kept before. */
   readonly keep: boolean;
   /** The name it was opened with: another one is a reason to keep it. */
@@ -51,7 +52,7 @@ export interface OpenOptions {
   readonly start: Start;
   readonly view: View;
   readonly typed?: string | null;
-  readonly kept?: string | null;
+  readonly kept?: SavedTheme | null;
   readonly keep?: boolean;
 }
 

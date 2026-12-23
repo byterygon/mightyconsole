@@ -30,11 +30,12 @@ import { Start } from "./panels/start.tsx";
 import { UseDialog, downloadThemeFile } from "./panels/use-dialog.tsx";
 import { type Notify, NotifyContext } from "./parts.tsx";
 import { type Library, readLibrary, savedLabel, themeName, withSaved, withoutSaved, writeLibrary } from "./state/library.ts";
+import { isLoose, keepSession } from "./state/keep.ts";
 import { freshLabel, slugOf } from "./state/names.ts";
 import { safeStorage } from "./state/persist.ts";
 import { type Origin, givenOut, openKept, resume, startPreset } from "./state/resume.ts";
 import { type EditInfo, type Moment, type Session, edit, isWorthKeeping, redo, reset, undo } from "./state/session.ts";
-import { type ThemeDoc, sameContent, sameValue } from "./state/theme-edit.ts";
+import { type ThemeDoc, sameValue } from "./state/theme-edit.ts";
 import { type View, viewOf } from "./state/view.ts";
 
 export interface StudioState {
@@ -120,42 +121,30 @@ export function Studio({ embedded = false, theme, view, onThemeChange, origin = 
   const received = useRef(session && told.current ? { moment: session.now, view: session.view, state: told.current } : null);
   const pending = useRef(false);
 
-  /** Keeps the theme in this browser and tells the page, now. */
-  const settle = useCallback(() => {
-    const { session: now, onThemeChange: tell } = latest.current;
-    if (!pending.current || !now) return;
-    pending.current = false;
-    keep(now);
-    const own = received.current;
-    const state = own && now.now === own.moment && now.view === own.view ? own.state : { theme: givenOut(now), view: now.view };
-    if (told.current && sameState(told.current, state)) return;
-    told.current = state;
-    tell?.(state);
-
-    function keep(current: Session) {
-      // Read again: another tab may have written since.
-      const list = readLibrary(safeStorage());
-      const name = themeName(current.now.theme);
-      if (!isWorthKeeping(current)) {
-        // Every change was undone, so there is nothing of its own left to keep.
-        if (current.kept === null) return;
-        const themes = withoutSaved(list.themes, current.kept);
-        setStores(writeLibrary(themes, safeStorage()));
-        setLibrary({ ...list, themes });
-        setSession((s) => s && { ...s, kept: null });
-        return;
+  /** Keeps the theme in this browser and, unless the page has a newer one, tells the page, now. */
+  const settle = useCallback(
+    (tellPage = true) => {
+      const { session: before, onThemeChange: tell } = latest.current;
+      if (!pending.current || !before) return;
+      pending.current = false;
+      const own = received.current;
+      const asReceived = own !== null && before.now === own.moment && before.view === own.view;
+      const { session: now, library: list, written, taken } = keepSession(before, safeStorage());
+      if (written !== undefined) setStores(written);
+      setLibrary(list);
+      if (now !== before) {
+        // At once for a second call before the next render; edits made meanwhile stay.
+        latest.current = { ...latest.current, session: now };
+        setSession((s) => s && { ...s, kept: now.kept, now: s.now === before.now ? now.now : s.now });
       }
-      const before = list.themes.find((saved) => themeName(saved.theme) === current.kept);
-      if (before && current.kept === name && savedLabel(before) === current.now.label && sameContent(before.theme, current.now.theme)) return;
-      const { start } = current;
-      const themes = withSaved(list.themes, { theme: current.now.theme, label: current.now.label, start: start.preset ? { preset: start.preset } : { label: start.label, theme: start.theme } }, current.kept);
-      const written = writeLibrary(themes, safeStorage());
-      setStores(written);
-      if (!written) return;
-      setLibrary({ ...list, themes });
-      setSession((s) => s && { ...s, kept: name });
-    }
-  }, []);
+      if (taken !== undefined) notify(`${taken} is in use, so this theme is ${now.now.label}`, { type: "info" });
+      const state = asReceived ? own.state : { theme: givenOut(now), view: now.view };
+      if (!tellPage || (told.current && sameState(told.current, state))) return;
+      told.current = state;
+      tell?.(state);
+    },
+    [notify],
+  );
 
   const moment = session?.now;
   const shownIn = session?.view;
@@ -163,21 +152,28 @@ export function Studio({ embedded = false, theme, view, onThemeChange, origin = 
   useEffect(() => {
     if (!moment) return undefined;
     pending.current = true;
-    const timer = setTimeout(settle, SETTLE_MS);
+    const timer = setTimeout(() => settle(), SETTLE_MS);
     return () => clearTimeout(timer);
   }, [moment, shownIn, start, settle]);
   useEffect(() => {
-    window.addEventListener("pagehide", settle);
+    const onHide = () => settle();
+    window.addEventListener("pagehide", onHide);
     return () => {
-      window.removeEventListener("pagehide", settle);
+      window.removeEventListener("pagehide", onHide);
       settle();
     };
   }, [settle]);
 
+  // Themes this browser refused to keep and that another one took the place of, with their steps. They
+  // are on the start screen as long as the page is open.
+  const [loose, setLoose] = useState<readonly Session[]>([]);
+
   /** Another theme takes the place of the one being edited, which is kept first. */
   const open = useCallback(
-    (next: Session, notes: readonly Diagnostic[] = []) => {
-      settle();
+    (next: Session, notes: readonly Diagnostic[] = [], tellPage = true) => {
+      settle(tellPage);
+      const left = latest.current.session;
+      setLoose((list) => [...(left && left !== next && isLoose(left) ? [left] : []), ...list.filter((item) => item !== next && item !== left)]);
       setSession(next);
       setOnStart(false);
       setToken(undefined);
@@ -199,11 +195,12 @@ export function Studio({ embedded = false, theme, view, onThemeChange, origin = 
     const own = viewOf(theme);
     const next: StudioState = { theme, view: { mode: viewMode ?? own.mode, density: viewDensity ?? own.density } };
     if (told.current && sameState(told.current, next)) return;
-    settle();
+    // The page's value wins over an edit it has not heard of; that edit is kept here.
+    settle(false);
     const resumed = resume(next.theme, next.view, origin, readLibrary(safeStorage()));
     told.current = next;
     received.current = { moment: resumed.now, view: resumed.view, state: next };
-    open(resumed, givenNotices ?? []);
+    open(resumed, givenNotices ?? [], false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [theme, viewMode, viewDensity]);
 
@@ -235,7 +232,8 @@ export function Studio({ embedded = false, theme, view, onThemeChange, origin = 
     const label = text.trim();
     const now = latest.current.session;
     if (!now || label === "" || label === now.now.label) return;
-    const others = readLibrary(safeStorage()).themes.filter((saved) => themeName(saved.theme) !== now.kept).map(savedLabel);
+    const mine = now.kept && themeName(now.kept.theme);
+    const others = readLibrary(safeStorage()).themes.filter((saved) => themeName(saved.theme) !== mine).map(savedLabel);
     const free = freshLabel(label, others);
     change({ label: free, theme: { ...now.now.theme, name: slugOf(free) } }, { what: "Name" });
     if (free !== label) notify(`${label} is in use, so this theme is ${free}`, { type: "info" });
@@ -291,6 +289,15 @@ export function Studio({ embedded = false, theme, view, onThemeChange, origin = 
     if (derive(next.now.theme).errors > 0) setTab("checks");
   };
   const latestLibrary = () => readLibrary(safeStorage()).themes;
+  // Shown before the kept ones; a kept entry it is the newer version of waits behind it.
+  const unkept = [...(session && isLoose(session) ? [session] : []), ...loose];
+  const looseCards = unkept.map((item) => ({ session: item, saved: { theme: item.now.theme, label: item.now.label, savedAt: "" } }));
+  const keptCards = library.themes.filter((saved) => !unkept.some((item) => item.kept && themeName(item.kept.theme) === themeName(saved.theme)));
+  /** The names a new theme may not take. */
+  const named = (): Library => {
+    const list = readLibrary(safeStorage());
+    return { ...list, themes: [...looseCards.map(({ saved }) => saved), ...list.themes] };
+  };
 
   const derived = useMemo(() => (moment ? derive(moment.theme) : undefined), [moment]);
   const check = useMemo(() => derived && checkOf(derived), [derived]);
@@ -378,12 +385,28 @@ export function Studio({ embedded = false, theme, view, onThemeChange, origin = 
             </div>
           ) : (
             <Start
-              kept={library.themes}
-              onPreset={(preset) => open(startPreset(preset, readLibrary(safeStorage())))}
+              kept={keptCards}
+              loose={looseCards.map(({ saved }) => saved)}
+              onLoose={(saved) => {
+                const card = looseCards.find((item) => item.saved === saved);
+                if (card) open(card.session);
+              }}
+              onDropLoose={(saved) => {
+                const card = looseCards.find((item) => item.saved === saved);
+                if (!card) return;
+                setLoose((list) => list.filter((item) => item !== card.session));
+                if (card.session === session) {
+                  pending.current = false;
+                  setSession(null);
+                  onClosed?.();
+                }
+                notify(`${savedLabel(saved)} deleted`, { undo: () => setLoose((list) => [card.session, ...list]) });
+              }}
+              onPreset={(preset) => open(startPreset(preset, named()))}
               onKept={(saved) => open(openKept(saved))}
               onDuplicate={(saved) => {
                 const list = latestLibrary();
-                const label = freshLabel(`${savedLabel(saved)} copy`, list.map(savedLabel));
+                const label = freshLabel(`${savedLabel(saved)} copy`, named().themes.map(savedLabel));
                 if (writeList(withSaved(list, { ...saved, label, theme: { ...saved.theme, name: slugOf(label) } }))) notify(`${label} made`);
                 else notify("Unable to keep another theme in this browser", { type: "danger" });
               }}
@@ -392,8 +415,10 @@ export function Studio({ embedded = false, theme, view, onThemeChange, origin = 
                 const list = latestLibrary();
                 const name = themeName(saved.theme);
                 const at = list.findIndex((item) => themeName(item.theme) === name);
+                // As it is now: another tab may have changed it since this list was drawn.
+                const gone = list[at] ?? saved;
                 writeList(withoutSaved(list, name));
-                if (session?.kept === name) {
+                if (session?.kept && themeName(session.kept.theme) === name) {
                   pending.current = false;
                   setSession(null);
                   onClosed?.();
@@ -401,8 +426,8 @@ export function Studio({ embedded = false, theme, view, onThemeChange, origin = 
                 notify(`${savedLabel(saved)} deleted`, {
                   undo: () => {
                     const now = [...latestLibrary()];
-                    const label = freshLabel(savedLabel(saved), now.map(savedLabel));
-                    now.splice(Math.max(0, at), 0, { ...saved, label, theme: { ...saved.theme, name: slugOf(label) } });
+                    const label = freshLabel(savedLabel(gone), now.map(savedLabel));
+                    now.splice(Math.max(0, at), 0, { ...gone, label, theme: { ...gone.theme, name: slugOf(label) } });
                     writeList(now);
                   },
                 });

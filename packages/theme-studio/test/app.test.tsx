@@ -157,7 +157,9 @@ describe("the basic panel", () => {
     const saved = await visit();
     pickLook("Byterygon");
     const before = styleText();
-    type(hexField(), "#1e874a");
+    type(hexField(), "#198749");
+    // As the ready green shows it.
+    expect(labelled("Green")!.getAttribute("aria-pressed")).toBe("true");
     expect(styleText()).not.toBe(before);
     expect(styleText()).toContain('[data-studio-look="now"]');
     expect(document.documentElement.dataset).toMatchObject({ theme: "light", density: "comfortable" });
@@ -168,7 +170,7 @@ describe("the basic panel", () => {
     // A reload goes on with the same theme, and Reset still knows the look.
     unmount();
     await visit(saved.at(-1)!);
-    expect([nameField().value, hexField().value]).toEqual(["Byterygon copy", "#1e874a"]);
+    expect([nameField().value, hexField().value]).toEqual(["Byterygon copy", "#198749"]);
     expect(button("Reset")!.disabled).toBe(false);
     expect(keptNames()).toEqual(["byterygon-copy"]);
   });
@@ -278,6 +280,107 @@ describe("the basic panel", () => {
       expect(document.body.textContent).toContain("This browser cannot keep themes");
       expect(document.body.textContent).toContain("Not kept");
       expect(button("Download theme file")).toBeTruthy();
+    } finally {
+      Storage.prototype.setItem = set;
+    }
+  });
+});
+
+describe("no theme is lost", () => {
+  const corners = () => derivedRadius(styleText());
+  const derivedRadius = (css: string) => /--by-radius-md: ([^;]+);/.exec(css)?.[1];
+  const kept = () => readLibrary(localStorage).themes.map(({ theme }) => [theme["name"], (theme["seeds"] as { radius?: number }).radius]);
+  const seeds = SHOP["seeds"] as object;
+
+  test("a last state newer than the kept theme of its name opens, and both are kept", async () => {
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify({ version: 1, themes: [{ savedAt: "x", theme: { ...SHOP, seeds: { ...seeds, radius: 2 } } }] }));
+    localStorage.setItem(STORAGE_KEY, await encodeState({ theme: { ...SHOP, seeds: { ...seeds, radius: 12 } } }));
+    await visit();
+    expect([nameField().value, corners()]).toEqual(["Shop 2", "12px"]);
+    await waitFor(() => expect(kept()).toEqual([["shop-2", 12], ["shop", 2]]));
+  });
+
+  test("a page closed right after an edit comes back with it, as one theme", async () => {
+    await visit();
+    pickLook("Byterygon");
+    click(labelled("Teal"));
+    window.dispatchEvent(new Event("pagehide"));
+    // The page is gone before its hash is made.
+    const [library, pending] = [localStorage.getItem(LIBRARY_KEY)!, localStorage.getItem(`${STORAGE_KEY}.pending`)!];
+    unmount();
+    await settled();
+    localStorage.clear();
+    localStorage.setItem(LIBRARY_KEY, library);
+    localStorage.setItem(`${STORAGE_KEY}.pending`, pending);
+    await visit();
+    expect([nameField().value, hexField().value]).toEqual(["Byterygon copy", "#0e7c86"]);
+    await settled();
+    expect(keptNames()).toEqual(["byterygon-copy"]);
+  });
+
+  test("two tabs that start from one look keep two themes, and undoing in one leaves the other's", async () => {
+    const tab = () => {
+      const place = document.createElement("div");
+      document.body.append(place);
+      const its = createRoot(place);
+      act(() => its.render(<Studio />));
+      const find = (label: string) => place.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
+      return { find, name: () => (find("Theme name") as HTMLInputElement).value, close: () => (act(() => its.unmount()), place.remove()) };
+    };
+    const [a, b] = [tab(), tab()];
+    for (const { find } of [a, b]) click(find("Use this one: Byterygon"));
+    click(a.find("Teal"));
+    await settled();
+    click(b.find("Purple"));
+    await settled();
+    expect([a.name(), b.name(), keptNames()]).toEqual(["Byterygon copy", "Byterygon copy 2", ["byterygon-copy-2", "byterygon-copy"]]);
+    // Its own entry goes on under its name, step after step.
+    click(b.find("Pink"));
+    await settled();
+    expect(keptNames()).toEqual(["byterygon-copy-2", "byterygon-copy"]);
+    for (let n = 0; n < 2; n += 1) click(b.find("Undo"));
+    await settled();
+    expect(keptNames()).toEqual(["byterygon-copy"]);
+    a.close();
+    b.close();
+  });
+
+  test("a kept theme changed in another tab is neither overwritten nor removed", async () => {
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify({ version: 1, themes: [{ savedAt: "x", theme: SHOP }] }));
+    await visit();
+    click(labelled("Open Shop"));
+    localStorage.setItem(LIBRARY_KEY, JSON.stringify({ version: 1, themes: [{ savedAt: "y", theme: { ...SHOP, seeds: { ...seeds, radius: 1 } } }] }));
+    await settled();
+    expect(kept()).toEqual([["shop", 1]]);
+    type(nameField(), "Mine");
+    await settled();
+    expect(kept()).toEqual([["mine", 9], ["shop", 1]]);
+  });
+
+  test("when the browser is full, a theme another one takes the place of stays on the start screen with its steps", async () => {
+    const set = Storage.prototype.setItem;
+    let full = true;
+    Storage.prototype.setItem = function (this: Storage, key: string, value: string) {
+      if (full && key === LIBRARY_KEY) throw new Error("full");
+      set.call(this, key, value);
+    };
+    try {
+      render(<Studio />);
+      pickLook("Byterygon");
+      click(labelled("Teal"));
+      click(button("Themes"));
+      pickLook("Paper");
+      click(labelled("Purple"));
+      click(button("Themes"));
+      const cards = $$('section[aria-label="My themes"] article');
+      expect(cards.map((card) => card.getAttribute("aria-label"))).toEqual(["Paper copy", "Byterygon copy"]);
+      expect(cards[1]!.textContent).toContain("Not kept. Download its file");
+      full = false;
+      click(labelled("Open Byterygon copy"));
+      expect(hexField().value).toBe("#0e7c86");
+      expect(labelled<HTMLButtonElement>("Undo")!.disabled).toBe(false);
+      await settled();
+      expect(keptNames()).toContain("byterygon-copy");
     } finally {
       Storage.prototype.setItem = set;
     }
@@ -561,6 +664,15 @@ describe("as a part of a page", () => {
     expect(labelled<HTMLButtonElement>("Undo")!.disabled).toBe(true);
     await settled();
     expect(reported).toHaveLength(3);
+  });
+
+  test("a new theme from the page wins over an edit it has not heard of, which is kept here", async () => {
+    render(<Host initial={{ theme: SHOP, view }} />);
+    click(labelled("Teal"));
+    act(() => give({ theme: presetTheme(preset("paper")), view: { mode: "light", density: "comfortable" } }));
+    await settled();
+    expect(reported).toEqual([]);
+    expect([now.theme["name"], nameField().value, keptNames()]).toEqual(["paper", "Paper copy", ["shop"]]);
   });
 
   test("an edit made just before the page takes the Studio away is still reported and kept", () => {

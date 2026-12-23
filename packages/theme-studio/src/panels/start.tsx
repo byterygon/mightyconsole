@@ -15,6 +15,10 @@ import { Thumbnail } from "./stage.tsx";
 
 export interface StartProps {
   readonly kept: readonly SavedTheme[];
+  /** Themes of this visit that this browser refused to keep. */
+  readonly loose: readonly SavedTheme[];
+  readonly onLoose: (saved: SavedTheme) => void;
+  readonly onDropLoose: (saved: SavedTheme) => void;
   readonly onPreset: (preset: Preset) => void;
   readonly onKept: (saved: SavedTheme) => void;
   readonly onDuplicate: (saved: SavedTheme) => void;
@@ -43,7 +47,8 @@ function LookCard({ look, theme, title, line, children }: { look: string; theme:
 
 const Grid = ({ children }: { children: ReactNode }) => <div className="grid grid-cols-2 gap-gap-md lg:grid-cols-4">{children}</div>;
 
-export function Start({ kept, onPreset, onKept, onDuplicate, onDownload, onDelete }: StartProps) {
+export function Start({ kept, loose, onLoose, onDropLoose, onPreset, onKept, onDuplicate, onDownload, onDelete }: StartProps) {
+  const mine = [...loose.map((saved) => ({ saved, isKept: false })), ...kept.map((saved) => ({ saved, isKept: true }))];
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full flex-col gap-stack-lg px-inset-lg py-inset-md" style={{ maxWidth: 1680 }}>
@@ -51,14 +56,15 @@ export function Start({ kept, onPreset, onKept, onDuplicate, onDownload, onDelet
           <h2 className="text-subtitle-1 text-fg">Choose a look to start from</h2>
           <span className="text-body-1 text-fg-muted">Everything can be changed later</span>
         </div>
-        {kept.length > 0 ? (
+        {mine.length > 0 ? (
           <section aria-label="My themes" className="flex flex-col gap-stack-sm">
             <h2 className="text-body-1-strong text-fg">My themes</h2>
             <Grid>
-              {kept.map((saved) => {
+              {mine.map(({ saved, isKept }, index) => {
                 const title = savedLabel(saved);
+                const id = isKept ? `kept-${themeName(saved.theme)}` : `loose-${index}`;
                 return (
-                  <LookCard key={themeName(saved.theme)} look={`kept-${themeName(saved.theme)}`} theme={saved.theme} title={title} line={saved.savedAt && !Number.isNaN(Date.parse(saved.savedAt)) ? <>Changed <RelativeTime date={saved.savedAt} tooltip={false} /></> : "Kept in this browser"}>
+                  <LookCard key={id} look={id} theme={saved.theme} title={title} line={!isKept ? "Not kept. Download its file" : saved.savedAt && !Number.isNaN(Date.parse(saved.savedAt)) ? <>Changed <RelativeTime date={saved.savedAt} tooltip={false} /></> : "Kept in this browser"}>
                     <DropdownMenu>
                       <DropdownMenuTrigger
                         render={
@@ -77,13 +83,13 @@ export function Start({ kept, onPreset, onKept, onDuplicate, onDownload, onDelet
                           Download theme file
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem danger onClick={() => onDelete(saved)}>
+                        <DropdownMenuItem danger onClick={() => (isKept ? onDelete : onDropLoose)(saved)}>
                           <Icon icon={Delete} />
                           Delete
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
-                    <Button appearance="secondary" size="small" aria-label={`Open ${title}`} onClick={() => onKept(saved)}>
+                    <Button appearance="secondary" size="small" aria-label={`Open ${title}`} onClick={() => (isKept ? onKept : onLoose)(saved)}>
                       Open
                     </Button>
                   </LookCard>
@@ -93,7 +99,7 @@ export function Start({ kept, onPreset, onKept, onDuplicate, onDownload, onDelet
           </section>
         ) : null}
         <section aria-label="Built-in looks" className="flex flex-col gap-stack-sm">
-          {kept.length > 0 ? <h2 className="text-body-1-strong text-fg">Built-in looks</h2> : null}
+          {mine.length > 0 ? <h2 className="text-body-1-strong text-fg">Built-in looks</h2> : null}
           <Grid>
             {PRESETS.map((preset) => (
               <LookCard key={preset.name} look={preset.name} theme={preset.theme} title={preset.label} line={PRESET_SUMMARIES[preset.name] ?? preset.description}>

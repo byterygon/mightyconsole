@@ -42,7 +42,7 @@ export const READY_COLOURS = [
   ["#c22f6b", "Pink"],
   ["#c8372d", "Red"],
   ["#b45309", "Orange"],
-  ["#1e874a", "Green"],
+  ["#198749", "Green"],
   ["#0e7c86", "Teal"],
 ] as const;
 

@@ -41,20 +41,20 @@ export function startPreset(preset: Preset, library: Library): Session {
 
 /** A theme this browser keeps, opened again. */
 export function openKept(saved: SavedTheme, view: View = viewOf(saved.theme)): Session {
-  return openSession({ theme: saved.theme, label: savedLabel(saved), start: savedStart(saved), view, kept: themeName(saved.theme), keep: true });
+  return openSession({ theme: saved.theme, label: savedLabel(saved), start: savedStart(saved), view, kept: saved, keep: true });
 }
 
 export function resume(given: ThemeDoc, view: View, origin: Origin, library: Library): Session {
   const name = themeName(given);
-  // The last state of this browser may be a moment older than what it keeps under the same name: a
-  // page that closes writes the kept theme at once, and its address too late.
-  const kept = library.themes.find(({ theme }) => themeName(theme) === name && (origin === "storage" || sameContent(theme, given)));
-  if (kept) return openKept(kept, view);
+  // Another theme kept under the same name stays as it is, also when this one is the browser's own last
+  // state: an older Studio did not keep every edit, and a full browser refuses to. This one takes a free name.
+  const namesake = library.themes.find(({ theme }) => themeName(theme) === name);
+  if (namesake && sameContent(namesake.theme, given)) return openKept(namesake, view);
   const preset = PRESETS.find(({ theme }) => sameContent(theme, given));
   const label = freshLabel(PRESETS.some((item) => item.name === name) ? `${labelOf(name)} copy` : labelOf(name), labels(library));
   const theme = { ...given, name: slugOf(label) };
   if (preset) return openSession({ theme, label, start: presetStart(preset), view });
-  const start = (origin === "link" ? undefined : describedStart(given)) ?? { label: labelOf(name), preset: null, theme: given };
+  const start = (origin === "storage" && namesake?.start ? savedStart(namesake) : origin === "link" ? undefined : describedStart(given)) ?? { label: labelOf(name), preset: null, theme: given };
   return openSession({ theme, label, start, view, keep: origin !== "host" });
 }
 

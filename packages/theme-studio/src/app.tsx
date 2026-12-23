@@ -2,7 +2,7 @@
 // written back to both after every edit, a link pasted into the address bar opens its theme, and the
 // Studio's own look follows the system's light or dark.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { type Loaded, clearState, loadState, saveState, stateHash } from "./state/persist.ts";
+import { type Loaded, clearState, holdState, loadState, saveState, stateHash } from "./state/persist.ts";
 import { Studio, type StudioState } from "./studio.tsx";
 
 export interface AppProps {
@@ -35,9 +35,11 @@ export function App({ initial, save = saveState }: AppProps) {
   const written = useRef(initial.source === "hash" && typeof location !== "undefined" ? location.hash : "");
   const onThemeChange = useCallback(
     ({ theme, view }: StudioState) => {
+      const release = holdState(theme, view);
       queue.current = queue.current.then(async () => {
         written.current = await stateHash(theme, view);
         save(written.current);
+        release();
       });
     },
     [save],

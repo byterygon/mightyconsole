@@ -164,6 +164,10 @@ describe("the other controls", () => {
 });
 
 describe("the readable check", () => {
+  test("what has no name of its own is said last", () => {
+    const { where } = checkOf(derive({ schemaVersion: 1, name: "faded", overrides: { "color.neutral.11": "oklch(0.7 0.012 275)" } }));
+    expect(where).toBe("Secondary text, code, terminal text, other parts, in light");
+  });
   test("names what is hard to read and where; the engine's fix clears it", () => {
     const theme = { ...newTheme(look("default"), "t"), overrides: { ...(base["overrides"] as object), "color.fg.muted": { light: "{color.neutral.6}" } } };
     const check = checkOf(derive(theme));
@@ -195,9 +199,16 @@ describe("a theme from outside", () => {
     const theme = setCorners(newTheme(look("default"), "shop"), 9);
     const library: Library = { ...empty, themes: [{ theme, savedAt: "", label: "SHOP!", start: { preset: "slate" } }] };
     const same = resume(theme, viewOf(theme), "link", library);
-    expect([same.now.label, same.kept, same.start.preset]).toEqual(["SHOP!", "shop", "slate"]);
+    expect([same.now.label, same.kept, same.start.preset]).toEqual(["SHOP!", library.themes[0], "slate"]);
     const other = resume(setCorners(theme, 3), viewOf(theme), "link", library);
     expect([other.now.label, other.now.theme["name"], other.kept]).toEqual(["Shop 2", "shop-2", null]);
+  });
+  test("this browser's last state wins over an older theme kept under its name, which stays", () => {
+    const old = { schemaVersion: 1, name: "my-theme", seeds: { radius: 2 } };
+    const library: Library = { ...empty, themes: [{ theme: old, savedAt: "" }] };
+    const s = resume({ ...old, seeds: { radius: 12 } }, viewOf(old), "storage", library);
+    expect(s.now).toMatchObject({ label: "My theme 2", theme: { name: "my-theme-2", seeds: { radius: 12 } } });
+    expect([s.kept, isWorthKeeping(s)]).toEqual([null, true]);
   });
   test("an untouched look is given out as the look, a changed one as its own theme", () => {
     const s = startPreset(look("paper"), empty);

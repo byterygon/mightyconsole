@@ -2,7 +2,7 @@ import { PRESET_LABELS } from "@byterygon/design-tokens";
 import { describe, expect, test } from "vitest";
 import { tidy } from "../src/panels/color-picker.tsx";
 import { SHARE_LINK_MAX, SHARE_LINK_WARN, shareLink } from "../src/panels/use-dialog.tsx";
-import { type SavedTheme, LIBRARY_KEY, readLibrary, withSaved, savedLabel, withoutSaved, writeLibrary } from "../src/state/library.ts";
+import { type SavedTheme, LIBRARY_BACKUP_KEY, LIBRARY_KEY, readLibrary, withSaved, savedLabel, withoutSaved, writeLibrary } from "../src/state/library.ts";
 import { PRESETS, presetTheme } from "../src/state/presets.ts";
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -17,9 +17,9 @@ describe("saved themes", () => {
   test("save, replace by name, remove; round-trip through storage as versioned JSON", () => {
     const storage = memoryStorage();
     expect(readLibrary(storage)).toEqual({ themes: [], diagnostics: [], available: true });
-    let themes = withSaved([], { theme: ocean }, null, new Date("2026-11-16T10:00:00Z"));
-    themes = withSaved(themes, { theme: forest }, null, new Date("2026-11-16T11:00:00Z"));
-    themes = withSaved(themes, { theme: { ...ocean, seeds: { radius: 10 } } }, null, new Date("2026-11-16T12:00:00Z"));
+    let themes = withSaved([], { theme: ocean }, new Date("2026-11-16T10:00:00Z"));
+    themes = withSaved(themes, { theme: forest }, new Date("2026-11-16T11:00:00Z"));
+    themes = withSaved(themes, { theme: { ...ocean, seeds: { radius: 10 } } }, new Date("2026-11-16T12:00:00Z"));
     expect(themes.map((t) => [t.theme["name"], t.savedAt])).toEqual([
       ["ocean", "2026-11-16T12:00:00.000Z"],
       ["forest", "2026-11-16T11:00:00.000Z"],
@@ -31,11 +31,9 @@ describe("saved themes", () => {
     expect(withoutSaved(read.themes, "ocean").map((t) => t.theme["name"])).toEqual(["forest"]);
   });
 
-  test("a rename replaces the entry under its old name; the typed name and the start are kept", () => {
+  test("the typed name and the start are kept", () => {
     const storage = memoryStorage();
-    const first = withSaved([], { theme: ocean, label: "Ocean", start: { preset: "default" } });
-    const renamed = withSaved(first, { theme: { ...ocean, name: "bien-xanh" }, label: "Biển xanh", start: { label: "ocean.json", theme: ocean } }, "ocean");
-    writeLibrary(renamed, storage);
+    writeLibrary(withSaved([], { theme: { ...ocean, name: "bien-xanh" }, label: "Biển xanh", start: { label: "ocean.json", theme: ocean } }), storage);
     const [only, ...rest] = readLibrary(storage).themes;
     expect(rest).toEqual([]);
     expect(only).toMatchObject({ label: "Biển xanh", theme: { name: "bien-xanh" }, start: { label: "ocean.json", theme: ocean } });
@@ -47,6 +45,30 @@ describe("saved themes", () => {
     expect(diagnostics).toEqual([]);
     expect(themes).toEqual(old.themes);
     expect(savedLabel(themes[0] as SavedTheme)).toBe("Shop green");
+  });
+
+  test.each([
+    ["damaged", "{not json"],
+    ["of another shape", JSON.stringify(["mine"])],
+    ["from a newer Studio", JSON.stringify({ version: 2, themes: [{ savedAt: "x", theme: ocean, layers: [1] }] })],
+    ["with an entry that is no theme", JSON.stringify({ version: 1, themes: [{ savedAt: "x", theme: ocean }, { theme: "junk" }] })],
+  ])("a list %s is copied before a new one takes its place; an earlier copy stays", (_name, text) => {
+    const storage = memoryStorage({ [LIBRARY_KEY]: text, [LIBRARY_BACKUP_KEY]: "earlier" });
+    expect(writeLibrary(withSaved(readLibrary(storage).themes, { theme: forest }), storage)).toBe(true);
+    expect([storage.data.get(LIBRARY_BACKUP_KEY), storage.data.get(`${LIBRARY_BACKUP_KEY}.2`)]).toEqual(["earlier", text]);
+    // The new list reads whole, so nothing more is copied.
+    expect(writeLibrary(readLibrary(storage).themes, storage)).toBe(true);
+    expect(storage.data.size).toBe(3);
+  });
+
+  test("a damaged list that cannot be copied is not overwritten; a whole one is never copied", () => {
+    const damaged = memoryStorage({ [LIBRARY_KEY]: "{not json" });
+    const full = { ...damaged, setItem: (key: string, value: string) => { if (key !== LIBRARY_KEY) throw new Error("full"); damaged.setItem(key, value); } };
+    expect(writeLibrary([], full)).toBe(false);
+    expect(damaged.data.get(LIBRARY_KEY)).toBe("{not json");
+    const whole = memoryStorage();
+    for (const theme of [ocean, forest]) writeLibrary(withSaved(readLibrary(whole).themes, { theme }), whole);
+    expect([...whole.data.keys()]).toEqual([LIBRARY_KEY]);
   });
 
   test("no storage, a throwing storage, broken JSON and a newer version are handled", () => {
