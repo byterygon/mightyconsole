@@ -252,12 +252,6 @@ export function processColumns(titles: readonly string[]): ProcessColumns {
   return { pid: find("PID"), user: find("UID", "USER"), cpu: find("C", "%CPU", "CPU"), command: find("CMD", "COMMAND", "ARGS") };
 }
 
-/** `18 Nov, 07:12` (the mockup's created column) from Unix seconds. */
-export function formatCreated(seconds: number, locale = fmt().locale): string {
-  const date = new Date(seconds * 1000);
-  return `${date.toLocaleDateString(locale, { day: "numeric", month: "short" })}, ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}`;
-}
-
 /** `busybox:1.37` for `busybox:1.37@sha256:a7db…`: the reference without its digest (the full one in a title). */
 export function imageLabel(image: string): string {
   const at = image.indexOf("@sha256:");
@@ -276,16 +270,6 @@ export function spanWords(ms: number): string {
   if (s < 3600) return i18n.t(($) => $.span.minute, { ns: "docker", count: Math.floor(s / 60) });
   if (s < 48 * 3600) return i18n.t(($) => $.span.hour, { ns: "docker", count: Math.floor(s / 3600) });
   return i18n.t(($) => $.span.day, { ns: "docker", count: Math.floor(s / 86400) });
-}
-
-/** `3 hours ago` from an event's time (the footer's "last event"). */
-export function agoText(ms: number, now = Date.now()): string {
-  const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 60) return i18n.t(($) => $.ago.s, { ns: "docker", n: s });
-  const m = Math.round(s / 60);
-  if (m < 60) return i18n.t(($) => $.ago.min, { ns: "docker", n: m });
-  const h = Math.round(m / 60);
-  return h < 48 ? i18n.t(($) => $.ago.h, { ns: "docker", n: h }) : i18n.t(($) => $.ago.d, { ns: "docker", n: Math.round(h / 24) });
 }
 
 /** A container's command as one line, arguments with spaces quoted. */

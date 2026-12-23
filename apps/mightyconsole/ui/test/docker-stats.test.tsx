@@ -122,6 +122,24 @@ describe("the host's Stats", () => {
     expect(calls(fake, "docker.stats.watch")).toHaveLength(1);
   });
 
+  test("before the first frame: the table's head and skeleton rows; numbers end-aligned", async () => {
+    const { fake, connId } = await connected();
+    fake.server.dockerWatch = [];
+    render(<StatsTab {...props(fake, connId, { kind: "docker.stats", params: {} })} />);
+    await waitFor(() => byText("Waiting for the first sample…") !== null, "the waiting line");
+    expect(document.querySelector("table[aria-label=Stats]")!.getAttribute("aria-busy")).toBe("true");
+    expect(document.querySelectorAll("table[aria-label=Stats] tbody tr")).toHaveLength(3);
+    expect(document.querySelectorAll("table[aria-label=Stats] tbody [data-slot=skeleton]")).toHaveLength(21);
+    expect(await axeViolations()).toEqual([]);
+    fake.pushWatch([frame()]);
+    await waitFor(() => rowOf("shop-api-1") !== undefined, "the rows");
+    expect(document.querySelectorAll("table[aria-label=Stats] [data-slot=skeleton]")).toHaveLength(0);
+    // CPU, memory, network, block and PIDs, heads and cells; the limit is a bar.
+    const aligned = (cells: NodeListOf<Element>) => Array.from(cells).map((c) => c.getAttribute("data-align") === "end");
+    const row = Array.from(document.querySelectorAll("table[aria-label=Stats] tbody tr")).find((r) => r.textContent!.startsWith("shop-api-1"))!;
+    for (const cells of [document.querySelectorAll("table[aria-label=Stats] th"), row.querySelectorAll("td")]) expect(aligned(cells)).toEqual([false, true, true, false, true, true, true]);
+  });
+
   test("the rows come before the numbers", async () => {
     const { fake, connId } = await connected();
     fake.server.dockerWatch = [frame({ containers: ROWS.map(({ sample: _, ...r }) => r) })];
@@ -202,7 +220,7 @@ describe("a project's Stats", () => {
     expect(rowOf("shop-api-1")![1]).toBe("api");
     expect(byText("1 restarting")).not.toBeNull();
     expect(byRole("checkbox", "Group by project")).toBeNull();
-    expect(byText(/Containers of shop by the label com.docker.compose.project/)).not.toBeNull();
+    expect(byText("2 running containers sampled")).not.toBeNull();
     expect(await axeViolations()).toEqual([]);
   });
 });

@@ -76,7 +76,7 @@ describe("the Host page", () => {
     expect(rowOf("Disk usage", "Volumes")!.textContent).toContain("12.5 GB");
     expect(rowOf("Disk usage", "Containers")!.textContent).toMatch(/running/);
     expect(rowOf("Disk usage", "Build cache")!.textContent).toContain("0 B");
-    expect(byText("None yet.")).not.toBeNull();
+    expect(byText("No events since this tab opened")).not.toBeNull();
     await waitFor(() => fake.server.dockerPush.events.length > 0, "the events stream");
     const infos = calls(fake, "docker.host.info").length;
     await act(async () => {
