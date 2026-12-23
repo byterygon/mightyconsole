@@ -666,12 +666,11 @@ fn map_source(v: &View<'_>) -> Value {
 /// RabbitMQ (DOC-36 §5.1): the client key goes only where TLS is used, by the HTTP API's scheme or
 /// by AMQP.
 fn rabbitmq(v: &View<'_>) -> Value {
-    use crate::tools::rabbitmq::profile::DEFAULT_VHOST;
+    use crate::tools::rabbitmq::profile::{DEFAULT_VHOST, management_url};
     let url = text(v.field("managementUrl")).trim();
     let amqp = v.field("amqp");
-    let https = url
-        .get(..8)
-        .is_some_and(|s| s.eq_ignore_ascii_case("https://"));
+    // Read as the client reads it: `https:mq` is HTTPS too.
+    let https = management_url(url).is_ok_and(|u| u.scheme() == "https");
     let tls = https || amqp["tls"] == Value::Bool(true);
     let vhost = match non_empty(v.field("vhost")) {
         Value::Null => json!(DEFAULT_VHOST),
@@ -1504,6 +1503,7 @@ mod tests {
         serde_json::from_value::<ConnectRabbitmqProfile>(out).unwrap();
         for f in [
             json!({ "managementUrl": "https://mq", "username": "app" }),
+            json!({ "managementUrl": "HTTPS:mq", "username": "app" }),
             json!({ "managementUrl": "http://mq", "username": "app",
                 "amqp": { "addresses": ["mq:5671"], "tls": true } }),
         ] {

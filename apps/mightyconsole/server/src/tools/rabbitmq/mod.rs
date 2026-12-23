@@ -6,6 +6,7 @@ pub mod client;
 pub mod profile;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use ambidex::{Ctx, RegistryError, Router, rpc};
 use schemars::JsonSchema;
@@ -24,6 +25,13 @@ pub const LIBRARY: &str = "hyper 1.12";
 
 /// The oldest RabbitMQ the tool is tested on (DOC-36 §5.2).
 const OLDEST_TESTED: (u32, u32) = (4, 2);
+
+/// Time for [`describe`] in all. It ends before the 30 s an RPC has: past those the answer, with
+/// Test connection's two lines, would be thrown away.
+const DESCRIBE_TIMEOUT: Duration = Duration::from_secs(20);
+
+/// Time for `/api/extensions`, which the answer can do without.
+const EXTENSIONS_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The plugins that bring screens of their own, by the file each adds to the Management page.
 const PLUGINS: [(&str, &str); 2] = [("federation", "federation.js"), ("shovel", "shovel.js")];
@@ -168,15 +176,25 @@ fn plugins(extensions: &Value) -> Vec<String> {
 }
 
 /// `GET /api/whoami`, then `/api/overview` and, for the plugins, `/api/extensions` (what the
-/// Management page itself reads to know its screens).
-async fn describe(http: &HttpApi, vhost: &str) -> Result<RabbitmqServer, ToolError> {
+/// Management page itself reads to know its screens), within `limit` together.
+async fn describe(
+    http: &HttpApi,
+    vhost: &str,
+    limit: Duration,
+) -> Result<RabbitmqServer, ToolError> {
+    tokio::time::timeout(limit, ask(http, vhost))
+        .await
+        .map_err(|_| http.timed_out())?
+}
+
+async fn ask(http: &HttpApi, vhost: &str) -> Result<RabbitmqServer, ToolError> {
     let me = http.get(&["whoami"], "user").await?;
     let user = me["name"]
         .as_str()
         .ok_or_else(|| http.not_rabbitmq("/api/whoami"))?;
     let (overview, extensions) = tokio::join!(
         http.get(&["overview"], "overview"),
-        http.get(&["extensions"], "extensions"),
+        tokio::time::timeout(EXTENSIONS_TIMEOUT, http.get(&["extensions"], "extensions")),
     );
     let overview = overview?;
     let version = overview["rabbitmq_version"]
@@ -192,7 +210,7 @@ async fn describe(http: &HttpApi, vhost: &str) -> Result<RabbitmqServer, ToolErr
         user: user.to_owned(),
         tags: tags(&me["tags"]),
         vhost: vhost.to_owned(),
-        plugins: extensions.ok().map(|e| plugins(&e)),
+        plugins: extensions.ok().and_then(Result::ok).map(|e| plugins(&e)),
         statistics: overview["disable_stats"] != Value::Bool(true),
         queue_totals: overview["enable_queue_totals"] == Value::Bool(true),
     })
@@ -215,7 +233,7 @@ impl RabbitmqApi {
             .connect_profile_via::<ConnectRabbitmqProfile>(&ctx, TOOL, input.profile_id)
             .await?;
         let http = HttpApi::new(&profile, via)?;
-        let server = describe(&http, &profile.vhost).await?;
+        let server = describe(&http, &profile.vhost, DESCRIBE_TIMEOUT).await?;
         let handle = self.0.insert_for(
             &ctx.session().id,
             TOOL,
@@ -238,7 +256,7 @@ impl RabbitmqApi {
             .test_profile_via::<ConnectRabbitmqProfile>(&ctx, TOOL, input)
             .await?;
         let http = HttpApi::new(&profile, via)?;
-        let (http_api, server) = match describe(&http, &profile.vhost).await {
+        let (http_api, server) = match describe(&http, &profile.vhost, DESCRIBE_TIMEOUT).await {
             Ok(server) => (RabbitmqCheck::of(RabbitmqCheckState::Ok), Some(server)),
             Err(e) => (
                 RabbitmqCheck {
@@ -281,6 +299,23 @@ mod tests {
         for v in ["4.1.9", "3.13.7", "", "unknown", "4"] {
             assert!(!version_tested(v), "{v}");
         }
+    }
+
+    /// Test connection keeps its two lines only when this ends before the call's own deadline.
+    #[tokio::test]
+    async fn a_silent_server_is_told_before_the_call_ends() {
+        assert!(DESCRIBE_TIMEOUT < ambidex::procedure::DEFAULT_TIMEOUT);
+        assert!(EXTENSIONS_TIMEOUT < DESCRIBE_TIMEOUT);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let profile = serde_json::from_value(json!({ "name": "mq", "username": "app", "vhost": "/",
+            "managementUrl": format!("http://{}", listener.local_addr().unwrap()), "password": "pw" }))
+        .unwrap();
+        let http = HttpApi::new(&profile, crate::core::route::Via::Direct).unwrap();
+        let e = describe(&http, "/", Duration::from_millis(50))
+            .await
+            .unwrap_err();
+        assert_eq!(e.kind, crate::core::ToolErrorKind::Connect);
+        assert!(e.message.contains("in time"), "{}", e.message);
     }
 
     #[test]

@@ -139,13 +139,7 @@ impl HttpApi {
             .map_err(|_| ToolError::invalid(TOOL, "managementUrl", "not an address of HTTP"))?;
         let (status, body) = tokio::time::timeout(self.timeout, self.send(request))
             .await
-            .map_err(|_| {
-                ToolError::new(
-                    ToolErrorKind::Connect,
-                    TOOL,
-                    format!("{} did not answer in time", self.address),
-                )
-            })??;
+            .map_err(|_| self.timed_out())??;
         if !status.is_success() {
             return Err(self.refused(status, &body, resource));
         }
@@ -173,6 +167,15 @@ impl HttpApi {
                 self.transport_error(&*e, false)
             })?;
         Ok((status, body.to_bytes()))
+    }
+
+    /// The server took the request, or the connection, and said nothing.
+    pub fn timed_out(&self) -> ToolError {
+        ToolError::new(
+            ToolErrorKind::Connect,
+            TOOL,
+            format!("{} did not answer in time", self.address),
+        )
     }
 
     fn remote(&self, message: String) -> ToolError {
@@ -237,8 +240,9 @@ impl HttpApi {
         };
         let error = |kind, message| ToolError::new(kind, TOOL, message);
         let error = match status.as_u16() {
-            // RabbitMQ answers 401 both to a wrong login and to a right one without a tag.
-            401 if reason.as_deref() == Some("Not management user") => error(
+            // RabbitMQ answers 401 both to a wrong login and to a right one without a tag. The
+            // reason is compared as it came: a password such as `user` hides it from `reason`.
+            401 if body["reason"] == "Not management user" => error(
                 ToolErrorKind::Forbidden,
                 format!(
                     "RabbitMQ's HTTP API refuses the user {}: it needs the management, policymaker, \
@@ -248,7 +252,13 @@ impl HttpApi {
             ),
             401 => error(
                 ToolErrorKind::Auth,
-                format!("{} refused the user or the password", self.address),
+                match reason.as_deref() {
+                    // Another reason than the login itself, such as `guest` from another machine.
+                    Some(why) if !matches!(why, "Not_Authorized" | "Login failed") => {
+                        format!("{} refused the sign-in: {why}", self.address)
+                    }
+                    _ => format!("{} refused the user or the password", self.address),
+                },
             ),
             403 => error(ToolErrorKind::Forbidden, said),
             404 => ToolError::not_found(TOOL, resource, said),
@@ -379,10 +389,33 @@ mod tests {
         );
         assert_eq!(e.kind, ToolErrorKind::Forbidden);
         assert!(e.message.contains("tag"), "{}", e.message);
+        // Another reason than a wrong login is said.
+        let e = refused(
+            401,
+            r#"{"error":"not_authorized","reason":"User can only log in via localhost"}"#,
+        );
+        assert_eq!(e.kind, ToolErrorKind::Auth);
+        assert!(e.message.contains("via localhost"), "{}", e.message);
+        let e = refused(
+            401,
+            r#"{"error":"not_authorized","reason":"Not_Authorized"}"#,
+        );
+        assert_eq!(e.message, "mq:80 refused the user or the password");
         // A proxy's page is not repeated.
         let e = refused(502, "<html>secret page</html>");
         assert_eq!(e.message, "mq:80 answered 502 Bad Gateway");
         assert!(e.retryable);
+    }
+
+    #[test]
+    fn a_missing_tag_is_told_whatever_the_password_is() {
+        let mut p = profile("http://mq");
+        p.password = Some("user".into());
+        let api = HttpApi::new(&p, Via::Direct).unwrap();
+        let body = br#"{"error":"not_authorised","reason":"Not management user"}"#;
+        let e = api.refused(StatusCode::UNAUTHORIZED, body, "user");
+        assert_eq!(e.kind, ToolErrorKind::Forbidden);
+        assert_eq!(e.remote.unwrap().detail, None);
     }
 
     #[test]

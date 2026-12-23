@@ -8,7 +8,7 @@ import os
 import sys
 import time
 
-from .common import RABBITMQ_QUEUES, credentials, log, rabbitmq_nodes
+from .common import RABBITMQ_DEAD_LETTERS, RABBITMQ_QUEUES, credentials, log, rabbitmq_nodes, wait_for
 
 failures = []
 
@@ -230,7 +230,7 @@ def check_idp():
 
 def check_rabbitmq():
     """Both nodes: the version, the plugins, each tag's user (the one without a tag is refused), the
-    seeded queues with their types, the policy; and the 4.4 node's HTTPS against the CA."""
+    seeded queues with their types, the policy, the dead letters, the running shovel; and the 4.4 node's HTTPS against the CA."""
     import requests
 
     creds = credentials()["rabbitmq"]
@@ -253,6 +253,9 @@ def check_rabbitmq():
         for queue, arguments in RABBITMQ_QUEUES.items():
             expect(queues.get(queue) == arguments["x-queue-type"], f"{name}: queue {queue} is {queues.get(queue)}")
         expect(get("policies/%2F/orders-limit").ok, f"{name}: policy orders-limit is missing")
+        # The counts and the shovel's state come some seconds late.
+        wait_for(lambda: get("queues/%2F/billing.failed").json().get("messages") == RABBITMQ_DEAD_LETTERS, f"{name}: {RABBITMQ_DEAD_LETTERS} messages in billing.failed", 30)
+        wait_for(lambda: [s["state"] for s in get("shovels/%2F").json() if s["name"] == "lab-shovel"] == ["running"], f"{name}: lab-shovel running", 30)
     tls = requests.get("https://rabbitmq:15671/api/whoami", auth=rabbitmq_nodes()[0][3], verify=f"/generated/{creds['caFile']}", timeout=10)
     expect(tls.ok, f"rabbitmq: HTTPS answered {tls.status_code}")
 

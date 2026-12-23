@@ -258,6 +258,22 @@ pub fn built_in(role: &str) -> Option<BTreeSet<String>> {
 mod tests {
     use super::*;
 
+    /// The UI's list decides where it reads a tool's permissions from (`isToolPerm`).
+    #[test]
+    fn the_ui_lists_the_same_tools() {
+        let ui = include_str!("../../../ui/src/app/access.ts");
+        let list = ui
+            .split_once("const TOOL_IDS = new Set([")
+            .and_then(|(_, rest)| rest.split_once("])"))
+            .expect("TOOL_IDS")
+            .0;
+        let tools: Vec<&str> = list
+            .split(',')
+            .map(|t| t.trim().trim_matches('"'))
+            .collect();
+        assert_eq!(tools, TOOLS);
+    }
+
     #[test]
     fn every_built_in_permission_is_in_the_catalogue() {
         let all = all();
