@@ -346,6 +346,7 @@ export function messageRow(m: MessageRecord, rowId: number): MessageRow {
     payloadCodec: m.payloadCodec,
     schemaRef: m.schemaRef ?? null,
     decodeError: m.decodeError ?? null,
+    properties: m.properties ?? null,
   };
 }
 

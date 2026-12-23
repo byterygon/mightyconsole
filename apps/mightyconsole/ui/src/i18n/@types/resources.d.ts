@@ -6829,6 +6829,8 @@ export default interface Resources {
       "testTitle": "Test on the last 20 messages",
       "testTitleOf": "Test on the last 20 messages of {{target}}",
       "theBucket": "The KV bucket",
+      "theExchange": "The exchange",
+      "theQueue": "The queue",
       "theStream": "The stream",
       "theTopic": "The topic",
       "titleEdit": "Edit the mapping",
@@ -6873,10 +6875,12 @@ export default interface Resources {
       "caRequired": "An https registry needs its CA certificate because no system roots are trusted.",
       "cannotChange": "This tab cannot change its profile.",
       "emptyToken": "No empty tokens (..).",
+      "exchangeRequired": "An exchange name is required.",
       "noSpaces": "No spaces.",
       "notPattern": "{{pattern}}: not a subject pattern.",
       "passwordRequired": "The password is required.",
       "plainName": "A name without dots or wildcards.",
+      "queueRequired": "A queue name is required.",
       "streamRequired": "A stream name is required.",
       "subjectRequired": "A subject pattern is required.",
       "tokenRequired": "The token is required.",
@@ -6997,13 +7001,17 @@ export default interface Resources {
       "notConnected": "not connected"
     },
     "target": {
+      "exchange": "exchange",
       "kvBucket": "KV bucket",
+      "queue": "queue",
       "stream": "stream",
       "subject": "subject",
       "topic": "topic"
     },
     "where": {
+      "exchange": "RabbitMQ exchange",
       "kvBucket": "KV bucket",
+      "queue": "RabbitMQ queue",
       "stream": "JetStream stream",
       "subject": "NATS subject (core and JetStream)",
       "topic": "Kafka topic"

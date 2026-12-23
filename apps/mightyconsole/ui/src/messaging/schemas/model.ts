@@ -87,6 +87,10 @@ export function mappingMatches(target: MappingTarget, where: Target): boolean {
       return where.kind === "topic" && where.name === target.name;
     case "kvBucket":
       return where.kind === "kvBucket" && where.bucket === target.bucket;
+    case "queue":
+      return where.kind === "queue" && where.name === target.name;
+    case "exchange":
+      return where.kind === "exchange" && where.name === target.name;
   }
 }
 
@@ -124,6 +128,10 @@ export function targetLabel(kind: MappingTarget["kind"]): string {
       return i18n.t(($) => $.target.kvBucket, { ns: "schemas" });
     case "topic":
       return i18n.t(($) => $.target.topic, { ns: "schemas" });
+    case "queue":
+      return i18n.t(($) => $.target.queue, { ns: "schemas" });
+    case "exchange":
+      return i18n.t(($) => $.target.exchange, { ns: "schemas" });
   }
 }
 
@@ -134,6 +142,8 @@ export function targetText(t: MappingTarget): string {
     case "stream":
       return t.name;
     case "topic":
+    case "queue":
+    case "exchange":
       return t.name;
     case "kvBucket":
       return t.bucket;
@@ -233,13 +243,19 @@ function requiredText(kind: MappingTarget["kind"]): string {
       return i18n.t(($) => $.problem.bucketRequired, { ns: "schemas" });
     case "topic":
       return i18n.t(($) => $.problem.topicRequired, { ns: "schemas" });
+    case "queue":
+      return i18n.t(($) => $.problem.queueRequired, { ns: "schemas" });
+    case "exchange":
+      return i18n.t(($) => $.problem.exchangeRequired, { ns: "schemas" });
   }
 }
 
-/** Why a mapping's subject pattern, stream, bucket or topic cannot be saved, or null. */
+/** Why a mapping's subject pattern or name cannot be saved, or null. */
 export function targetProblem(t: MappingTarget): string | null {
   const text = targetText(t).trim();
   if (text === "") return requiredText(t.kind);
+  // RabbitMQ takes any name for a queue or an exchange.
+  if (t.kind === "queue" || t.kind === "exchange") return null;
   if (/\s/.test(text)) return i18n.t(($) => $.problem.noSpaces, { ns: "schemas" });
   if (t.kind === "subject") {
     const tokens = text.split(".");
@@ -257,6 +273,8 @@ export function withTargetText(kind: MappingTarget["kind"], text: string): Mappi
     case "stream":
       return { kind, name: text };
     case "topic":
+    case "queue":
+    case "exchange":
       return { kind, name: text };
     case "kvBucket":
       return { kind, bucket: text };
