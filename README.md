@@ -1,7 +1,7 @@
 # Mightyconsole
 
 **One web console for the systems engineers run: NATS, Kafka with Schema Registry, Kubernetes,
-Temporal, Docker and LangGraph.** It is a single self-hosted server with the web UI built in, made
+Temporal, Docker, LangGraph, PostgreSQL and HTTP APIs.** It is a single self-hosted server with the web UI built in, made
 for air-gapped and self-hosted networks: it never downloads anything, sends no telemetry and
 connects only to the systems you add.
 
@@ -9,14 +9,14 @@ connects only to the systems you add.
 
 Mightyconsole is for engineers and operators who look after these systems day to day, often on
 networks with no internet access, and want one place with sign-in, roles and an audit log instead
-of six different web UIs and CLIs.
+of many different web UIs and CLIs.
 
 This repository is the Byterygon platform: Mightyconsole, and the open-source libraries it is built
 on.
 
 ## What works today
 
-Version 0.1.0 has six tools. Each one talks to your own servers directly; nothing in between.
+Version 0.2.0 has eight tools. Each one talks to your own servers directly; nothing in between.
 
 | Tool | What you can do |
 | --- | --- |
@@ -26,6 +26,8 @@ Version 0.1.0 has six tools. Each one talks to your own servers directly; nothin
 | **Temporal** | Workflows with visibility queries; a workflow's Timeline, history, input and result, pending activities; signal, query, cancel, terminate, reset; schedules; task queues and workers; codec servers and payloads kept on S3 |
 | **Docker** | A Docker host over a local socket, TCP (with or without TLS) or SSH, with no agent on the host; containers grouped by Compose project; logs, stats, a terminal and a read-only file browser; images, volumes, networks; Compose Down |
 | **LangGraph** | Any LangGraph (Agent) Server: assistants and their graphs; threads; runs streamed beside the graph, stopped at interrupts and resumed; state and checkpoint history with time travel; the store |
+| **Databases** (PostgreSQL) | The schema tree; query tabs with streamed results and a typed confirmation before a destructive statement; exports (Parquet and Arrow too); charts, column profiles and pivots; an ER diagram, EXPLAIN plans and a compare of two schemas; PostGIS results and whole tables on a map; a performance view with sessions, locks and top statements |
+| **API client** | HTTP APIs from an OpenAPI file: requests, environments and secrets kept on the server, saved samples, and what changed when the file is read again |
 
 Shared by every tool:
 
@@ -41,8 +43,7 @@ Shared by every tool:
   Kafka or NATS connection's Schema Registry goes the same way.
 - English and Vietnamese.
 
-**Planned, not in 0.1.0**: a database client (DBee is moving into
-Mightyconsole), a desktop build, and an API client.
+**Planned**: a desktop build.
 
 <table>
   <tr>
