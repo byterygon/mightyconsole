@@ -25,6 +25,7 @@
 //! session it is always `pg_catalog, pg_temp` ([`AccessMode::Catalogue`]): what a statement does not
 //! qualify is PostgreSQL's own, never something the owner made. The query tabs' sessions keep the
 //! database's `search_path`, so a fixed statement on one qualifies everything.
+//! A table map's tiles ([`maptable`]) have sessions of their own, READ ONLY too.
 //! [`compare`] and [`snapshots`] work on what those read.
 
 pub mod basemaps;
@@ -35,6 +36,7 @@ pub mod compare;
 pub mod export;
 pub mod introspect;
 pub mod mapsource;
+pub mod maptable;
 pub mod perf;
 pub mod profile;
 pub mod query;
@@ -110,6 +112,8 @@ pub struct DbConnection {
     /// The stored profile: each session loads it and its secrets again (DOC-33 OQ 32).
     pub profile_id: String,
     pub sessions: Mutex<HashMap<String, Arc<sessions::DbSession>>>,
+    /// The open table maps, each with sessions of its own.
+    pub maps: Mutex<HashMap<String, Arc<maptable::OpenTable>>>,
 }
 
 impl DbConnection {
@@ -262,6 +266,7 @@ impl DbApi {
             types: Mutex::default(),
             profile_id: input.profile_id,
             sessions: Mutex::default(),
+            maps: Mutex::default(),
         });
         let server_version = introspect::server_version(&connection).await;
         let handle = self

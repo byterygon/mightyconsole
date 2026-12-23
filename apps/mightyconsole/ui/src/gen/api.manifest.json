@@ -8747,6 +8747,21 @@
       ],
       "type": "object"
     },
+    "DbMapCloseTableInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "mapId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "mapId"
+      ],
+      "type": "object"
+    },
     "DbMapColumn": {
       "description": "A PostGIS column of a table or view the login may SELECT from.",
       "properties": {
@@ -8819,6 +8834,24 @@
       },
       "required": [
         "columns"
+      ],
+      "type": "object"
+    },
+    "DbMapField": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "description": "The value as text, at most 200 characters and one more; absent for NULL.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
       ],
       "type": "object"
     },
@@ -8968,6 +9001,33 @@
       ],
       "type": "object"
     },
+    "DbMapOpenTableInput": {
+      "properties": {
+        "column": {
+          "default": null,
+          "description": "The geometry or geography column; the table's first one when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "connId": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "string"
+        },
+        "table": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "schema",
+        "table"
+      ],
+      "type": "object"
+    },
     "DbMapPart": {
       "enum": [
         "tiles",
@@ -9023,6 +9083,51 @@
           "type": "string"
         }
       ]
+    },
+    "DbMapRow": {
+      "properties": {
+        "fields": {
+          "description": "The row's first 30 columns that are no shapes.",
+          "items": {
+            "$ref": "#/$defs/DbMapField"
+          },
+          "type": "array"
+        },
+        "more": {
+          "description": "How many others there are.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "fields",
+        "more"
+      ],
+      "type": "object"
+    },
+    "DbMapRowInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "key": {
+          "description": "The shape's `k0`, `k1`, ….",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mapId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "mapId",
+        "key"
+      ],
+      "type": "object"
     },
     "DbMapSource": {
       "description": "What an open map source holds.",
@@ -9122,6 +9227,178 @@
       "required": [
         "connId",
         "file"
+      ],
+      "type": "object"
+    },
+    "DbMapTable": {
+      "properties": {
+        "bounds": {
+          "description": "About where the shapes are: west, south, east, north.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "column": {
+          "description": "The one that is drawn.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "columns": {
+          "description": "The table's geometry and geography columns.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "empty": {
+          "description": "No row has a shape.",
+          "type": "boolean"
+        },
+        "key": {
+          "description": "The primary key's columns: a shape carries their values as `k0`, `k1`, …; empty without one.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mapId": {
+          "description": "What `tile`, `row` and `closeTable` name it by; absent with a `problem`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "maxZoom": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "postgis": {
+          "description": "The PostGIS extension's version.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "problem": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DbMapTableProblem"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "srid": {
+          "description": "The SRID of the shapes that are drawn.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "sridFromRows": {
+          "description": "The column declares no SRID: `srid` is the commonest of the first rows, and rows with\nanother one are not drawn.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "columns",
+        "srid",
+        "sridFromRows",
+        "key",
+        "empty",
+        "maxZoom"
+      ],
+      "type": "object"
+    },
+    "DbMapTableProblem": {
+      "description": "Why a table cannot be drawn.",
+      "oneOf": [
+        {
+          "const": "noPostgis",
+          "description": "The database has no PostGIS.",
+          "type": "string"
+        },
+        {
+          "const": "oldPostgis",
+          "description": "PostGIS is older than 3.0.",
+          "type": "string"
+        },
+        {
+          "const": "noColumn",
+          "description": "The table has no geometry or geography column.",
+          "type": "string"
+        },
+        {
+          "const": "noSrid",
+          "description": "The shapes have no SRID, so their place is not known.",
+          "type": "string"
+        }
+      ]
+    },
+    "DbMapTileInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "mapId": {
+          "type": "string"
+        },
+        "x": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "y": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "z": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connId",
+        "mapId",
+        "z",
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "DbMapTileSummary": {
+      "properties": {
+        "bytes": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "full": {
+          "description": "The table has more shapes here than the tile holds.",
+          "type": "boolean"
+        },
+        "shapes": {
+          "description": "Shapes in the tile.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bytes",
+        "shapes",
+        "full"
       ],
       "type": "object"
     },
@@ -33107,6 +33384,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/DbMapCloseTableInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "db.map.closeTable",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/DbMapDetectInput"
       },
       "kind": "query",
@@ -33145,6 +33443,49 @@
     },
     {
       "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbMapOpenTableInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "db.map.openTable",
+      "output": {
+        "$ref": "#/$defs/DbMapTable"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbMapRowInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.map.row",
+      "output": {
+        "$ref": "#/$defs/DbMapRow"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
       "deprecated": false,
       "error": {
         "$ref": "#/$defs/ToolError"
@@ -33157,6 +33498,27 @@
       "name": "db.map.sourceFile",
       "output": {
         "$ref": "#/$defs/DbBasemapTileSummary"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbMapTileInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "db.map.tile",
+      "output": {
+        "$ref": "#/$defs/DbMapTileSummary"
       },
       "perm": "db.read",
       "redact": [],
@@ -39961,5 +40323,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:f43df337b1e9e10274e3ebd9272020ae1669276504da0d6a2de9b8f45cbac4d3"
+  "schema_hash": "sha256:3567544464d2aa98238e6bfbe5d075464ed7a7733440e0aefa14628228361129"
 }

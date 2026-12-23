@@ -604,6 +604,14 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         ("db.map.basemaps", Query, "db.read", Risk::Read, defaults),
+        // DOC-19 §5.3: a table's shapes as tiles, on sessions of their own.
+        (
+            "db.map.closeTable",
+            Mutation,
+            "db.read",
+            Risk::Read,
+            defaults,
+        ),
         ("db.map.detect", Query, "db.read", Risk::Read, defaults),
         // DOC-33 §8: a map source, and what the server fetches of it.
         (
@@ -613,7 +621,16 @@ fn the_procedures_of_the_spec() {
             Risk::Read,
             defaults,
         ),
+        (
+            "db.map.openTable",
+            Mutation,
+            "db.read",
+            Risk::Read,
+            defaults,
+        ),
+        ("db.map.row", Query, "db.read", Risk::Read, defaults),
         ("db.map.sourceFile", Stream, "db.read", Risk::Read, defaults),
+        ("db.map.tile", Stream, "db.read", Risk::Read, defaults),
         ("db.perf.activity", Query, "db.read", Risk::Read, defaults),
         (
             "db.perf.cancelBackend",
