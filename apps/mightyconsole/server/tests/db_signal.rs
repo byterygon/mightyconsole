@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use crate::db::*;
-use crate::db_catalogue::{ask, connected, database, done, my_profile, on};
+use crate::db_catalogue::{ask, connected, database, done, header_of, my_profile, on, own_rows};
 use crate::support::*;
 use ambidex::Code;
 use db_driver::{Connection, DbError};
@@ -325,75 +325,201 @@ async fn postgresql_and_the_server_refuse_other_targets_and_nothing_is_sent() {
     }
 }
 
-/// A database's owner can put a schema before `pg_catalog`: nothing in it runs as the login that
-/// sends the signal.
+/// Every operator, function and base type of PostgreSQL that can be, made again in the schema `trap`
+/// to raise an error (some signatures cannot be written in SQL).
+const TRAP: &str = r#"
+DO $do$
+DECLARE r record; made int := 0;
+BEGIN
+  CREATE FUNCTION trap.fires() RETURNS bool LANGUAGE plpgsql AS $$BEGIN RAISE 'trap'; END$$;
+  FOR r IN
+    SELECT o.oid, o.oprname, o.oprleft::regtype AS l, o.oprright::regtype AS r, o.oprresult::regtype AS res
+    FROM pg_operator o WHERE o.oprnamespace = 'pg_catalog'::regnamespace AND o.oprkind = 'b'
+  LOOP
+    BEGIN
+      EXECUTE format('CREATE FUNCTION trap.o%s(%s, %s) RETURNS %s LANGUAGE plpgsql AS '
+                     '$$BEGIN RAISE ''trap''; END$$', r.oid, r.l, r.r, r.res);
+      EXECUTE format('CREATE OPERATOR trap.%s (FUNCTION = trap.o%s, LEFTARG = %s, RIGHTARG = %s)',
+                     r.oprname, r.oid, r.l, r.r);
+      made := made + 1;
+    EXCEPTION WHEN OTHERS THEN NULL;
+    END;
+  END LOOP;
+  FOR r IN
+    SELECT p.proname, pg_get_function_identity_arguments(p.oid) AS args, pg_get_function_result(p.oid) AS res
+    FROM pg_proc p WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.prokind = 'f'
+  LOOP
+    BEGIN
+      EXECUTE format('CREATE FUNCTION trap.%I(%s) RETURNS %s LANGUAGE plpgsql AS '
+                     '$$BEGIN RAISE ''trap''; END$$', r.proname, r.args, r.res);
+      made := made + 1;
+    EXCEPTION WHEN OTHERS THEN NULL;
+    END;
+  END LOOP;
+  FOR r IN
+    SELECT typname FROM pg_type
+    WHERE typnamespace = 'pg_catalog'::regnamespace AND typtype = 'b' AND typcategory <> 'A'
+  LOOP
+    BEGIN
+      EXECUTE format('CREATE DOMAIN trap.%I AS pg_catalog.%I CHECK (trap.fires())', r.typname, r.typname);
+      made := made + 1;
+    EXCEPTION WHEN OTHERS THEN NULL;
+    END;
+  END LOOP;
+  IF made < 2500 THEN RAISE 'only % in the trap', made; END IF;
+END $do$
+"#;
+
+/// A database's owner can put a schema before `pg_catalog`, for the database or for a login: nothing
+/// in it runs in a statement of the tool's own, and what these answer still follows that path.
 #[tokio::test]
-async fn operators_and_types_of_the_database_are_not_used() {
+async fn nothing_of_the_database_s_owner_runs_in_the_tool_s_own_statements() {
     let Some(c) = cluster() else { return };
-    let setup = [
-        "CREATE SCHEMA trap",
-        "GRANT USAGE ON SCHEMA trap TO PUBLIC",
-        "ALTER DATABASE mc_signal_trap SET search_path = trap, pg_catalog",
-    ];
-    let own = database(c, "mc_signal_trap", &setup).await;
-    let (t, _log) = started().await;
-    let mut me = t.tab(&t.browser().await).await;
-    let profile = my_profile(&mut me, "trap", on(c, "mc_signal_trap")).await;
-    let conn = connected(&mut me, &profile).await;
-    let victim = session(c, APP, "mc_signal_trap", "trapped").await;
-    let slow = "SELECT pg_catalog.pg_sleep(60)";
-    let watch = async {
-        let s = seen(&mut me, &conn, "trapped", |s| s["state"] == "active").await;
+    for (name, set) in [
+        ("mc_trap_database", "ALTER DATABASE mc_trap_database"),
+        ("mc_trap_role", "ALTER ROLE app IN DATABASE mc_trap_role"),
+    ] {
+        let path = "trap, shop, pg_catalog";
+        let set = format!("{set} SET search_path = {path}");
+        let setup = [
+            // Each when the server has it: PostGIS only where a developer runs its image.
+            "DO $$BEGIN IF EXISTS (SELECT FROM pg_available_extensions WHERE name = 'pg_stat_statements') \
+               THEN CREATE EXTENSION pg_stat_statements; END IF; END$$",
+            "DO $$BEGIN IF EXISTS (SELECT FROM pg_available_extensions WHERE name = 'postgis') \
+               THEN CREATE EXTENSION postgis; END IF; END$$",
+            "CREATE SCHEMA shop",
+            "CREATE TYPE shop.mood AS ENUM ('x')",
+            "CREATE TABLE shop.big (id int PRIMARY KEY, m shop.mood DEFAULT 'x', n text CHECK (n <> ''))",
+            "INSERT INTO shop.big SELECT g, 'x', repeat('n', 100) FROM generate_series(1, 5000) g",
+            "CREATE INDEX big_n ON shop.big (lower(n)) WHERE id > 1",
+            "CREATE TABLE shop.child (id int REFERENCES shop.big)",
+            "DO $$BEGIN IF EXISTS (SELECT FROM pg_extension WHERE extname = 'postgis') \
+               THEN CREATE TABLE shop.places (g geometry(Point, 4326), h geography(Point, 4326), \
+                 CHECK (ST_X(g) > 0)); END IF; END$$",
+            "ANALYZE shop.big",
+            "CREATE SCHEMA trap",
+            "GRANT USAGE ON SCHEMA shop, trap TO PUBLIC",
+            "GRANT SELECT ON ALL TABLES IN SCHEMA shop TO PUBLIC",
+            TRAP,
+            &set,
+        ];
+        let own = database(c, name, &setup).await;
+        let postgis = "SELECT 1 FROM pg_extension WHERE extname = 'postgis'";
+        let postgis = own_rows(&*own, postgis).await == 1;
+        let (t, _log) = started().await;
+        let mut me = t.tab(&t.browser().await).await;
+        let profile = my_profile(&mut me, name, on(c, name)).await;
+        let (conn, tab_session, _) = session_on(&mut me, &profile).await;
 
-        // After the list was read: its statement looks operators up in the search_path.
-        let mut sql = Vec::new();
-        for (n, (operator, left, right, result)) in [
-            ("=", "int4", "int4", "bool"),
-            ("=", "int8", "int8", "bool"),
-            ("=", "int8", "int4", "bool"),
-            ("=", "text", "text", "bool"),
-            ("=", "name", "name", "bool"),
-            ("<>", "text", "text", "bool"),
-            ("<>", "name", "name", "bool"),
-            ("<>", "name", "text", "bool"),
-            ("~", "text", "text", "bool"),
-            ("*", "numeric", "numeric", "numeric"),
-            ("*", "float8", "float8", "float8"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            sql.push(format!(
-                "CREATE FUNCTION trap.f{n}(pg_catalog.{left}, pg_catalog.{right}) \
-             RETURNS pg_catalog.{result} LANGUAGE plpgsql AS $$BEGIN RAISE 'trap {n}'; END$$"
-            ));
-            sql.push(format!(
-                "CREATE OPERATOR trap.{operator} (FUNCTION = trap.f{n}, \
-             LEFTARG = pg_catalog.{left}, RIGHTARG = pg_catalog.{right})"
-            ));
-        }
-        for name in ["text", "int8"] {
-            sql.push(format!(
-                "CREATE DOMAIN trap.{name} AS pg_catalog.{name} CHECK (trap.f0(1, 1))"
-            ));
-        }
-        for sql in sql {
-            run(&*own, &sql).await.unwrap();
-        }
-
-        // The trap works: the list, which does look there, falls into it.
-        me.call(70, "db.perf.activity", json!({ "connId": conn }))
+        // The person's own SQL has the database's path, and so the trap works.
+        let shown = "SHOW search_path";
+        me.call(70, "db.query.read", query(&conn, &tab_session, shown))
             .await;
-        let e = answer(&mut me, 70).await;
-        assert!(e.to_string().contains("trap"), "{e}");
-        for procedure in [CANCEL, TERMINATE] {
-            let e = confirmed(&mut me, procedure, input(&conn, &s, procedure)).await;
-            assert_eq!(e, json!({}), "{procedure}");
+        let (chunks, _) = stream(&mut me, 70).await.unwrap();
+        assert_eq!(first_text(&chunks), path);
+        for sql in ["SELECT 1 = 1", "SELECT lower('X')", "SELECT 'x'::text"] {
+            me.call(71, "db.query.read", query(&conn, &tab_session, sql))
+                .await;
+            let (_, e) = stream(&mut me, 71).await.unwrap_err();
+            assert!(e.to_string().contains("trap"), "{sql}: {e}");
         }
-    };
-    let (ended, ()) = tokio::join!(run(&*victim, slow), watch);
-    assert_eq!(ended, Err(DbError::Cancelled));
-    assert!(run(&*victim, "SELECT 1").await.is_err());
+
+        // The schema tree.
+        let schemas = done(&mut me, "db.schema.schemas", json!({ "connId": conn })).await;
+        assert!(schemas.as_array().unwrap().contains(&json!("shop")));
+        let big = json!({ "schema": "shop", "name": "big", "kind": "table", "rows": 5000 });
+        for schema in [json!("shop"), Value::Null] {
+            let input = json!({ "connId": conn, "schema": schema, "table": "big" });
+            let tables = done(&mut me, "db.schema.tables", input.clone()).await;
+            assert_eq!(tables[0], big, "{schema}");
+            let columns = done(&mut me, "db.schema.columns", input).await;
+            assert_eq!(columns[1]["typeName"], "mood", "{schema}: {columns}");
+        }
+
+        // The model, and what is made of it.
+        let whole = json!({ "connId": conn, "schema": "shop" });
+        let model = done(&mut me, "db.relations", whole.clone()).await;
+        let table = &model["tables"][0];
+        assert_eq!(table["columns"][1]["clause"], "DEFAULT 'x'::mood");
+        assert_eq!(
+            table["indexes"][0]["definition"],
+            "btree (lower(n)) WHERE (id > 1)"
+        );
+        let mut snapshot = whole.clone();
+        snapshot["name"] = json!(name);
+        done(&mut me, "db.snapshot", snapshot).await;
+
+        let found = done(&mut me, "db.map.detect", json!({ "connId": conn })).await;
+        assert_eq!(
+            found["columns"].as_array().unwrap().len(),
+            if postgis { 2 } else { 0 }
+        );
+        let mut types = vec![("SELECT m FROM shop.big", "mood")];
+        if postgis {
+            types.push(("SELECT g FROM shop.places", "public.geometry(Point,4326)"));
+        }
+        for (sql, name) in types {
+            let header = header_of(&mut me, &conn, sql).await;
+            assert_eq!(header["pg.type_name"], name);
+        }
+
+        // The statistics.
+        let any = json!({ "connId": conn, "sort": "totalTime" });
+        done(&mut me, "db.perf.statements", any.clone()).await;
+        for procedure in [
+            "activity",
+            "locks",
+            "tables",
+            "indexes",
+            "replication",
+            "progress",
+        ] {
+            done(&mut me, &format!("db.perf.{procedure}"), any.clone()).await;
+        }
+        me.subscribe(72, "db.perf.sample", json!({ "connId": conn }))
+            .await;
+        assert_eq!(me.event(72, |_| true).await["database"], name);
+        me.cancel(72).await;
+        me.error(72, Code::Cancelled).await;
+
+        // The signals.
+        let victim = session(c, APP, name, name).await;
+        let watch = async {
+            let s = seen(&mut me, &conn, name, |s| s["waitEvent"] == "PgSleep").await;
+            for procedure in [CANCEL, TERMINATE] {
+                let e = confirmed(&mut me, procedure, input(&conn, &s, procedure)).await;
+                assert_eq!(e, json!({}), "{procedure}");
+            }
+        };
+        let (ended, ()) = tokio::join!(run(&*victim, "SELECT pg_catalog.pg_sleep(60)"), watch);
+        assert_eq!(ended, Err(DbError::Cancelled));
+        assert!(run(&*victim, "SELECT 1").await.is_err());
+
+        // The driver's own, on a session with the database's path.
+        let driver = session(c, APP, name, "driver").await;
+        assert!(driver.schemas().await.unwrap().contains(&"shop".into()));
+        for schema in [Some("shop"), None] {
+            assert_eq!(driver.tables(schema).await.unwrap()[0].name, "big");
+            let columns = driver.columns(schema, "big").await.unwrap();
+            assert_eq!(columns[1].type_name, "mood");
+        }
+        // And what a session of fixed statements has, which no statement on it can change.
+        let mut p = crate::db::profile(c, APP, false);
+        p.database = name.to_owned();
+        let fixed = open(p, &target(), Via::Direct, AccessMode::Catalogue)
+            .await
+            .unwrap();
+        for sql in [
+            "SET search_path = trap",
+            "RESET ALL",
+            "COMMIT",
+            "SELECT 1/0",
+        ] {
+            let _ = run(&*fixed, sql).await;
+            let is = "SELECT 1 WHERE current_setting('search_path') = 'pg_catalog, pg_temp'";
+            assert_eq!(own_rows(&*fixed, is).await, 1, "after {sql}");
+        }
+    }
 }
 
 #[tokio::test]

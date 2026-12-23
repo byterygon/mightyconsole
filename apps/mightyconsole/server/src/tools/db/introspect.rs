@@ -12,6 +12,9 @@
 //!   (names of the schema come bare and all others qualified) and the settings PostgreSQL prints
 //!   constants with are fixed (`PRINTED_WITH`), so the same schema reads the same on two
 //!   connections, whatever their logins' settings.
+//! - **The login's `search_path`** decides only which tables are listed without a schema and which
+//!   type names come bare: `as_the_login` sets it when the statement already runs, and its
+//!   operators and functions were found before that.
 //! - **No long wait for a lock.** Printing a definition locks its table, so a table another session
 //!   has locked ends the read after `LOCK_WAIT_MS`: the schema tree waits for the same session.
 //! - **The server is not trusted.** Rows come as one JSON text each and are decoded strictly: an
@@ -380,7 +383,7 @@ fn kind_name(relkind: &str) -> String {
 fn listed(schema: Option<&str>) -> Result<String, ToolError> {
     let of = match schema {
         Some(schema) => format!("n.nspname::text = {}", literal("schema", schema)?),
-        None => "pg_catalog.pg_table_is_visible(c.oid)".to_owned(),
+        None => as_the_login("pg_catalog.pg_table_is_visible(c.oid)"),
     };
     Ok(format!("c.relkind IN {RELKINDS} AND {of}"))
 }
@@ -414,11 +417,12 @@ pub async fn columns(
 ) -> Result<Vec<DbColumnInfo>, ToolError> {
     let only = listed(schema)?;
     let name = literal("table", table)?;
+    let type_name = as_the_login("pg_catalog.format_type(a.atttypid, a.atttypmod)");
     // A table without columns answers one null. A foreign key PostgreSQL keeps for its own use is
     // left out, as in the model.
     let sql = format!(
         "SELECT CASE WHEN a.attnum IS NULL THEN 'null' ELSE pg_catalog.json_build_object( \
-           'name', a.attname, 'typeName', pg_catalog.format_type(a.atttypid, a.atttypmod), \
+           'name', a.attname, 'typeName', {type_name}, \
            'nullable', NOT a.attnotnull, \
            'primaryKey', EXISTS (SELECT 1 FROM pg_catalog.pg_constraint k \
               WHERE k.conrelid = c.oid AND k.contype = 'p' AND a.attnum = ANY (k.conkey)), \
@@ -499,6 +503,16 @@ fn column_names(numbers: &str, table: &str) -> String {
 /// Sets `name` for the transaction, as SQL.
 pub(super) fn set_local(name: &str, value: &str) -> String {
     format!("pg_catalog.set_config('{name}', '{value}', true)")
+}
+
+/// `value`, as SQL, with the `search_path` the database gives the login, for the rest of the
+/// transaction. Only for a function in C that looks names up when it runs: the statement itself was
+/// analysed before, with the browser session's own path. `CASE` makes the setting come first.
+fn as_the_login(value: &str) -> String {
+    format!(
+        "CASE WHEN (SELECT pg_catalog.set_config('search_path', reset_val, true) \
+           FROM pg_catalog.pg_settings WHERE name = 'search_path') IS NOT NULL THEN {value} END"
+    )
 }
 
 /// The one statement of a schema's model.
@@ -1019,9 +1033,10 @@ async fn types(c: &DbConnection, wanted: BTreeSet<(u32, i32)>) -> HashMap<(u32, 
     let Ok(session) = tokio::time::timeout(TYPES_TURN, turn).await else {
         return out;
     };
+    let name = as_the_login("pg_catalog.format_type(t.oid, w.modifier)");
     let sql = format!(
         "SELECT pg_catalog.json_build_object('oid', w.oid, 'modifier', w.modifier, \
-           'name', pg_catalog.format_type(t.oid, w.modifier), \
+           'name', {name}, \
            'postgis', (SELECT t.typname FROM pg_catalog.pg_depend d \
               JOIN pg_catalog.pg_extension e ON e.oid = d.refobjid \
               WHERE d.classid = 'pg_catalog.pg_type'::pg_catalog.regclass AND d.objid = t.oid \

@@ -1,6 +1,8 @@
 //! Schema, table and column introspection from `pg_catalog`.
 //!
-//! Names are always bound as parameters, never spliced into SQL. With `schema = None`, tables
+//! Names are always bound as parameters, never spliced into SQL. Operators, functions and types are
+//! named with `pg_catalog`: a database's owner may put a schema with others before it in the
+//! `search_path`, and this runs with the login's rights. With `schema = None`, tables
 //! and columns resolve like an unqualified name: through the session's `search_path`
 //! (`pg_table_is_visible`). The table listing then leaves out `pg_catalog` and
 //! `information_schema`, which are always on the path.
@@ -14,7 +16,6 @@ use fallible_iterator::FallibleIterator;
 use postgres_protocol::message::backend::Message;
 use postgres_protocol::message::frontend;
 
-use crate::AccessMode;
 use crate::conn::{PROGRAM_LIMIT_EXCEEDED, Shared, busy};
 use crate::error::{Diagnostic, invalid_query};
 use crate::stream::bind_text;
@@ -27,7 +28,8 @@ const INTROSPECTION_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_KEPT_BYTES: usize = 256 << 20;
 
 /// Relation kinds listed as tables, and their names in [`TableInfo::kind`].
-const RELKINDS: &str = "('r', 'p', 'v', 'm', 'f')";
+const RELKINDS: &str =
+    r#"OPERATOR(pg_catalog.=) ANY (ARRAY['r', 'p', 'v', 'm', 'f']::pg_catalog."char"[])"#;
 
 fn kind_name(relkind: &str) -> &'static str {
     match relkind {
@@ -44,7 +46,7 @@ pub(crate) async fn schemas(shared: &Arc<Shared>) -> Result<Vec<String>, DbError
     let rows = query(
         shared,
         "SELECT nspname FROM pg_catalog.pg_namespace \
-         WHERE nspname !~ '^pg_(toast|temp_|toast_temp_)' ORDER BY nspname",
+         WHERE nspname OPERATOR(pg_catalog.!~) '^pg_(toast|temp_|toast_temp_)' ORDER BY nspname",
         &[],
     )
     .await?;
@@ -56,19 +58,19 @@ pub(crate) async fn tables(
     schema: Option<&str>,
 ) -> Result<Vec<TableInfo>, DbError> {
     let base = format!(
-        "SELECT n.nspname, c.relname, c.relkind::text \
-         FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
-         WHERE c.relkind IN {RELKINDS} AND "
+        "SELECT n.nspname, c.relname, c.relkind::pg_catalog.text \
+         FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace \
+         WHERE c.relkind {RELKINDS} AND "
     );
     let rows = match schema {
         Some(schema) => {
-            let sql = base + "n.nspname = $1 ORDER BY c.relname";
+            let sql = base + "n.nspname OPERATOR(pg_catalog.=) $1 ORDER BY c.relname";
             query(shared, &sql, &[schema]).await?
         }
         None => {
             let sql = base
                 + "pg_catalog.pg_table_is_visible(c.oid) \
-                   AND n.nspname NOT IN ('pg_catalog', 'information_schema') \
+                   AND n.nspname OPERATOR(pg_catalog.<>) ALL (ARRAY['pg_catalog', 'information_schema']::pg_catalog.name[]) \
                    ORDER BY n.nspname, c.relname";
             query(shared, &sql, &[]).await?
         }
@@ -93,16 +95,16 @@ pub(crate) async fn columns(
 ) -> Result<Vec<ColumnInfo>, DbError> {
     let base = format!(
         "SELECT a.attname, pg_catalog.format_type(a.atttypid, a.atttypmod), \
-                (NOT a.attnotnull)::text \
+                (NOT a.attnotnull)::pg_catalog.text \
          FROM pg_catalog.pg_class c \
-         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+         JOIN pg_catalog.pg_namespace n ON n.oid OPERATOR(pg_catalog.=) c.relnamespace \
          LEFT JOIN pg_catalog.pg_attribute a \
-                ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped \
-         WHERE c.relkind IN {RELKINDS} AND c.relname = $1 AND "
+                ON a.attrelid OPERATOR(pg_catalog.=) c.oid AND a.attnum OPERATOR(pg_catalog.>) 0 AND NOT a.attisdropped \
+         WHERE c.relkind {RELKINDS} AND c.relname OPERATOR(pg_catalog.=) $1 AND "
     );
     let rows = match schema {
         Some(schema) => {
-            let sql = base + "n.nspname = $2 ORDER BY a.attnum";
+            let sql = base + "n.nspname OPERATOR(pg_catalog.=) $2 ORDER BY a.attnum";
             query(shared, &sql, &[table, schema]).await?
         }
         None => {
@@ -155,23 +157,22 @@ async fn query(
     if shared.is_busy() {
         return Err(busy());
     }
-    let read_only = shared.access == AccessMode::ReadOnly;
+    let begin = shared.access.begin();
     let mut session = tokio::time::timeout(INTROSPECTION_TIMEOUT, shared.acquire(None))
         .await
         .map_err(|_| DbError::Timeout)??;
     let work = async {
         session.settle(shared).await?;
         let mut buf = BytesMut::new();
-        if read_only {
-            frontend::query("BEGIN TRANSACTION READ ONLY", &mut buf)
-                .map_err(|_| DbError::Internal)?;
+        if let Some(begin) = begin {
+            frontend::query(begin, &mut buf).map_err(|_| DbError::Internal)?;
         }
         frontend::parse("", sql, params.iter().map(|_| 25), &mut buf)
             .map_err(|_| DbError::Internal)?;
         bind_text(params, &mut buf)?;
         frontend::execute("", 0, &mut buf).map_err(|_| DbError::Internal)?;
         frontend::sync(&mut buf);
-        session.send(&buf, 1 + usize::from(read_only)).await?;
+        session.send(&buf, 1 + usize::from(begin.is_some())).await?;
 
         let mut rows = Vec::new();
         let mut kept = 0;

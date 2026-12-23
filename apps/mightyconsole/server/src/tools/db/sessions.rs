@@ -33,9 +33,9 @@ use crate::core::{Empty, Hub, ToolError, ToolErrorKind, ToolResult, random_id};
 pub const MAX_SESSIONS: usize = 32;
 
 /// Answers one row when the session reads strings as the classifier does. Qualified, so no
-/// function on the search path stands in for it.
-const STANDARD_STRINGS: &str =
-    "SELECT 1 WHERE pg_catalog.current_setting('standard_conforming_strings') = 'on'";
+/// function or operator on the search path stands in for it.
+const STANDARD_STRINGS: &str = "SELECT 1 WHERE \
+    pg_catalog.current_setting('standard_conforming_strings') OPERATOR(pg_catalog.=) 'on'";
 
 /// One query tab's database session.
 pub struct DbSession {
@@ -142,7 +142,7 @@ impl DbSessionsApi {
             .await?;
         let access = access_mode(self.0.permits(&ctx, TOOL, WRITE, &target).await?);
         let mode = match access {
-            AccessMode::ReadOnly => "read_only",
+            AccessMode::ReadOnly | AccessMode::Catalogue => "read_only",
             AccessMode::ReadWrite => "read_write",
         };
         self.0

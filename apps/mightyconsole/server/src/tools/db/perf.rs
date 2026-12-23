@@ -503,9 +503,8 @@ SELECT pg_catalog.json_build_object(
 
 /// The session `{pid}`, whether it is still the one the person saw, and only then `{signal}`: `CASE`
 /// stops at the first that holds. A hidden session has no start to compare, so it is never signalled.
-/// Operators and types are named with `pg_catalog`, as in [`readable`]: a database's owner may put a
-/// schema with others before `pg_catalog` in its `search_path`. (`IS DISTINCT FROM` looks its
-/// operator up there too.)
+/// Operators and types are named with `pg_catalog`, as in [`readable`], although the browser session
+/// finds no others ([`super`]): this one does more than read.
 const SIGNAL: &str = r#"
 WITH s AS MATERIALIZED (SELECT * FROM pg_catalog.pg_stat_activity WHERE pid OPERATOR(pg_catalog.=) {pid})
 SELECT pg_catalog.json_build_object(
