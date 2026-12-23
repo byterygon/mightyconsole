@@ -1518,7 +1518,7 @@ export default interface Resources {
       "loading": "Reading both schemas…",
       "none": "No differences",
       "noneHint": "{{from}} and {{to}} have the same tables, columns, constraints and indexes.",
-      "notCompared": "Not compared: view definitions, triggers, functions, types, sequences, rights, row security, comments, UNLOGGED, storage options and the order of columns.",
+      "notCompared": "Not compared: view definitions, triggers, functions, types, sequences, rights, row security, comments, UNLOGGED, storage options, the order of columns, and tables of other schemas: one that inherits from a table here loses a dropped column too.",
       "notDrawn": "{{n}} difference is in a view or a partition, which the diagram does not draw." | "{{n}} differences are in views or partitions, which the diagram does not draw.",
       "notGenerated": "{{n}} change has no DDL here" | "{{n}} changes have no DDL here",
       "notGeneratedHint": "They are named at the top of the text, after NOT GENERATED.",

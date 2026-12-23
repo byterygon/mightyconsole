@@ -20,6 +20,9 @@ export interface Ddl {
   notGenerated: number;
 }
 
+/** The model has one schema, so such a table is not seen. ONLY leaves it the column. */
+const OTHER_SCHEMAS = "tables of other schemas that inherit from this one lose the column too";
+
 /** A line break in a name would end the comment and become SQL. */
 const word = (text: string) => text.replace(/[\r\n]+/g, " ");
 
@@ -314,7 +317,7 @@ export function compareDdl(c: DbComparison, names: { from: string; to: string })
     for (const x of leaving(name)) {
       const withParent = linkedParents(name).some((p) => column(from.get(p), x.name));
       const alone = replaced.get(name)!.has(x.name) ? "" : only(name, (k) => [from, to].every((m) => column(m.get(k), x.name)) && !replaced.get(k)!.has(x.name));
-      drop(`ALTER TABLE ${alone}${own(name)} DROP COLUMN ${withParent ? "IF EXISTS " : ""}${q(x.name)}`);
+      drop(`ALTER TABLE ${alone}${own(name)} DROP COLUMN ${withParent ? "IF EXISTS " : ""}${q(x.name)}`, a.partitionOf || alone ? undefined : OTHER_SCHEMAS);
     }
     // Its sequence goes with it, and a default may want one of that name. A partition has its parent's.
     for (const x of a.columns) {
@@ -325,12 +328,15 @@ export function compareDdl(c: DbComparison, names: { from: string; to: string })
 
   // ---- What comes ----
   for (const s of wanted) if (!existing.has(s)) emit(`CREATE SEQUENCE IF NOT EXISTS ${s}`, "sequences are not compared: check its options");
-  /** Moves the sequence behind a column past the values the rows have, never back. */
+  /** Moves the sequence behind a column past the values the rows have, in its own direction, never back. */
   const catchUp = (table: string, y: DbColumnModel) => {
     const { kind } = clauseOf(y);
     const sequence = kind === "identity" ? `pg_get_serial_sequence(${literal(own(table))}, ${literal(y.name)})` : sequencesOf(y).map(literal)[0];
     if (sequence === undefined || !/^(smallint|integer|bigint)$/.test(y.typeName)) return;
-    emit(`SELECT setval(${sequence}::regclass, max(${q(y.name)})) FROM ${own(table)} HAVING max(${q(y.name)}) >= coalesce(pg_sequence_last_value(${sequence}::regclass), 1)`, "the next value comes after the ones in use");
+    const [most, least, now] = [`max(t.${q(y.name)})`, `min(t.${q(y.name)})`, "coalesce(pg_sequence_last_value(s.seqrelid), s.seqstart)"];
+    emit(
+      `SELECT setval(s.seqrelid, CASE WHEN s.seqincrement > 0 THEN ${most} ELSE ${least} END) FROM ${own(table)} AS t, pg_sequence AS s WHERE s.seqrelid = ${sequence}::regclass GROUP BY s.seqrelid, s.seqincrement, s.seqstart HAVING CASE WHEN s.seqincrement > 0 THEN ${most} >= ${now} ELSE ${least} <= ${now} END`, "the next value comes after the ones in use",
+    );
   };
   const definition = (x: DbColumnModel, partition = false) => {
     const { collate, kind, text } = clauseOf(x);
@@ -362,7 +368,10 @@ export function compareDdl(c: DbComparison, names: { from: string; to: string })
         const ofOwn = isOwnType(y.typeName) && (isString(x.typeName) || isOwnType(x.typeName));
         const cast = `${q(y.name)}${ofOwn ? "::text" : ""}::${y.typeName}`;
         // A domain can be over a type with a length, and the cast an enum needs would cut to it in silence.
-        if (ofOwn && x.typeName !== y.typeName) emit(`DO ${literal(`BEGIN IF EXISTS (SELECT FROM ${own(name)} WHERE ${cast}::text IS DISTINCT FROM ${q(y.name)}::text) THEN RAISE EXCEPTION 'a value does not stay the same in the new type'; END IF; END`)}`, "stops when a value would change");
+        if (ofOwn && x.typeName !== y.typeName) {
+          emit(`LOCK TABLE ${own(name)} IN ACCESS EXCLUSIVE MODE`, "no row can change between the check and the new type");
+          emit(`DO ${literal(`BEGIN IF EXISTS (SELECT FROM ${own(name)} WHERE ${cast}::text IS DISTINCT FROM ${q(y.name)}::text) THEN RAISE EXCEPTION 'a value does not stay the same in the new type'; END IF; END`)}`, "reads the whole table, and stops when a value would change");
+        }
         // An explicit cast to a string with a length cuts the text off without an error; without USING it fails.
         const bare = /^(character|bit)\b.*\(/.test(y.typeName) || /^("char"|name)(\[\])*$/.test(y.typeName) || x.typeName === y.typeName;
         const sql = `${col} TYPE ${typeOf(y)}${bare ? "" : ` USING ${cast}`}`;

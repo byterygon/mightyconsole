@@ -84,7 +84,7 @@
     "loading": "Đang đọc cả hai schema…",
     "none": "Không có khác biệt",
     "noneHint": "{{from}} và {{to}} có cùng bảng, cột, ràng buộc và index.",
-    "notCompared": "Không so sánh: định nghĩa view, trigger, hàm, kiểu, sequence, quyền, bảo mật theo hàng, ghi chú, UNLOGGED, tuỳ chọn lưu trữ và thứ tự cột.",
+    "notCompared": "Không so sánh: định nghĩa view, trigger, hàm, kiểu, sequence, quyền, bảo mật theo hàng, ghi chú, UNLOGGED, tuỳ chọn lưu trữ, thứ tự cột và bảng của schema khác: bảng nào kế thừa từ một bảng ở đây cũng mất cột bị xoá.",
     "notDrawn_other": "{{n}} khác biệt nằm ở view hoặc partition, sơ đồ không vẽ chúng.",
     "notGenerated_other": "{{n}} thay đổi không có DDL ở đây",
     "notGeneratedHint": "Chúng được nêu tên ở đầu văn bản, sau NOT GENERATED.",
