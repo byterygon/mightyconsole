@@ -15,11 +15,13 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 use crate::support::*;
+use arrow_array::RecordBatch;
 use db_driver::{Connection, DbError, ExecuteOptions, NextItem, OperationId};
 use db_driver_postgres::AccessMode;
 use mightyconsole_server::StartOptions;
 use mightyconsole_server::core::route::Via;
 use mightyconsole_server::tools::db::{open, profile::ConnectDbProfile};
+use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use rcgen::{BasicConstraints, CertificateParams, DnType, IsCa, Issuer, KeyPair};
 use security_types::TargetRef;
 use serde_json::{Value, json};
@@ -1648,5 +1650,213 @@ async fn a_plan_is_authorised_as_its_statement_and_analyze_runs_reads_only() {
         "purge_items",
     ] {
         assert!(!text.contains(part), "{part} reached the audit log");
+    }
+}
+
+/// The record batches of an exported Parquet or Arrow IPC file, and its row groups or blocks.
+fn read_file(format: &str, file: Vec<u8>) -> (arrow_schema::SchemaRef, Vec<RecordBatch>, usize) {
+    if format == "parquet" {
+        let builder =
+            ParquetRecordBatchReaderBuilder::try_new(bytes::Bytes::from(file)).expect("parquet");
+        let groups = builder.metadata().num_row_groups();
+        let schema = builder.schema().clone();
+        let batches = builder.build().unwrap().collect::<Result<_, _>>().unwrap();
+        (schema, batches, groups)
+    } else {
+        let reader = arrow_ipc::reader::FileReader::try_new(std::io::Cursor::new(file), None)
+            .expect("an Arrow file");
+        let schema = reader.schema();
+        let groups = reader.num_batches();
+        (schema, reader.collect::<Result<_, _>>().unwrap(), groups)
+    }
+}
+
+/// DOC-19 §4.3: what the file's readers get is what PostgreSQL held, NULL included.
+#[tokio::test]
+async fn a_parquet_and_an_arrow_export_keep_types_and_values() {
+    use arrow_array::Array;
+    use arrow_array::cast::AsArray;
+    use arrow_array::types::*;
+    use arrow_schema::{DataType, TimeUnit};
+
+    let Some(c) = cluster() else { return };
+    let t = start_with(None, StartOptions::default()).await;
+    let browser = t.browser().await;
+    let mut tab = t.tab(&browser).await;
+    let profile = tab
+        .store_profile("db", "bi", fields(c, false), json!({ "password": APP.1 }))
+        .await;
+    let (conn, session, _) = session_on(&mut tab, &profile).await;
+    let export = |sql: &str, format: &str| json!({ "connId": conn, "sessionId": session, "sql": sql, "format": format });
+
+    // Row 1 holds a value in every column, row 2 NULL in every column.
+    let cells = [
+        ("i2", "int2", "-2"),
+        ("i4", "int4", "4"),
+        ("i8", "int8", "9223372036854775807"),
+        ("f4", "float4", "1.5"),
+        ("f8", "float8", "'NaN'"),
+        ("b", "bool", "true"),
+        ("t", "text", "'vi: ệ'"),
+        ("raw", "bytea", r"'\x00ff'"),
+        ("d", "date", "'1969-12-31'"),
+        ("tm", "time", "'23:59:59.999999'"),
+        ("ts", "timestamp", "'2000-01-01 00:00:00.000001'"),
+        ("tz", "timestamptz", "'1970-01-01 07:00:01+07'"),
+        ("u", "uuid", "'00112233-4455-6677-8899-aabbccddeeff'"),
+        (
+            "money",
+            "numeric(38,10)",
+            "'-1234567890123456789012345678.0123456789'",
+        ),
+        (
+            "free",
+            "numeric",
+            "'0.1000000000000000000000000000000000000000001'",
+        ),
+        ("doc", "json", r#"'{"a": [1, null]}'"#),
+        ("docb", "jsonb", r#"'{"a":1}'"#),
+        ("arr", "int4[]", "'{{1,2},{NULL,4}}'"),
+        ("span", "interval", "'1 day'"),
+    ];
+    // In temporary tables of this session: the classifier takes a cast such as `numeric(38,10)`
+    // for a function call, so a Read statement cannot make these values itself.
+    let columns: Vec<String> = cells.iter().map(|(n, ty, _)| format!("{n} {ty}")).collect();
+    let values: Vec<&str> = cells.iter().map(|(_, _, v)| *v).collect();
+    let nulls = vec!["NULL"; cells.len()].join(", ");
+    for (id, ddl) in [
+        format!(
+            "CREATE TEMP TABLE bi_cells (n serial, {})",
+            columns.join(", ")
+        ),
+        format!(
+            "INSERT INTO bi_cells VALUES (1, {}), (2, {nulls})",
+            values.join(", ")
+        ),
+        "CREATE TEMP TABLE bi_bad (m numeric(5,2), d date, tz timestamptz, tm time)".to_owned(),
+        "INSERT INTO bi_bad VALUES ('NaN', 'infinity', '-infinity', '24:00')".to_owned(),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let id = 100 + u32::try_from(id).unwrap();
+        let mut input = query(&conn, &session, ddl);
+        input["connectionName"] = json!("bi");
+        tab.confirmed(id, "db.query.destroy", input).await;
+        stream(&mut tab, id).await.unwrap();
+    }
+    let names: Vec<&str> = cells.iter().map(|(n, ..)| *n).collect();
+    let sql = format!("SELECT {} FROM bi_cells ORDER BY n", names.join(", "));
+    for (id, format) in [(1, "parquet"), (2, "arrow")] {
+        tab.call(id, "db.export", export(&sql, format)).await;
+        let (chunks, summary) = stream(&mut tab, id).await.unwrap();
+        let file = chunks.concat();
+        assert_eq!(
+            (&summary["rows"], &summary["bytes"]),
+            (&json!(2), &json!(file.len()))
+        );
+        let (schema, batches, _) = read_file(format, file);
+        let batch = &batches[0];
+        assert_eq!(batch.num_rows(), 2, "{format}");
+        for (i, (name, ..)) in cells.iter().enumerate() {
+            assert_eq!(schema.field(i).name(), name);
+            let column = batch.column(i);
+            assert!(
+                !column.is_null(0) && column.is_null(1),
+                "{format} {name}: {column:?}"
+            );
+        }
+        let col = |name: &str| batch.column_by_name(name).unwrap();
+        let text = |name: &str| col(name).as_string::<i32>().value(0).to_owned();
+        assert_eq!(col("i2").as_primitive::<Int16Type>().value(0), -2);
+        assert_eq!(col("i4").as_primitive::<Int32Type>().value(0), 4);
+        assert_eq!(col("i8").as_primitive::<Int64Type>().value(0), i64::MAX);
+        assert_eq!(col("f4").as_primitive::<Float32Type>().value(0), 1.5);
+        assert!(col("f8").as_primitive::<Float64Type>().value(0).is_nan());
+        assert!(col("b").as_boolean().value(0));
+        assert_eq!(text("t"), "vi: ệ");
+        assert_eq!(col("raw").as_binary::<i32>().value(0), [0x00, 0xff]);
+        assert_eq!(col("d").as_primitive::<Date32Type>().value(0), -1);
+        assert_eq!(
+            col("tm").as_primitive::<Time64MicrosecondType>().value(0),
+            86_399_999_999
+        );
+        let micros = |name: &str| {
+            col(name)
+                .as_primitive::<TimestampMicrosecondType>()
+                .value(0)
+        };
+        assert_eq!(micros("ts"), 946_684_800_000_001);
+        assert_eq!(micros("tz"), 1_000_000);
+        assert_eq!(
+            col("ts").data_type(),
+            &DataType::Timestamp(TimeUnit::Microsecond, None)
+        );
+        assert_eq!(
+            col("tz").data_type(),
+            &DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into()))
+        );
+        assert_eq!(
+            col("u").as_fixed_size_binary().value(0),
+            0x00112233_4455_6677_8899_aabbccddeeff_u128.to_be_bytes()
+        );
+        assert_eq!(col("money").data_type(), &DataType::Decimal128(38, 10));
+        assert_eq!(
+            col("money").as_primitive::<Decimal128Type>().value(0),
+            -12_345_678_901_234_567_890_123_456_780_123_456_789
+        );
+        assert_eq!(
+            text("free"),
+            "0.1000000000000000000000000000000000000000001"
+        );
+        assert_eq!(text("doc"), r#"{"a": [1, null]}"#);
+        assert_eq!(text("docb"), r#"{"a": 1}"#);
+        assert_eq!(text("arr"), "{{1,2},{NULL,4}}");
+        assert_eq!(text("span"), "1 day");
+        for (name, extension) in [("u", "arrow.uuid"), ("doc", "arrow.json")] {
+            let field = schema.field_with_name(name).unwrap();
+            assert_eq!(field.extension_type_name(), Some(extension), "{format}");
+        }
+    }
+
+    // A value the column's type cannot hold stops the export and names the column.
+    let mut id = 10;
+    for column in ["m", "d", "tz", "tm"] {
+        for format in ["parquet", "arrow"] {
+            id += 1;
+            let sql = format!("SELECT 1 AS n, {column} FROM bi_bad");
+            tab.call(id, "db.export", export(&sql, format)).await;
+            let (code, details) = stream(&mut tab, id).await.unwrap_err();
+            assert_eq!(details["kind"], "Unsupported", "{column}: {code:?}");
+            let message = details["message"].as_str().unwrap();
+            assert!(message.contains("column 2"), "{message}");
+        }
+    }
+
+    // No rows: still a file with the columns.
+    for (id, format) in [(30, "parquet"), (31, "arrow")] {
+        let sql = "SELECT m FROM bi_bad WHERE false";
+        tab.call(id, "db.export", export(sql, format)).await;
+        let (chunks, _) = stream(&mut tab, id).await.unwrap();
+        let (schema, batches, _) = read_file(format, chunks.concat());
+        assert_eq!(schema.field(0).data_type(), &DataType::Decimal128(5, 2));
+        assert_eq!(batches.iter().map(RecordBatch::num_rows).sum::<usize>(), 0);
+    }
+
+    // A long result is written as it arrives: several row groups or batches, every row once.
+    let long = "SELECT i, md5(i::text) AS h FROM generate_series(1, 700000) i";
+    for (id, format) in [(40, "parquet"), (41, "arrow")] {
+        tab.call(id, "db.export", export(long, format)).await;
+        let (chunks, summary) = stream(&mut tab, id).await.unwrap();
+        assert!(chunks.len() > 3, "{format}: {} chunks", chunks.len());
+        assert_eq!(summary["rows"], json!(700_000));
+        let (_, batches, groups) = read_file(format, chunks.concat());
+        assert!(groups > 1, "{format}: {groups}");
+        let sum: i64 = batches
+            .iter()
+            .flat_map(|b| b.column(0).as_primitive::<Int32Type>().values().to_vec())
+            .map(i64::from)
+            .sum();
+        assert_eq!(sum, 700_000 * 700_001 / 2);
     }
 }

@@ -129,6 +129,8 @@ export interface TabProps {
   note(error: unknown): DescribedError;
   /** Opens (or focuses) another tab of this tool and profile, e.g. a thread from a list of threads. */
   openTab(open: { kind: string; params: Record<string, unknown>; title: string }): void;
+  /** Opens the Settings tab at a section. */
+  openSettings?: ((section: string) => void) | undefined;
   /**
    * Moves this tab to another place of its tool and profile (DOC-21 §3.7): a step in the tab's own
    * back and forward history, or with `replace` a change of the current step (a section shown).

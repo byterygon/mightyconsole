@@ -8,6 +8,8 @@ import * as A from "apache-arrow";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { AccessProvider } from "@/app/access-ui";
+import { fillBiUrl, isBiUrl, resetBiTools } from "@/app/bi-tools";
+import { BiToolsSettings } from "@/app/bi-tools-settings";
 import { ServicesContext, type MightyClient } from "@/app/client";
 import { ConfirmationGate, withConfirmations } from "@/app/confirmations";
 import { describeError } from "@/app/messages";
@@ -32,6 +34,7 @@ import { axeViolations, cleanup, click, key, render, settle, type, useLanguage, 
 afterEach(() => {
   cleanup();
   released("c1");
+  resetBiTools();
 });
 beforeEach(() => monaco.reset());
 
@@ -81,7 +84,7 @@ interface Db {
   open: ReturnType<typeof vi.fn>;
 }
 
-function setup(options: { me?: Partial<api.Me>; readOnly?: boolean; sql?: string; wrap?: boolean } = {}) {
+function setup(options: { me?: Partial<api.Me>; readOnly?: boolean; sql?: string; wrap?: boolean; params?: Record<string, unknown> } = {}) {
   const fake = createFakeServices();
   const db: Db = {
     read: vi.fn(() => call(rows(), summary())),
@@ -107,7 +110,7 @@ function setup(options: { me?: Partial<api.Me>; readOnly?: boolean; sql?: string
   const me = { ...fake.server.me, ...options.me };
   const actions: { latest: TabActionHandlers } = { latest: {} };
   const props: TabProps = {
-    tab: { id: "t1", tool: "db", profileId: "01P", title: "Query 1", pinned: false, kind: "db.query", params: { n: 1, sql: options.sql ?? "SELECT id, email FROM public.orders;" } },
+    tab: { id: "t1", tool: "db", profileId: "01P", title: "Query 1", pinned: false, kind: "db.query", params: { n: 1, sql: options.sql ?? "SELECT id, email FROM public.orders;", ...options.params } },
     profile: record(),
     connId: "c1",
     client,
@@ -119,6 +122,7 @@ function setup(options: { me?: Partial<api.Me>; readOnly?: boolean; sql?: string
     note: describeError,
     openTab: vi.fn(),
     navigate: vi.fn(),
+    openSettings: vi.fn(),
   };
   const wrapIn = (ui: ReactNode) => (
     <ServicesContext.Provider value={{ ...fake.services, client }}>
@@ -621,6 +625,123 @@ describe("the query tab", () => {
     await click(exportButton);
     await waitFor(() => $("[data-testid=db-export-not-read]") !== null, "the explanation");
     expect([...document.querySelectorAll("[data-testid=db-export] button")].map((b) => b.textContent?.trim()).filter(Boolean)).toEqual(["Close"]);
+  });
+});
+
+describe("exports for BI tools and Open in (TSK-72)", () => {
+  const button = (within: string, text: string) => [...document.querySelectorAll<HTMLButtonElement>(`${within} button`)].find((b) => b.textContent?.trim().startsWith(text))!;
+  const items = () => [...document.querySelectorAll<HTMLElement>("[role=menuitem]")];
+  const item = (text: string) => items().find((i) => i.textContent?.includes(text))!;
+  const biTools: api.BiTool[] = [
+    { name: "Superset", url: "https://bi.corp.example/sqllab/?sql={sql}&db={database}" },
+    { name: "Search", url: "https://meta.corp.example/search?q={schema}.{table}" },
+    { name: "Old", url: "javascript:alert({sql})" },
+  ];
+  const run = async () => {
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => $("[data-testid=db-result] [role=toolbar]") !== null && !button("[data-testid=db-result]", "Open in").hasAttribute("data-disabled"), "the result");
+    await click(button("[data-testid=db-result]", "Open in"));
+    await waitFor(() => items().length > 0, "the menu");
+  };
+
+  test("a link takes only http and https, and encodes every value", () => {
+    for (const bad of ["javascript:alert(1)", "data:text/html,x", "//x.example/", "https://u:p@x.example/", "https://{database}.example/", "https://x.example{sql}", "https://x.example\\@y.example/", "https://x.example/?q={password}"]) {
+      expect(isBiUrl(bad), bad).toBe(false);
+      expect(fillBiUrl(bad, { sql: "1" }), bad).toBeNull();
+    }
+    expect(fillBiUrl("https://x.example/?q={sql}#{table}", { sql: "a&b=#'?/ \uD800", table: "t t" })).toEqual({ href: "https://x.example/?q=a%26b%3D%23'%3F%2F%20%EF%BF%BD#t%20t" });
+    expect(fillBiUrl("https://x.example/{table}", { sql: "1" })).toEqual({ missing: "table" });
+    for (const [template, table] of [["https://x.example/a/{table}/edit", ".."], ["https://x.example/a/{table}", "."], ["https://x.example/a/.{table}?q=1", "."]] as const) {
+      expect(fillBiUrl(template, { table }), template).toEqual({ dots: "table" });
+    }
+    expect(fillBiUrl("https://x.example/a/{table}.csv?q={table}", { table: ".." })).toEqual({ href: "https://x.example/a/...csv?q=.." });
+  });
+
+  test("Open in: ordinary links in a new tab, the table's names only for its own statement", async () => {
+    const sql = 'SELECT * FROM "public"."orders" LIMIT 1000;';
+    const { client, props } = await mount({ sql, me: { biTools }, params: { table: "public.orders", fromSchema: "public" } });
+    await badge("Read");
+    await run();
+    const superset = item("Superset");
+    expect([superset.tagName, superset.getAttribute("target"), superset.getAttribute("rel")]).toEqual(["A", "_blank", "noopener noreferrer"]);
+    const href = new URL(superset.getAttribute("href")!);
+    expect([href.searchParams.get("sql"), href.searchParams.get("db")]).toEqual([sql.slice(0, -1), "payments"]);
+    expect(item("Search").getAttribute("href")).toBe("https://meta.corp.example/search?q=public.orders");
+    expect(item("Old").hasAttribute("href")).toBe(false);
+    expect(await axeViolations(document.body)).toEqual([]);
+    await click(item("BI tools in Settings"));
+    expect(props.openSettings).toHaveBeenCalledWith("databases");
+    expect((client as unknown as { db: { export: ReturnType<typeof vi.fn> } }).db.export).not.toHaveBeenCalled();
+  });
+
+  test("Open in never puts a statement that writes into a link", async () => {
+    await mount({ sql: "UPDATE public.orders SET status = 'x' WHERE id = 1;", me: { biTools } });
+    await badge("Write");
+    await run();
+    expect(item("Superset").hasAttribute("href")).toBe(false);
+    expect(item("Superset").textContent).toContain("Only for a statement that reads");
+  });
+
+  test("Export offers Parquet and Arrow, without the text options", async () => {
+    const { client } = await mount();
+    const exporting = vi.fn((_input: api.DbExportInput) => call([new Uint8Array(4)], { rows: 2, bytes: 4 }));
+    (client as unknown as { db: { export: unknown } }).db.export = exporting;
+    const created = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    await badge("Read");
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => $(".bdg-body [role=gridcell]") !== null, "the result");
+    await click(button("[data-testid=db-result]", "Export"));
+    await waitFor(() => $("[data-testid=db-export]") !== null, "the dialog");
+    await click($("[data-testid=db-export] [role=combobox]"));
+    await click([...document.querySelectorAll<HTMLElement>("[role=option]")].find((o) => o.textContent === "Parquet")!);
+    await settle(2);
+    expect($("[data-testid=db-export] summary")).toBeNull();
+    expect($("[data-testid=db-export]")!.textContent).toContain("zstd");
+    expect(await axeViolations(document.body)).toEqual([]);
+    await click(button("[data-testid=db-export]", "Export"));
+    await waitFor(() => created.mock.calls.length === 1, "the download");
+    expect(exporting.mock.calls[0]![0]).toMatchObject({ format: "parquet" });
+    expect((created.mock.calls[0]![0] as Blob).type).toBe("application/vnd.apache.parquet");
+    created.mockRestore();
+  });
+
+  test("Settings: a preset is saved once its host is the person's own, a URL that is not allowed is not", async () => {
+    const { client, wrapIn } = setup();
+    const set = vi.fn(async (_input: api.PreferencesSetInput) => ({}));
+    (client as unknown as { app: { preferences: unknown } }).app.preferences = { set };
+    render(wrapIn(<BiToolsSettings client={client as MightyClient} />));
+    await settle(2);
+    expect(document.body.textContent).toContain("No BI tools added");
+    await click(button("body", "Add BI tool"));
+    await waitFor(() => items().length === 3, "the presets");
+    await click(item("Superset"));
+    await settle(2);
+    const url = "https://superset.example.com/sqllab/?sql={sql}";
+    const input = [...document.querySelectorAll<HTMLInputElement>("input")].find((i) => i.value === url)!;
+    const leave = async (value: string) => {
+      await type(input, value);
+      input.focus();
+      input.blur();
+      await settle(2);
+    };
+    await leave(`${url}&x=1`);
+    expect(set.mock.calls.length).toBe(0);
+    expect(document.body.textContent).toContain("Not saved yet");
+    const own = "https://bi.corp.example/sqllab/?sql={sql}";
+    await leave(own);
+    expect(set.mock.calls.map((c) => c[0])).toEqual([{ biTools: [{ name: "Superset · SQL Lab", url: own }] }]);
+    await leave("javascript:alert(1)");
+    expect(document.body.textContent).toContain("without a user or password");
+    expect(set.mock.calls.length).toBe(1);
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  test("Settings in Vietnamese", async () => {
+    await useLanguage("vi");
+    const { client, wrapIn } = setup();
+    render(wrapIn(<BiToolsSettings client={client as MightyClient} />));
+    await settle(2);
+    expect(document.body.textContent).toContain("Chưa thêm công cụ BI");
   });
 });
 

@@ -55,6 +55,8 @@ export interface ResultsPanelProps {
   /** The connection's name, for "Unable to connect to …". */
   connection: string;
   onExport(): void;
+  /** The Open in menu (DOC-33 §8), a child of the result's toolbar. */
+  openIn?: ReactNode;
   onRetry(): void;
   /** Moves the editor's cursor to a syntax error. */
   onShowError(): void;
@@ -78,7 +80,7 @@ function useElapsed(since: number | null): number {
   return since === null ? 0 : Math.max(0, now - since);
 }
 
-export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, chart, onChart, onSql, tileServer }: ResultsPanelProps) {
+export function ResultsPanel({ run, connection, openIn, onExport, onRetry, onShowError, chart, onChart, onSql, tileServer }: ResultsPanelProps) {
   const { t } = useTranslation("db");
   const f = useFormat();
   const gridWords = useGridWords();
@@ -321,6 +323,7 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
         {hasShapes ? toggle("map", t(($) => $.map.title)) : null}
         <ToolbarSeparator />
         <ToolbarGroup>
+          {openIn}
           <ToolbarButton render={<Button appearance="subtle" />} disabled={!canCopy} onClick={() => copy("tsv", false)}>
             <Icon icon={Copy} /> {t(($) => $.result.copy)}
           </ToolbarButton>

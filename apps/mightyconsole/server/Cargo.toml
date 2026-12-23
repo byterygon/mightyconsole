@@ -62,6 +62,9 @@ arrow-array = { version = "60.1.0", default-features = false }
 arrow-buffer = { version = "60.1.0", default-features = false }
 arrow-ipc = { version = "60.1.0", default-features = false }
 arrow-schema = { version = "60.1.0", default-features = false }
+# Databases exports (DOC-19 §4.3): Parquet into memory only; no async, object_store or encryption.
+# zstd is the file's compression (DOC-33 OQ 53), the canonical types give uuid and json columns.
+parquet = { version = "60.1.0", default-features = false, features = ["arrow", "arrow_canonical_extension_types", "zstd"] }
 audit-jsonl = { path = "../../../crates/audit-jsonl" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
 base64 = { version = "0.22.1", default-features = false, features = ["std"] }

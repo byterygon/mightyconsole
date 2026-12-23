@@ -209,6 +209,7 @@
     "tryAgain": "Thử lại"
   },
   "export": {
+    "arrowHint": "định dạng file Arrow · không nén",
     "button": "Xuất",
     "cancel": "Huỷ",
     "capLine": "Kết quả lớn hơn một lần tải xuống chứa được. Chưa lưu gì. Hãy đặt giới hạn hàng rồi xuất lại.",
@@ -229,6 +230,7 @@
     "nullTextHint": "Được ghi thay cho NULL. Mặc định để trống.",
     "options": "Tuỳ chọn",
     "optionsSummary": "{{header}} · {{delimiter}} · {{ending}}",
+    "parquetHint": "zstd · một file · kiểu cột theo PostgreSQL",
     "quote": "Dấu nháy",
     "rowLimit": "Giới hạn hàng",
     "rowLimitHint": "Để trống là mọi hàng, tối đa {{mib}} MiB.",
@@ -336,6 +338,17 @@
     "zoom": "Thu phóng {{z}}",
     "zoomIn": "Phóng to",
     "zoomOut": "Thu nhỏ"
+  },
+  "openIn": {
+    "badUrl": "URL không được phép",
+    "button": "Mở trong",
+    "dots": "Giá trị . hoặc .. sẽ làm đổi đường dẫn",
+    "noDatabase": "Không có tên cơ sở dữ liệu",
+    "none": "Chưa có công cụ BI. Thêm trong Cài đặt.",
+    "noSql": "Chỉ cho câu lệnh đọc",
+    "noTable": "Chỉ cho bảng mở từ cây",
+    "note": "Mở tab trình duyệt mới. Liên kết chứa câu lệnh sẽ nằm trong log của công cụ BI.",
+    "settings": "Công cụ BI trong Cài đặt…"
   },
   "pivot": {
     "close": "Đóng pivot",

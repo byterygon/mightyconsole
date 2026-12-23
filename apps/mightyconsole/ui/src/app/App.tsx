@@ -1950,6 +1950,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                               onLive: liveFor(t.id),
                               note,
                               openTab: (open) => openTabOf(t.profileId, open),
+                              openSettings: (view) => dispatch({ type: "settingsTab", title: i18n.t(($) => $.title, { ns: "settings" }), view }),
                               navigate: (place, options) => navigateTab(t.id, place, options),
                               go: (place, event) => openPlace(t.id, t.profileId, place, openIntent(event)),
                               updateProfile: async (change) => {
@@ -2163,7 +2164,7 @@ interface TabBodyProps {
   editProfile: () => void;
   /** Opens the host key dialog again for a `HostKey` failure. */
   trust: () => void;
-  tabProps: Pick<TabProps, "client" | "useTabActions" | "onLive" | "note" | "openTab" | "navigate" | "go" | "updateProfile">;
+  tabProps: Pick<TabProps, "client" | "useTabActions" | "onLive" | "note" | "openTab" | "openSettings" | "navigate" | "go" | "updateProfile">;
   /** The navigation row (DOC-21 §3.7); none when the tab's profile or tool is gone. */
   nav: NavRowProps | null;
   /** Where the tab's sheets report unsaved changes. */

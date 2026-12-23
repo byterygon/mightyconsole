@@ -57,7 +57,7 @@ use ts_rs::TS;
 
 use super::classify::{Classification, SqlRisk, classify};
 use super::export::{
-    EncodeError, Encoder, ExportFormat, ExportOptionsInput, IpcDecoder, MAX_EXPORT_BYTES,
+    EncodeError, ExportFormat, ExportOptionsInput, FileEncoder, IpcDecoder, MAX_EXPORT_BYTES,
 };
 use super::introspect::headers;
 use super::sessions::{StringsCheck, check_standard_strings};
@@ -444,7 +444,7 @@ enum Output {
 /// limit), and counted against [`MAX_EXPORT_BYTES`].
 struct FileOut {
     sink: BinarySink,
-    encoder: Encoder,
+    encoder: FileEncoder,
     pending: Vec<u8>,
     /// Bytes encoded so far: what the cap is counted against.
     bytes: u64,
@@ -459,15 +459,15 @@ impl FileOut {
         MAX_EXPORT_BYTES.saturating_sub(self.bytes)
     }
 
-    async fn write(&mut self, text: String) -> QueryResult<()> {
-        if text.len() as u64 > self.budget() {
+    async fn write(&mut self, encoded: Vec<u8>) -> QueryResult<()> {
+        if encoded.len() as u64 > self.budget() {
             return Err(DbQueryError::TooLarge {
                 max_bytes: MAX_EXPORT_BYTES,
             }
             .into());
         }
-        self.bytes += text.len() as u64;
-        self.pending.extend_from_slice(text.as_bytes());
+        self.bytes += encoded.len() as u64;
+        self.pending.extend_from_slice(&encoded);
         // Whole chunks go out; the rest waits for more.
         let full = self.pending.len() / self.chunk * self.chunk;
         if full > 0 {
@@ -532,7 +532,8 @@ fn ended(e: ambidex::StreamEnded) -> RpcError<DbQueryError> {
 }
 
 impl Output {
-    async fn ready(&self) -> QueryResult<()> {
+    // `&mut`: the future must be Send, and the Parquet writer is not Sync.
+    async fn ready(&mut self) -> QueryResult<()> {
         match self {
             Output::Arrow(Some(out)) => out.ready().await.map_err(sink_error),
             Output::Arrow(None) => Ok(()),
@@ -553,8 +554,8 @@ impl Output {
             Output::File(f) => {
                 for batch in &batches {
                     let budget = f.budget();
-                    let text = f.encoder.encode(batch, budget).map_err(encode_error)?;
-                    f.write(text).await?;
+                    let encoded = f.encoder.encode(batch, budget).map_err(encode_error)?;
+                    f.write(encoded).await?;
                 }
             }
             Output::Plan(_, json) => {
@@ -578,11 +579,9 @@ impl Output {
                 }
             }
             Output::File(f) => {
-                // A result without rows still gets its header.
-                if let Some(schema) = schema {
-                    let header = f.encoder.header(&schema);
-                    f.write(header).await?;
-                }
+                // A result without rows still gets its header; a binary file its footer.
+                let end = f.encoder.finish(schema).map_err(encode_error)?;
+                f.write(end).await?;
                 if !f.pending.is_empty() {
                     let rest = std::mem::take(&mut f.pending);
                     f.send(rest).await?;
@@ -608,10 +607,12 @@ impl Output {
 fn encode_error(e: EncodeError) -> RpcError<DbQueryError> {
     match e {
         EncodeError::Decode => RpcError::new(Code::Internal, "internal error"),
-        EncodeError::UnsupportedType => DbQueryError::Unsupported {
-            message: e.to_string(),
+        EncodeError::UnsupportedType | EncodeError::Unrepresentable(_) | EncodeError::NoColumns => {
+            DbQueryError::Unsupported {
+                message: e.to_string(),
+            }
+            .into()
         }
-        .into(),
         EncodeError::TooLarge => DbQueryError::TooLarge {
             max_bytes: MAX_EXPORT_BYTES,
         }
@@ -712,7 +713,7 @@ impl DbQueryApi {
         let chunk = sink.max_chunk_bytes().clamp(1, EXPORT_CHUNK_BYTES);
         let mut out = Output::File(FileOut {
             sink,
-            encoder: Encoder::new(input.format, options),
+            encoder: FileEncoder::new(input.format, options),
             pending: Vec::new(),
             bytes: 0,
             sent: 0,

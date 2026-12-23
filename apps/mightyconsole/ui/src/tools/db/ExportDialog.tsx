@@ -1,6 +1,6 @@
 // Export (DOC-33 §4, §7, OQ 7, 13, 20; mockup x-form, x-running, x-cap, x-notread, x-done), moved
 // from DBee's dialog to the web path only: `db.export` runs the statement again on the server and
-// streams the encoded file (CSV, TSV, JSON Lines); the browser saves it as a download, at most
+// streams the encoded file (CSV, TSV, JSON Lines, Parquet, Arrow IPC); the browser saves it as a download, at most
 // 256 MiB (the server stops there). Only a statement the server classifies Read is exported: for
 // any other the dialog says why and offers Close.
 import { useState } from "react";
@@ -14,12 +14,11 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Field, FieldItem, FieldLabel, FieldLegend } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { NumberInput } from "@/components/ui/number-input";
 import { Progress } from "@/components/ui/progress";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectItem } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { Fold, HintLabel } from "@/app/form-parts";
@@ -34,8 +33,10 @@ import { queryErrorOf } from "./run";
 /** The largest download (the server's `MAX_EXPORT_BYTES`), stated in the dialog. */
 export const MAX_EXPORT_MIB = 256;
 
-const EXT: Record<ExportFormat, string> = { csv: "csv", tsv: "tsv", jsonl: "jsonl" };
-const MIME: Record<ExportFormat, string> = { csv: "text/csv", tsv: "text/tab-separated-values", jsonl: "application/x-ndjson" };
+const FORMATS = ["csv", "tsv", "jsonl", "parquet", "arrow"] as const;
+const NAMES: Record<ExportFormat, string> = { csv: "CSV", tsv: "TSV", jsonl: "JSON Lines", parquet: "Parquet", arrow: "Arrow IPC" };
+const EXT: Record<ExportFormat, string> = { csv: "csv", tsv: "tsv", jsonl: "jsonl", parquet: "parquet", arrow: "arrow" };
+const MIME: Record<ExportFormat, string> = { csv: "text/csv", tsv: "text/tab-separated-values", jsonl: "application/x-ndjson", parquet: "application/vnd.apache.parquet", arrow: "application/vnd.apache.arrow.file" };
 
 export interface ExportDialogProps {
   open: boolean;
@@ -152,22 +153,21 @@ export function ExportDialog({ open, onOpenChange, services, connId, sql, classi
                 </Alert>
               ) : null}
               <Field>
-                <RadioGroup value={format} onValueChange={(v) => setFormat(v as ExportFormat)}>
-                  <FieldLegend>{t(($) => $.export.format)}</FieldLegend>
-                  {(["csv", "tsv", "jsonl"] as const).map((x) => (
-                    <FieldItem key={x}>
-                      <FieldLabel>
-                        <RadioGroupItem value={x} /> {x === "csv" ? "CSV" : x === "tsv" ? "TSV" : "JSON Lines"}
-                      </FieldLabel>
-                    </FieldItem>
+                <FieldLabel>{t(($) => $.export.format)}</FieldLabel>
+                <Select aria-label={t(($) => $.export.format)} items={NAMES} value={format} onValueChange={(v) => v && setFormat(v as ExportFormat)} className="w-field">
+                  {FORMATS.map((x) => (
+                    <SelectItem key={x} value={x}>
+                      {NAMES[x]}
+                    </SelectItem>
                   ))}
-                </RadioGroup>
+                </Select>
+                {format === "parquet" ? <FieldDescription>{t(($) => $.export.parquetHint)}</FieldDescription> : format === "arrow" ? <FieldDescription>{t(($) => $.export.arrowHint)}</FieldDescription> : null}
               </Field>
               <Field>
                 <HintLabel hint={t(($) => $.export.rowLimitHint, { mib: MAX_EXPORT_MIB })}>{t(($) => $.export.rowLimit)}</HintLabel>
                 <NumberInput aria-label={t(($) => $.export.rowLimit)} value={maxRows} onValueChange={setMaxRows} min={1} placeholder={t(($) => $.form.none)} className="w-field" autoFocus={phase.kind === "cap"} />
               </Field>
-              {format !== "jsonl" ? (
+              {format === "csv" || format === "tsv" ? (
                 <Fold title={t(($) => $.export.options)} value={t(($) => $.export.optionsSummary, { header: header ? t(($) => $.export.withHeader) : t(($) => $.export.noHeader), delimiter: format === "csv" ? delimiter : "\\t", ending: lineEnding.toUpperCase() })}>
                   <Field>
                     <FieldLabel className="flex items-center gap-inline-sm">

@@ -13,7 +13,7 @@ use tokio::sync::broadcast::error::RecvError;
 use ts_rs::TS;
 
 use crate::core::{AppEvent, Empty, Hub, TermInput, ToolError, ToolResult};
-pub use crate::store::Folder;
+pub use crate::store::{BiTool, Folder};
 
 /// Largest decoded `term.write` payload (spec §2.7).
 pub const MAX_TERM_WRITE_BYTES: usize = 64 * 1024;
@@ -275,6 +275,10 @@ pub struct Me {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub folders: Option<Vec<Folder>>,
+    /// The person's BI tool links (`app.preferences.set`); left out when they have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub bi_tools: Option<Vec<BiTool>>,
 }
 
 /// A workspace the person takes part in.
@@ -330,6 +334,60 @@ pub struct PreferencesSetInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub folders: Option<Vec<Folder>>,
+    /// Replaces every BI tool link of the caller's (`[]` removes them); left out or `null`, they
+    /// stay.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub bi_tools: Option<Vec<BiTool>>,
+}
+
+/// At most this many BI tool links per person, each with a name and a URL template of these sizes.
+pub const MAX_BI_TOOLS: usize = 20;
+pub const MAX_BI_NAME_CHARS: usize = 64;
+pub const MAX_BI_URL_BYTES: usize = 2048;
+
+/// Whether `template` is an `http` or `https` link without credentials, whose placeholders are
+/// known ones and all come after the host (a value must never pick the server).
+fn is_bi_url(template: &str) -> bool {
+    if template.len() > MAX_BI_URL_BYTES
+        || template
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control() || c == '\\')
+    {
+        return false;
+    }
+    let Some((scheme, rest)) = template.split_once("://") else {
+        return false;
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(end);
+    let tail = ["{sql}", "{database}", "{schema}", "{table}"]
+        .iter()
+        .fold(tail.to_owned(), |t, p| t.replace(p, "x"));
+    (scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+        && !authority.is_empty()
+        && !authority.contains(['@', '{', '}'])
+        && !tail.contains(['{', '}'])
+        && url::Url::parse(&format!("{scheme}://{authority}{tail}")).is_ok()
+}
+
+fn checked_bi_tools(tools: Vec<BiTool>) -> ToolResult<Vec<BiTool>> {
+    let invalid = |why: &str| ToolError::invalid(ACCOUNT, "biTools", why.to_owned()).into();
+    if tools.len() > MAX_BI_TOOLS {
+        return Err(invalid("at most 20 BI tools"));
+    }
+    for tool in &tools {
+        if tool.name.trim().is_empty() || tool.name.chars().count() > MAX_BI_NAME_CHARS {
+            return Err(invalid("a name is 1 to 64 characters"));
+        }
+        if !is_bi_url(&tool.url) {
+            return Err(invalid(
+                "a URL is http or https, without a user or password, with {sql}, {database}, \
+                 {schema} or {table} only after the host",
+            ));
+        }
+    }
+    Ok(tools)
 }
 
 /// `Some(value)` for a field that is sent (`null` included); with `#[serde(default)]` a field
@@ -606,6 +664,7 @@ impl MeApi {
             absolute_expires_ms: session.absolute_expires_ms,
             locale: prefs.locale,
             folders: Some(prefs.folders).filter(|f| !f.is_empty()),
+            bi_tools: Some(prefs.bi_tools).filter(|t| !t.is_empty()),
         })
     }
 }
@@ -617,7 +676,7 @@ pub struct PreferencesApi(pub Arc<AppState>);
 #[rpc::router(namespace = "app.preferences")]
 impl PreferencesApi {
     /// Sets what the input names of the caller's own preferences: the UI language (`en`, `vi`,
-    /// or `null` to clear it) and the sidebar folders (DOC-27 OQ 14). Audited as a Write; the
+    /// or `null` to clear it), the sidebar folders (DOC-27 OQ 14) and the BI tool links. Audited as a Write; the
     /// values are not in the log (only the input's digest).
     #[rpc::mutation(perm = "app.self", risk = Risk::Write)]
     async fn set(&self, ctx: Ctx, input: PreferencesSetInput) -> ToolResult<Empty> {
@@ -632,6 +691,7 @@ impl PreferencesApi {
             }
         };
         let folders = input.folders.map(checked_folders).transpose()?;
+        let bi_tools = input.bi_tools.map(checked_bi_tools).transpose()?;
         let store = self
             .0
             .management
@@ -646,6 +706,9 @@ impl PreferencesApi {
                 }
                 if let Some(folders) = folders {
                     p.folders = folders;
+                }
+                if let Some(bi_tools) = bi_tools {
+                    p.bi_tools = bi_tools;
                 }
             })
         })

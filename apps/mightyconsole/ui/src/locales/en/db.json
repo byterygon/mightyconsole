@@ -224,6 +224,7 @@
     "tryAgain": "Try again"
   },
   "export": {
+    "arrowHint": "Arrow file format · no compression",
     "button": "Export",
     "cancel": "Cancel",
     "capLine": "The result is larger than one download holds. Nothing was saved. Set a row limit and export again.",
@@ -244,6 +245,7 @@
     "nullTextHint": "Written for NULL. Empty by default.",
     "options": "Options",
     "optionsSummary": "{{header}} · {{delimiter}} · {{ending}}",
+    "parquetHint": "zstd · one file · column types from PostgreSQL",
     "quote": "Quote",
     "rowLimit": "Row limit",
     "rowLimitHint": "Empty means every row, up to {{mib}} MiB.",
@@ -360,6 +362,17 @@
     "zoom": "Zoom {{z}}",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out"
+  },
+  "openIn": {
+    "badUrl": "The URL is not allowed",
+    "button": "Open in",
+    "dots": "The value . or .. would change the path",
+    "noDatabase": "No database name",
+    "none": "No BI tools yet. Add one in Settings.",
+    "noSql": "Only for a statement that reads",
+    "noTable": "Only for a table opened from the tree",
+    "note": "Opens a new browser tab. A link with the statement leaves it in the BI tool's logs.",
+    "settings": "BI tools in Settings…"
   },
   "pivot": {
     "close": "Close the pivot",

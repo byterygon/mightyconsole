@@ -299,6 +299,49 @@ async fn folders_are_each_persons_own_and_checked_at_the_boundary() {
     }
 }
 
+/// DOC-33 §7, §8: the person's BI tool links, kept as sent; only http and https links whose
+/// values cannot choose the server or carry a password are taken.
+#[tokio::test]
+async fn bi_tool_links_are_checked_and_kept() {
+    let t = start().await;
+    let mia = t.browser_as("human:oidc:mia", &[]).await;
+    let mut tab = t.tab(&mia).await;
+    let good = json!([
+        { "name": "Superset", "url": "https://bi.corp.example/sqllab/?sql={sql}" },
+        { "name": "Meta", "url": "http://10.0.0.7:3000/search?q={schema}.{table}&db={database}" },
+    ]);
+    tab.call(1, "app.preferences.set", json!({ "biTools": good }))
+        .await;
+    tab.result(1).await;
+    tab.call(2, "app.me", json!({})).await;
+    assert_eq!(tab.result(2).await["biTools"], good);
+    for (i, url) in [
+        "javascript:alert(1)",
+        "file:///etc/passwd",
+        "ftp://bi.example/?q={sql}",
+        "//bi.example/?q={sql}",
+        "https://user:pw@bi.example/",
+        "https://{database}.example/",
+        "https://bi.example{sql}",
+        "https://bi.example\\@evil.example/",
+        "https://bi.example/?q={password}",
+        "https://bi.example/?q={sql",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let id = 10 + u32::try_from(i).unwrap();
+        let input = json!({ "biTools": [{ "name": "x", "url": url }] });
+        tab.call(id, "app.preferences.set", input).await;
+        tab.error(id, Code::InvalidArgument).await;
+    }
+    tab.call(30, "app.preferences.set", json!({ "biTools": [] }))
+        .await;
+    tab.result(30).await;
+    tab.call(31, "app.me", json!({})).await;
+    assert_eq!(tab.result(31).await.get("biTools"), None);
+}
+
 /// A session that must change its password first may not set a language (it is not in
 /// `WHILE_CHANGING_PASSWORD`).
 #[tokio::test]

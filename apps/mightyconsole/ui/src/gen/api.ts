@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:5952fb80f76cd268e513e836f3cd483335b46a679e4f6fc02036179c508fccdc";
+export const SCHEMA_HASH = "sha256:37955b8cec58b27222591c1c55a620b11f1155ff0b5f1bbce46425fce08013cc";
 
 // ---- Types
 
@@ -1736,6 +1736,16 @@ export type AuthKind = "token" | "clientCert" | "basic" | "exec" | "authProvider
 export type Auto = "auto";
 
 /**
+ * A link to the organisation's BI tool: the browser fills `url`'s placeholders and opens it; the
+ * server never requests it (DOC-33 §7).
+ */
+export type BiTool = { name: string, 
+/**
+ * `http` or `https`, with `{sql}`, `{database}`, `{schema}`, `{table}` after the host.
+ */
+url: string, };
+
+/**
  * One calendar: Temporal's calendar strings per field; an absent field takes its default
  * (second, minute and hour 0; the others every value).
  */
@@ -3035,7 +3045,7 @@ namespace?: string | null, uid: string, };
  */
 export type EventsOutput = { events: Array<EventRow>, };
 
-export type ExportFormat = "csv" | "tsv" | "jsonl";
+export type ExportFormat = "csv" | "tsv" | "jsonl" | "parquet" | "arrow";
 
 /**
  * Encoding options as the client sends them (DBee spec §3.8); any left out (or `null`) takes its
@@ -4468,7 +4478,11 @@ workspaces: Array<MyWorkspace>,
  * The person's own sidebar folders (DOC-27 OQ 14, `app.preferences.set`); left out when
  * they have none.
  */
-folders?: Array<Folder>, };
+folders?: Array<Folder>, 
+/**
+ * The person's BI tool links (`app.preferences.set`); left out when they have none.
+ */
+biTools?: Array<BiTool>, };
 
 /**
  * One §5.1 row as JSON.
@@ -6189,7 +6203,12 @@ locale?: string | null,
 /**
  * Replaces every folder of the caller's (`[]` removes them); left out or `null`, they stay.
  */
-folders?: Array<Folder> | null, };
+folders?: Array<Folder> | null, 
+/**
+ * Replaces every BI tool link of the caller's (`[]` removes them); left out or `null`, they
+ * stay.
+ */
+biTools?: Array<BiTool> | null, };
 
 export type ProfileCreateInput = { tool: string, name: string, color?: string | null, owner: OwnerWire, fields: unknown, extras?: unknown, 
 /**
