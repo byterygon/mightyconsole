@@ -625,7 +625,7 @@ describe("the schema tree", () => {
       return [{ schema: name, name: "orders", kind: "table" }];
     });
     await dbTool.connect(s.client as MightyClient, record());
-    dbTreeData.load({ connId: "c1", client: s.client as MightyClient });
+    dbTreeData.load({ profile: record(), connId: "c1", client: s.client as MightyClient });
     await waitFor(() => treeOf("c1").schemas !== undefined, "the tree");
     expect(treeOf("c1").tables.get("public")?.items).toHaveLength(1);
     expect(treeOf("c1").tables.get("big")?.error).toBeTruthy();
