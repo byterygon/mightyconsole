@@ -305,8 +305,12 @@ function Locked({ on }: { on: boolean }) {
   return on ? <Icon icon={LockClosed} size="sm" className="text-fg-muted" aria-label={t(($) => $.consumerForm.fixed)} /> : null;
 }
 
-export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId, client, consumer, onCreated, onEdited }: ConsumerSheetProps) {
+export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId, client, consumer: given, onCreated, onEdited }: ConsumerSheetProps) {
   const { t } = useTranslation("nats");
+  // The tab may never refresh, so Save reads the consumer again: what it read stands until a refresh.
+  const [read, setRead] = useState<NatsConsumerInfo | undefined>(undefined);
+  useEffect(() => setRead(undefined), [given]);
+  const consumer = read ?? given;
   const editing = consumer !== undefined;
   const [d, setD] = useState<ConsumerDraft>(EMPTY_CONSUMER);
   // What was typed as a subject or a group and not added yet.
@@ -369,7 +373,14 @@ export function ConsumerSheet({ open, onOpenChange, stream, profileName, connId,
     setBusy(true);
     setServer(null);
     try {
-      const info = editing ? await client.nats.js.consumers.update({ connId, stream, config: editedConfig(d, consumer.config) }) : await client.nats.js.consumers.create({ connId, stream, config: consumerConfigOf(d) });
+      let now = consumer;
+      if (editing) {
+        // The save sends the whole configuration: it must not undo a change nobody has seen here.
+        now = await client.nats.js.consumers.info({ connId, stream, consumer: consumer.name });
+        setRead(now);
+        if (changesOf(editedConfig(consumerDraftOf(now.config), now.config), editedConfig(consumerDraftOf(consumer.config), consumer.config)) > 0) return;
+      }
+      const info = now ? await client.nats.js.consumers.update({ connId, stream, config: editedConfig(d, now.config) }) : await client.nats.js.consumers.create({ connId, stream, config: consumerConfigOf(d) });
       releaseGuard();
       if (editing) onEdited?.(info);
       else onCreated?.(info);

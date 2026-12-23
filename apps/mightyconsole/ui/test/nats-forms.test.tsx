@@ -172,8 +172,11 @@ describe("the stream sheet", () => {
 
   const edit = async (first: NatsStreamConfig) => {
     const update = vi.fn(async (_: { connId: string; config: NatsStreamConfig }) => ({}));
-    const client = { nats: { server: SERVER, js: { streams: { update } } } } as unknown as MightyClient;
-    return { update, ...(await showLive(first, (s, close) => <StreamSheet open onOpenChange={close} profileName="edge" connId="c1" client={client} onSaved={noop} stream={s} />)) };
+    // What Save reads first: the stream as the tab last showed it, unless a test says otherwise.
+    const onServer = { config: first };
+    const info = vi.fn(async (_: unknown) => onServer);
+    const client = { nats: { server: SERVER, js: { streams: { update, info } } } } as unknown as MightyClient;
+    return { update, onServer, ...(await showLive(first, (s, close) => <StreamSheet open onOpenChange={close} profileName="edge" connId="c1" client={client} onSaved={noop} stream={s} />)) };
   };
 
   test("a refresh that changes nothing keeps what was typed and says nothing", async () => {
@@ -185,9 +188,10 @@ describe("the stream sheet", () => {
   });
 
   test("changed by someone else while open: a warning, the locks of what was opened, Reload takes the new values", async () => {
-    const { live, update, closed } = await edit(STREAM);
+    const { live, update, closed, onServer } = await edit(STREAM);
     await type(field("Description"), "typed");
     const now = { ...STREAM, maxMessages: 500, allowMessageTtl: true };
+    onServer.config = now;
     await live(now);
     expect(byText("The stream changed meanwhile")).not.toBeNull();
     expect(field("Description").value).toBe("typed");
@@ -206,9 +210,22 @@ describe("the stream sheet", () => {
     expect(closed).toHaveBeenCalledWith(false);
   });
 
+  test("changed on the server with no refresh here: Save warns first and sends nothing, a second Save overwrites", async () => {
+    const { update, onServer } = await edit(STREAM);
+    await type(field("Description"), "typed");
+    onServer.config = { ...STREAM, maxMessages: 500 };
+    await press("Save");
+    expect(update).not.toHaveBeenCalled();
+    expect(byText("The stream changed meanwhile")!.closest("[role=alert]")).not.toBeNull();
+    expect(field("Description").value).toBe("typed");
+    await press("Save");
+    expect(update.mock.calls[0]![0]).toEqual({ connId: "c1", config: { ...STREAM, description: "typed" } });
+  });
+
   test("sources added meanwhile are kept by Save; nothing typed sends nothing", async () => {
     const sources = [{ name: "EU" }] as unknown as NatsStreamConfig["sources"];
-    const { live, update, closed } = await edit(STREAM);
+    const { live, update, closed, onServer } = await edit(STREAM);
+    onServer.config = { ...STREAM, sources };
     await live({ ...STREAM, sources });
     await press("Save");
     expect(update).not.toHaveBeenCalled();
@@ -444,8 +461,10 @@ describe("the consumer sheet", () => {
 
   const edit = async (first: NatsConsumerInfo) => {
     const update = vi.fn(async (_: unknown) => ({}));
-    const client = { nats: { js: { consumers: { update } } } } as unknown as MightyClient;
-    return { update, ...(await showLive(first, (c, close) => <ConsumerSheet open onOpenChange={close} stream="ORDERS" profileName="edge" connId="c1" client={client} consumer={c} />)) };
+    const onServer = { current: first };
+    const info = vi.fn(async (_: unknown) => onServer.current);
+    const client = { nats: { js: { consumers: { update, info } } } } as unknown as MightyClient;
+    return { update, onServer, ...(await showLive(first, (c, close) => <ConsumerSheet open onOpenChange={close} stream="ORDERS" profileName="edge" connId="c1" client={client} consumer={c} />)) };
   };
 
   test("an unlimited max ack pending stays so through an edit; the default and a number can be chosen", async () => {
@@ -473,8 +492,20 @@ describe("the consumer sheet", () => {
     expect(closed).toHaveBeenCalledWith(false);
   });
 
+  test("changed on the server with no refresh here: Save warns first and sends nothing, a second Save overwrites", async () => {
+    const { update, onServer } = await edit(CONSUMER);
+    await type(field("Description"), "typed");
+    onServer.current = { ...CONSUMER, config: { ...CONSUMER.config, maxDeliver: 5 } };
+    await press("Save");
+    expect(update).not.toHaveBeenCalled();
+    expect(byText("The consumer changed meanwhile")!.closest("[role=alert]")).not.toBeNull();
+    await press("Save");
+    expect((update.mock.calls[0]![0] as { config: NatsConsumerConfig }).config).toMatchObject({ description: "typed" });
+  });
+
   test("changed by someone else while open: a warning, and Reload takes the new values", async () => {
-    const { live, update } = await edit(CONSUMER);
+    const { live, update, onServer } = await edit(CONSUMER);
+    onServer.current = { ...CONSUMER, config: { ...CONSUMER.config, maxDeliver: 5 } };
     await type(field("Description"), "typed");
     await live({ ...CONSUMER, delivered: { ...CONSUMER.delivered, stream: 9 } });
     expect(byText("The consumer changed meanwhile")).toBeNull();
