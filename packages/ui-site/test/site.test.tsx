@@ -123,6 +123,30 @@ describe("pages", () => {
     expect(document.activeElement?.textContent).toBe("States");
   });
 
+  test("a link without a section goes to the top of the same page; Back keeps its place", async () => {
+    await render(<App />);
+    for (const [section, page] of [["/rules/2.3", "/rules/2"], ["/components/button/states", "/components/button"]] as const) {
+      await go(section);
+      const scroller = $("main .s-scroll")!;
+      scroller.scrollTop = 500;
+      await go(page);
+      expect($("main .s-scroll"), page).toBe(scroller);
+      expect(scroller.scrollTop, page).toBe(0);
+    }
+    const scroller = $("main .s-scroll")!;
+    await act(async () => {
+      location.hash = "/components/button/states";
+      await sleep(20);
+    });
+    scroller.scrollTop = 500;
+    await act(async () => {
+      history.back();
+      await sleep(50);
+    });
+    expect(location.hash).toBe("#/components/button");
+    expect(scroller.scrollTop).toBe(500);
+  });
+
   test("the list is filtered by group and words, and says when nothing is left", async () => {
     await render(<App />);
     await go("/components");
@@ -180,6 +204,15 @@ describe("the chosen theme", () => {
     expect($("header button[title]")?.textContent).toBe("Shop green");
     expect(location.hash).toBe("#/components/button");
     expect(document.head.querySelector("style[data-studio-theme]")).toBeNull();
+  });
+
+  test("the frame's light or dark is kept for the next visit", async () => {
+    await render(<App />);
+    await click(byText("header button", "Dark"));
+    expect($("[data-site-frame]")?.dataset["theme"]).toBe("dark");
+    act(() => root!.unmount());
+    await render(<App />);
+    expect($("[data-site-frame]")?.dataset["theme"]).toBe("dark");
   });
 
   test("a share link opens the Studio with its theme", async () => {

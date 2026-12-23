@@ -3,6 +3,7 @@
 // (file://). The texts of the pages are generated here, at build time: generate/data.ts.
 //
 // `@/` points at packages/ui/src: the site renders the real components, examples and blocks.
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import { type Plugin, defineConfig } from "vitest/config";
@@ -57,9 +58,25 @@ function inlineWorkers(): Plugin {
   };
 }
 
+/** THIRD-PARTY-NOTICES.txt beside index.html; the build stops when a bundled package is not in it. */
+function notices(): Plugin {
+  return {
+    name: "byterygon-notices",
+    apply: "build",
+    generateBundle(_, bundle) {
+      const source = execFileSync(process.execPath, ["scripts/third-party-notices.mjs", "--app", "ui-site", "--out", "-"], { cwd: here("../.."), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+      const modules = Object.values(bundle).flatMap((file) => (file.type === "chunk" ? Object.keys(file.modules) : []));
+      const packages = new Set(modules.flatMap((id) => /.*\/node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(id.replaceAll("\\", "/"))?.[1] ?? []));
+      const missing = [...packages].filter((name) => !source.includes(`\n- [npm] ${name} `));
+      if (missing.length > 0) throw new Error(`No licence notice for ${missing.join(", ")}: see scripts/third-party-notices.mjs`);
+      this.emitFile({ type: "asset", fileName: "THIRD-PARTY-NOTICES.txt", source });
+    },
+  };
+}
+
 export default defineConfig({
   base: "./",
-  plugins: [generatedPages(), tailwindcss(), inlineWorkers(), classicScript()],
+  plugins: [generatedPages(), tailwindcss(), inlineWorkers(), classicScript(), notices()],
   resolve: {
     alias: [
       { find: /^@\//, replacement: `${here("../ui/src")}/` },

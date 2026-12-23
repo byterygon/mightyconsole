@@ -49,7 +49,7 @@ Nothing is written here a second time. To change a page, change its source:
 
 ```sh
 pnpm --filter @byterygon/ui-site dev
-pnpm --filter @byterygon/ui-site build       # dist/: index.html, site.js, site.css, nothing else
+pnpm --filter @byterygon/ui-site build       # dist/: index.html, site.js, site.css, THIRD-PARTY-NOTICES.txt
 pnpm --filter @byterygon/ui-site test        # every page in jsdom; dist/ when it is built
 pnpm --filter @byterygon/ui-site typecheck
 pnpm --filter @byterygon/ui-site lint

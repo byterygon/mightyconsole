@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
-import { BASE_VERSION, RELEASE_DIR, TOOLS, readFix, readNotes, releaseNotes, versionFor } from "../../release/release.mts";
+import { BASE_VERSION, RELEASE_DIR, TOOLS, packageSite, readFix, readNotes, releaseNotes, versionFor } from "../../release/release.mts";
 
 const temp: string[] = [];
 afterEach(() => {
@@ -104,6 +104,15 @@ describe("release", () => {
     expect(at("## The base")).toBeGreaterThan(at("- containers"));
     expect(text).toContain("## Not in this release yet\n\n- NATS (TSK-85)");
     expect(text).not.toContain("- Docker (TSK-81)");
+  });
+
+  test("the UI site is not packed without its notices, and the release says what the zip is", () => {
+    const dist = mkdtempSync(join(tmpdir(), "mightyconsole-site-"));
+    temp.push(dist);
+    for (const file of ["index.html", "site.css", "site.js"]) writeFileSync(join(dist, file), "x");
+    expect(() => packageSite({ dist, out: dist })).toThrow(/no THIRD-PARTY-NOTICES\.txt/);
+    expect(releaseNotes(readNotes())).toContain("byterygon-ui-site-");
+    expect(readFileSync(join(RELEASE_DIR, "README.md"), "utf8")).toContain("byterygon-ui-site-<version>.zip");
   });
 
   test("the shipped README covers start, open, the certificate, sign-in, profiles and exposure", () => {

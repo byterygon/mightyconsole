@@ -21,6 +21,7 @@ import { Studio, type StudioState, isShareLink, readShareLink, safeStorage, stat
 import { type ChosenTheme, type Mode, choiceOf, densityOf, opensDark, pageCss, presetChoice, scopedCss } from "./theme.ts";
 
 const STORAGE_KEY = "byterygon.ui-site.theme";
+const FRAME_KEY = "byterygon.ui-site.frame";
 const FRAME_ATTRIBUTE = "data-site-frame";
 
 /** A `<style>` of the site in the head, written before the browser paints. */
@@ -46,6 +47,15 @@ export async function storedTheme(): Promise<StudioState | undefined> {
   }
 }
 
+/** Light or dark of the frame at the last visit. */
+function storedFrame(): Mode {
+  try {
+    return safeStorage()?.getItem(FRAME_KEY) === "dark" ? "dark" : "light";
+  } catch {
+    return "light";
+  }
+}
+
 export interface AppProps {
   /** The state of a share link or of the last visit. */
   readonly initial?: StudioState | undefined;
@@ -56,7 +66,7 @@ export function App({ initial }: AppProps) {
   const path = pathOf(hash);
   const [state, setState] = useState<Omit<SiteState, "path">>(() => {
     const chosen = initial ? choiceOf(initial.theme) : presetChoice("default");
-    return { chosen, mode: initial?.view.mode ?? "light", density: initial?.view.density ?? "comfortable", chrome: "light", example: "realistic", blockWidth: 0, longNames: false, group: "", query: "" };
+    return { chosen, mode: initial?.view.mode ?? "light", density: initial?.view.density ?? "comfortable", chrome: storedFrame(), example: "realistic", blockWidth: 0, longNames: false, group: "", query: "" };
   });
   const set = useCallback((change: Partial<SiteState>) => setState((now) => ({ ...now, ...change })), []);
   const { chosen, mode, density, chrome } = state;
@@ -95,6 +105,14 @@ export function App({ initial }: AppProps) {
       clearTimeout(timer);
     };
   }, [chosen.theme, mode, density]);
+
+  useEffect(() => {
+    try {
+      safeStorage()?.setItem(FRAME_KEY, chrome);
+    } catch {
+      // As above.
+    }
+  }, [chrome]);
 
   // A share link of the Studio opens the Studio with its theme, also when pasted while the site is open.
   useEffect(() => {
@@ -135,7 +153,8 @@ export function App({ initial }: AppProps) {
   }, []);
 
   // A person who goes to another page is taken to its heading, with the keyboard; a link to a section
-  // or a rule goes there. The first page opens at its top.
+  // or a rule goes there, any other link to the top. Back and Forward within a page keep its place: an
+  // address the browser comes back to has the mark left in its history entry.
   const shown = useRef<string | null>(null);
   const [, part = "", name = "", section = ""] = path.split("/");
   useEffect(() => {
@@ -144,12 +163,16 @@ export function App({ initial }: AppProps) {
     const first = shown.current === null;
     const moved = !first && shown.current !== path;
     shown.current = path;
+    const returned = (history.state as { seen?: boolean } | null)?.seen === true;
+    if (!returned) history.replaceState({ seen: true }, "");
     const page = main.current;
     const title = page?.querySelector("h1")?.textContent;
     document.title = `${studio ? "Themes" : (title ?? "Byterygon UI")} · Byterygon UI`;
     const anchor = part === "components" && section ? `s-${section}` : part === "rules" && name.includes(".") ? `r-${name}` : "";
     const target = anchor ? document.getElementById(anchor) : null;
     target?.scrollIntoView?.();
+    const scroller = page?.querySelector(".s-scroll");
+    if (moved && !anchor && !returned && scroller) scroller.scrollTop = 0;
     page?.querySelector(".s-side [aria-current]")?.scrollIntoView?.({ block: "nearest" });
     if (!moved) return;
     const heading = target?.querySelector<HTMLElement>("h1, h2, h3") ?? page?.querySelector("h1") ?? page;

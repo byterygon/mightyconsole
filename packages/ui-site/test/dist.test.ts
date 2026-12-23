@@ -9,8 +9,8 @@ const built = existsSync(join(dist, "index.html"));
 const read = (file: string) => readFileSync(join(dist, file), "utf8");
 
 describe.skipIf(!built && !process.env["CI"])("dist/ opens from a folder, offline", () => {
-  test("three files: the page, one classic script, one stylesheet", () => {
-    expect(readdirSync(dist).sort()).toEqual(["index.html", "site.css", "site.js"]);
+  test("the page, one classic script, one stylesheet and the licence notices", () => {
+    expect(readdirSync(dist).sort()).toEqual(["THIRD-PARTY-NOTICES.txt", "index.html", "site.css", "site.js"]);
     const html = read("index.html");
     expect(html).toContain('<script defer src="./site.js"></script>');
     expect(html).toContain('<link rel="stylesheet" href="./site.css">');
@@ -29,6 +29,17 @@ describe.skipIf(!built && !process.env["CI"])("dist/ opens from a folder, offlin
     expect(urls.length).toBeGreaterThan(4);
     expect(urls.filter((url) => !url.startsWith("data:"))).toEqual([]);
     expect(css).not.toMatch(/@import/);
+  });
+
+  // The build itself stops when a bundled npm package is missing from the notices.
+  test("the notices name what is bundled, with the licence texts", () => {
+    const notices = read("THIRD-PARTY-NOTICES.txt");
+    for (const name of ["react", "react-dom", "@base-ui/react", "monaco-editor", "@xterm/xterm", "style-dictionary", "tailwindcss"]) expect(notices).toContain(`\n- [npm] ${name} `);
+    expect(notices).toMatch(/\n- \[Font\] /);
+    expect(notices).toMatch(/\n- \[Icons\] /);
+    expect(notices).toMatch(/SIL OPEN FONT LICENSE/i);
+    expect(notices).toContain("Permission is hereby granted, free of charge");
+    expect(notices).not.toContain("[Rust]");
   });
 
   test("the script has no module syntax and no worker file to fetch", () => {

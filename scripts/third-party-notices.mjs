@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Third-party notices for a product: the Mightyconsole server with its built-in UI (TSK-87,
-// `--app mightyconsole`, the default).
+// `--app mightyconsole`, the default) or the Byterygon UI site (TSK-357, `--app ui-site`: no Rust; its build runs this, packages/ui-site/vite.config.ts).
 //
 // Lists what ships in the installer and the licence text of each part:
 //   - Rust: the normal (runtime) dependency closure of the product's binary crate from `cargo metadata`
@@ -12,8 +12,8 @@
 // offline once `cargo fetch` and `pnpm install` have run. It fails when a component has no
 // licence text, so the notices are complete or the build says why not.
 //
-// Usage: node scripts/third-party-notices.mjs [--app mightyconsole] [--out <file>]
-//        (defaults: mightyconsole, THIRD-PARTY-NOTICES.txt)
+// Usage: node scripts/third-party-notices.mjs [--app mightyconsole|ui-site] [--out <file>]
+//        (defaults: mightyconsole, THIRD-PARTY-NOTICES.txt; `--out -` prints the text)
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -23,11 +23,20 @@ const outIndex = process.argv.indexOf("--out");
 const out = outIndex > 0 ? process.argv[outIndex + 1] : "THIRD-PARTY-NOTICES.txt";
 const PRODUCTS = {
   mightyconsole: { name: "Mightyconsole", crate: "mightyconsole-server", ui: "apps/mightyconsole/ui" },
+  "ui-site": {
+    name: "Byterygon UI site",
+    ui: "packages/ui-site",
+    licence: "MIT OR Apache-2.0 (see LICENSE-MIT and LICENSE-APACHE)",
+    // In the bundle but not a runtime dependency of the package: React, and Tailwind's base styles.
+    also: ["react", "react-dom", "tailwindcss"],
+    // The Theme Studio runs the token generator, Style Dictionary included, in the browser.
+    tokenGenerator: true,
+  },
 };
 const appIndex = process.argv.indexOf("--app");
 const product = PRODUCTS[appIndex > 0 ? process.argv[appIndex + 1] : "mightyconsole"];
 if (!product) throw new Error(`--app: one of ${Object.keys(PRODUCTS).join(", ")}`);
-const LICENSE_FILE = /^(licen[cs]e|copying|notice|unlicense)([-_.].*)?$/i;
+const LICENSE_FILE = /^(licen[cs]e|copying|notice|unlicense|third-?party-?notices?)([-_.].*)?$/i;
 const problems = [];
 const components = []; // { ecosystem, name, version, license, source, texts: [{file, text}] }
 
@@ -41,43 +50,45 @@ const licenseTexts = (dir) => {
 };
 
 // Rust ---------------------------------------------------------------------------------------
-const meta = JSON.parse(
-  execFileSync("cargo", ["metadata", "--format-version", "1", "--locked"], { encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }),
-);
-const pkgs = new Map(meta.packages.map((p) => [p.id, p]));
-const nodes = new Map(meta.resolve.nodes.map((n) => [n.id, n]));
-const root = meta.packages.find((p) => p.name === product.crate && p.source == null);
-if (!root) throw new Error(`${product.crate} is not in the workspace`);
-const seen = new Set([root.id]);
-const stack = [root.id];
-while (stack.length > 0) {
-  for (const dep of nodes.get(stack.pop())?.deps ?? []) {
-    // `dep_kinds` kind null is a normal dependency; build and dev dependencies are not shipped.
-    if (!dep.dep_kinds.some((k) => k.kind === null) || seen.has(dep.pkg)) continue;
-    seen.add(dep.pkg);
-    stack.push(dep.pkg);
-  }
-}
 let firstParty = 0;
-for (const id of seen) {
-  const p = pkgs.get(id);
-  if (p.source == null) {
-    firstParty += 1; // workspace crates: AGPL-3.0-only (the app's LICENSE) or MIT OR Apache-2.0
-    continue;
+if (product.crate) {
+  const meta = JSON.parse(
+    execFileSync("cargo", ["metadata", "--format-version", "1", "--locked"], { encoding: "utf8", maxBuffer: 512 * 1024 * 1024 }),
+  );
+  const pkgs = new Map(meta.packages.map((p) => [p.id, p]));
+  const nodes = new Map(meta.resolve.nodes.map((n) => [n.id, n]));
+  const root = meta.packages.find((p) => p.name === product.crate && p.source == null);
+  if (!root) throw new Error(`${product.crate} is not in the workspace`);
+  const seen = new Set([root.id]);
+  const stack = [root.id];
+  while (stack.length > 0) {
+    for (const dep of nodes.get(stack.pop())?.deps ?? []) {
+      // `dep_kinds` kind null is a normal dependency; build and dev dependencies are not shipped.
+      if (!dep.dep_kinds.some((k) => k.kind === null) || seen.has(dep.pkg)) continue;
+      seen.add(dep.pkg);
+      stack.push(dep.pkg);
+    }
   }
-  const dir = dirname(p.manifest_path);
-  let texts = licenseTexts(dir);
-  // A crate that lives in a workspace of its own repository may keep the text at the root.
-  if (texts.length === 0 && p.license_file) texts = licenseTexts(dirname(join(dir, p.license_file)));
-  components.push({ ecosystem: "Rust", name: p.name, version: p.version, license: p.license ?? "(see licence file)", source: p.repository ?? "", authors: p.authors ?? [], texts });
+  for (const id of seen) {
+    const p = pkgs.get(id);
+    if (p.source == null) {
+      firstParty += 1; // workspace crates: AGPL-3.0-only (the app's LICENSE) or MIT OR Apache-2.0
+      continue;
+    }
+    const dir = dirname(p.manifest_path);
+    let texts = licenseTexts(dir);
+    // A crate that lives in a workspace of its own repository may keep the text at the root.
+    if (texts.length === 0 && p.license_file) texts = licenseTexts(dirname(join(dir, p.license_file)));
+    components.push({ ecosystem: "Rust", name: p.name, version: p.version, license: p.license ?? "(see licence file)", source: p.repository ?? "", authors: p.authors ?? [], texts });
+  }
 }
 
 // npm ----------------------------------------------------------------------------------------
 const uiDir = product.ui;
 const npmSeen = new Map();
-const walk = (dir) => {
+const walk = (dir, also = []) => {
   const json = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  for (const name of Object.keys({ ...json.dependencies, ...json.optionalDependencies })) {
+  for (const name of [...Object.keys({ ...json.dependencies, ...json.optionalDependencies }), ...also]) {
     let path;
     for (let at = dir; ; at = dirname(at)) {
       const candidate = join(at, "node_modules", name);
@@ -96,10 +107,10 @@ const walk = (dir) => {
     npmSeen.set(path, name);
     // design-tokens' own dependency (Style Dictionary) is build tooling for the token CLI; the UI
     // bundle imports only its generated CSS and the Monaco theme.
-    if (name !== "@byterygon/design-tokens") walk(path);
+    if (name !== "@byterygon/design-tokens" || product.tokenGenerator) walk(path);
   }
 };
-walk(uiDir);
+walk(uiDir, product.also);
 let workspaceNpm = 0;
 for (const path of npmSeen.keys()) {
   const json = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
@@ -207,12 +218,13 @@ const bar = "=".repeat(78);
 const lines = [
   `${product.name} third-party notices`,
   "",
-  `${product.name} is licensed under AGPL-3.0-only (see LICENSE). It contains the components below, each under`,
+  `${product.name} is licensed under ${product.licence ?? "AGPL-3.0-only (see LICENSE)"}. It contains the components below, each under`,
   "its own licence. This file is generated by scripts/third-party-notices.mjs from Cargo.lock,",
   "pnpm-lock.yaml and the vendored font and icon manifests.",
   "",
-  `First-party parts: ${firstParty} Rust crates of this repository (AGPL-3.0-only or MIT OR Apache-2.0)`,
-  `and ${workspaceNpm} @byterygon npm packages (same licences).`,
+  ...(product.crate
+    ? [`First-party parts: ${firstParty} Rust crates of this repository (AGPL-3.0-only or MIT OR Apache-2.0)`, `and ${workspaceNpm} @byterygon npm packages (same licences).`]
+    : [`First-party parts: ${workspaceNpm} @byterygon npm packages (same licence).`]),
   "",
   `${components.length} third-party components:`,
   "",
@@ -227,5 +239,9 @@ for (const { text, users } of [...byText.values()].sort((a, b) => b.users.length
   n += 1;
   lines.push("", `--- Licence text ${n}, used by ${users.length} component${users.length === 1 ? "" : "s"} ---`, ...users.map((u) => `  ${u}`), "", text);
 }
-writeFileSync(out, `${lines.join("\n")}\n`);
-console.log(`${out}: ${components.length} components, ${byText.size} distinct licence texts`);
+const text = `${lines.join("\n")}\n`;
+if (out === "-") process.stdout.write(text);
+else {
+  writeFileSync(out, text);
+  console.log(`${out}: ${components.length} components, ${byText.size} distinct licence texts`);
+}

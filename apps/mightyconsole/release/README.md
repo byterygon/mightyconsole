@@ -23,6 +23,12 @@ sha256sum -c SHA256SUMS --ignore-missing          # macOS: shasum -a 256 -c SHA2
 (Get-FileHash .\mightyconsole-<version>-windows-x64.zip -Algorithm SHA256).Hash   # compare with SHA256SUMS
 ```
 
+## The Byterygon UI site
+
+`byterygon-ui-site-<version>.zip` is separate from the server: every component of the interface with
+live examples, the Theme Studio, whole-page blocks and the design rules. Unpack it and open
+`index.html` with a double click. It makes no network requests. Its own licences are in the folder.
+
 ## Start it
 
 The server is one file with the web UI built in. It needs nothing else and never downloads
