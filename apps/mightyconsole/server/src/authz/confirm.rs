@@ -40,8 +40,9 @@ pub const MAX_PENDING: usize = 16;
 /// Wrong answers per minute per login session before a minute's pause.
 pub const WRONG_PER_MINUTE: u32 = 5;
 /// How long the audit log can still name the challenge a call used: the longest call (a stream
-/// of an hour) and a margin. At most [`MAX_USED`] are kept.
-pub const USED_FOR_MS: u64 = 2 * 60 * 60 * 1000;
+/// of 12 hours, such as `rabbitmq.messages.moveAll`) and a margin. It allows nothing: a used
+/// challenge stays used. At most [`MAX_USED`] are kept.
+pub const USED_FOR_MS: u64 = 13 * 60 * 60 * 1000;
 pub const MAX_USED: usize = 1024;
 
 /// Names of at most this many characters are typed whole; longer ones by their first
@@ -665,6 +666,29 @@ mod tests {
             Some(second.as_str())
         );
         assert_eq!(c.approval_of(key, "corr-c", true), None);
+    }
+
+    /// A stream may run for 12 hours, and other calls are confirmed meanwhile.
+    #[test]
+    fn the_longest_call_still_names_its_challenge_when_it_ends() {
+        let (clock, c) = fixture();
+        let alice = principal("human:account:A", "ls_a");
+        let target = targets::browser("nats");
+        let key = |n| ("ls_a", "human:account:A", "nats.kv.delete", Digest([n; 32]));
+        let mut ids = Vec::new();
+        for (n, call) in [(1, "corr-long"), (2, "corr-short")] {
+            let id = ask(&c, &alice, n);
+            c.confirm(&alice, &id, "orders.1").unwrap();
+            let digest = Digest([n; 32]);
+            assert!(c.consume(&alice, "nats.kv.delete", Some(&target), digest));
+            c.approval_of(key(n), call, true).unwrap();
+            ids.push(id);
+            clock.0.fetch_add(12 * 60 * 60 * 1000, Ordering::SeqCst);
+        }
+        let named = c.approval_of(key(1), "corr-long", false);
+        assert_eq!(named.as_ref(), Some(&ids[0]));
+        // It is for the audit log only: the challenge is used.
+        assert!(!c.consume(&alice, "nats.kv.delete", Some(&target), Digest([1; 32])));
     }
 
     #[test]
