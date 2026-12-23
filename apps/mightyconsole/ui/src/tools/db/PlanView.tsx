@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { DiagramCanvas, type DiagramCanvasEdge } from "@/components/ui/diagram-canvas";
 import { Icon } from "@/components/ui/icon";
-import { JsonViewer } from "@/components/ui/json-viewer";
+import { JsonView } from "@/app/json-view";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { DbQuerySummary } from "@/gen/api";
@@ -131,7 +131,7 @@ export function PlanView({ json, analyze, summary, at }: PlanViewProps) {
       {shown === "json" || !drawn || !diagram ? (
         value === null ? null : (
           <div className="min-h-0 flex-1 overflow-auto p-inset-lg">
-            <JsonViewer value={value} defaultExpandDepth={4} aria-label={t(($) => $.plan.json)} />
+            <JsonView modeKey="db.plan" value={value} defaultExpandDepth={4} aria-label={t(($) => $.plan.json)} />
           </div>
         )
       ) : (
