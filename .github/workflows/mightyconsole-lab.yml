@@ -326,7 +326,7 @@ jobs:
       # TSK-347: RabbitMQ 4.4 and 4.2, each tag's user, HTTPS and a path prefix.
       - name: The RabbitMQ tool against the lab (TSK-347)
         if: ${{ !cancelled() && steps.lab-ready.conclusion == 'success' && steps.checklists.outputs.rabbitmq != '' }}
-        run: cargo test -p mightyconsole-server --locked --features lab-tests --test integration rabbitmq_lab
+        run: cargo test -p mightyconsole-server --locked --features lab-tests --test integration -- rabbitmq_lab rabbitmq_moves_lab
       # TSK-117: the tools through routes (Docker on routes-internal over TCP, TLS and SSH, Temporal
       # and LangGraph through squid, routes.test through two jump hosts); needs every tool up.
       - name: The tools through routes (TSK-117)
