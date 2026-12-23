@@ -3,8 +3,8 @@
 //!
 //! No redirect is followed (it would carry the password to another address), a reply is read up
 //! to 16 MiB, and every name in a path is percent-encoded (`/` is `%2F`); `.` and `..` are
-//! refused, because RabbitMQ resolves them after decoding. Errors name the server's address and RabbitMQ's own reason, never a header, and never a text that holds the
-//! password.
+//! refused, because RabbitMQ resolves them after decoding. Errors name the server's address and
+//! RabbitMQ's own reason, never a header, and never a text that holds the password.
 
 use std::fmt;
 use std::time::Duration;

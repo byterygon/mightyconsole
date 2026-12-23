@@ -531,7 +531,10 @@ impl Batch {
                     break RabbitmqBatchEnd::Time;
                 }
                 // RabbitMQ's own reason: exclusive, a single active consumer, no right.
-                Got::Failed(e) if taken == 0 => return Err(e),
+                Got::Failed(e) if taken == 0 => {
+                    self.under_way(false);
+                    return Err(e);
+                }
                 Got::Failed(e) => {
                     maybe_twice += u32::from(ack_open);
                     self.under_way(false);

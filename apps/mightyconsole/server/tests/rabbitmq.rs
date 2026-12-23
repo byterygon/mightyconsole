@@ -170,7 +170,7 @@ fn objects(api: &str, query: &str, body: &Value) -> Option<Response> {
         "queues" => answer(200, json!([jobs, failed])),
         "queues/shop/jobs" => answer(200, jobs),
         "queues/shop/failed" => answer(200, failed),
-        "queues/shop/slow" | "queues/shop/died" => {
+        "queues/shop/slow" | "queues/shop/died" | "queues/shop/locked" => {
             let name = api.rsplit('/').next();
             answer(200, json!({ "name": name, "type": "classic" }))
         }
@@ -777,6 +777,12 @@ pub(crate) async fn start_amqp() -> (SocketAddr, Amqpd) {
                     let counts = [0, 0, 0, 3, 0, 0, 0, 0];
                     method(channel, 50, 11, &[name, &counts].concat())
                 }
+                (1, [0, 60, 0, 70]) if frame[7..].starts_with(b"locked") => method(
+                    channel,
+                    20,
+                    40,
+                    &close(405, "RESOURCE_LOCKED - one consumer"),
+                ),
                 (1, [0, 60, 0, 70]) => {
                     tag += 1;
                     log.did(format!("get {tag}"));

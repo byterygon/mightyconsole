@@ -605,6 +605,21 @@ async fn a_call_cut_off_before_its_message_came_is_recorded_with_one_under_way()
     }
 }
 
+/// RabbitMQ gives no message at all: the entry does not hint that one may have gone.
+#[tokio::test]
+async fn a_queue_that_gives_nothing_is_recorded_with_none_under_way() {
+    let mut m = Moves::start().await;
+    m.move_all(2, "locked", "fine").await;
+    let out = m.end(2).await;
+    assert!(out.to_string().contains("RESOURCE_LOCKED"), "{out}");
+    let data = m.server._dir.path().to_path_buf();
+    m.server.server.shutdown().await.unwrap();
+    let all = entries(&data, "rabbitmq.messages.moveAll");
+    let entry = all.iter().find(|l| l.contains("\"count\"")).unwrap();
+    assert!(entry.contains(r#""count":"0""#), "{entry}");
+    assert!(!entry.contains("under_way"), "{entry}");
+}
+
 /// An exchange of RabbitMQ's own types that routes a message nowhere has given it to nobody. What
 /// a plugin's exchange did before it said so is not known.
 #[tokio::test]
