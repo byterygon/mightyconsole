@@ -2134,8 +2134,23 @@ fn the_procedures_of_the_spec() {
             Risk::Write,
             defaults,
         ),
-        // RabbitMQ (DOC-36 §9, TSK-347, TSK-348): connect and test are audited reads; a look at
-        // messages takes them for a moment, so it is a write.
+        // RabbitMQ (DOC-36 §9, TSK-347, TSK-348, TSK-350): connect and test are audited reads;
+        // a look at messages takes them for a moment, so it is a write; what can lose a message is
+        // Destructive, and a Return, which refuses to, a write.
+        (
+            "rabbitmq.bindings.create",
+            Mutation,
+            "rabbitmq.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "rabbitmq.bindings.delete",
+            Mutation,
+            "rabbitmq.destroy",
+            Risk::Destructive,
+            defaults,
+        ),
         (
             "rabbitmq.bindings.list",
             Query,
@@ -2165,6 +2180,20 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "rabbitmq.exchanges.create",
+            Mutation,
+            "rabbitmq.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "rabbitmq.exchanges.delete",
+            Mutation,
+            "rabbitmq.destroy",
+            Risk::Destructive,
+            defaults,
+        ),
+        (
             "rabbitmq.exchanges.get",
             Query,
             "rabbitmq.read",
@@ -2179,11 +2208,48 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "rabbitmq.messages.destinations",
+            Query,
+            "rabbitmq.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "rabbitmq.messages.discard",
+            Mutation,
+            "rabbitmq.destroy",
+            Risk::Destructive,
+            (
+                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
+        (
             "rabbitmq.messages.get",
             Stream,
             "rabbitmq.write",
             Risk::Write,
             statements,
+        ),
+        (
+            "rabbitmq.messages.move",
+            Mutation,
+            "rabbitmq.destroy",
+            Risk::Destructive,
+            (
+                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
+        (
+            "rabbitmq.messages.moveAll",
+            Stream,
+            "rabbitmq.destroy",
+            Risk::Destructive,
+            (
+                Some(Duration::from_secs(3600)),
+                Some(Duration::from_secs(12 * 3600)),
+            ),
         ),
         (
             "rabbitmq.messages.publish",
@@ -2194,6 +2260,40 @@ fn the_procedures_of_the_spec() {
                 Some(Duration::from_secs(60)),
                 Some(Duration::from_secs(300)),
             ),
+        ),
+        (
+            "rabbitmq.messages.return",
+            Mutation,
+            "rabbitmq.write",
+            Risk::Write,
+            (
+                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
+        (
+            "rabbitmq.messages.returnAll",
+            Stream,
+            "rabbitmq.write",
+            Risk::Write,
+            (
+                Some(Duration::from_secs(3600)),
+                Some(Duration::from_secs(12 * 3600)),
+            ),
+        ),
+        (
+            "rabbitmq.queues.create",
+            Mutation,
+            "rabbitmq.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "rabbitmq.queues.delete",
+            Mutation,
+            "rabbitmq.destroy",
+            Risk::Destructive,
+            defaults,
         ),
         (
             "rabbitmq.queues.get",
@@ -2207,6 +2307,13 @@ fn the_procedures_of_the_spec() {
             Query,
             "rabbitmq.read",
             Risk::Read,
+            defaults,
+        ),
+        (
+            "rabbitmq.queues.purge",
+            Mutation,
+            "rabbitmq.destroy",
+            Risk::Destructive,
             defaults,
         ),
         (

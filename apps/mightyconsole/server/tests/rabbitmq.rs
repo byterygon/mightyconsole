@@ -22,7 +22,7 @@ use mightyconsole_server::core::route::Via;
 use mightyconsole_server::tools::rabbitmq::client::{HttpApi, MAX_BODY};
 use serde_json::{Value, json};
 
-const PASSWORD: &str = "s3cret-Of-The-Test";
+pub(crate) const PASSWORD: &str = "s3cret-Of-The-Test";
 
 fn login(password: &str) -> String {
     STANDARD.encode(format!("app:{password}"))
@@ -31,13 +31,15 @@ fn login(password: &str) -> String {
 /// The stand-in server: the paths it was asked, whether each request carried a login, and what
 /// each POST held.
 #[derive(Clone, Default)]
-struct Broker {
+pub(crate) struct Broker {
     seen: Arc<Mutex<Vec<(String, bool)>>>,
     posted: Arc<Mutex<Vec<(String, Value)>>>,
+    /// Each PUT and DELETE, with its query.
+    changed: Arc<Mutex<Vec<(String, Value)>>>,
 }
 
 impl Broker {
-    fn paths(&self) -> Vec<String> {
+    pub(crate) fn paths(&self) -> Vec<String> {
         let mut paths: Vec<String> = self
             .seen
             .lock()
@@ -50,10 +52,15 @@ impl Broker {
     }
 
     /// The bodies posted to paths that end in `end`.
-    fn posted(&self, end: &str) -> Vec<Value> {
+    pub(crate) fn posted(&self, end: &str) -> Vec<Value> {
         let posted = self.posted.lock().unwrap();
         let bodies = posted.iter().filter(|(path, _)| path.ends_with(end));
         bodies.map(|(_, body)| body.clone()).collect()
+    }
+
+    /// The PUTs and DELETEs since the last time it was asked.
+    pub(crate) fn changed(&self) -> Vec<(String, Value)> {
+        std::mem::take(&mut *self.changed.lock().unwrap())
     }
 }
 
@@ -62,7 +69,7 @@ fn answer(status: u16, body: Value) -> Response {
 }
 
 /// RabbitMQ 4.4's answers under `/broker`, and other servers under other prefixes.
-fn respond(path: &str, query: &str, authorization: &str, body: &Value) -> Response {
+fn respond(method: &str, path: &str, query: &str, authorization: &str, body: &Value) -> Response {
     let (prefix, api) = path.split_once("/api/").unwrap_or((path, ""));
     let right = authorization == format!("Basic {}", login(PASSWORD));
     match prefix {
@@ -95,6 +102,22 @@ fn respond(path: &str, query: &str, authorization: &str, body: &Value) -> Respon
             400,
             json!({ "error": authorization, "reason": format!("{authorization} {PASSWORD}") }),
         );
+    }
+    match (method, api) {
+        ("PUT", "queues/shop/other") => {
+            return answer(
+                400,
+                json!({ "error": "bad_request", "reason": "inequivalent arg 'x-queue-type'" }),
+            );
+        }
+        ("PUT", "queues/shop/same") | ("DELETE", _) => {
+            return StatusCode::NO_CONTENT.into_response();
+        }
+        ("PUT", _) => return StatusCode::CREATED.into_response(),
+        ("POST", "bindings/shop/e/dead/q/failed") => {
+            return StatusCode::CREATED.into_response();
+        }
+        _ => {}
     }
     if let Some(reply) = objects(api, query, body) {
         return reply;
@@ -146,6 +169,35 @@ fn objects(api: &str, query: &str, body: &Value) -> Option<Response> {
         }
         "queues" => answer(200, json!([jobs, failed])),
         "queues/shop/jobs" => answer(200, jobs),
+        "queues/shop/failed" => answer(200, failed),
+        "queues/shop/slow" | "queues/shop/died" | "queues/shop/locked" => {
+            let name = api.rsplit('/').next();
+            answer(200, json!({ "name": name, "type": "classic" }))
+        }
+        "queues/shop/origin" => answer(
+            200,
+            json!({ "name": "origin", "type": "classic", "durable": true, "exclusive": false,
+                "auto_delete": false, "arguments": {}, "effective_policy_definition": {} }),
+        ),
+        "exchanges/shop/direct" => answer(200, json!({ "type": "direct", "internal": false })),
+        "exchanges/shop/fanout" => answer(200, json!({ "type": "fanout", "internal": false })),
+        "exchanges/shop/plugin" => answer(200, json!({ "type": "x-new", "internal": false })),
+        "exchanges/shop/direct/bindings/source"
+        | "exchanges/shop/fanout/bindings/source"
+        | "exchanges/shop/plugin/bindings/source" => answer(
+            200,
+            json!([{ "destination": "origin", "destination_type": "queue", "routing_key": "k" }]),
+        ),
+        "queues/shop/flaky" => answer(200, json!({ "name": "flaky", "type": "classic" })),
+        "bindings/shop/e/dead/q/dotted" => answer(
+            200,
+            json!([{ "routing_key": ".", "arguments": {}, "properties_key": "." },
+                { "routing_key": "..", "arguments": {}, "properties_key": ".." }]),
+        ),
+        "bindings/shop/e/dead/q/failed" => answer(
+            200,
+            json!([{ "routing_key": "a.*", "arguments": {}, "properties_key": "a.%2A" }]),
+        ),
         "queues/shop/log" => answer(200, json!({ "name": "log", "type": "stream" })),
         "queues/shop/jobs/get" => answer(
             200,
@@ -191,7 +243,7 @@ fn objects(api: &str, query: &str, body: &Value) -> Option<Response> {
 }
 
 /// The stand-in on loopback; `redirect` answers every request with a 302 to that address.
-async fn start_broker(redirect: Option<SocketAddr>) -> (Broker, SocketAddr) {
+pub(crate) async fn start_broker(redirect: Option<SocketAddr>) -> (Broker, SocketAddr) {
     let broker = Broker::default();
     let recorder = broker.clone();
     let app = axum::Router::new().fallback(move |request: Request| {
@@ -199,7 +251,7 @@ async fn start_broker(redirect: Option<SocketAddr>) -> (Broker, SocketAddr) {
         async move {
             let path = request.uri().path().to_owned();
             let query = request.uri().query().unwrap_or_default().to_owned();
-            let post = request.method() == "POST";
+            let method = request.method().to_string();
             let authorization = request
                 .headers()
                 .get("authorization")
@@ -215,9 +267,16 @@ async fn start_broker(redirect: Option<SocketAddr>) -> (Broker, SocketAddr) {
                 .await
                 .unwrap();
             let body: Value = serde_json::from_slice(&body).unwrap_or_default();
-            if post {
-                let mut posted = recorder.posted.lock().unwrap();
-                posted.push((path.clone(), body.clone()));
+            match method.as_str() {
+                "POST" => {
+                    let mut posted = recorder.posted.lock().unwrap();
+                    posted.push((path.clone(), body.clone()));
+                }
+                "PUT" | "DELETE" => {
+                    let what = format!("{method} {path}?{query}");
+                    recorder.changed.lock().unwrap().push((what, body.clone()));
+                }
+                _ => {}
             }
             match redirect {
                 Some(to) => (
@@ -225,7 +284,7 @@ async fn start_broker(redirect: Option<SocketAddr>) -> (Broker, SocketAddr) {
                     [("location", format!("http://{to}{path}"))],
                 )
                     .into_response(),
-                None => respond(&path, &query, &authorization, &body),
+                None => respond(&method, &path, &query, &authorization, &body),
             }
         }
     });
@@ -235,7 +294,7 @@ async fn start_broker(redirect: Option<SocketAddr>) -> (Broker, SocketAddr) {
     (broker, addr)
 }
 
-fn profile(url: &str, password: &str) -> Value {
+pub(crate) fn profile(url: &str, password: &str) -> Value {
     json!({ "name": "mq", "managementUrl": url, "username": "app", "password": password,
             "vhost": "shop", "amqp": { "addresses": ["127.0.0.1:1"], "tls": false } })
 }
@@ -382,7 +441,7 @@ async fn names_reach_the_server_percent_encoded() {
 }
 
 /// Connects to the stand-in, whose AMQP address nobody answers.
-async fn connected(tab: &mut Tab, addr: SocketAddr) -> String {
+pub(crate) async fn connected(tab: &mut Tab, addr: SocketAddr) -> String {
     let input = json!({ "profile": profile(&format!("http://{addr}/broker"), PASSWORD) });
     tab.call(1, "rabbitmq.connect", input).await;
     tab.result(1).await["connId"].as_str().unwrap().to_owned()
@@ -578,13 +637,41 @@ async fn a_publish_through_the_http_api_says_what_became_of_it() {
     );
 }
 
-/// The tags of the `basic.nack` calls a stand-in got.
-type Nacks = Arc<Mutex<Vec<u64>>>;
+/// What a stand-in for AMQP was asked and did, in order, over all its connections: `get 1`,
+/// `publish <key>`, `confirm`, `ack 1`, `nack 0`.
+#[derive(Clone, Default)]
+pub(crate) struct Amqpd {
+    events: Arc<Mutex<Vec<String>>>,
+    /// Ends the connections that wait for a frame.
+    cut: Arc<tokio::sync::Notify>,
+}
+
+impl Amqpd {
+    fn did(&self, what: String) {
+        self.events.lock().unwrap().push(what);
+    }
+
+    pub(crate) fn events(&self) -> Vec<String> {
+        self.events.lock().unwrap().clone()
+    }
+
+    pub(crate) fn clear(&self) {
+        self.events.lock().unwrap().clear();
+    }
+
+    fn nacks(&self) -> Vec<String> {
+        let mut events = self.events();
+        events.retain(|e| e.starts_with("nack"));
+        events
+    }
+}
 
 /// Enough of an AMQP server to publish to and to take messages from. What becomes of a published
-/// message is its routing key. A queue always has a message ready, and a channel that asks for a
-/// queue's counts gets no answer any more, as when the queue has no leader.
-async fn start_amqp() -> (SocketAddr, Nacks) {
+/// message is its routing key. A queue always has a message ready and says it has 3, but a channel
+/// that asks for the counts of `jobs` gets no answer any more, as when the queue has no leader. The
+/// queue `flaky` ends the connection at the first ack, `slow` takes 3 s to give a message, and the
+/// messages of `died` came from `origin`, through the exchange `direct` with the key `k`.
+pub(crate) async fn start_amqp() -> (SocketAddr, Amqpd) {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     fn frame_of(kind: u8, channel: u16, payload: &[u8]) -> Vec<u8> {
         let mut out = vec![kind];
@@ -599,15 +686,39 @@ async fn start_amqp() -> (SocketAddr, Nacks) {
         frame_of(1, channel, &[&name, arguments].concat())
     }
     /// Get-Ok with the message `x`: its tag, not redelivered, no names, none left.
-    fn got(channel: u16, tag: u64) -> Vec<u8> {
+    fn got(channel: u16, tag: u64, headers: &[u8]) -> Vec<u8> {
         let ok = method(channel, 60, 71, &[&tag.to_be_bytes()[..], &[0; 7]].concat());
-        let header = [&[0, 60, 0, 0][..], &1u64.to_be_bytes(), &[0, 0]].concat();
+        let flags = if headers.is_empty() {
+            [0, 0]
+        } else {
+            [0x20, 0]
+        };
+        let header = [&[0, 60, 0, 0][..], &1u64.to_be_bytes(), &flags, headers].concat();
         [
             ok,
             frame_of(2, channel, &header),
             frame_of(3, channel, b"x"),
         ]
         .concat()
+    }
+    /// The headers of a message of `died`, as a table.
+    fn died() -> Vec<u8> {
+        fn long(bytes: &[u8]) -> Vec<u8> {
+            let size = u32::try_from(bytes.len()).unwrap().to_be_bytes();
+            [&size[..], bytes].concat()
+        }
+        fn field(name: &str, kind: u8, value: &[u8]) -> Vec<u8> {
+            let size = u8::try_from(name.len()).unwrap();
+            [&[size][..], name.as_bytes(), &[kind], &long(value)].concat()
+        }
+        let keys = [&b"S"[..], &long(b"k")].concat();
+        let death = [
+            field("queue", b'S', b"origin"),
+            field("exchange", b'S', b"direct"),
+            field("routing-keys", b'A', &keys),
+        ];
+        let deaths = [&b"F"[..], &long(&death.concat())].concat();
+        long(&field("x-death", b'A', &deaths))
     }
     /// The arguments of a close: code, text, and no method to blame.
     fn close(code: u16, text: &str) -> Vec<u8> {
@@ -617,7 +728,7 @@ async fn start_amqp() -> (SocketAddr, Nacks) {
         out.extend([0; 4]);
         out
     }
-    async fn serve(mut s: tokio::net::TcpStream, nacks: Nacks) -> std::io::Result<()> {
+    async fn serve(mut s: tokio::net::TcpStream, log: Amqpd) -> std::io::Result<()> {
         let mut header = [0; 8];
         s.read_exact(&mut header).await?;
         let start = [
@@ -630,34 +741,68 @@ async fn start_amqp() -> (SocketAddr, Nacks) {
         s.write_all(&method(0, 10, 10, &start.concat())).await?;
         let mut key = String::new();
         let mut tag = 0;
+        let mut published = 0u64;
         let mut stuck = None;
+        let mut flaky = false;
         loop {
             let mut head = [0; 7];
-            s.read_exact(&mut head).await?;
+            tokio::select! {
+                read = s.read_exact(&mut head) => read?,
+                () = log.cut.notified() => return Ok(()),
+            };
             let size = u32::from_be_bytes(head[3..7].try_into().unwrap()) as usize;
             let mut frame = vec![0; size + 1];
             s.read_exact(&mut frame).await?;
             let channel = u16::from_be_bytes([head[1], head[2]]);
-            if let (1, [0, 60, 0, 120]) = (head[0], &frame[..4.min(size)]) {
+            if let (1, [0, 60, 0, id @ (80 | 120)]) = (head[0], &frame[..4.min(size)]) {
                 let tag = u64::from_be_bytes(frame[4..12].try_into().unwrap());
-                nacks.lock().unwrap().push(tag);
+                let ack = *id == 80;
+                log.did(format!("{} {tag}", if ack { "ack" } else { "nack" }));
+                if ack && flaky {
+                    return Ok(());
+                }
             }
             if stuck == Some(channel) {
                 continue;
             }
             let answer = match (head[0], &frame[..4.min(size)]) {
+                // Queue.Declare: Declare-Ok with the queue's name, 3 messages and no consumer.
                 (1, [0, 50, 0, 10]) => {
-                    stuck = Some(channel);
-                    continue;
+                    let name = &frame[6..7 + usize::from(frame[6])];
+                    if &name[1..] == b"jobs" {
+                        stuck = Some(channel);
+                        continue;
+                    }
+                    flaky = &name[1..] == b"flaky";
+                    let counts = [0, 0, 0, 3, 0, 0, 0, 0];
+                    method(channel, 50, 11, &[name, &counts].concat())
                 }
+                (1, [0, 60, 0, 70]) if frame[7..].starts_with(b"locked") => method(
+                    channel,
+                    20,
+                    40,
+                    &close(405, "RESOURCE_LOCKED - one consumer"),
+                ),
                 (1, [0, 60, 0, 70]) => {
                     tag += 1;
-                    got(channel, tag)
+                    log.did(format!("get {tag}"));
+                    let headers = match &frame[7..7 + usize::from(frame[6])] {
+                        b"slow" => {
+                            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                            Vec::new()
+                        }
+                        b"died" => died(),
+                        _ => Vec::new(),
+                    };
+                    got(channel, tag, &headers)
                 }
                 // Start-Ok: Tune. Open, Channel.Open, Confirm.Select and Channel.Close: their Ok.
                 (1, [0, 10, 0, 11]) => method(0, 10, 30, &[0, 0, 0, 2, 0, 0, 0, 0]),
                 (1, [0, 10, 0, 40]) => method(0, 10, 41, &[0]),
-                (1, [0, 20, 0, 10]) => method(channel, 20, 11, &[0; 4]),
+                (1, [0, 20, 0, 10]) => {
+                    published = 0;
+                    method(channel, 20, 11, &[0; 4])
+                }
                 (1, [0, 85, 0, 10]) => method(channel, 85, 11, &[]),
                 (1, [0, 20, 0, 40]) => method(channel, 20, 41, &[]),
                 (1, [0, 60, 0, 40]) => {
@@ -665,6 +810,8 @@ async fn start_amqp() -> (SocketAddr, Nacks) {
                     let at = 8 + exchange;
                     let length = usize::from(frame[7 + exchange]);
                     key = String::from_utf8(frame[at..at + length].to_vec()).unwrap();
+                    published += 1;
+                    log.did(format!("publish {key}"));
                     continue;
                 }
                 // The body: the message is all here.
@@ -676,7 +823,43 @@ async fn start_amqp() -> (SocketAddr, Nacks) {
                     "missing" => method(channel, 20, 40, &close(404, "NOT_FOUND - no exchange")),
                     "dropped" => return Ok(()),
                     "mute" => continue,
-                    _ => method(channel, 60, 80, &[0, 0, 0, 0, 0, 0, 0, 1, 0]),
+                    "nacked" => method(
+                        channel,
+                        60,
+                        120,
+                        &[&published.to_be_bytes()[..], &[0]].concat(),
+                    ),
+                    // Basic.Return, then the confirm.
+                    "unrouted" => {
+                        let why = [&[1, 56, 8][..], b"NO_ROUTE", &[0, 0]].concat();
+                        let header = [&[0, 60, 0, 0][..], &1u64.to_be_bytes(), &[0, 0]].concat();
+                        [
+                            method(channel, 60, 50, &why),
+                            frame_of(2, channel, &header),
+                            frame_of(3, channel, b"x"),
+                            method(
+                                channel,
+                                60,
+                                80,
+                                &[&published.to_be_bytes()[..], &[0]].concat(),
+                            ),
+                        ]
+                        .concat()
+                    }
+                    key => {
+                        if key == "cut" {
+                            // The connection that holds the message is gone before the confirm.
+                            log.cut.notify_waiters();
+                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                        }
+                        log.did("confirm".into());
+                        method(
+                            channel,
+                            60,
+                            80,
+                            &[&published.to_be_bytes()[..], &[0]].concat(),
+                        )
+                    }
                 },
                 _ => continue,
             };
@@ -685,14 +868,14 @@ async fn start_amqp() -> (SocketAddr, Nacks) {
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let nacks = Nacks::default();
-    let log = Arc::clone(&nacks);
+    let amqpd = Amqpd::default();
+    let log = amqpd.clone();
     tokio::spawn(async move {
         while let Ok((s, _)) = listener.accept().await {
-            tokio::spawn(serve(s, Arc::clone(&log)));
+            tokio::spawn(serve(s, log.clone()));
         }
     });
-    (addr, nacks)
+    (addr, amqpd)
 }
 
 /// Keeping the order is worth less than giving back: when the queue does not say what it has, all
@@ -713,12 +896,12 @@ async fn a_queue_that_does_not_answer_gets_its_messages_back_all_the_same() {
         "queue": "jobs", "count": 30 });
     tab.call(2, "rabbitmq.messages.get", look).await;
     let until = tokio::time::Instant::now() + std::time::Duration::from_secs(8);
-    while nacks.lock().unwrap().is_empty() {
+    while nacks.nacks().is_empty() {
         assert!(tokio::time::Instant::now() < until, "nothing went back");
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     // Tag 0 is every message.
-    assert_eq!(*nacks.lock().unwrap(), [0]);
+    assert_eq!(nacks.nacks(), ["nack 0"]);
 }
 
 /// Once the message left, only a refusal of the channel's says that it did not arrive. A lost
@@ -879,7 +1062,22 @@ async fn the_password_shows_nowhere() {
     let look = json!({ "vhost": "shop", "queue": "jobs", "streamId": "s" });
     let publish = json!({ "vhost": "shop", "exchange": "", "routingKey": "jobs",
         "payload": { "codec": "utf8", "text": "x" } });
+    let binding = json!({ "vhost": "shop", "source": "dead", "destination": "failed",
+        "destinationType": "queue", "routingKey": "a.*" });
     let calls = [
+        (
+            "rabbitmq.queues.create",
+            json!({ "vhost": "shop", "name": "q", "type": "classic" }),
+        ),
+        (
+            "rabbitmq.exchanges.create",
+            json!({ "vhost": "shop", "name": "x", "type": "fanout" }),
+        ),
+        ("rabbitmq.bindings.create", binding.clone()),
+        ("rabbitmq.queues.delete", queue.clone()),
+        ("rabbitmq.queues.purge", queue.clone()),
+        ("rabbitmq.exchanges.delete", queue.clone()),
+        ("rabbitmq.bindings.delete", binding),
         ("rabbitmq.queues.list", json!({})),
         ("rabbitmq.queues.get", queue.clone()),
         ("rabbitmq.exchanges.list", json!({})),
@@ -892,7 +1090,7 @@ async fn the_password_shows_nowhere() {
     for (procedure, mut input) in calls {
         id += 1;
         input["connId"] = connected["connId"].clone();
-        tab.call(id, procedure, input).await;
+        tab.call_answered(id, procedure, input).await;
         let frame = tab.frame(id).await;
         assert_eq!(frame.kind, Kind::Error, "{procedure}");
         let text = String::from_utf8_lossy(&frame.payload).into_owned();

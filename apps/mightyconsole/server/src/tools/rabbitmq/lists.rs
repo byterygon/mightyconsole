@@ -986,7 +986,7 @@ pub struct RabbitmqBindingsInput {
     pub descending: Option<bool>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum RabbitmqDestinationType {
     Queue,

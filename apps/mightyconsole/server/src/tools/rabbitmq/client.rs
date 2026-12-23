@@ -2,9 +2,9 @@
 //! the profile's path ([`Connector`]), TLS by [`crate::core::tls`], HTTP Basic.
 //!
 //! No redirect is followed (it would carry the password to another address), a reply is read up
-//! to 16 MiB, and every name in a path is percent-encoded (`/` is `%2F`). Errors name the
-//! server's address and RabbitMQ's own reason, never a header, and never a text that holds the
-//! password.
+//! to 16 MiB, and every name in a path is percent-encoded (`/` is `%2F`); `.` and `..` are
+//! refused, because RabbitMQ resolves them after decoding. Errors name the server's address and
+//! RabbitMQ's own reason, never a header, and never a text that holds the password.
 
 use std::fmt;
 use std::time::Duration;
@@ -80,19 +80,38 @@ impl fmt::Debug for HttpApi {
     }
 }
 
-/// A name as one path segment: everything but the unreserved characters is percent-encoded, and
-/// `.` and `..` too, so a name never climbs out of its path.
+/// A name in a path or a query: everything but the unreserved characters is percent-encoded.
 fn encode_segment(name: &str) -> String {
-    let dots = matches!(name, "." | "..");
     let mut out = String::with_capacity(name.len());
     for b in name.bytes() {
-        if b.is_ascii_alphanumeric() || b"-_~".contains(&b) || (b == b'.' && !dots) {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
             out.push(b as char);
         } else {
             out.push_str(&format!("%{b:02X}"));
         }
     }
     out
+}
+
+/// Whether RabbitMQ would leave this name out of a path, and with `..` the one before it too. It
+/// decodes the path first, so encoding the dots does not help.
+pub fn is_dot_segment(name: &str) -> bool {
+    matches!(name, "." | "..")
+}
+
+/// `/api/<path>`, each part one name. `Invalid` when one is a dot segment: another object, or
+/// another kind of object, would be meant.
+fn api_path(path: &[&str]) -> Result<String, ToolError> {
+    if let Some(at) = path.iter().position(|p| is_dot_segment(p)) {
+        let field = if at == 1 { "vhost" } else { "name" };
+        let message = format!(
+            "RabbitMQ's HTTP API cannot be asked for something named {:?}",
+            path[at]
+        );
+        return Err(ToolError::invalid(TOOL, field, message));
+    }
+    let names: Vec<String> = path.iter().map(|p| encode_segment(p)).collect();
+    Ok(format!("/api/{}", names.join("/")))
 }
 
 impl HttpApi {
@@ -143,6 +162,11 @@ impl HttpApi {
         })
     }
 
+    /// The profile's user.
+    pub fn username(&self) -> &str {
+        &self.username
+    }
+
     /// `GET /api/<path>`, each part one name; `resource` is what a 404 means (`queue`, ...).
     pub async fn get(&self, path: &[&str], resource: &str) -> Result<Value, ToolError> {
         self.get_with(path, &[], resource).await
@@ -173,6 +197,30 @@ impl HttpApi {
             .await
     }
 
+    /// `PUT`, `POST` or `DELETE /api/<path>` that changes something and answers with no body;
+    /// whether it made what was not there before (201).
+    pub async fn change(
+        &self,
+        method: Method,
+        path: &[&str],
+        query: &[(&str, &str)],
+        body: Option<&Value>,
+        resource: &str,
+    ) -> Result<bool, ToolError> {
+        self.exchange(method, path, query, body, resource, self.timeout)
+            .await
+            .map(|(status, _)| status == StatusCode::CREATED)
+            .map_err(|failure| {
+                let mut error = failure.error;
+                if failure.unanswered {
+                    error
+                        .message
+                        .push_str("; it may have been done all the same");
+                }
+                error
+            })
+    }
+
     async fn call(
         &self,
         method: Method,
@@ -182,9 +230,25 @@ impl HttpApi {
         resource: &str,
         limit: Duration,
     ) -> Result<Value, Failure> {
-        let names: Vec<String> = path.iter().map(|p| encode_segment(p)).collect();
-        let path = format!("/api/{}", names.join("/"));
-        let mut url = format!("{}{path}", self.base);
+        let (_, reply) = self
+            .exchange(method, path, query, body, resource, limit)
+            .await?;
+        serde_json::from_slice(&reply).map_err(|_| Failure {
+            error: self.not_rabbitmq(&format!("/api/{}", path.join("/"))),
+            unanswered: true,
+        })
+    }
+
+    async fn exchange(
+        &self,
+        method: Method,
+        path: &[&str],
+        query: &[(&str, &str)],
+        body: Option<&Value>,
+        resource: &str,
+        limit: Duration,
+    ) -> Result<(StatusCode, Bytes), Failure> {
+        let mut url = format!("{}{}", self.base, api_path(path)?);
         for (i, (key, value)) in query.iter().enumerate() {
             url.push(if i == 0 { '?' } else { '&' });
             url.push_str(&format!("{key}={}", encode_segment(value)));
@@ -196,7 +260,8 @@ impl HttpApi {
                 USER_AGENT,
                 concat!("mightyconsole/", env!("CARGO_PKG_VERSION")),
             )
-            .header(ACCEPT, "application/json")
+            // Not only JSON: RabbitMQ answers a purge, which has no body, with 406 then.
+            .header(ACCEPT, "application/json, */*;q=0.5")
             .header(AUTHORIZATION, self.authorization.clone());
         if body.is_some() {
             request = request.header(CONTENT_TYPE, "application/json");
@@ -217,10 +282,7 @@ impl HttpApi {
                 unanswered: status.is_server_error(),
             });
         }
-        serde_json::from_slice(&body).map_err(|_| Failure {
-            error: self.not_rabbitmq(&path),
-            unanswered: true,
-        })
+        Ok((status, body))
     }
 
     async fn send(&self, request: Request<Full<Bytes>>) -> Result<(StatusCode, Bytes), Failure> {
@@ -331,6 +393,9 @@ impl HttpApi {
                     self.username
                 ),
             ),
+            // The login is right, and RabbitMQ refuses this one thing (a virtual host, an exchange
+            // of its own).
+            401 if body["reason"] == "Access refused." => error(ToolErrorKind::Forbidden, said),
             401 => error(
                 ToolErrorKind::Auth,
                 match reason.as_deref() {
@@ -344,6 +409,13 @@ impl HttpApi {
             403 => error(ToolErrorKind::Forbidden, said),
             404 => ToolError::not_found(TOOL, resource, said),
             409 => error(ToolErrorKind::Conflict, said),
+            // It is there already, with other settings.
+            400 if reason
+                .as_deref()
+                .is_some_and(|r| r.starts_with("inequivalent arg")) =>
+            {
+                error(ToolErrorKind::Conflict, said)
+            }
             400 | 422 => error(ToolErrorKind::Invalid, said),
             300..=399 => error(
                 ToolErrorKind::Remote,
@@ -413,7 +485,14 @@ mod tests {
     fn names_are_one_segment_each() {
         assert_eq!(encode_segment("/"), "%2F");
         assert_eq!(encode_segment("orders.new"), "orders.new");
-        assert_eq!(encode_segment(".."), "%2E%2E");
+        assert_eq!(
+            api_path(&["queues", "/", "..."]).unwrap(),
+            "/api/queues/%2F/..."
+        );
+        // RabbitMQ resolves them after it decoded the path.
+        for path in [["queues", "..", "vhosts"], ["queues", "/", "."]] {
+            assert_eq!(api_path(&path).unwrap_err().kind, ToolErrorKind::Invalid);
+        }
         assert_eq!(encode_segment("a b?c#d%é"), "a%20b%3Fc%23d%25%C3%A9");
     }
 
