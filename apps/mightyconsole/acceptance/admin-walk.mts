@@ -244,7 +244,8 @@ async function main(server: string, evidence: string): Promise<number> {
   /** Back to Temporal's pane (a fresh page: no sheet or menu left open). */
   const temporalPane = async (page: Page) => {
     await page.navigate(`${ORIGIN}/temporal`);
-    await until(page, `__mc.button("Add connection")`, 20_000);
+    // The page opens on the last tool: until Temporal is shown, the button adds a connection of that one.
+    must(await until(page, `document.querySelector("[data-nav-item][aria-current=page]")?.dataset.tool === "temporal" && __mc.button("Add connection")`, 20_000), "the Temporal pane is shown");
   };
   const codecState = (page: Page) => run<string>(page, `document.querySelector('[data-secret="codecAuthorization"]')?.dataset.state ?? ""`);
   const ended = (page: Page) => until(page, `[...document.querySelectorAll("[role=alertdialog]")].some((d) => (d.textContent || "").includes("Your session ended"))`, 30_000);
