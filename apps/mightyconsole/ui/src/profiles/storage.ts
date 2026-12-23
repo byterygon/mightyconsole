@@ -146,16 +146,21 @@ class IdbStorage implements AppStorage {
     return estimate?.usage ?? null;
   }
   async forgetEverything() {
-    this.#channel?.postMessage(this.#forgotten);
-    const tx = this.#db.transaction(["profiles", "profilesBackup", "workspace", "settings"], "readwrite");
-    // Closed from here, with this transaction the last: the page's late saves must not bring it back.
+    // Closed from here: the page's late saves must not bring it back. A connection of its own, so it
+    // also works where another window's forgetting, or a try before, closed this one.
     this.close();
+    const news = channel();
+    news?.postMessage(this.#forgotten);
+    news?.close();
+    const db = await openDatabase();
+    const tx = db.transaction(["profiles", "profilesBackup", "workspace", "settings"], "readwrite");
     const forget = async (name: "workspace" | "settings") => {
       const store = tx.objectStore(name);
       const keys = (await store.getAllKeys()).map(String);
       await Promise.all(keys.filter((k) => k.startsWith(this.#mine) || !k.startsWith("@")).map((k) => store.delete(k)));
     };
     await Promise.all([tx.objectStore("profiles").clear(), tx.objectStore("profilesBackup").clear(), forget("workspace"), forget("settings"), tx.done]);
+    db.close();
   }
   onExternalChange(listener: () => void) {
     this.#listeners.add(listener);
@@ -242,6 +247,17 @@ export class MemoryStorage implements AppStorage {
 
 const clone = (r: ProfileRecord): ProfileRecord => structuredClone(r);
 
+const openDatabase = () =>
+  openDB<Schema>(DB_NAME, DB_VERSION, {
+    upgrade(db) {
+      const profiles = db.createObjectStore("profiles", { keyPath: "id" });
+      profiles.createIndex("tool", "tool");
+      db.createObjectStore("profilesBackup", { keyPath: "id" });
+      db.createObjectStore("workspace");
+      db.createObjectStore("settings");
+    },
+  });
+
 /**
  * Opens `principal`'s part of IndexedDB, or the in-memory store with the reason when it cannot be
  * opened or nobody is known. idb opens the global factory; `factory` only says whether there is one
@@ -251,16 +267,7 @@ export async function openStorage(principal: string | null, factory: IDBFactory 
   if (principal === null) return new MemoryStorage("the server did not say who is signed in; reload the page");
   if (factory === null) return new MemoryStorage("this browser has no IndexedDB");
   try {
-    const db = await openDB<Schema>(DB_NAME, DB_VERSION, {
-      upgrade(db) {
-        const profiles = db.createObjectStore("profiles", { keyPath: "id" });
-        profiles.createIndex("tool", "tool");
-        db.createObjectStore("profilesBackup", { keyPath: "id" });
-        db.createObjectStore("workspace");
-        db.createObjectStore("settings");
-      },
-    });
-    return new IdbStorage(db, principal);
+    return new IdbStorage(await openDatabase(), principal);
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
     return new MemoryStorage(`the browser refused IndexedDB (${reason})`);

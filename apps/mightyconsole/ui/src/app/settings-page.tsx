@@ -6,6 +6,7 @@
 // deletes the IndexedDB database after the person types FORGET. Narrow (the page itself, not the
 // window, under NARROW_REM: §4.1, TSK-308) the list folds away: the list alone, or a section under
 // the breadcrumb "Settings › <Section>" whose "Settings" goes back to the list.
+import { browserOwner } from "./browser-data";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
@@ -350,12 +351,12 @@ export function SettingsPage(props: SettingsPageProps) {
           <SettingsGroup>
             {/* A Fragment: the address is text, not a control the card names. */}
             <SettingsCard icon={Server} label={t(($) => $.browser.server)} description={props.storageKind === "memory" ? t(($) => $.browser.inMemory) : t(($) => $.browser.inIndexedDb)} control={<>{props.serverAddress}</>} />
-            <SettingsExpander icon={Delete} label={t(($) => $.browser.forget)} description={t(($) => $.browser.forgetDescription)} onOpenChange={(open) => !open && setConfirm("")}>
+            <SettingsExpander icon={Delete} label={t(($) => $.browser.forget)} description={browserOwner() === null ? t(($) => $.browser.forgetNobody) : t(($) => $.browser.forgetDescription)} onOpenChange={(open) => !open && setConfirm("")}>
               <div className="flex items-center gap-inline-sm">
                 <Input aria-label={t(($) => $.browser.typeForget)} placeholder={t(($) => $.browser.typeForget)} value={confirm} onValueChange={setConfirm} autoComplete="off" className="w-field" />
                 <Button
                   appearance="danger"
-                  disabled={confirm !== "FORGET"}
+                  disabled={confirm !== "FORGET" || browserOwner() === null}
                   loading={forgetting}
                   onClick={() => {
                     setForgetting(true);

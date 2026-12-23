@@ -7,6 +7,7 @@ import { openDB } from "idb";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { keepInterval, storedInterval } from "@/app/auto-refresh";
 import { forgetOwn, ownKey, readOwn, setBrowserOwner, writeOwn } from "@/app/browser-data";
+import { SettingsPage } from "@/app/settings-page";
 import { SessionEndedDialog, useSession } from "@/app/session-ui";
 import { loadPersisted } from "@/app/store";
 import { type Locks, claimWindow, setKey, unheldSets } from "@/app/window-sets";
@@ -112,6 +113,8 @@ describe("IndexedDB", () => {
     await expect(a.putWorkspace("tabs", set("late"))).rejects.toThrow();
     await settle(20);
     await expect(other.putWorkspace("tabs", set("late"))).rejects.toThrow();
+    // That window can forget too, though its storage is closed.
+    await other.forgetEverything();
     expect((await raw.getAllKeys("workspace")).map(String)).toEqual(["@human%3Aoidc%3Ab%3Ac%2Fd:tabs"]);
     expect(await raw.getAllKeys("settings")).toHaveLength(1);
     raw.close();
@@ -176,4 +179,32 @@ describe("another account in an open page", () => {
     expect(assign).toHaveBeenCalledWith("/mc/");
     vi.unstubAllGlobals();
   });
+});
+
+test("Settings with nobody known: Forget everything is off and says to reload first", async () => {
+  setBrowserOwner(null);
+  const never = vi.fn(async () => undefined);
+  render(
+    <SettingsPage
+      tab={{ id: "settings", tool: "", profileId: "", kind: "shell.settings", params: { view: "browser" }, title: "Settings", pinned: false }}
+      settings={{ scheme: "system", preset: "default", density: "compact", editorFontSize: 13, buffer: 1000, consumeLimit: 100, logBuffer: 1000, jqTimeoutMs: 5000, jqFilterTimeoutMs: 1000 } as never}
+      onChange={() => undefined}
+      serverAddress="localhost"
+      storageKind="memory"
+      profileCount={0}
+      storageUsed={async () => null}
+      onExportAll={() => undefined}
+      onImport={() => undefined}
+      onForgetEverything={never}
+    />,
+  );
+  await settle(2);
+  expect(document.body.textContent).toContain("Reload first");
+  await click([...document.querySelectorAll<HTMLElement>("button")].find((b) => b.textContent?.includes("Forget everything in this browser"))!);
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Type FORGET to confirm"]')!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "FORGET");
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  await settle(1);
+  const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Forget everything")!;
+  expect(button.disabled || button.getAttribute("aria-disabled") === "true").toBe(true);
 });

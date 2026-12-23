@@ -18,6 +18,7 @@
     "forget": "Xoá mọi thứ trong trình duyệt này",
     "forgetButton": "Xoá mọi thứ",
     "forgetDescription": "Xoá tab, cài đặt của bạn và mọi hồ sơ chưa chuyển ở đây",
+    "forgetNobody": "Tải lại trang trước: máy chủ chưa cho biết ai đang đăng nhập",
     "inIndexedDb": "Chỉ được giữ trong trình duyệt này",
     "inMemory": "Hồ sơ chỉ ở trong bộ nhớ. Trình duyệt từ chối IndexedDB.",
     "server": "Máy chủ",
