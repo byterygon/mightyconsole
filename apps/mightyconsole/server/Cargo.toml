@@ -108,6 +108,9 @@ secrecy = "0.10.3"
 prost = "0.14.6"
 # The server's store, DATA/store.redb (DOC-25 §3.1): accounts now, roles and secrets later.
 redb = "5.0.0"
+# MBTiles basemaps (tools/db/basemaps.rs, DOC-33 Open question 8): SQLite built from the crate's C
+# source; `limits` and `hooks` bound what an untrusted file may do.
+rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "hooks", "limits"] }
 prost-reflect = { version = "0.16.5", features = ["serde"] }
 prost-types = "0.14.6"
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }

@@ -23,6 +23,7 @@
 //! it, the schema tree's and those of [`introspect`] (relations, PostGIS columns, type names).
 //! [`compare`] and [`snapshots`] work on what those read.
 
+pub mod basemaps;
 pub mod broker;
 pub mod classify;
 pub mod compare;

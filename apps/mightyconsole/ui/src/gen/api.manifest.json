@@ -7996,6 +7996,159 @@
       ],
       "type": "object"
     },
+    "DbBasemap": {
+      "properties": {
+        "attribution": {
+          "description": "As the file has it: often HTML, not to be shown as such.",
+          "type": "string"
+        },
+        "bounds": {
+          "description": "West, south, east, north in degrees.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "$ref": "#/$defs/DbBasemapKind"
+        },
+        "layers": {
+          "description": "The vector layers the file lists, at most 64.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "maxZoom": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "minZoom": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "minZoom",
+        "maxZoom",
+        "bounds",
+        "layers",
+        "attribution"
+      ],
+      "type": "object"
+    },
+    "DbBasemapFile": {
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "bytes"
+      ],
+      "type": "object"
+    },
+    "DbBasemapInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "name": {
+          "description": "One of `db.map.basemaps`' names.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "name"
+      ],
+      "type": "object"
+    },
+    "DbBasemapKind": {
+      "enum": [
+        "vector",
+        "raster"
+      ],
+      "type": "string"
+    },
+    "DbBasemapList": {
+      "properties": {
+        "files": {
+          "description": "By name, at most 500.",
+          "items": {
+            "$ref": "#/$defs/DbBasemapFile"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "files"
+      ],
+      "type": "object"
+    },
+    "DbBasemapTileInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "name": {
+          "description": "One of `db.map.basemaps`' names.",
+          "type": "string"
+        },
+        "x": {
+          "description": "From the west.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "y": {
+          "description": "From the north, as in a web map (the file itself counts from the south).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "z": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connId",
+        "name",
+        "z",
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "DbBasemapTileSummary": {
+      "properties": {
+        "bytes": {
+          "description": "0: the file has no such tile.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bytes"
+      ],
+      "type": "object"
+    },
     "DbChange": {
       "oneOf": [
         {
@@ -31504,6 +31657,69 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/DbBasemapInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.map.basemap",
+      "output": {
+        "$ref": "#/$defs/DbBasemap"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbBasemapTileInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "db.map.basemapTile",
+      "output": {
+        "$ref": "#/$defs/DbBasemapTileSummary"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.map.basemaps",
+      "output": {
+        "$ref": "#/$defs/DbBasemapList"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/DbMapDetectInput"
       },
       "kind": "query",
@@ -38105,5 +38321,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:bc92ccfd50a18d59c12cb9ffc5aced4da72905771441dd8f6a8e3f5b12ed01fa"
+  "schema_hash": "sha256:34972356dc1b822aee111c8147c31942738f4ccd80326138b55a2fc43c11782a"
 }

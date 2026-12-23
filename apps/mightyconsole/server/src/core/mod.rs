@@ -172,6 +172,8 @@ pub struct Hub {
     /// The server's store, for what a tool keeps of its own (Docker's remembered Compose
     /// projects); set at start, unset in the codegen router.
     store: OnceLock<Arc<crate::store::Store>>,
+    /// The data directory, for the files an operator puts there (basemaps); set at start.
+    data_dir: OnceLock<std::path::PathBuf>,
 }
 
 /// A live handle as a tool sees it.
@@ -310,6 +312,7 @@ impl Hub {
             notes: crate::audit::AuditNotes::default(),
             events: OnceLock::new(),
             store: OnceLock::new(),
+            data_dir: OnceLock::new(),
         }
     }
 
@@ -321,6 +324,16 @@ impl Hub {
     /// The server's store; `None` in the codegen router.
     pub fn store(&self) -> Option<Arc<crate::store::Store>> {
         self.store.get().cloned()
+    }
+
+    /// Sets the data directory (once, at start).
+    pub fn set_data_dir(&self, dir: std::path::PathBuf) {
+        let _ = self.data_dir.set(dir);
+    }
+
+    /// The data directory; `None` in the codegen router.
+    pub fn data_dir(&self) -> Option<&std::path::Path> {
+        self.data_dir.get().map(|d| d.as_path())
     }
 
     /// Where a tool leaves its call's audit detail ([`crate::audit::AuditNotes`]).

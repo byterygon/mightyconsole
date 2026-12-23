@@ -269,6 +269,13 @@ accept or trust the certificate. To avoid the warning, give your own certificate
   secret to it in the background (`mightyconsole-server secrets status` with the server stopped,
   or `admin.secrets.status`, shows the progress). When no secret is left under the old key,
   remove it from the configuration.
+- **Basemaps.** MBTiles files you put in `basemaps/` in the data directory are offered as
+  backgrounds for the map of a Databases result, to everyone who may read a database connection.
+  The server only reads them: regular files ending in `.mbtiles`, no symbolic links. Put a
+  finished file there in one step (copy it elsewhere on the same disk, then `mv`): it must not
+  change while the server reads it. A backup does not hold them. **Every reader of the Databases
+  tool can see the names and contents of all files in this folder: put nothing confidential
+  there.**
 - **Backups.** Online, while the server runs: an administrator opens **Users and roles →
   Backups** and presses **Back up now** (the call behind it is `admin.backup.snapshot`, for a
   script). The server writes `backups/backup-<utc>.tar` (mode 0600) in the data directory, holding

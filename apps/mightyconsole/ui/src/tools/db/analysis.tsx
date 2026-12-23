@@ -1,4 +1,4 @@
-// What the result's side panels (Chart, Column profile, Pivot) share: the Worker that computes
+// What the result's side panels (Chart, Column profile, Pivot, Map) share: the Worker that computes
 // over the loaded rows, and the panel around it, whose footer says which rows that was.
 import type { ArrowField, ArrowStream } from "@byterygon/ambidex/arrow";
 import { sourceFor } from "@byterygon/data-grid";
@@ -14,7 +14,7 @@ import type { AnalysisInput, PivotSpec } from "./analytics-data";
 import { compact, type ResolvedChart } from "./chart-data";
 
 /** What is asked for, by column index in the result. */
-export type Job = { chart: ResolvedChart } | { profile: number } | { pivot: PivotSpec };
+export type Job = { chart: ResolvedChart } | { profile: number } | { pivot: PivotSpec } | { map: number };
 
 export type Answer<R> = { result: R } | { error: string };
 
@@ -27,7 +27,9 @@ function inputOf(stream: ArrowStream<unknown>, fields: readonly ArrowField[], jo
       ? { chart: { ...job.chart, x: to(job.chart.x), y: job.chart.y.map(to), series: job.chart.series === null ? null : to(job.chart.series) } }
       : "profile" in job
         ? { profile: to(job.profile) }
-        : { pivot: { ...job.pivot, rows: to(job.pivot.rows), columns: job.pivot.columns === null ? null : to(job.pivot.columns), value: job.pivot.value === null ? null : to(job.pivot.value) } };
+        : "map" in job
+          ? { map: to(job.map) }
+          : { pivot: { ...job.pivot, rows: to(job.pivot.rows), columns: job.pivot.columns === null ? null : to(job.pivot.columns), value: job.pivot.value === null ? null : to(job.pivot.value) } };
   const index = sourceFor(stream).index;
   const buffers: ArrayBuffer[] = [];
   const batches = Array.from({ length: index.batchCount }, (_, b) => {
@@ -123,11 +125,13 @@ export interface SidePanelProps {
   note: string;
   short: boolean;
   aside?: ReactNode;
+  /** The content fills the panel to its edges and scrolls by itself (the map). */
+  flush?: boolean;
   children: ReactNode;
 }
 
 /** The region beside the grid (DOC-33 OQ 51). */
-export function SidePanel({ testId, title, closeLabel, onClose, actions, note, short, aside, children }: SidePanelProps) {
+export function SidePanel({ testId, title, closeLabel, onClose, actions, note, short, aside, flush = false, children }: SidePanelProps) {
   return (
     <section aria-label={title} className="flex w-1/2 max-w-panel-xl shrink-0 flex-col border-s border-border-subtle" data-testid={testId}>
       <div className="flex items-center gap-inline-sm border-b border-border-subtle py-inset-xs ps-inset-md pe-inset-xs">
@@ -137,10 +141,14 @@ export function SidePanel({ testId, title, closeLabel, onClose, actions, note, s
           <Icon icon={Dismiss} />
         </IconButton>
       </div>
-      {/* Focusable, so the keyboard can scroll it. */}
-      <div tabIndex={0} className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-auto px-inset-md py-inset-sm">
-        {children}
-      </div>
+      {flush ? (
+        children
+      ) : (
+        // Focusable, so the keyboard can scroll it.
+        <div tabIndex={0} className="flex min-h-0 flex-1 flex-col gap-stack-md overflow-auto px-inset-md py-inset-sm">
+          {children}
+        </div>
+      )}
       <div className="flex shrink-0 flex-wrap items-center gap-inline-sm border-t border-border-subtle px-inset-md py-stack-xs text-caption-1 text-fg-muted">
         {short ? <Icon icon={Warning} size="xs" tone="warning" /> : null}
         <span data-testid={`${testId}-over`}>{note}</span>

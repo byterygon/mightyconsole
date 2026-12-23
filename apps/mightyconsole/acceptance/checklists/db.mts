@@ -186,6 +186,19 @@ export default {
       ],
     },
     {
+      id: "map",
+      text: "PostGIS shapes draw on a map beside the grid with an offline basemap: a PMTiles file read in the browser or an MBTiles file of the data directory's basemaps folder; hostile bytes and files are bounded, and nothing is asked of another host.",
+      lab: true,
+      checks: [
+        cargo("a_name_reaches_only_a_regular_file_of_the_folder"),
+        cargo("a_view_may_join_and_do_nothing_else"),
+        cargo("a_long_read_and_a_large_tile_are_refused"),
+        pg("basemap_tiles_come_through_an_open_connection_only"),
+        vitest("test/db-map.test.tsx"),
+        walk,
+      ],
+    },
+    {
       id: "persistence",
       text: "Query tabs with their SQL, column widths, the sidebar's width and the theme survive a reload of the page.",
       lab: true,
