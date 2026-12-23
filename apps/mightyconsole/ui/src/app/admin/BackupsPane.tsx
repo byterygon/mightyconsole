@@ -11,10 +11,11 @@ import { Code } from "@/components/ui/code";
 import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { useFormat } from "@/i18n/format";
+import { DatabaseMultiple } from "@/lib/icons";
 import { AutoRefreshControl, useAutoRefresh } from "../auto-refresh";
 import type { MightyClient } from "../client";
 import { describeError } from "../messages";
-import { EmptyLine, LoadingRows } from "../states";
+import { EmptyPart, LoadingRows } from "../states";
 import { Failure, useLoad } from "./parts";
 
 export function BackupsPane({ client }: { client: MightyClient }) {
@@ -83,7 +84,7 @@ export function BackupsPane({ client }: { client: MightyClient }) {
             </DescriptionListItem>
           </DescriptionList>
         ) : (
-          <EmptyLine>{t(($) => $.backups.none)}</EmptyLine>
+          <EmptyPart icon={DatabaseMultiple} title={t(($) => $.backups.none)} />
         )}
       </section>
       <section aria-labelledby="backups-what" className="flex flex-col gap-stack-sm">

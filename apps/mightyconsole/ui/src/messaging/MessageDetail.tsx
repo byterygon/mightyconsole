@@ -11,12 +11,13 @@ import { DescriptionList, DescriptionListDetails, DescriptionListItem, Descripti
 import { HexView } from "@/components/ui/hex-view";
 import { JsonView } from "@/app/json-view";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { EmptyLine } from "@/app/states";
+import { EmptyPart } from "@/app/states";
 import type { MessageRow } from "./arrow";
 import { timestampText } from "./arrow";
 import type { SystemWords } from "./words";
 import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "@/i18n/format";
+import { Code, Document, List } from "@/lib/icons";
 import { parseSchemaRef } from "./schema-ref";
 import type { ValueQuery } from "./query";
 import { type DecodeAs, DecodeAsPanel } from "./schemas/DecodeAs";
@@ -53,7 +54,7 @@ function fullCodec(text: string): string {
 }
 
 function ValueView({ text, codec, raw, label, empty, query }: { text: string | null; codec: string | null; raw: Uint8Array | null; label: string; empty: string; query?: ValueQuery | undefined }) {
-  if (raw === null && text === null) return <EmptyLine>{empty}</EmptyLine>;
+  if (raw === null && text === null) return <EmptyPart icon={Document} title={empty} />;
   // The Query bar (TSK-113): jq on the value, run by the server.
   if (text !== null && codec !== null && JSON_CODECS.has(codec) && query) return <ValueExplorer modeKey="messaging.message.value" label={label} text={text} query={query} className="min-h-0 flex-1" />;
   if (text !== null && codec !== null && JSON_CODECS.has(codec)) return <JsonView modeKey="messaging.message.value" aria-label={label} text={text} defaultExpandDepth={2} className="min-h-0 flex-1" />;
@@ -219,7 +220,7 @@ export function MessageDetail({ message: m, words, onCompose, onLoadFull, loadSc
               ))}
             </DescriptionList>
           ) : (
-            <EmptyLine>{t(($) => $.detail.noHeaders)}</EmptyLine>
+            <EmptyPart icon={List} title={t(($) => $.detail.noHeaders)} />
           )}
         </TabsContent>
         <TabsContent value="raw" className="flex min-h-0 flex-1 flex-col p-inset-sm">
@@ -246,7 +247,7 @@ export function MessageDetail({ message: m, words, onCompose, onLoadFull, loadSc
               ) : null}
             </>
           ) : (
-            <EmptyLine>{t(($) => $.detail.noSchema, { codec: m.payloadCodec })}</EmptyLine>
+            <EmptyPart icon={Code} title={t(($) => $.detail.noSchema, { codec: m.payloadCodec })} />
           )}
         </TabsContent>
         <TabsContent value="metadata" className="min-h-0 flex-1 overflow-auto p-inset-sm">

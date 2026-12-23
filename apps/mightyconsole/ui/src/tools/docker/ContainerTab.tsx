@@ -22,10 +22,10 @@ import { i18n } from "@/i18n/i18n";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CopyButton, NoticeContext, Page, PageHeader } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import { useTabView } from "@/app/tab-view";
 import type { ContainerInspectOutput, ContainerOverview } from "@/gen/api";
-import { ArrowClockwise, CheckmarkCircle, ChevronDown, ChevronRight, Delete, ErrorCircle, Eye, EyeOff, MoreHorizontal, Play, Stop, WindowConsole } from "@/lib/icons";
+import { ArrowClockwise, CheckmarkCircle, ChevronDown, ChevronRight, Delete, ErrorCircle, Eye, EyeOff, List, MoreHorizontal, Play, Stop, WindowConsole } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, TabProps } from "../types";
 import { StateBadge } from "./ContainersTab";
@@ -412,7 +412,7 @@ function Overview({ o, recent }: { o: ContainerOverview; recent: readonly Docker
             ) : null}
           </h3>
           {o.env.length === 0 ? (
-            <EmptyLine>{t(($) => $.overview.noEnv)}</EmptyLine>
+            <EmptyPart icon={List} title={t(($) => $.overview.noEnv)} />
           ) : (
             <Table aria-label={t(($) => $.overview.envTable)} size="small">
               <TableBody>

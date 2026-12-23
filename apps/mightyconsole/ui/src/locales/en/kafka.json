@@ -38,6 +38,7 @@
     "hidden": "Hidden (sensitive)",
     "name": "Name",
     "none": "No config matches.",
+    "noneMatching": "No configs match “{{text}}”",
     "readOnly": "Read-only",
     "source": "Source",
     "value": "Value"

@@ -10,7 +10,7 @@ import { AccessPage, useGateFor } from "@/app/access-ui";
 import { liveTimeout } from "@/app/client";
 import { type ExecWords, splitCommand, useExecSession } from "@/app/exec-session";
 import { CopyButton, PageBar, PageFooter } from "@/app/page";
-import { EmptyLine, ErrorState } from "@/app/states";
+import { EmptyPart, ErrorState } from "@/app/states";
 import { useActiveGate } from "@/app/while-active";
 import { Button } from "@/components/ui/button";
 import { EmptyState, EmptyStateActions, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } from "@/components/ui/empty-state";
@@ -49,7 +49,7 @@ export function TerminalPanel({ client, connId, note, active, profile, context, 
   const runnable = containers.filter((c) => !c.init || c.state === "running");
   const chosen = containers.find((c) => c.name === container);
   if (chosen && chosen.state !== "running" && !busy) {
-    return <EmptyLine>{t(($) => $.terminal.notRunning, { container, state: chosen.reason || chosen.state || "—" })}</EmptyLine>;
+    return <EmptyPart icon={WindowConsole} title={t(($) => $.terminal.notRunning, { container, state: chosen.reason || chosen.state || "—" })} className="px-inset-lg" />;
   }
   // The cluster refused (RBAC): Mightyconsole would let the person, the cluster does not.
   if (error?.kind === "Forbidden" && !busy) {

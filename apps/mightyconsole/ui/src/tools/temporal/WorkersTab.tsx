@@ -19,11 +19,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { CopyButton, Page, PageBar, PageFooter, PageHeader, PageRegion, gutterTable, LinkButton } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { cn } from "@/lib/cn";
 import type { WorkerRow, WorkersListOutput } from "@/gen/api";
-import { Add, ArrowClockwise } from "@/lib/icons";
+import { Add, ArrowClockwise, Server } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { namespaceOf } from "./profile";
 import { Trans, useTranslation } from "react-i18next";
@@ -143,6 +143,12 @@ export function WorkersTab({ tab, navigate, profile, connId, client, useTabActio
     setAdding("");
   };
 
+  const clearFilters = () => {
+    setQueue(ALL);
+    setKind("any");
+    setFilter("");
+  };
+
   return (
     <Page>
       <PageHeader
@@ -210,11 +216,11 @@ export function WorkersTab({ tab, navigate, profile, connId, client, useTabActio
         {out === null && loading ? (
           <LoadingRows label={t(($) => $.workers.loading)} />
         ) : out !== null && queues.length === 0 ? (
-          <EmptyLine>{t(($) => $.workers.noQueue, { namespace })}</EmptyLine>
+          <EmptyPart icon={Server} title={t(($) => $.workers.noQueue, { namespace })} className="px-inset-lg" />
         ) : out !== null && workers.length === 0 ? (
-          <EmptyLine>{t(($) => $.workers.noWorker)}</EmptyLine>
+          <EmptyPart icon={Server} title={t(($) => $.workers.noWorker)} className="px-inset-lg" />
         ) : out !== null && rows.length === 0 ? (
-          <EmptyLine>{t(($) => $.workers.noMatch)}</EmptyLine>
+          <NoMatch title={filter.trim() ? t(($) => $.workers.noMatchFor, { filter: filter.trim() }) : t(($) => $.workers.noMatch)} onClear={clearFilters} className="px-inset-lg" />
         ) : rows.length > 0 ? (
           <Table aria-label={t(($) => $.workers.table)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("temporal.workers")}>
             <TableHeader>

@@ -15,10 +15,10 @@ import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { CopyButton, Page, PageHeader, PageRegion, gutterTable, LinkButton } from "@/app/page";
 import { placeButton, usePlaceLinks } from "@/app/place-link";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import { cn } from "@/lib/cn";
 import type { NamespaceDetail, NamespaceSummary, SearchAttributesOutput } from "@/gen/api";
-import { ArrowClockwise, CalendarClock, Flash, Server } from "@/lib/icons";
+import { ArrowClockwise, CalendarClock, Flash, List, Server } from "@/lib/icons";
 import type { DescribedError, LinkEvent, TabPlace, TabProps } from "../types";
 import { formatBytes } from "./format";
 import { useTranslation } from "react-i18next";
@@ -118,7 +118,7 @@ export function NamespacesTab({ tab, navigate, profile, connId, client, active, 
         {loading && rows.length === 0 ? (
           <LoadingRows label={t(($) => $.namespaces.loading)} />
         ) : rows.length === 0 && !error ? (
-          <EmptyLine>{t(($) => $.namespaces.empty)}</EmptyLine>
+          <EmptyPart icon={List} title={t(($) => $.namespaces.empty)} className="px-inset-lg" />
         ) : rows.length > 0 ? (
           <Resizable orientation="horizontal" className="min-h-0 flex-1" aria-label={t(($) => $.namespaces.region)}>
             <ResizablePanel defaultSize={52.7} minSize={30} className="flex min-h-0 flex-col">

@@ -16,9 +16,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { type SortTab, columnWidths, useTableSort } from "@/app/table-prefs";
 import type { MightyClient } from "@/app/client";
 import { NoticeContext, Page, PageFooter, PageHeader, PageRegion, gutterTable } from "@/app/page";
-import { EmptyLine } from "@/app/states";
+import { EmptyPart } from "@/app/states";
 import type { LocalSchema, MappingTarget, SchemaMapping } from "@/gen/api";
-import { Add, ArrowClockwise, ArrowDown, ArrowUp, ChevronDown, Delete, Edit, PlugConnected } from "@/lib/icons";
+import { Add, ArrowClockwise, ArrowDown, ArrowUp, ChevronDown, Code, Delete, Edit, Link, PlugConnected } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { ProfileRecord } from "@/profiles/record";
 import type { TabProps } from "@/tools/types";
@@ -196,7 +196,9 @@ export function SchemasLibrary({ place, profile, connId, client, updateProfile, 
             {t(($) => $.library.schemas)} <span className="text-caption-1 text-fg-muted">{t(($) => $.library.schemasHint)}</span>
           </p>
           {schemas.length === 0 ? (
-            <EmptyLine action={<Button appearance="secondary" onClick={() => setSchemaEdit({ kind: "protobuf", schema: null })}>{t(($) => $.library.addProtobuf)}</Button>}>{t(($) => $.library.noSchemas)}</EmptyLine>
+            <EmptyPart icon={Code} title={t(($) => $.library.noSchemas)} className="px-inset-lg">
+              <Button appearance="secondary" onClick={() => setSchemaEdit({ kind: "protobuf", schema: null })}>{t(($) => $.library.addProtobuf)}</Button>
+            </EmptyPart>
           ) : (
             <Table aria-label={t(($) => $.library.schemas)} size="small" className={gutterTable} {...columnWidths("schemas")}>
               <TableHeader>
@@ -246,7 +248,9 @@ export function SchemasLibrary({ place, profile, connId, client, updateProfile, 
             {t(($) => $.library.mappings)} <span className="text-caption-1 text-fg-muted">{t(($) => $.library.mappingsHint)}</span>
           </p>
           {mappings.length === 0 ? (
-            <EmptyLine action={<Button appearance="secondary" onClick={() => setMappingEdit({ mapping: blankMapping(), isNew: true })}>{t(($) => $.library.addMapping)}</Button>}>{t(($) => $.library.noMappings)}</EmptyLine>
+            <EmptyPart icon={Link} title={t(($) => $.library.noMappings)} className="px-inset-lg">
+              <Button appearance="secondary" onClick={() => setMappingEdit({ mapping: blankMapping(), isNew: true })}>{t(($) => $.library.addMapping)}</Button>
+            </EmptyPart>
           ) : (
             <Table aria-label={t(($) => $.library.mappings)} size="small" className={gutterTable} {...columnWidths(parts ? "mappings.part" : "mappings")}>
               <TableHeader>

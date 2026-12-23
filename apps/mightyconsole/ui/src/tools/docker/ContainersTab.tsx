@@ -22,10 +22,10 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { LinkButton, NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, chipClass, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import type { ContainerActionResult, ContainerRow } from "@/gen/api";
-import { ArrowClockwise, ArrowDownload, ArrowUpload, ChevronDown, ChevronRight, Delete, MoreHorizontal, Play, Stack, Stop } from "@/lib/icons";
+import { ArrowClockwise, ArrowDownload, ArrowUpload, BoxMultiple, ChevronDown, ChevronRight, Delete, MoreHorizontal, Play, Stack, Stop } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
 import { type ContainerFilter, type StateFacts, type ContainerVerb, agoText, changesRows, countWords, formatCreated, formatPorts, groupByProject, imageLabel, matchesFilter, matchesSearch, stateLabel, stateTone, verbDone, verbFailed } from "./format";
@@ -216,6 +216,10 @@ export function ContainersTab({ tab, navigate, profile, connId, client, useTabAc
   const restarting = all.filter((r) => r.state === "restarting").length;
   const last = events.last;
 
+  const clearFilters = () => {
+    setSearch("");
+    setFilter("all");
+  };
   return (
     <Page>
       {project === undefined ? (
@@ -286,7 +290,13 @@ export function ContainersTab({ tab, navigate, profile, connId, client, useTabAc
           </div>
         ) : null}
         {rows === null && loading ? <LoadingRows label={t(($) => $.containers.loading)} /> : null}
-        {rows !== null && shown.length === 0 && !error ? <EmptyLine>{all.length === 0 ? t(($) => $.containers.none) : t(($) => $.containers.noMatch)}</EmptyLine> : null}
+        {rows !== null && shown.length === 0 && !error ? (
+          all.length === 0 ? (
+            <EmptyPart icon={BoxMultiple} title={t(($) => $.containers.none)} className="px-inset-lg" />
+          ) : (
+            <NoMatch title={search.trim() ? t(($) => $.containers.noMatchFor, { filter: search.trim() }) : t(($) => $.containers.noMatch)} onClear={clearFilters} className="px-inset-lg" />
+          )
+        ) : null}
         {shown.length > 0 ? (
           <Table aria-label={t(($) => $.containers.title)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("docker.containers")}>
             <TableHeader>

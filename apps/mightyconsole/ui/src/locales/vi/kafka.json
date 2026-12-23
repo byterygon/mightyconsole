@@ -37,6 +37,7 @@
     "hidden": "Đã ẩn (nhạy cảm)",
     "name": "Tên",
     "none": "Không có cấu hình nào khớp.",
+    "noneMatching": "Không cấu hình nào khớp “{{text}}”",
     "readOnly": "Chỉ đọc",
     "source": "Nguồn",
     "value": "Giá trị"

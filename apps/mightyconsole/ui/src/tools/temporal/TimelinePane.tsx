@@ -15,7 +15,7 @@ import { Icon } from "@/components/ui/icon";
 import { JsonView } from "@/app/json-view";
 import { LargeStubCard, largeStubs, withoutPreviews, type LargeStub } from "./LargePayload";
 import { CopyButton, NoticeContext } from "@/app/page";
-import { EmptyLine } from "@/app/states";
+
 import { cn } from "@/lib/cn";
 import type { HistoryEvent } from "@/gen/api";
 import { ArrowImport, CheckmarkCircle, ChevronDown, ChevronRight, Clock, Copy, ErrorCircle, Flash, Link, List, Pin, Play, SplitVertical, Window, type IconDefinition } from "@/lib/icons";
@@ -73,7 +73,7 @@ export function TimelinePane({ info, failureId, events, pending, now, onOpenWork
   if (!info) {
     return (
       <div className="px-inset-md py-inset-sm">
-        <EmptyLine>{t(($) => $.timeline.hint)}</EmptyLine>
+        <p className="p-inset-sm text-body-1 text-fg-muted">{t(($) => $.timeline.hint)}</p>
       </div>
     );
   }

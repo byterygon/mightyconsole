@@ -26,11 +26,11 @@ import { columnWidths } from "@/app/table-prefs";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CopyButton, LinkButton, NoticeContext, chipClass, gutterTable } from "@/app/page";
-import { EmptyLine } from "@/app/states";
+import { EmptyPart, NoMatch } from "@/app/states";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import type { EventCategory, HistoryEvent } from "@/gen/api";
-import { ArrowDownload, ArrowImport, ArrowSortDown, ChevronDown, ChevronRight, Clock, Copy, ErrorCircle, CheckmarkCircle, Eye, EyeOff, Flash, Info, Link, NumberSymbol, Pin, Play, Search, SplitVertical, type IconDefinition } from "@/lib/icons";
+import { ArrowDownload, ArrowImport, ArrowSortDown, CheckmarkCircle, ChevronDown, ChevronRight, Clock, Copy, ErrorCircle, Eye, EyeOff, Flash, type IconDefinition, Info, Link, List, NumberSymbol, Pin, Play, Search, SplitVertical } from "@/lib/icons";
 import { clockText, eventMs } from "./history";
 import { HISTORY_CHIPS, flatRows, foldedRows, groupSummary, historyJson, historySummary, isFailure, sinceStart, type HistoryRow, type RowModel, type SummaryContext } from "./history-view";
 import { JSON_VIEW_EVENTS, type HistoryStore } from "./history-store";
@@ -437,7 +437,18 @@ export function HistoryPanel({ workflowId, runId, store, total, startMs, live, p
           </div>
         ) : model.count === 0 ? (
           <div className="min-w-0 flex-1">
-            <EmptyLine>{q ? (store.size < whole ? t(($) => $.history.noMatchLoaded, { query: query.trim(), count: store.size }) : t(($) => $.history.noMatch, { query: query.trim() })) : store.size === 0 ? t(($) => $.timeline.noHistory) : t(($) => $.history.noneOfKind)}</EmptyLine>
+            {q || store.size > 0 ? (
+              <NoMatch
+                title={q ? (store.size < whole ? t(($) => $.history.noMatchLoaded, { query: query.trim(), count: store.size }) : t(($) => $.history.noMatch, { query: query.trim() })) : t(($) => $.history.noneOfKind)}
+                onClear={() => {
+                  setQuery("");
+                  setCategory("All");
+                }}
+                className="px-inset-lg"
+              />
+            ) : (
+              <EmptyPart icon={List} title={t(($) => $.timeline.noHistory)} className="px-inset-lg" />
+            )}
           </div>
         ) : (
           <Table ref={scroller} aria-label={t(($) => $.history.events)} className={cn("min-h-0 min-w-0 flex-1", gutterTable)} {...columnWidths("temporal.history")}>
@@ -524,7 +535,7 @@ function EventDetail({ event, start, ctx, onSelect, onOpenPending, loadRaw, onOp
   if (!event) {
     return (
       <aside aria-label={t(($) => $.history.detail)} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <EmptyLine>{t(($) => $.history.selectHint)}</EmptyLine>
+        <p className="p-inset-sm text-body-1 text-fg-muted">{t(($) => $.history.selectHint)}</p>
       </aside>
     );
   }

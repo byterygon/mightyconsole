@@ -14,7 +14,7 @@ import { Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator } from "@/compon
 import { liveTimeout } from "@/app/client";
 import { placeRoute } from "@/app/router";
 import { useActiveGate } from "@/app/while-active";
-import { EmptyLine, ErrorState, LiveBadge } from "@/app/states";
+import { EmptyPart, ErrorState, LiveBadge } from "@/app/states";
 import * as api from "@/gen/api";
 import { ArrowUp as Send, Braces, Edit, Flash, List, Pause, Play, Stop, Subtract } from "@/lib/icons";
 import { ComposeTab, MessagesTab } from "./messages";
@@ -90,7 +90,7 @@ function PingTab({ connId, client, useTabActions, note }: TabProps) {
           <FieldLabel>{t(($) => $.ping.text)}</FieldLabel>
           <Input value={text} onValueChange={setText} />
         </Field>
-        {error ? <ErrorState error={error} onRetry={() => void send()} /> : answer === null ? <EmptyLine>{t(($) => $.ping.empty)}</EmptyLine> : <output className="text-body-1 text-fg">{answer}</output>}
+        {error ? <ErrorState error={error} onRetry={() => void send()} /> : answer === null ? <EmptyPart icon={Send} title={t(($) => $.ping.empty)} /> : <output className="text-body-1 text-fg">{answer}</output>}
       </div>
     </div>
   );
@@ -213,7 +213,7 @@ function TicksTab({ tab, connId, client, useTabActions, onLive, note, active }: 
       </Toolbar>
       {error ? <ErrorState error={error} onRetry={start} /> : null}
       {rows.length === 0 ? (
-        <EmptyLine>{running ? t(($) => $.ticks.waiting) : t(($) => $.ticks.empty)}</EmptyLine>
+        <EmptyPart icon={List} title={running ? t(($) => $.ticks.waiting) : t(($) => $.ticks.empty)} />
       ) : (
         <ol aria-label={t(($) => $.ticks.list)} className="min-h-0 flex-1 overflow-auto p-inset-sm font-mono text-code text-fg">
           {rows.map((seq) => (

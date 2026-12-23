@@ -17,7 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
 import { Icon } from "@/components/ui/icon";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { NoticeContext, Page, PageHeader } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import { useTabView } from "@/app/tab-view";
 import { str } from "@/app/router";
 import type { ComposeProject, ContainerRow } from "@/gen/api";
@@ -238,7 +238,7 @@ export function ProjectTab(props: TabProps) {
         </div>
       ) : null}
       {rows === null && loading ? <LoadingRows label={t(($) => $.project.loading)} /> : null}
-      {rows !== null && rows.length === 0 && remembered === null ? <EmptyLine>{t(($) => $.project.gone, { project, host: profile.name })}</EmptyLine> : null}
+      {rows !== null && rows.length === 0 && remembered === null ? <EmptyPart icon={Stack} title={t(($) => $.project.gone, { project, host: profile.name })} className="px-inset-lg" /> : null}
       {isDown ? (
         <DescriptionList layout="inline" className="px-inset-lg pt-stack-md">
           {remembered.workingDir ? (

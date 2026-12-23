@@ -8,7 +8,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Gated, useGateFor } from "@/app/access-ui";
 import { LinkButton, NoticeContext, Page, PageHeader, PageRegion } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import type { KafkaCheckOutput, KafkaRegistrySchema, KafkaSubjectTopic, SchemaReference, SchemaType } from "@/gen/api";
-import { ArrowClockwise } from "@/lib/icons";
+import { ArrowClockwise, BookOpen } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { LevelSelect, subjectPlace } from "./RegistryTab";
 import { topicPlace } from "./TopicsTab";
@@ -287,7 +287,7 @@ export function SubjectTab({ tab, profile, connId, client, useTabActions, note, 
             </div>
           </section>
         ) : null}
-        {schema === null && !loading && !error ? <EmptyLine>{t(($) => $.registry.noVersion)}</EmptyLine> : null}
+        {schema === null && !loading && !error ? <EmptyPart icon={BookOpen} title={t(($) => $.registry.noVersion)} className="px-inset-lg" /> : null}
       </PageRegion>
     </Page>
   );

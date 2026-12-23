@@ -29,13 +29,13 @@ import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@/comp
 import { liveTimeout } from "@/app/client";
 import { CopyButton, Page, PageHeader } from "@/app/page";
 import { ariaBindingOf, bindingOf } from "@/app/shortcuts";
-import { EmptyLine, ErrorState, LiveBadge } from "@/app/states";
+import { EmptyPart, ErrorState, LiveBadge } from "@/app/states";
 import { useTabView } from "@/app/tab-view";
 import * as api from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
-import { ArrowUndo, ChevronDown, ChevronRight, Delete, MoreHorizontal, Play, Stop } from "@/lib/icons";
+import { ArrowUndo, ChevronDown, ChevronRight, Delete, Flash, MoreHorizontal, Play, Stop } from "@/lib/icons";
 import type { DescribedError, LiveState, TabProps } from "../types";
 import { EMPTY_RUN, type RunEvent, type RunView, eventName, interruptsOf, parseChunk, reduceRun } from "./run-events";
 import { useActiveGate } from "@/app/while-active";
@@ -847,7 +847,7 @@ function RunPanel({ tab, threadId, connId, client, note, onLive, actions, onStat
             </TabsList>
             <TabsContent value="messages" className="min-h-0 flex-1 overflow-auto">
               {run.messages.length === 0 ? (
-                <EmptyLine>{isRunning ? t(($) => $.run.waitingMessages) : t(($) => $.run.noMessages)}</EmptyLine>
+                <EmptyPart icon={Flash} title={isRunning ? t(($) => $.run.waitingMessages) : t(($) => $.run.noMessages)} />
               ) : (
                 <ol aria-label={t(($) => $.run.messages)} className="flex flex-col gap-stack-sm p-inset-xs">
                   {run.messages.map((m) => (

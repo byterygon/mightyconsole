@@ -14,11 +14,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { columnWidths } from "@/app/table-prefs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CopyButton, PageBar, gutterTable } from "@/app/page";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import type * as api from "@/gen/api";
 import { diffLines, stableJson } from "@/lib/diff";
 import { formatShortTime, formatTime } from "@/lib/time";
-import { Edit, History } from "@/lib/icons";
+import { Edit, Flash, History } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { sizeText } from "./cut-value";
 import { DiffView } from "./diff-view";
@@ -113,7 +113,7 @@ export function HistoryPanel({ threadId, connId, client, note, history, graph, o
       {error ? <ErrorState error={error} onRetry={() => setError(null)} /> : null}
       {history.error ? <ErrorState error={history.error} onRetry={() => void history.reload()} onRefresh={() => void history.reload()} /> : null}
       {history.loading && !history.data ? <LoadingRows label={t(($) => $.history.loading)} /> : null}
-      {history.data && all.length === 0 ? <EmptyLine>{t(($) => $.history.empty)}</EmptyLine> : null}
+      {history.data && all.length === 0 ? <EmptyPart icon={History} title={t(($) => $.history.empty)} className="px-inset-lg" /> : null}
       {all.length > 0 ? (
         <Resizable orientation="horizontal" className="min-h-0 flex-1 border-t border-border-subtle">
           <ResizablePanel defaultSize={64} minSize={35}>
@@ -149,7 +149,7 @@ export function HistoryPanel({ threadId, connId, client, note, history, graph, o
                   })}
                 </TableBody>
               </Table>
-              {shown.length === 0 ? <EmptyLine>{t(($) => $.history.noneOfSource, { source })}</EmptyLine> : null}
+              {shown.length === 0 ? <NoMatch title={t(($) => $.history.noneOfSource, { source })} onClear={() => setSource("any")} className="px-inset-lg" /> : null}
               {next ? (
                 <div className="px-inset-lg py-stack-sm">
                   <Button appearance="secondary" size="small" loading={loadingOlder} onClick={() => void loadOlder()}>
@@ -198,7 +198,7 @@ function CheckpointPane({ state, parent, pane, onPane, graph, connId, threadId, 
       </ToggleGroup>
       {pane === "diff" ? <CheckpointDiff state={state} parent={before} loading={fetched.loading} error={fetched.error} /> : null}
       {pane === "state" ? <StateDetails state={state} connId={connId} threadId={threadId} client={client} note={note} /> : null}
-      {pane === "graph" ? graph && graph.nodes.length > 0 ? <GraphView aria-label={t(($) => $.history.graphAt, { step: step ?? "?" })} nodes={graph.nodes} edges={graph.edges} groups={graph.groups} activeIds={nodes} visitedIds={[]} className="h-panel-sm" /> : <EmptyLine>{t(($) => $.history.noGraph)}</EmptyLine> : null}
+      {pane === "graph" ? graph && graph.nodes.length > 0 ? <GraphView aria-label={t(($) => $.history.graphAt, { step: step ?? "?" })} nodes={graph.nodes} edges={graph.edges} groups={graph.groups} activeIds={nodes} visitedIds={[]} className="h-panel-sm" /> : <EmptyPart icon={Flash} title={t(($) => $.history.noGraph)} /> : null}
       <p className="flex flex-wrap items-center gap-inline-xs text-caption-1 text-fg-muted">
         {t(($) => $.history.next)}{" "}
         {state.next.length > 0

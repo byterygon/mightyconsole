@@ -8,7 +8,7 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { JsonView } from "@/app/json-view";
-import { EmptyLine, ErrorState } from "@/app/states";
+import { EmptyPart, ErrorState } from "@/app/states";
 import type { MightyClient } from "@/app/client";
 import { Play } from "@/lib/icons";
 import type { DescribedError } from "../types";
@@ -107,7 +107,7 @@ export function QueriesPanel({ client, connId, namespace, workflowId, runId, act
       ) : result ? (
         <JsonView resizable modeKey="temporal.query.result" value={result.value} defaultExpandDepth={3} aria-label={t(($) => $.queries.result)} className="max-h-panel-md" />
       ) : error ? null : (
-        <EmptyLine>{t(($) => $.queries.empty)}</EmptyLine>
+        <EmptyPart icon={Play} title={t(($) => $.queries.empty)} />
       )}
     </form>
   );

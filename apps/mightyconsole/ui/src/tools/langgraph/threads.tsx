@@ -22,11 +22,11 @@ import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { useToast } from "@/components/ui/toast";
 import { CopyButton, Page, PageFooter, PageHeader, PageRegion, Pager, gutterTable } from "@/app/page";
 import { PlaceRowButton, placeButton, usePlaceLinks } from "@/app/place-link";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { cn } from "@/lib/cn";
 import type * as api from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
-import { Add, ArrowClockwise, Braces, ChevronDown, Delete, Options, Search } from "@/lib/icons";
+import { Add, ArrowClockwise, Braces, ChevronDown, Delete, History, Options, Search } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { StatusBadge, parseJson, preview, seenKeysSchema, shortId, useLoad } from "./shared";
 import { Gated, useGateFor } from "@/app/access-ui";
@@ -176,6 +176,15 @@ export function ThreadsTab({ tab, navigate, profile, connId, client, useTabActio
     setApplied({ status: status === "any" ? null : status, metadata: (metadata.value ?? null) as api.JsonValue | null });
     turn(1);
   };
+  const clearFilters = () => {
+    setStatus("any");
+    setMetadataText("");
+    setTried(false);
+    setApplied({ status: null, metadata: null });
+    turn(1);
+  };
+  /** The filters the last search sent, as text; empty without one. */
+  const filters = [applied.status ? statusNames[applied.status as Status] : "", applied.metadata !== null ? JSON.stringify(applied.metadata) : ""].filter(Boolean).join(" · ");
   const links = usePlaceLinks();
   const threadPlace = (th: api.Thread) => ({ kind: "langgraph.thread", params: { threadId: th.threadId }, title: t(($) => $.nav.threadOn, { id: shortId(th.threadId), profile: profile.name }) });
   const open = (th: api.Thread, event?: LinkEvent) => go(threadPlace(th), event);
@@ -274,15 +283,15 @@ export function ThreadsTab({ tab, navigate, profile, connId, client, useTabActio
         {error ? <ErrorState error={error} onRetry={() => void reload()} onRefresh={() => void reload()} /> : null}
         {loading && data === null ? <LoadingRows label={t(($) => $.threads.loading)} /> : null}
         {data !== null && data.length === 0 ? (
-          <EmptyLine
-            action={
+          page === 1 && filters ? (
+            <NoMatch title={t(($) => $.threads.noMatch, { filter: filters })} onClear={clearFilters} className="px-inset-lg" />
+          ) : (
+            <EmptyPart icon={History} title={page > 1 ? t(($) => $.threads.noMore) : t(($) => $.threads.none)} className="px-inset-lg">
               <Button appearance="secondary" size="small" onClick={() => void create()}>
                 {t(($) => $.action.newThread)}
               </Button>
-            }
-          >
-            {page > 1 ? t(($) => $.threads.noMore) : t(($) => $.threads.none)}
-          </EmptyLine>
+            </EmptyPart>
+          )
         ) : null}
         {data && data.length > 0 ? (
           <Table ref={table} aria-label={t(($) => $.nav.threads)} className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("langgraph.threads")}>

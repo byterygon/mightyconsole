@@ -15,11 +15,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, chipClass, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { i18n } from "@/i18n/i18n";
 import type { NetworkRow } from "@/gen/api";
-import { ArrowClockwise } from "@/lib/icons";
+import { ArrowClockwise, Globe } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { LinkEvent, TabProps } from "../types";
 import { type InspectTarget, InspectSheet, RowActions, UsedBy, namesText, removeOutcome, runningUsers, useDockerList } from "./resources";
@@ -85,6 +85,10 @@ export function NetworksTab({ tab, navigate, profile, connId, client, useTabActi
   };
 
   const stopped = confirm ? confirm.usedBy.filter((u) => u.state !== "running") : [];
+  const clearFilters = () => {
+    setSearch("");
+    setFilter("all");
+  };
   return (
     <Page>
       <PageHeader
@@ -125,7 +129,13 @@ export function NetworksTab({ tab, navigate, profile, connId, client, useTabActi
           </div>
         ) : null}
         {list.data === null && list.loading ? <LoadingRows label={t(($) => $.networks.loading)} /> : null}
-        {list.data !== null && shown.length === 0 && !list.error ? <EmptyLine>{networks.length === 0 ? t(($) => $.networks.none) : t(($) => $.networks.noMatch)}</EmptyLine> : null}
+        {list.data !== null && shown.length === 0 && !list.error ? (
+          networks.length === 0 ? (
+            <EmptyPart icon={Globe} title={t(($) => $.networks.none)} className="px-inset-lg" />
+          ) : (
+            <NoMatch title={search.trim() ? t(($) => $.networks.noMatchFor, { filter: search.trim() }) : t(($) => $.networks.noMatch)} onClear={clearFilters} className="px-inset-lg" />
+          )
+        ) : null}
         {shown.length > 0 ? (
           <Table aria-label={t(($) => $.nav.networks)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("docker.networks")}>
             <TableHeader>

@@ -116,6 +116,7 @@
     "namespace": "Namespace",
     "none": "Không có {{kind}} nào ở đây.",
     "noneFound": "Không có tên nào giống “{{find}}”.",
+    "noneLabelled": "Không {{kind}} nào ở đây khớp “{{labels}}”",
     "title": "{{kind}} · {{context}}",
     "wide": "Mở rộng"
   },

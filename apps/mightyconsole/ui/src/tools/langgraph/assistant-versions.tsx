@@ -12,11 +12,11 @@ import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resi
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { columnWidths } from "@/app/table-prefs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import { gutterTable } from "@/app/page";
 import type * as api from "@/gen/api";
 import { cn } from "@/lib/cn";
-import { ArrowUndo } from "@/lib/icons";
+import { ArrowUndo, History } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { DiffView } from "./diff-view";
 import type { useLoad } from "./shared";
@@ -112,7 +112,7 @@ export function VersionsPanel({ assistantId, connId, client, note, first, curren
               </Button>
             </div>
           ) : null}
-          {chosen && !before && !next ? <EmptyLine>{versions.length === 1 ? t(($) => $.versions.onlyOne) : t(($) => $.versions.first)}</EmptyLine> : null}
+          {chosen && !before && !next ? <EmptyPart icon={History} title={versions.length === 1 ? t(($) => $.versions.onlyOne) : t(($) => $.versions.first)} className="px-inset-lg" /> : null}
           {chosen && before ? (
             <section aria-label={t(($) => $.versions.range, { before: tag(before), after: tag(chosen) })} className="flex flex-col border-t border-border-subtle">
               <div className="flex items-center gap-inline-md px-inset-lg py-stack-sm">

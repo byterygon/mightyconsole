@@ -13,7 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { columnWidths } from "@/app/table-prefs";
 import { useToast } from "@/components/ui/toast";
 import { CopyButton, gutterTable } from "@/app/page";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import type * as api from "@/gen/api";
 import { formatShortTime, formatTime } from "@/lib/time";
 import { Play } from "@/lib/icons";
@@ -94,7 +94,7 @@ export function RunsPanel({ threadId, connId, client, note, first, checkpoints, 
       {error ? <ErrorState error={error} onRetry={() => setError(null)} /> : null}
       {first.error ? <ErrorState error={first.error} onRetry={() => void first.reload()} onRefresh={() => void first.reload()} /> : null}
       {first.loading && !first.data ? <LoadingRows label={t(($) => $.runs.loading)} /> : null}
-      {first.data && runs.length === 0 ? <EmptyLine>{t(($) => $.runs.none)}</EmptyLine> : null}
+      {first.data && runs.length === 0 ? <EmptyPart icon={Play} title={t(($) => $.runs.none)} className="px-inset-lg" /> : null}
       {runs.length > 0 ? (
         <Table aria-label={t(($) => $.view.runs)} className={gutterTable} {...columnWidths("langgraph.runs")}>
           <TableHeader>

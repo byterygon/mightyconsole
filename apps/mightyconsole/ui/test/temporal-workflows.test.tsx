@@ -289,9 +289,13 @@ describe("Workflows (spec §9.3)", () => {
     await waitFor(() => byText("order-1") !== null, "the reload");
   });
 
-  test("an empty result says so", async () => {
-    setup({ list: async () => ({ executions: [] }), query: 'WorkflowType = "x"' });
-    await waitFor(() => byText("No workflow matches this query.") !== null, "the empty line");
+  test("an empty result names the query, and Clear filters runs without it", async () => {
+    const { list } = setup({ list: async (input) => ({ executions: input.query ? [] : [row(1)] }), query: 'WorkflowType = "x"' });
+    await waitFor(() => byText('No workflows match “WorkflowType = "x"”') !== null, "the empty state");
+    await click(byRole("button", "Clear filters"));
+    await waitFor(() => byText("order-1") !== null, "every workflow");
+    expect(list.mock.lastCall?.[0]?.query ?? "").toBe("");
+    expect(byRole("button", "Clear filters")).toBeNull();
   });
 
   test("disconnected: nothing is fetched", async () => {

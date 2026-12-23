@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Terminal, type TerminalHandle } from "@/components/ui/terminal";
 import { liveTimeout } from "@/app/client";
 import { PageBar, PageFooter } from "@/app/page";
-import { EmptyLine, ErrorState } from "@/app/states";
+import { EmptyPart, ErrorState } from "@/app/states";
 import * as api from "@/gen/api";
 import { Add, Dismiss, Play, WindowConsole } from "@/lib/icons";
 import type { TabProps } from "../types";
@@ -49,7 +49,7 @@ export function TerminalPanel({ client, connId, note, container, running, defaul
       ),
     );
 
-  if (!running) return <EmptyLine>{t(($) => $.terminal.notRunning, { container })}</EmptyLine>;
+  if (!running) return <EmptyPart icon={WindowConsole} title={t(($) => $.terminal.notRunning, { container })} className="px-inset-lg" />;
   const program = (splitCommand(command) ?? ["shell"])[0]!.split("/").pop()!;
   return (
     <div className="flex min-h-0 flex-1 flex-col">

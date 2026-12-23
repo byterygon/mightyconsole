@@ -22,10 +22,10 @@ import { columnWidths } from "@/app/table-prefs";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { CopyButton, NoticeContext, Page, PageFooter, PageHeader, PageRegion, Pager, gutterTable, LinkButton } from "@/app/page";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { cn } from "@/lib/cn";
 import type { NamespaceSummary, SearchAttribute, WorkflowRow, WorkflowStatus } from "@/gen/api";
-import { Add, ArrowClockwise, Copy, Filter, Folder, Play, Window } from "@/lib/icons";
+import { Add, ArrowClockwise, Copy, Filter, Flash, Folder, Play, Window } from "@/lib/icons";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
 import { linkTo } from "@/app/tab-view";
 import { formatCount, formatDuration, formatShortTime, formatTime, statusLabel } from "./format";
@@ -169,6 +169,10 @@ export function WorkflowsTab(props: TabProps) {
   if (!names.includes(namespace)) names.push(namespace);
   const first = (page - 1) * pageSize + 1;
   const running = rows.filter((w) => w.status === "Running").length;
+  const clearQuery = () => {
+    setDraft("");
+    show(namespace, "");
+  };
   const pickStatus = (picked: WorkflowStatus | null) => {
     const q = withStatus(draft, picked);
     setDraft(q);
@@ -375,8 +379,10 @@ export function WorkflowsTab(props: TabProps) {
         {error ? <ErrorState error={error} onRetry={refresh} /> : null}
         {loading && rows.length === 0 ? (
           <LoadingRows label={t(($) => $.list.loading)} />
-        ) : rows.length === 0 && !error && !invalid ? (
-          <EmptyLine>{query === "" ? t(($) => $.list.empty, { namespace }) : t(($) => $.list.noMatch)}</EmptyLine>
+        ) : rows.length === 0 && !error && !invalid ? query === "" ? (
+          <EmptyPart icon={Flash} title={t(($) => $.list.empty, { namespace })} className="px-inset-lg" />
+        ) : (
+          <NoMatch title={t(($) => $.list.noMatch, { query })} onClear={clearQuery} className="px-inset-lg" />
         ) : rows.length > 0 ? (
           <>
             <ContextMenu>

@@ -12,9 +12,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { type SortTab, columnWidths, useTableSort } from "@/app/table-prefs";
 import { CopyButton, Page, PageHeader } from "@/app/page";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import type { Poller, TaskQueueDescription } from "@/gen/api";
-import { ArrowClockwise, Search } from "@/lib/icons";
+import { ArrowClockwise, Search, Server } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { fmt, formatCount, formatTime } from "./format";
 import { useTranslation } from "react-i18next";
@@ -79,7 +79,7 @@ export function TaskQueueTab({ tab, navigate, profile, connId, client, active, u
             <Icon icon={Search} /> {t(($) => $.taskQueue.lookUp)}
           </Button>
         </div>
-        <EmptyLine>{t(($) => $.taskQueue.hint)}</EmptyLine>
+        <p className="p-inset-sm text-body-1 text-fg-muted">{t(($) => $.taskQueue.hint)}</p>
       </form>
     );
   }
@@ -125,7 +125,7 @@ function PollerTable({ place, id, title, pollers, backlog }: { place: SortTab; i
         {backlog !== undefined ? <Badge appearance="tint" variant={backlog > 0 ? "warning" : "neutral"}>{t(($) => $.taskQueue.waiting, { n: formatCount(backlog) })}</Badge> : null}
       </h3>
       {pollers.length === 0 ? (
-        <EmptyLine>{t(($) => $.taskQueue.noWorker)}</EmptyLine>
+        <EmptyPart icon={Server} title={t(($) => $.taskQueue.noWorker)} />
       ) : (
         <Table aria-label={title} {...columnWidths(`temporal.pollers.${id}`)}>
           <TableHeader>

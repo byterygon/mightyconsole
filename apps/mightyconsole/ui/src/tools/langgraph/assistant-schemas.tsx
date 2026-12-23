@@ -13,11 +13,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { columnWidths } from "@/app/table-prefs";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { CopyButton, gutterTable } from "@/app/page";
-import { EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import type * as api from "@/gen/api";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
-import { Add } from "@/lib/icons";
+import { Add, Braces } from "@/lib/icons";
 import { example, schemaFacts, schemaProperties, schemaSummary } from "./schema-view";
 import type { useLoad } from "./shared";
 
@@ -53,7 +53,7 @@ export function SchemasPanel({ schemas, onStart, starting }: { schemas: ReturnTy
       </nav>
       <section aria-label={t(($) => $.schemas.titled, { kind: label[kind] })} className="flex min-w-0 flex-1 flex-col overflow-auto">
         {!present(schema) ? (
-          <EmptyLine>{t(($) => $.schemas.noneOf, { kind: label[kind].toLowerCase() })}</EmptyLine>
+          <EmptyPart icon={Braces} title={t(($) => $.schemas.noneOf, { kind: label[kind].toLowerCase() })} className="px-inset-lg" />
         ) : (
           <>
             <div className="flex items-center gap-inline-md px-inset-lg py-stack-sm">
@@ -71,7 +71,7 @@ export function SchemasPanel({ schemas, onStart, starting }: { schemas: ReturnTy
                 <JsonView modeKey="langgraph.assistant.schema" value={schema as api.JsonValue} aria-label={t(($) => $.schemas.asJson, { kind: label[kind] })} defaultExpandDepth={2} className="h-panel-sm" />
               </div>
             ) : props.length === 0 ? (
-              <EmptyLine>{t(($) => $.schemas.noProperties)}</EmptyLine>
+              <EmptyPart icon={Braces} title={t(($) => $.schemas.noProperties)} className="px-inset-lg" />
             ) : (
               <Table aria-label={t(($) => $.schemas.properties, { kind: label[kind] })} className={gutterTable} {...columnWidths("langgraph.schemaProperties")}>
                 <TableHeader>

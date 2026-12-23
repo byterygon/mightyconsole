@@ -19,11 +19,11 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { CopyButton, NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { i18n } from "@/i18n/i18n";
 import type { ImageRow } from "@/gen/api";
-import { ArrowClockwise, Code, Copy, Delete, MoreHorizontal } from "@/lib/icons";
+import { ArrowClockwise, Code, Copy, Delete, Image, MoreHorizontal } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { LinkEvent, TabProps } from "../types";
 import { formatBytes, formatCreated, shortId, verbDone } from "./format";
@@ -129,6 +129,11 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
     }
   };
 
+  const clearFilters = () => {
+    setSearch("");
+    setOnlyUnused(false);
+  };
+  const filtered = search.trim() !== "" || onlyUnused;
   return (
     <Page>
       <PageHeader
@@ -170,7 +175,13 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
           </div>
         ) : null}
         {list.data === null && list.loading ? <LoadingRows label={t(($) => $.images.loading)} /> : null}
-        {list.data !== null && shown.length === 0 && !list.error ? <EmptyLine>{images.length === 0 ? t(($) => $.images.none) : t(($) => $.images.noMatch)}</EmptyLine> : null}
+        {list.data !== null && shown.length === 0 && !list.error ? (
+          filtered ? (
+            <NoMatch title={search.trim() ? t(($) => $.images.noMatchFor, { filter: search.trim() }) : t(($) => $.images.noMatch)} onClear={clearFilters} className="px-inset-lg" />
+          ) : (
+            <EmptyPart icon={Image} title={images.length === 0 ? t(($) => $.images.none) : t(($) => $.images.noMatch)} className="px-inset-lg" />
+          )
+        ) : null}
         {shown.length > 0 ? (
           <Table aria-label={t(($) => $.nav.images)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("docker.images")}>
             <TableHeader>

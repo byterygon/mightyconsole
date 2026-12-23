@@ -11,7 +11,7 @@ import { Meter } from "@base-ui/react/meter";
 import { columnWidths } from "@/app/table-prefs";
 import { AccessPage, useGateFor } from "@/app/access-ui";
 import { CopyButton, LinkButton, Page, PageBar, PageHeader, PageRegion, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyLine, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { Badge } from "@/components/ui/badge";
@@ -24,7 +24,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Stat, StatDescription, StatLabel, StatValue } from "@/components/ui/stat";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { K8sPodTop, K8sTopOutput, ToolError } from "@/gen/api";
-import { ArrowClockwise, Open, PlugDisconnected } from "@/lib/icons";
+import { ArrowClockwise, Cube, Open, PlugDisconnected } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { TabProps } from "../types";
 import { useContextConn } from "./contexts";
@@ -339,7 +339,7 @@ export function TopTab({ tab, profile, connId: profileConn, client, note, active
                   {pods.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={6}>
-                        <EmptyLine>{needle ? t(($) => $.list.noneFound, { find }) : t(($) => $.top.noPods)}</EmptyLine>
+                        {needle ? <NoMatch title={t(($) => $.list.noneFound, { find })} onClear={() => setFind("")} /> : <EmptyPart icon={Cube} title={t(($) => $.top.noPods)} />}
                       </TableCell>
                     </TableRow>
                   ) : (
