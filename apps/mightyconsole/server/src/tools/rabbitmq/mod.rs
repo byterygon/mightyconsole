@@ -6,10 +6,12 @@
 pub mod amqp;
 pub mod client;
 pub mod dead_letters;
+pub mod holding;
 pub mod lists;
 pub mod message;
 pub mod messages;
 pub mod profile;
+pub mod publisher;
 mod transport;
 
 use std::sync::Arc;
