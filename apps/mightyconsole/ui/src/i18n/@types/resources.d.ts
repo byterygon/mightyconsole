@@ -1671,6 +1671,8 @@ export default interface Resources {
       "listing": "Reading the folder…",
       "loadFailed": "The map could not be loaded",
       "loadFailedHint": "The rows stay in the grid.",
+      "lost": "The browser closed this map",
+      "lostHint": "It keeps only a few maps open at a time. Try again draws this one again.",
       "moreColumns": "{{n}} more column is in the grid." | "{{n}} more columns are in the grid.",
       "noBasemap": "No basemap",
       "noFiles": "There is no .mbtiles file in the folder.",

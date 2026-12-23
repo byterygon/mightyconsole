@@ -105,7 +105,9 @@ export function decodeShapes({ batches, map: column }: { batches: readonly Arrow
       let y = view.getFloat64(at + 8, little);
       if (mercator) {
         x = (x / EARTH) * 180;
-        y = (Math.atan(Math.sinh((y / EARTH) * Math.PI)) * 180) / Math.PI;
+        const t = Math.sinh((y / EARTH) * Math.PI);
+        // The arctangent of infinity is the pole.
+        y = Number.isFinite(t) ? (Math.atan(t) * 180) / Math.PI : NaN;
       }
       // NaN and infinity are not within them either.
       if (!(Math.abs(x) <= 180 + EDGE && Math.abs(y) <= 90 + EDGE)) throw "outside" satisfies Miss;

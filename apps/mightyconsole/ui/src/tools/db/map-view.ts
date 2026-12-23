@@ -52,6 +52,8 @@ export interface MapViewOptions {
   onTileError(): void;
   /** The map can go no further: its worker does not answer. */
   onStuck(): void;
+  /** The browser took the map's WebGL context: it keeps few, and drops the oldest. */
+  onLost(): void;
 }
 
 export interface MapView {
@@ -68,7 +70,7 @@ export interface MapView {
 const PADDING = { top: 64, right: 32, bottom: 40, left: 32 };
 
 /** Throws when the browser has no WebGL 2. */
-export function createMapView({ container, label, popup: content, onPick, onZoom, onBusy, onTileError, onStuck }: MapViewOptions): MapView {
+export function createMapView({ container, label, popup: content, onPick, onZoom, onBusy, onTileError, onStuck, onLost }: MapViewOptions): MapView {
   const tokens = tokenReader(container.parentElement!);
   let basemap: (Basemap & { id: number }) | null = null;
   let result: ShapesResult | null = null;
@@ -143,6 +145,7 @@ export function createMapView({ container, label, popup: content, onPick, onZoom
   });
   // A listener keeps MapLibre from writing them to the console; a tile's failure is told by mc-map.
   map.on("error", () => undefined);
+  map.on("webglcontextlost", onLost);
 
   let sign = performance.now();
   map.on("data", () => {

@@ -9,7 +9,7 @@ export function varint(n: number): number[] {
   }
   return [...out, n];
 }
-const field = (number: number, body: number[]) => [...varint(number * 8 + 2), ...varint(body.length), ...body];
+export const field = (number: number, body: number[]) => [...varint(number * 8 + 2), ...varint(body.length), ...body];
 const zigzag = (n: number) => (n < 0 ? -n * 2 - 1 : n * 2);
 
 /** A layer of one feature: `commands` are MVT geometry integers. */

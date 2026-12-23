@@ -255,6 +255,8 @@
     "listing": "Reading the folder…",
     "loadFailed": "The map could not be loaded",
     "loadFailedHint": "The rows stay in the grid.",
+    "lost": "The browser closed this map",
+    "lostHint": "It keeps only a few maps open at a time. Try again draws this one again.",
     "moreColumns_one": "{{n}} more column is in the grid.",
     "moreColumns_other": "{{n}} more columns are in the grid.",
     "noBasemap": "No basemap",

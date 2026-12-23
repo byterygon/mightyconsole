@@ -92,51 +92,83 @@ class Wire {
     }
     throw new Error("damaged");
   }
-  /** Each length-delimited field with its number; the others are passed over. */
-  *fields(): Generator<[field: number, body: Wire]> {
+  /** A tag, a length, a count or a number of the drawing: the reader takes larger ones apart in its own way. */
+  uint32(): number {
+    const value = this.varint();
+    if (value > 0xffffffff) throw new Error("damaged");
+    return value;
+  }
+  /** Each field: its whole tag (number and wire type), and its bytes or its number. */
+  *fields(): Generator<[tag: number, body: Wire, value: number]> {
     while (this.at < this.end) {
-      const key = this.varint();
-      const wire = key % 8;
-      if (wire === 0) this.varint();
-      else {
-        const size = wire === 1 ? 8 : wire === 5 ? 4 : wire === 2 ? this.varint() : NaN;
-        const to = this.at + size;
-        if (!(to <= this.end)) throw new Error("damaged");
-        if (wire === 2) {
-          const body = new Wire(this.bytes, to);
-          body.at = this.at;
-          yield [Math.floor(key / 8), body];
-        }
-        this.at = to;
+      const tag = this.uint32();
+      const wire = tag % 8;
+      const body = new Wire(this.bytes, this.end);
+      if (wire === 0) {
+        body.at = this.at;
+        yield [tag, body, this.varint()];
+        continue;
+      }
+      const size = wire === 1 ? 8 : wire === 5 ? 4 : wire === 2 ? this.uint32() : NaN;
+      const to = this.at + size;
+      // Groups have no size: the reader refuses them too.
+      if (!(to <= this.end)) throw new Error("damaged");
+      yield [tag, Object.assign(new Wire(this.bytes, to), { at: this.at }), size];
+      this.at = to;
+    }
+  }
+}
+
+/** The tags @mapbox/vector-tile knows, whole: another wire type is a field it passes over. */
+const LAYER = 26;
+const FEATURE = 18;
+const EXTENT = 40;
+const TAGS = 18;
+const GEOMETRY = 34;
+
+/**
+ * Throws unless a vector tile is one @mapbox/vector-tile reads as this does. That reader checks no
+ * length: whatever runs past its field makes it read on somewhere this did not look, so nothing
+ * here may (each message ends where its length says, attributes come in pairs, and the commands
+ * are ones the geometry's own bytes can hold).
+ */
+export function checkVectorTile(data: ArrayBuffer): void {
+  let total = 0;
+  for (const [layerTag, layer] of new Wire(new Uint8Array(data)).fields()) {
+    if (layerTag !== LAYER) continue;
+    for (const [tag, feature, value] of layer.fields()) {
+      if (tag === EXTENT && (value === 0 || value > 0xffffffff)) throw new Error("damaged");
+      // An attribute's value is a message too.
+      if (tag === 34) for (const _ of feature.fields());
+      if (tag !== FEATURE) continue;
+      // A feature costs something without a vertex too.
+      total++;
+      for (const [field, body] of feature.fields()) {
+        if (field === TAGS)
+          while (body.at < body.end) {
+            body.uint32();
+            body.uint32();
+          }
+        if (field === GEOMETRY) total += vertices(body);
+        if (total > MAX_TILE_VERTICES) throw new Error("too large");
       }
     }
   }
 }
 
-/** Throws unless a vector tile's geometry commands are ones its bytes can hold. */
-export function checkVectorTile(data: ArrayBuffer): void {
-  let total = 0;
-  for (const [layerField, layer] of new Wire(new Uint8Array(data)).fields()) {
-    if (layerField !== 3) continue;
-    for (const [featureField, feature] of layer.fields()) {
-      if (featureField !== 2) continue;
-      for (const [field, geometry] of feature.fields()) {
-        if (field !== 4) continue;
-        let vertices = 0;
-        while (geometry.at < geometry.end) {
-          const command = geometry.varint();
-          const n = Math.floor(command / 8);
-          const id = command % 8;
-          // ClosePath takes no bytes, so its count is the one that must be 1.
-          if (id === 7 ? n !== 1 : (id !== 1 && id !== 2) || n > geometry.end - geometry.at) throw new Error("damaged");
-          vertices += n;
-          if (id !== 7) for (let i = 0; i < n * 2; i++) geometry.varint();
-        }
-        total += vertices;
-        if (vertices > MAX_FEATURE_VERTICES || total > MAX_TILE_VERTICES) throw new Error("too large");
-      }
-    }
+function vertices(geometry: Wire): number {
+  let vertices = 0;
+  while (geometry.at < geometry.end) {
+    const command = geometry.uint32();
+    const n = Math.floor(command / 8);
+    const id = command % 8;
+    // ClosePath takes no bytes, so its count is the one that must be 1.
+    if (id === 7 ? n !== 1 : (id !== 1 && id !== 2) || n > geometry.end - geometry.at) throw new Error("damaged");
+    vertices += n;
+    if (id !== 7) for (let i = 0; i < n * 2; i++) geometry.uint32();
   }
+  if (vertices > MAX_FEATURE_VERTICES) throw new Error("too large");
+  return vertices;
 }
 
 /** A PNG's, JPEG's or WebP's width and height from its first bytes, or `null`. */

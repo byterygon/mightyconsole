@@ -239,6 +239,8 @@
     "listing": "Đang đọc thư mục…",
     "loadFailed": "Không tải được bản đồ",
     "loadFailedHint": "Các hàng vẫn ở trong lưới.",
+    "lost": "Trình duyệt đã đóng bản đồ này",
+    "lostHint": "Trình duyệt chỉ giữ vài bản đồ mở cùng lúc. Bấm Thử lại để vẽ lại bản đồ này.",
     "moreColumns_other": "Còn {{n}} cột nữa ở trong lưới.",
     "noBasemap": "Không có bản đồ nền",
     "noFiles": "Không có file .mbtiles nào trong thư mục.",

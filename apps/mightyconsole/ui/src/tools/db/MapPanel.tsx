@@ -84,7 +84,7 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
   const host = useRef<HTMLDivElement | null>(null);
   const [popup] = useState(() => document.createElement("div"));
   const [view, setView] = useState<MapView | null>(null);
-  const [failed, setFailed] = useState<"webgl" | "load" | "stuck" | null>(null);
+  const [failed, setFailed] = useState<"webgl" | "load" | "stuck" | "lost" | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [zoom, setZoom] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -111,7 +111,7 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
     }
     let live = true;
     let made: MapView | null = null;
-    const stop = (why: "webgl" | "load" | "stuck") => {
+    const stop = (why: "webgl" | "load" | "stuck" | "lost") => {
       if (!live) return;
       made?.dispose();
       made = null;
@@ -131,6 +131,7 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
             onBusy: setBusy,
             onTileError: () => setTileErrors((n) => n + 1),
             onStuck: () => stop("stuck"),
+            onLost: () => stop("lost"),
           });
           setView(made);
         } catch {
@@ -223,8 +224,8 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-stack-md bg-canvas p-inset-lg">
             <PanelState
               icon={<Icon icon={Globe} />}
-              title={failed === "webgl" ? t(($) => $.map.noWebGl) : failed === "stuck" ? t(($) => $.map.stuck) : t(($) => $.map.loadFailed)}
-              text={failed === "webgl" ? t(($) => $.map.noWebGlHint) : failed === "stuck" ? t(($) => $.map.stuckHint) : t(($) => $.map.loadFailedHint)}
+              title={failed === "webgl" ? t(($) => $.map.noWebGl) : failed === "stuck" ? t(($) => $.map.stuck) : failed === "lost" ? t(($) => $.map.lost) : t(($) => $.map.loadFailed)}
+              text={failed === "webgl" ? t(($) => $.map.noWebGlHint) : failed === "stuck" ? t(($) => $.map.stuckHint) : failed === "lost" ? t(($) => $.map.lostHint) : t(($) => $.map.loadFailedHint)}
             />
             {failed === "webgl" ? null : (
               <Button

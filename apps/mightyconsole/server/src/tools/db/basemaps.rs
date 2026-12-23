@@ -5,13 +5,15 @@
 //! - **No path from the browser.** A name is looked up in a new listing of the folder, and only
 //!   regular files are in it: no folder, no symbolic link.
 //! - **The file is not trusted.** An MBTiles file is an SQLite database, and its `tiles` may be a
-//!   view, so opening one runs what its author wrote. It is opened read only and immutable for one
-//!   read; its views may join tables and nothing else (no function, recursion or virtual table);
+//!   view or have generated columns, so opening one runs what its author wrote. It is opened read
+//!   only and immutable for one read; a file whose schema gives a function an argument is refused,
+//!   and its views may join tables and nothing else (no function, recursion or virtual table);
 //!   a value is at most `MAX_VALUE`, a read `MAX_READ` long, SQLite's memory `MAX_MEMORY`, and
 //!   `MAX_OPEN` files are open at a time.
 //! - **What leaves.** A tile is sent only if it starts like one. No error has SQLite's own text,
 //!   which may name the file's place on the server.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -165,30 +167,41 @@ fn open(folder: &Path, name: &str) -> Result<Connection, ToolError> {
 fn bounded(uri: &str, flags: OpenFlags, time: Duration) -> rusqlite::Result<Connection> {
     let mut db = Connection::open_with_flags(uri, flags)?;
     let end = Instant::now() + time;
-    db.progress_handler(1000, Some(move || Instant::now() > end))?;
+    db.progress_handler(100, Some(move || Instant::now() > end))?;
     db.set_limit(Limit::SQLITE_LIMIT_LENGTH, MAX_VALUE)?;
     db.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
+    // One call of a function (`instr` on two long texts) can outlast any time limit, and SQLite
+    // asks no authorizer about a generated column's. So the schema, which is read after this, does
+    // not parse with a call that has an argument; LIKE and `->` are such calls.
+    db.set_limit(Limit::SQLITE_LIMIT_FUNCTION_ARG, 0)?;
     db.execute_batch(&format!(
         "PRAGMA hard_heap_limit = {MAX_MEMORY}; PRAGMA trusted_schema = OFF; \
          PRAGMA temp_store = MEMORY; PRAGMA mmap_size = 0; PRAGMA cell_size_check = ON;"
     ))?;
-    // One call of a function (`instr` on two long texts) can outlast any time limit.
+    // The tables and views as SQLite parsed them: what a row of `sqlite_schema` says it holds is
+    // the file's own word. A virtual table's module would read what the file's author wrote, also
+    // one no schema names (`json_each`).
     db.authorizer(Some(|context: AuthContext<'_>| match context.action {
-        AuthAction::Select | AuthAction::Read { .. } => Authorization::Allow,
+        AuthAction::Select
+        | AuthAction::Pragma {
+            pragma_name: "table_list",
+            ..
+        } => Authorization::Allow,
         _ => Authorization::Deny,
     }))?;
-    // A virtual table has no page of its own; its module would read what the file's author wrote.
-    let foreign = db
-        .query_row(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND rootpage = 0 LIMIT 1",
-            [],
-            |_| Ok(()),
-        )
-        .optional()?;
-    match foreign {
-        None => Ok(db),
-        Some(()) => Err(rusqlite::Error::InvalidQuery),
-    }
+    let mut own = HashSet::new();
+    db.pragma_query(None, "table_list", |row| {
+        if matches!(row.get::<_, String>("type")?.as_str(), "table" | "view") {
+            own.insert(row.get::<_, String>("name")?);
+        }
+        Ok(())
+    })?;
+    db.authorizer(Some(move |context: AuthContext<'_>| match context.action {
+        AuthAction::Select => Authorization::Allow,
+        AuthAction::Read { table_name, .. } if own.contains(table_name) => Authorization::Allow,
+        _ => Authorization::Deny,
+    }))?;
+    Ok(db)
 }
 
 /// A metadata value: text, though some writers keep the zooms as numbers.
@@ -463,7 +476,7 @@ mod tests {
         let joined = "CREATE TABLE map (zoom_level int, tile_column int, tile_row int, tile_id text);
             CREATE TABLE images (tile_id text, tile_data blob);
             INSERT INTO map VALUES (0, 0, 0, 'a'); INSERT INTO images VALUES ('a', x'1a00');
-            CREATE VIEW tiles AS SELECT zoom_level, tile_column, tile_row, tile_data FROM map JOIN images ON images.tile_id = map.tile_id;";
+            CREATE VIEW tiles AS SELECT zoom_level, tile_column, tile_row, tile_data FROM map JOIN images ON images.tile_id = map.tile_id; ANALYZE;";
         let dir = folder("a.mbtiles", joined);
         let db = open(dir.path(), "a.mbtiles").unwrap();
         assert_eq!(read_tile(&db, 0, 0, 0).unwrap().unwrap(), [0x1a, 0]);
@@ -475,16 +488,52 @@ mod tests {
             format!(
                 "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r) SELECT {row}, x'1a' AS tile_data FROM r WHERE n < 0"
             ),
+            // No argument, so only the authorizer refuses it.
+            format!("SELECT {row}, x'1a' AS tile_data FROM (SELECT count(*) FROM map)"),
+            format!("SELECT {row}, x'1a' AS tile_data FROM json_each('[1]')"),
+            format!("SELECT {row}, x'1a' AS tile_data FROM pragma_module_list"),
         ] {
-            let dir = folder("a.mbtiles", &format!("CREATE VIEW tiles AS {body};"));
-            let db = open(dir.path(), "a.mbtiles").unwrap();
-            assert!(read_tile(&db, 0, 0, 0).is_err(), "{body}");
+            assert!(
+                refused(&format!(
+                    "CREATE TABLE map (n int); CREATE VIEW tiles AS {body};"
+                )),
+                "{body}"
+            );
         }
-        let dir = folder(
-            "a.mbtiles",
-            "CREATE VIRTUAL TABLE tiles USING fts5(tile_data);",
-        );
-        assert!(open(dir.path(), "a.mbtiles").is_err());
+        assert!(refused(
+            "CREATE VIRTUAL TABLE tiles USING fts5(zoom_level, tile_column, tile_row, tile_data);"
+        ));
+    }
+
+    /// Whether a file made by `sql` gives no tile, at its opening or when it is read.
+    fn refused(sql: &str) -> bool {
+        let dir = folder("a.mbtiles", sql);
+        open(dir.path(), "a.mbtiles")
+            .and_then(|db| read_tile(&db, 0, 0, 0))
+            .is_err()
+    }
+
+    #[test]
+    fn a_generated_column_calls_no_function() {
+        // SQLite does not ask the authorizer about these: `instr` alone took 21 s on 1 MB.
+        for call in [
+            "instr(a, b)",
+            "replace(a, 'a', b)",
+            "hex(a)",
+            "a LIKE b",
+            "a -> b",
+        ] {
+            let start = Instant::now();
+            let sql = format!(
+                "CREATE TABLE tiles (zoom_level int, tile_column int, tile_row int, a text, b text,
+                   tile_data blob GENERATED ALWAYS AS ({call}));
+                 INSERT INTO tiles (zoom_level, tile_column, tile_row, a, b)
+                   VALUES (0, 0, 0, replace(hex(zeroblob(500000)), '0', 'a'), replace(hex(zeroblob(200000)), '0', 'a') || 'b');"
+            );
+            let dir = folder("a.mbtiles", &sql);
+            assert!(open(dir.path(), "a.mbtiles").is_err(), "{call}");
+            assert!(start.elapsed() < Duration::from_secs(2), "{call}");
+        }
     }
 
     #[test]

@@ -17,7 +17,7 @@ import type { MapView, MapViewOptions } from "@/tools/db/map-view";
 import { decodeShapes, MAX_COORDS, MAX_SHAPES, shapesOf, toFeatures } from "@/tools/db/shapes";
 import { transformSql } from "@/tools/db/sql";
 import { decoded, ipcChunks } from "../../../../packages/data-grid/test/support.ts";
-import { layer, path, pmtiles, varint } from "./support/pmtiles";
+import { field, layer, path, pmtiles, varint } from "./support/pmtiles";
 import { act, axeViolations, cleanup, click, render, settle, waitFor } from "./support/render";
 
 const Z = 0x80000000;
@@ -121,6 +121,8 @@ describe("EWKB", () => {
     expect(s.coords[1]).toBeCloseTo(52.5, 2);
     expect(s.coords[2]).toBeCloseTo(180, 6);
     expect(s.outside).toBe(0);
+    // Infinity, and what is as good as it, is not the pole.
+    expect(await shapes(point(0, Infinity, 3857), point(0, -Infinity, 3857), point(0, 1e300, 3857))).toMatchObject({ drawn: 0, outside: 3 });
   });
 
   test("what is not drawn is counted by its reason, and leaves nothing behind", async () => {
@@ -240,6 +242,33 @@ describe("PMTiles", () => {
     expect(() => check(long)).toThrow("too large");
   });
 
+  test("vector tiles: nothing makes MapLibre's reader look where the check did not", () => {
+    const check = (bytes: number[]) => checkVectorTile(Uint8Array.from(bytes).buffer);
+    const feature = (...fields: number[][]) => field(3, field(2, fields.flat()));
+    const shape = field(4, [9, 0, 0]);
+    expect(() => check(feature([8, 1], field(2, [0, 0, 1, 1]), [24, 1], shape))).not.toThrow();
+    // Attributes come in pairs: after an odd one the reader takes the next field's tag for a value
+    // and that field's length, 24, for a tag, and finds a ring closed 20,000,000 times in a text.
+    const ring = field(4, [9, 0, 0, 18, 2, 2, 2, 2, ...varint(20_000_000 * 8 + 7), ...Array<number>(9).fill(0)]);
+    const hidden = feature(field(2, [0]), field(15, [3, ...ring]));
+    expect(ring).toHaveLength(23);
+    expect(hidden.length).toBeLessThan(50);
+    expect(() => check(hidden)).toThrow("damaged");
+    // An attribute, a value or a length that runs on past its field.
+    expect(() => check(feature(field(2, [0, 0x80]), shape))).toThrow("damaged");
+    expect(() => check(field(3, field(4, [40, 0x80])))).toThrow("damaged");
+    expect(() => check(field(3, field(4, [10, 50, 65])))).toThrow("damaged");
+    // Numbers of more than 32 bits, a layer without an extent, a group.
+    expect(() => check(feature(field(4, [...varint(2 ** 32 + 9), 0, 0])))).toThrow("damaged");
+    expect(() => check(feature(field(2, [0, ...varint(2 ** 32)])))).toThrow("damaged");
+    expect(() => check(field(3, [40, 0]))).toThrow("damaged");
+    expect(() => check(field(3, [11, 12]))).toThrow("damaged");
+    // An id, or a value, may have 64 bits; a second drawing counts too.
+    expect(() => check(feature([8, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1], shape))).not.toThrow();
+    expect(() => check(field(3, field(4, [32, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1])))).not.toThrow();
+    expect(() => check(feature(shape, field(4, [9, 0, 0, 4 * 8 + 7])))).toThrow("damaged");
+  });
+
   test("a picture's size is read before it is decoded", () => {
     const png = new DataView(new ArrayBuffer(24));
     png.setUint32(0, 0x89504e47);
@@ -286,9 +315,9 @@ describe("the style", () => {
 
 test("Transform to WGS 84 wraps the statement, with quoted names, geography as geometry", () => {
   expect(transformSql({ statement: "SELECT * FROM t -- all", columns: ["id", 'ge"om'], geometry: 'ge"om', geography: false })).toBe(
-    '-- The shapes in WGS 84 (EPSG:4326), for the map.\nSELECT "id",\n       ST_Transform("ge""om", 4326) AS "ge""om"\nFROM (\nSELECT * FROM t -- all\n) AS q;',
+    '-- The shapes in WGS 84 (EPSG:4326), for the map. A shape without an SRID becomes NULL.\nSELECT "id",\n       CASE WHEN ST_SRID("ge""om") <> 0 THEN ST_Transform("ge""om", 4326) END AS "ge""om"\nFROM (\nSELECT * FROM t -- all\n) AS q;',
   );
-  expect(transformSql({ statement: "SELECT g FROM t", columns: ["g"], geometry: "g", geography: true })).toContain('ST_Transform("g"::geometry, 4326) AS "g"');
+  expect(transformSql({ statement: "SELECT g FROM t", columns: ["g"], geometry: "g", geography: true })).toContain('CASE WHEN ST_SRID("g"::geometry) <> 0 THEN ST_Transform("g"::geometry, 4326) END AS "g"');
 });
 
 const made: { options: MapViewOptions; view: { [K in keyof MapView]: ReturnType<typeof vi.fn> } }[] = [];
@@ -413,7 +442,7 @@ describe("the panel", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
-  test("without WebGL 2, and when the map stops answering, the panel says so", async () => {
+  test("without WebGL 2, when the map stops answering or loses its context, the panel says so", async () => {
     const data = await load(table([hex(point(1, 1, 4326))]));
     webgl = false;
     const { container, unmount } = render(<MapPanel {...base} {...data} />);
@@ -429,6 +458,12 @@ describe("the panel", () => {
     expect(made[0]!.view.dispose).toHaveBeenCalledTimes(1);
     await click(button("Try again"));
     await waitFor(() => made[1]?.view.setShapes.mock.calls.length === 1, "the map again");
+    // The browser took its WebGL context, as it does from the oldest of many.
+    act(() => made[1]!.options.onLost());
+    expect(panel().textContent).toContain("The browser closed this map");
+    expect(made[1]!.view.dispose).toHaveBeenCalledTimes(1);
+    await click(button("Try again"));
+    await waitFor(() => made[2]?.view.setShapes.mock.calls.length === 1, "the map once more");
   });
 
   test("a basemap: the wrong file is refused by name, the right one is used, None takes it away", async () => {
