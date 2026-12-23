@@ -16,13 +16,19 @@ export interface PlanStep {
   parent: number | null;
   depth: number;
   type: string;
+  /** The CTE's or subquery's name, then the index or table (or the CTE a scan reads). */
   relation: string;
   estimatedRows: number | null;
   /** Rows per loop; null when the statement did not run, or the step never ran. */
   actualRows: number | null;
   loops: number | null;
-  /** Milliseconds over all loops, the steps below included. */
+  /**
+   * Milliseconds over all loops, the steps below included. Under a Gather the workers run at the
+   * same time, so it is the average of one process, not the sum of them.
+   */
   time: number | null;
+  /** How many processes ran a step under a Gather, when more than one. */
+  processes: number | null;
   /** `time` without the steps below. */
   ownTime: number | null;
   /** `ownTime` as a percentage of all the steps' own time. */
@@ -84,10 +90,12 @@ export function readPlan(json: string): Plan | PlanProblem {
   const root = raw(top?.["Plan"]);
   if (!top || !root) return "unreadable";
   const steps: PlanStep[] = [];
+  // The plan's own objects, for what only the time's account needs.
+  const sources: Raw[] = [];
   // A stack, so that steps come out in tree order.
-  const todo: [Raw, number | null, number][] = [[root, null, 0]];
+  const todo: [Raw, number | null, number, number][] = [[root, null, 0, 1]];
   while (todo.length > 0) {
-    const [n, parent, depth] = todo.pop()!;
+    const [n, parent, depth, processes] = todo.pop()!;
     if (steps.length === MAX_PLAN_STEPS) return "tooManySteps";
     const id = steps.length;
     const loops = num(n["Actual Loops"]);
@@ -97,19 +105,23 @@ export function readPlan(json: string): Plan | PlanProblem {
     const total = num(n["Total Cost"]);
     const hit = num(n["Shared Hit Blocks"]);
     const read = num(n["Shared Read Blocks"]);
-    const table = str(n["Relation Name"]);
+    const table = str(n["Relation Name"]) ?? str(n["CTE Name"]);
     const index = str(n["Index Name"]);
     const alias = str(n["Alias"]);
+    const object = [index, table ? (alias && alias !== table ? `${table} ${alias}` : table) : null].filter(Boolean).join(" on ");
+    sources.push(n);
     steps.push({
       id,
       parent,
       depth,
       type: str(n["Node Type"]) ?? "?",
-      relation: [index, table ? (alias && alias !== table ? `${table} ${alias}` : table) : null].filter(Boolean).join(" on "),
+      relation: [str(n["Subplan Name"]), object].filter(Boolean).join(" · "),
       estimatedRows: num(n["Plan Rows"]),
       actualRows: ran ? num(n["Actual Rows"]) : null,
       loops,
-      time: ran && perLoop !== null ? perLoop * loops : null,
+      // Each process counts its own loops.
+      time: ran && perLoop !== null ? (perLoop * loops) / Math.min(processes, loops) : null,
+      processes: processes > 1 ? processes : null,
       ownTime: null,
       share: null,
       cost: startup !== null && total !== null ? `${startup}..${total}` : null,
@@ -118,14 +130,16 @@ export function readPlan(json: string): Plan | PlanProblem {
       condition: str(n["Index Cond"]) ?? str(n["Hash Cond"]) ?? str(n["Merge Cond"]) ?? str(n["Join Filter"]) ?? str(n["Recheck Cond"]),
       removed: num(n["Rows Removed by Filter"]),
     });
+    const launched = num(n["Workers Launched"]);
+    // The leader works too.
+    const under = launched === null ? processes : launched + 1;
     const below = Array.isArray(n["Plans"]) ? n["Plans"] : [];
     for (let i = below.length - 1; i >= 0; i--) {
       const child = raw(below[i]);
-      if (child) todo.push([child, id, depth + 1]);
+      if (child) todo.push([child, id, depth + 1, under]);
     }
   }
-  const inside = steps.map(() => 0);
-  for (const s of steps) if (s.parent !== null) inside[s.parent]! += s.time ?? 0;
+  const inside = timeInside(steps, sources);
   let all = 0;
   for (const s of steps) {
     if (s.time === null) continue;
@@ -145,6 +159,46 @@ export function readPlan(json: string): Plan | PlanProblem {
     }
   }
   return { steps, executionMs: num(top["Execution Time"]), slowest: slowest?.id ?? null, worst };
+}
+
+/**
+ * The time inside each step that is not its own. A step's children are inside it, except a CTE or
+ * an InitPlan: PostgreSQL hangs it on one step but runs it when a step below first asks, so its
+ * time is inside the CTE's scans, or the steps whose condition reads the InitPlan. They share it,
+ * the longest first (it is the one that waited); what none of them holds stays with the parent.
+ */
+function timeInside(steps: readonly PlanStep[], sources: readonly Raw[]): number[] {
+  const inside = steps.map(() => 0);
+  // Where each step's subtree ends: steps are in tree order.
+  const end = steps.map((s) => s.id + 1);
+  for (let i = steps.length - 1; i > 0; i--) end[steps[i]!.parent!] = Math.max(end[steps[i]!.parent!]!, end[i]!);
+  for (const s of steps) {
+    if (s.parent === null) continue;
+    let left = s.time ?? 0;
+    const source = sources[s.id]!;
+    if (source["Parent Relationship"] === "InitPlan") {
+      const readers = readersOf(str(source["Subplan Name"]) ?? "");
+      const found: PlanStep[] = [];
+      for (let i = s.parent; i < end[s.parent]!; i++) if ((i < s.id || i >= end[s.id]!) && readers(sources[i]!)) found.push(steps[i]!);
+      for (const reader of found.sort((a, b) => (b.time ?? 0) - (a.time ?? 0))) {
+        const taken = Math.min(left, Math.max(0, (reader.time ?? 0) - inside[reader.id]!));
+        inside[reader.id]! += taken;
+        left -= taken;
+      }
+    }
+    inside[s.parent]! += left;
+  }
+  return inside;
+}
+
+/** Whether a step reads the CTE or InitPlan `name`. */
+function readersOf(name: string): (step: Raw) => boolean {
+  if (name.startsWith("CTE ")) return (step) => step["CTE Name"] === name.slice(4);
+  // PostgreSQL 17 writes "(InitPlan 1).col1"; before, "InitPlan 1 (returns $0)" and "$0".
+  const params = /\(returns ([$\d,]+)\)/.exec(name)?.[1]?.split(",") ?? [];
+  const words = [`(${name})`, ...params];
+  const mentions = (text: string) => words.some((w) => new RegExp(`${w.replace(/[$()]/g, "\\$&")}(?!\\d)`).test(text));
+  return (step) => Object.entries(step).some(([key, v]) => key !== "Plans" && (Array.isArray(v) ? v : [v]).some((x) => typeof x === "string" && mentions(x)));
 }
 
 export const STEP = { width: 232, height: 92, gapX: 16, gapY: 36 } as const;

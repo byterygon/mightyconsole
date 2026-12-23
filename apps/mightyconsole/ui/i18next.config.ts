@@ -297,6 +297,7 @@ export default defineConfig({
       "db:plan.buffers",
       "db:plan.cost",
       "db:plan.label",
+      "db:confirm.explainButton",
       "db:plan.nodeCost",
       "db:query.explain",
       "db:query.explainAnalyze",

@@ -20,6 +20,9 @@ import { type Plan, type PlanStep, STEP, placeSteps, planValue, readPlan } from 
 
 type View = "tree" | "table" | "json";
 
+/** A condition can be as long as the statement: the panel shows its start, the JSON has all of it. */
+const MAX_FACT = 500;
+
 export interface PlanViewProps {
   json: string;
   analyze: boolean;
@@ -37,7 +40,8 @@ export function PlanView({ json, analyze, summary, at }: PlanViewProps) {
   const [selected, setSelected] = useState(() => drawn?.slowest ?? 0);
   const [copied, setCopied] = useState(false);
   const shown = drawn ? view : "json";
-  const ms = (n: number) => f.duration(Math.round(n));
+  const ms = f.milliseconds;
+  const parallel = drawn?.steps.some((s) => s.processes !== null) ?? false;
   const badges = (s: PlanStep, p: Plan) => (
     <>
       {p.slowest === s.id ? (
@@ -84,17 +88,19 @@ export function PlanView({ json, analyze, summary, at }: PlanViewProps) {
   }, [drawn, t]);
 
   const step = drawn?.steps[selected];
+  const short = (text: string | null) => (text !== null && text.length > MAX_FACT ? t(($) => $.plan.cut, { start: text.slice(0, MAX_FACT) }) : text);
   const facts: [string, string][] = step
     ? (
         [
           [t(($) => $.plan.rows), rowsOf(step)],
           [t(($) => $.plan.time), step.time === null ? null : ms(step.time)],
           [t(($) => $.plan.ownTime), step.ownTime === null ? null : t(($) => $.plan.ownShare, { time: ms(step.ownTime!), p: step.share ?? 0 })],
+          [t(($) => $.plan.processes), step.processes === null ? null : f.count(step.processes)],
           [t(($) => $.plan.loops), step.loops === null ? null : f.count(step.loops)],
           [t(($) => $.plan.cost), step.cost],
           [t(($) => $.plan.buffers), step.buffers ? t(($) => $.plan.hitRead, { hit: f.count(step.buffers!.hit), read: f.count(step.buffers!.read) }) : null],
-          [t(($) => $.plan.condition), step.condition],
-          [t(($) => $.plan.filter), step.filter],
+          [t(($) => $.plan.condition), short(step.condition)],
+          [t(($) => $.plan.filter), short(step.filter)],
           [t(($) => $.plan.removed), step.removed === null ? null : f.count(step.removed)],
         ] as [string, string | null][]
       ).filter((x): x is [string, string] => x[1] !== null)
@@ -128,6 +134,7 @@ export function PlanView({ json, analyze, summary, at }: PlanViewProps) {
           </Alert>
         </div>
       ) : null}
+      {parallel && shown !== "json" ? <p className="shrink-0 px-inset-lg pt-stack-xs text-caption-1 text-fg-muted">{t(($) => $.plan.parallel)}</p> : null}
       {shown === "json" || !drawn || !diagram ? (
         value === null ? null : (
           <div className="min-h-0 flex-1 overflow-auto p-inset-lg">

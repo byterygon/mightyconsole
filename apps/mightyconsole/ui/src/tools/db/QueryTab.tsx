@@ -210,7 +210,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
         // The server asks for the typed name (DOC-25 §3.3.6): the dialog answers, then the same call goes again.
         setRun(before);
         pending.current = { input, at, kind };
-        setConfirming({ approvalId: approval, sql: input.sql, statementKind: kind });
+        setConfirming({ approvalId: approval, sql: input.sql, statementKind: kind, explain: explain !== null });
         return;
       }
       const q = queryErrorOf(e);

@@ -20,8 +20,8 @@ import { dbTool } from "@/tools/db";
 import { profile as schema } from "@/tools/db/profile";
 import { analyze, type AnalysisInput } from "@/tools/db/analytics-data";
 import { QueryTab } from "@/tools/db/QueryTab";
-import { changesSchema, dbTreeData, released, treeOf } from "@/tools/db/state";
-import { shortType } from "@/tools/db/tree";
+import { changesSchema, dbTreeData, refresh, released, treeOf } from "@/tools/db/state";
+import { dbTree, shortType } from "@/tools/db/tree";
 import type { TabActionHandlers, TabProps } from "@/tools/types";
 import { fake as monaco } from "../../../../packages/ui/test/fakes/monaco.ts";
 import { ipcChunks } from "../../../../packages/data-grid/test/support.ts";
@@ -315,6 +315,37 @@ describe("the query tab", () => {
     await waitFor(() => $("[data-testid=db-error]")?.getAttribute("data-kind") === "ExplainAnalyzeNeedsRead", "the refusal");
     expect($("[data-testid=db-error]")!.textContent).toContain("run it in the query tab");
     expect([db.explain.write.mock.calls.length, db.write.mock.calls.length]).toEqual([1, 0]);
+  });
+
+  test("Explain of a DELETE without WHERE asks for the name in words that say nothing runs", async () => {
+    const { db, actions } = await mount({ sql: "DELETE FROM billing.invoices_archive;", wrap: true });
+    db.explain.destroy.mockImplementationOnce(() => call([], summary(), new RpcError("ApprovalRequired", "approval required", { details: { approval_id: "ap-2" } })));
+    await badge("Destructive");
+    actions.latest.explain!();
+    await waitFor(() => $("[data-testid=db-confirm]") !== null, "the confirmation");
+    const dialog = $("[data-testid=db-confirm]")!;
+    expect(dialog.textContent).toContain(`Explain DELETE on ${NAME}?`);
+    expect(dialog.textContent).toContain("nothing runs and no data changes");
+    expect(dialog.textContent).not.toMatch(/Run DELETE|cannot be undone/);
+    await type($<HTMLInputElement>("[data-testid=db-confirm] input")!, NAME);
+    await click(dialog.querySelector<HTMLButtonElement>("button[type=submit]"));
+    await waitFor(() => $("[data-testid=db-plan]") !== null, "the plan");
+    expect(db.explain.destroy.mock.calls[1]![0]).toMatchObject({ connectionName: NAME, analyze: false });
+    expect(db.destroy).not.toHaveBeenCalled();
+  });
+
+  test("a plan's times are milliseconds with decimals; a very long condition is cut beside the tree", async () => {
+    const { db, actions } = await mount();
+    const long = `(note = '${"x".repeat(2000)}end')`;
+    db.explain.read.mockImplementationOnce(() => planned(JSON.stringify([{ Plan: { "Node Type": "Seq Scan", Filter: long, "Actual Rows": 1, "Actual Total Time": 1900.25, "Actual Loops": 1 }, "Execution Time": 0.042 }])));
+    await badge("Read");
+    actions.latest.explainAnalyze!();
+    await waitFor(() => $("[data-testid=db-plan]") !== null, "the plan");
+    expect($("[data-testid=db-status]")!.textContent).toContain("0.042 ms");
+    const side = $("[data-testid=db-plan] aside")!.textContent!;
+    expect(side).toContain("1,900.3 ms");
+    expect(side).toContain("cut here");
+    expect(side).not.toContain("end')");
   });
 
   test("a late plan does not replace a newer one", async () => {
@@ -630,6 +661,16 @@ describe("the schema tree", () => {
     expect(treeOf("c1").tables.get("public")?.items).toHaveLength(1);
     expect(treeOf("c1").tables.get("big")?.error).toBeTruthy();
     expect(treeOf("c1").error).toBeUndefined();
+
+    // A later read fails for a schema that had its tables: they stay, and the tree says so.
+    raw.db.schema["tables"]!.mockImplementation(async ({ schema: name }: { schema: string }) => {
+      if (name === "public") throw new RpcError("Unavailable", "frame too large");
+      return [];
+    });
+    await refresh("c1", true);
+    const schemaNode = dbTree(record(), "c1").find((n) => n.label === "public")!;
+    expect(schemaNode.children![0]!.label).toContain("Earlier tables shown");
+    expect(JSON.stringify(schemaNode.children!.map((n) => n.children?.map((c) => c.label)))).toContain("orders");
   });
 
 

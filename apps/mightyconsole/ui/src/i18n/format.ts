@@ -28,6 +28,8 @@ export interface Format {
   relative(at: Date, now?: Date): string;
   /** A duration in its largest whole unit: "250 ms", "4 sec", "3 min", "2 hr", "1 day". */
   duration(ms: number): string;
+  /** A measured time, always in milliseconds: "0.042 ms", "1,900.3 ms". */
+  milliseconds(ms: number): string;
   /** "a, b and c", "a, b và c". */
   list(items: readonly string[], type?: Intl.ListFormatType): string;
   /** Sorts names a person reads, numbers in them by value; ids keep code-point order instead. */
@@ -71,6 +73,7 @@ export function formatFor(locale: string): Format {
       for (const [unit, size] of units) if (ms >= size) return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: 0 }).format(Math.floor(ms / size));
       return new Intl.NumberFormat(locale, { style: "unit", unit: "millisecond", unitDisplay: "short", maximumFractionDigits: 0 }).format(ms);
     },
+    milliseconds: (ms) => new Intl.NumberFormat(locale, { style: "unit", unit: "millisecond", unitDisplay: "short", maximumFractionDigits: ms < 10 ? 3 : 1 }).format(ms),
     list: (items, type = "conjunction") => new Intl.ListFormat(locale, { type }).format(items),
     compare: (a, b) => collator.compare(a, b),
   };
