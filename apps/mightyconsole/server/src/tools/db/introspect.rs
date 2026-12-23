@@ -913,7 +913,7 @@ impl DbMapApi {
             .0
             .get::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)?
             .value;
-        c.map_room()?;
+        let place = c.maps.place()?;
         let (profile, target, via) = self
             .0
             .connect_profile_via::<ConnectDbProfile>(&ctx, TOOL, c.profile_id.clone())
@@ -927,7 +927,7 @@ impl DbMapApi {
         )?;
         let sessions = [a, b].map(|s| Arc::new(tokio::sync::Mutex::new(s)));
         let (mut out, map) = maptable::open(sessions, &input).await?;
-        out.map_id = map.map(|m| c.keep_map(m)).transpose()?;
+        out.map_id = map.map(|m| c.maps.keep(m, place));
         Ok(out)
     }
 
@@ -942,10 +942,11 @@ impl DbMapApi {
         let (h, _busy) = self
             .0
             .busy::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)?;
-        let map = h.value.map(&input.map_id)?;
+        let map = h.value.maps.get(&input.map_id)?;
         let tile = tokio::select! {
             biased;
             () = h.token.cancelled() => return Err(ToolError::connection_gone(TOOL).into()),
+            () = map.closed.cancelled() => return Err(maptable::closed().into()),
             // Dropping the read cancels its statement.
             () = ctx.cancelled() => return Err(db_error(DbError::Cancelled).into()),
             tile = map.tile(input.z, input.x, input.y) => tile?,
@@ -969,10 +970,11 @@ impl DbMapApi {
         let h = self
             .0
             .get::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)?;
-        let map = h.value.map(&input.map_id)?;
+        let map = h.value.maps.get(&input.map_id)?;
         tokio::select! {
             biased;
             () = h.token.cancelled() => Err(ToolError::connection_gone(TOOL).into()),
+            () = map.closed.cancelled() => Err(maptable::closed().into()),
             () = ctx.cancelled() => Err(db_error(DbError::Cancelled).into()),
             row = map.row(&input.key) => Ok(row?),
         }
@@ -985,7 +987,7 @@ impl DbMapApi {
             .0
             .get::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)
         {
-            h.value.close_map(&input.map_id);
+            h.value.maps.close(&input.map_id);
         }
         Ok(Empty {})
     }

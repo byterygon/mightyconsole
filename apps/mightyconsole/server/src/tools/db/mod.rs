@@ -113,7 +113,7 @@ pub struct DbConnection {
     pub profile_id: String,
     pub sessions: Mutex<HashMap<String, Arc<sessions::DbSession>>>,
     /// The open table maps, each with sessions of its own.
-    pub maps: Mutex<HashMap<String, Arc<maptable::OpenTable>>>,
+    pub maps: maptable::Maps,
 }
 
 impl DbConnection {
@@ -269,7 +269,7 @@ impl DbApi {
             types: Mutex::default(),
             profile_id: input.profile_id,
             sessions: Mutex::default(),
-            maps: Mutex::default(),
+            maps: maptable::Maps::default(),
         });
         let server_version = introspect::server_version(&connection).await;
         let handle = self

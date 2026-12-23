@@ -18,18 +18,20 @@
 //! - **No row data in errors.** A message of PostGIS or of a view's function may quote a value, so
 //!   none is passed on: [`table_error`] has the SQLSTATE and words of its own.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use base64::Engine as _;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
+use tokio_util::sync::CancellationToken;
 use ts_rs::TS;
 
 use super::introspect::{
     BrowserSession, DbPostgisKind, identifier, literal, rows_wanted, unreadable,
 };
-use super::{DbConnection, TIMED_OUT, TOOL};
+use super::{TIMED_OUT, TOOL};
 use crate::core::{RemoteError, ToolError, ToolErrorKind, random_id};
 
 /// Database sessions of one open map: this many tiles are made at a time.
@@ -203,6 +205,22 @@ pub struct OpenTable {
     sessions: Sessions,
     waiting: Semaphore,
     layer: Layer,
+    /// Cancelled when the map is closed: its tiles hold the sessions no longer.
+    pub(super) closed: CancellationToken,
+}
+
+/// The open maps of a connection, each with its place among the [`MAX_OPEN`].
+pub struct Maps {
+    open: std::sync::Mutex<HashMap<String, (Arc<OpenTable>, OwnedSemaphorePermit)>>,
+    room: Arc<Semaphore>,
+}
+
+impl Default for Maps {
+    fn default() -> Self {
+        let room = Arc::new(Semaphore::new(MAX_OPEN));
+        let open = std::sync::Mutex::default();
+        Self { open, room }
+    }
 }
 
 /// The error of a statement over the person's table: PostgreSQL's words may have a value of a row
@@ -688,6 +706,7 @@ pub(super) async fn open(
         sessions,
         waiting: Semaphore::new(MAX_WAITING),
         layer,
+        closed: CancellationToken::new(),
     };
     Ok((out, Some(map)))
 }
@@ -820,41 +839,42 @@ fn outside_its_srid(e: &ToolError) -> bool {
     e.remote.as_ref().is_some_and(|r| r.code == "XX000")
 }
 
-impl DbConnection {
-    fn maps(&self) -> std::sync::MutexGuard<'_, std::collections::HashMap<String, Arc<OpenTable>>> {
-        self.maps.lock().unwrap_or_else(|e| e.into_inner())
+impl Maps {
+    fn open(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<String, (Arc<OpenTable>, OwnedSemaphorePermit)>> {
+        self.open.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Whether one more map may open.
-    pub(super) fn map_room(&self) -> Result<(), ToolError> {
-        if self.maps().len() < MAX_OPEN {
-            return Ok(());
-        }
-        let words = format!("a connection keeps at most {MAX_OPEN} table maps open");
-        Err(ToolError::new(ToolErrorKind::Conflict, TOOL, words))
+    /// The place of one more map, taken before its sessions open.
+    pub(super) fn place(&self) -> Result<OwnedSemaphorePermit, ToolError> {
+        Arc::clone(&self.room).try_acquire_owned().map_err(|_| {
+            let words = format!("a connection keeps at most {MAX_OPEN} table maps open");
+            ToolError::new(ToolErrorKind::Conflict, TOOL, words)
+        })
     }
 
-    pub(super) fn keep_map(&self, map: OpenTable) -> Result<String, ToolError> {
-        let mut maps = self.maps();
-        if maps.len() >= MAX_OPEN {
-            drop(maps);
-            return Err(self.map_room().err().unwrap_or_else(unreadable));
-        }
+    pub(super) fn keep(&self, map: OpenTable, place: OwnedSemaphorePermit) -> String {
         let id = format!("dbm_{}", random_id());
-        maps.insert(id.clone(), Arc::new(map));
-        Ok(id)
+        self.open().insert(id.clone(), (Arc::new(map), place));
+        id
     }
 
-    pub(super) fn map(&self, id: &str) -> Result<Arc<OpenTable>, ToolError> {
-        self.maps()
-            .get(id)
-            .cloned()
-            .ok_or_else(|| ToolError::not_found(TOOL, "map", "the map is closed: open it again"))
+    pub(super) fn get(&self, id: &str) -> Result<Arc<OpenTable>, ToolError> {
+        let open = self.open();
+        let found = open.get(id).map(|(map, _)| Arc::clone(map));
+        found.ok_or_else(closed)
     }
 
-    pub(super) fn close_map(&self, id: &str) {
-        self.maps().remove(id);
+    pub(super) fn close(&self, id: &str) {
+        if let Some((map, _)) = self.open().remove(id) {
+            map.closed.cancel();
+        }
     }
+}
+
+pub(super) fn closed() -> ToolError {
+    ToolError::not_found(TOOL, "map", "the map is closed: open it again")
 }
 
 #[cfg(test)]

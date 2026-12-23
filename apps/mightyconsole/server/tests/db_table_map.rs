@@ -373,12 +373,27 @@ async fn a_tile_has_the_shapes_of_every_kind_of_column() {
     .await;
     assert_eq!(e["kind"], "Invalid");
 
-    // So many maps, and no more.
-    let mut last = Value::Null;
-    for _ in 0..3 {
-        last = open_table(&mut me, &conn, "public", "points").await;
+    // Eight maps are open and no more; closed ones make room, also when many are asked for at once.
+    let full = open_table(&mut me, &conn, "public", "points").await;
+    assert_eq!(full["kind"], "Conflict", "{full}");
+    for map in [&hollow, &parts, &seen] {
+        let input = json!({ "connId": conn, "mapId": map["mapId"] });
+        done(&mut me, "db.map.closeTable", input).await;
     }
-    assert_eq!(last["kind"], "Conflict", "{last}");
+    let input = json!({ "connId": conn, "schema": "public", "table": "points" });
+    for id in 700_001..=700_010 {
+        me.call(id, "db.map.openTable", input.clone()).await;
+    }
+    let mut opened = 0;
+    for id in 700_001..=700_010 {
+        let out = answer(&mut me, id).await;
+        assert!(
+            out["mapId"].is_string() || out["kind"] == "Conflict",
+            "{out}"
+        );
+        opened += usize::from(out["mapId"].is_string());
+    }
+    assert_eq!(opened, 3);
 }
 
 #[tokio::test]
