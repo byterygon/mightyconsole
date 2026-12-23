@@ -73,6 +73,8 @@
     "clear": "Xoá màn hình trực tiếp",
     "closeTab": "Đóng tab",
     "duplicateTab": "Nhân bản tab",
+    "explain": "Explain câu lệnh (tab truy vấn)",
+    "explainAnalyze": "Explain analyze câu lệnh (tab truy vấn)",
     "exportProfiles": "Xuất hồ sơ",
     "find": "Tìm trong màn hình",
     "findTool": "Tìm một công cụ",

@@ -23,6 +23,7 @@ import { nameOf } from "@/app/session";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { InfoHint } from "@/components/ui/info-hint";
 import { NumberInput } from "@/components/ui/number-input";
@@ -32,15 +33,15 @@ import { SqlEditor, type SqlMarker, sqlRunFor, splitSqlStatements } from "@/comp
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@/components/ui/tooltip";
 import type { SqlRisk } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
-import { CheckmarkCircle, Eye, Play, Stop } from "@/lib/icons";
+import { CheckmarkCircle, ChevronDown, Eye, Play, Stop } from "@/lib/icons";
 import type { Monaco, MonacoEditor } from "@/lib/monaco";
 import type { TabProps } from "../types";
 import { type ChartConfig, readChartConfig } from "./chart-data";
 import { ConfirmDialog, type Confirming } from "./ConfirmDialog";
 import { ExportDialog } from "./ExportDialog";
-import { DEFAULT_PORT } from "./profile";
+import { DEFAULT_PORT, rowLimitOf } from "./profile";
 import { ResultsPanel, type RunState } from "./ResultsPanel";
-import { type Procedure, type RunInput, approvalIdOf, isCancelled, procedureOf, queryErrorOf, start } from "./run";
+import { type ExplainInput, type Procedure, type RunInput, approvalIdOf, isCancelled, procedureOf, queryErrorOf, start, startExplain } from "./run";
 import { changesSchema, connectOf, dbTreeData, refresh, nextQuery, serverOf } from "./state";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -122,9 +123,11 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
   };
 
   // The row limit: the profile's default until the person changes it, then kept with the tab (OQ 66); null is no limit.
-  const [limit, setLimit] = useState<number | null | undefined>(() => (typeof tab.params["maxRows"] === "number" || tab.params["maxRows"] === null ? (tab.params["maxRows"] as number | null) : undefined));
+  // A positive whole number or no limit, by the profile's rule; anything else is not kept.
+  const [limit, setLimit] = useState<number | null | undefined>(() => (tab.params["maxRows"] === null ? null : (rowLimitOf({ defaultRowLimit: tab.params["maxRows"] }) ?? undefined)));
   const maxRows = limit === undefined ? (out?.defaultRowLimit ?? null) : limit;
   const keepLimit = (next: number | null) => {
+    if (next !== null && rowLimitOf({ defaultRowLimit: next }) === null) return;
     setLimit(next);
     const { tab: now, navigate: go } = latest.current;
     go?.({ kind: now.kind, params: { ...now.params, sql, maxRows: next }, title: now.title }, { replace: true });
@@ -157,7 +160,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
   const errorAt = useRef<number | null>(null);
   const [confirming, setConfirming] = useState<Confirming | null>(null);
   const [typed, setTyped] = useState("");
-  const pending = useRef<{ input: RunInput; at: number; kind: string } | null>(null);
+  const pending = useRef<{ input: RunInput | ExplainInput; at: number; kind: string } | null>(null);
   const [exporting, setExporting] = useState(false);
   // What Export takes: the statement of the results shown, or the one at the cursor before any run.
   const [lastRun, setLastRun] = useState<Classified | null>(null);
@@ -167,18 +170,27 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
     return d && me ? refusalAfter(me, d, null, where) : null;
   };
 
-  const launch = async (procedure: Procedure, input: RunInput, at: number, kind: string, confirmed: boolean, retried = false): Promise<void> => {
+  const launch = async (procedure: Procedure, input: RunInput | ExplainInput, at: number, kind: string, confirmed: boolean, retried = false): Promise<void> => {
     handle.current?.cancel();
     const startedAt = performance.now();
     const before = runRef.current;
     setRun({ status: "running", startedAt });
     setMarkers([]);
     errorAt.current = null;
-    const h = start(services, procedure, input);
+    const explain = "analyze" in input ? input : null;
+    const plan = explain ? startExplain(services, procedure, explain) : null;
+    const rows = explain ? null : start(services, procedure, input);
+    const h = (plan ?? rows)!;
     handle.current = h;
     let stream: Extract<RunState, { status: "running" }>["stream"];
     try {
-      const opened = await h.opened;
+      if (plan) {
+        const answer = await plan.done;
+        if (handle.current !== h) return;
+        setRun({ status: "plan", analyze: explain!.analyze, ...answer, at: new Date() });
+        return;
+      }
+      const opened = await rows!.opened;
       if (handle.current !== h) return;
       let summary;
       if (opened.kind === "none") summary = opened.summary;
@@ -198,7 +210,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
         // The server asks for the typed name (DOC-25 §3.3.6): the dialog answers, then the same call goes again.
         setRun(before);
         pending.current = { input, at, kind };
-        setConfirming({ approvalId: approval, sql: input.sql, statementKind: kind });
+        setConfirming({ approvalId: approval, sql: input.sql, statementKind: kind, explain: explain !== null });
         return;
       }
       const q = queryErrorOf(e);
@@ -219,7 +231,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
       }
       const refusal = refusalOf(e);
       if (refusal) {
-        setRun({ status: "refused", refusal, statementKind: kind, destructive: procedure === "destroy" });
+        setRun({ status: "refused", refusal, statementKind: kind, destructive: procedure === "destroy", explain: explain !== null });
         return;
       }
       if (q?.kind === "Syntax" && q.position !== null) {
@@ -233,24 +245,28 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
     }
   };
 
-  const runNow = async () => {
+  // `analyze` is given for a plan (Explain, Explain analyze); a run has none.
+  const runNow = async (analyze?: boolean) => {
     if (!connId || !target || text === "" || runRef.current?.status === "running") return;
     const at = target.start;
     try {
       const c = shown ?? { text, ...(await client.db.query.classify({ connId, sql: text })) };
-      const procedure = procedureOf(c.risk);
-      setLastRun(c);
+      // Explain analyze runs the statement, so it takes a read only: the server refuses the rest
+      // and records it, whatever the person's rights (DOC-33 OQ 42).
+      const procedure = analyze ? "read" : procedureOf(c.risk);
+      if (analyze === undefined) setLastRun(c);
       const sessionId = await ensureSession();
-      const input: RunInput = { connId, sessionId, sql: text, maxRows, ...(procedure === "destroy" ? { connectionName: profile.name } : {}) };
+      const name = procedure === "destroy" ? { connectionName: profile.name } : {};
+      const input: RunInput | ExplainInput = analyze === undefined ? { connId, sessionId, sql: text, maxRows, ...name } : { connId, sessionId, sql: text, analyze, ...name };
       setTyped("");
       await launch(procedure, input, at, c.kind, false);
     } catch (e) {
       const refusal = refusalOf(e);
-      setRun(refusal ? { status: "refused", refusal, statementKind: shown?.kind ?? "", destructive: false } : { status: "error", error: queryErrorOf(e), described: describeError(e) });
+      setRun(refusal ? { status: "refused", refusal, statementKind: shown?.kind ?? "", destructive: false, explain: analyze !== undefined } : { status: "error", error: queryErrorOf(e), described: describeError(e) });
     }
   };
   const cancel = () => handle.current?.cancel();
-  useTabActions({ primary: () => void runNow(), stop: cancel, stoppable: run?.status === "running" });
+  useTabActions({ primary: () => void runNow(), explain: () => void runNow(false), explainAnalyze: () => void runNow(true), stop: cancel, stoppable: run?.status === "running" });
 
   // The statement that runs is marked when the editor holds several (mockup q-cursor).
   const marks = useRef<ReturnType<MonacoEditor["createDecorationsCollection"]> | null>(null);
@@ -338,6 +354,19 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
             </TooltipContent>
           </Tooltip>
         )}
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button appearance="secondary" disabled={running || !connId || text === ""} data-testid="db-explain-menu" />}>
+            {t(($) => $.query.explain)} <Icon icon={ChevronDown} size="xs" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem onClick={() => void runNow(false)}>
+              {t(($) => $.query.explain)} <DropdownMenuShortcut>{bindingOf("explain")}</DropdownMenuShortcut>
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void runNow(true)}>
+              {t(($) => $.query.explainAnalyze)} <DropdownMenuShortcut>{bindingOf("explainAnalyze")}</DropdownMenuShortcut>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         {shown ? (
           <span className="flex items-center gap-inline-sm" data-testid="db-risk" data-risk={shown.risk}>
             <Badge variant={RISK_TONE[shown.risk]} appearance="tint">

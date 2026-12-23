@@ -24,6 +24,8 @@ export type ActionId =
   | "forward"
   | "parent"
   | "primary"
+  | "explain"
+  | "explainAnalyze"
   | "stop"
   | "pause"
   | "clear"
@@ -74,6 +76,10 @@ export function actionLabel(id: ActionId): string {
       return i18n.t(($) => $.action.reloadTab, { ns: "shell" });
     case "reopenTab":
       return i18n.t(($) => $.action.reopenTab, { ns: "shell" });
+    case "explain":
+      return i18n.t(($) => $.action.explain, { ns: "shell" });
+    case "explainAnalyze":
+      return i18n.t(($) => $.action.explainAnalyze, { ns: "shell" });
     case "palette":
       return i18n.t(($) => $.action.palette, { ns: "shell" });
     case "tool1":
@@ -210,6 +216,9 @@ export const ACTIONS: readonly Action[] = [
   action("forward", "tabs", ["Alt+Right"], { keywords: ["history", "next place"] }),
   action("parent", "tabs", [], { keywords: ["up", "breadcrumb", "level above"] }),
   action("primary", "tabs", ["Mod+Enter"], { keywords: ["run", "send", "start"] }),
+  // A query tab's (DOC-19 §3.2); Ctrl+E is the browser's own.
+  action("explain", "tabs", ["Alt+Shift+E"], { keywords: ["plan", "sql"] }),
+  action("explainAnalyze", "tabs", ["Alt+Shift+X"], { keywords: ["plan", "sql", "measure"] }),
   action("stop", "live", ["Shift+Escape"], { keywords: ["cancel"] }),
   action("pause", "live", ["Alt+Shift+P"]),
   action("clear", "live", ["Alt+Shift+K"]),

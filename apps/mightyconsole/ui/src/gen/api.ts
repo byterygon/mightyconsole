@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:34972356dc1b822aee111c8147c31942738f4ccd80326138b55a2fc43c11782a";
+export const SCHEMA_HASH = "sha256:5952fb80f76cd268e513e836f3cd483335b46a679e4f6fc02036179c508fccdc";
 
 // ---- Types
 
@@ -2460,6 +2460,28 @@ export type DbDifference = { change: DbChange, kind: DbObjectKind, table: string
 name: string, };
 
 /**
+ * Input of `db.explain.destroy`: also the connection's name, the phrase of the confirmation.
+ */
+export type DbExplainDestroyInput = { connId: string, sessionId: string, sql: string, analyze?: boolean | null, 
+/**
+ * The connection's (profile's) name, whole: what the person types to confirm.
+ */
+connectionName: string, };
+
+/**
+ * Input of `db.explain.read` and `db.explain.write`.
+ */
+export type DbExplainInput = { connId: string, sessionId: string, 
+/**
+ * One statement, without `EXPLAIN`.
+ */
+sql: string, 
+/**
+ * Run the statement and measure it (`EXPLAIN ANALYZE`); only for a Read statement.
+ */
+analyze?: boolean | null, };
+
+/**
  * Input of `db.export`.
  */
 export type DbExportInput = { connId: string, sessionId: string, 
@@ -2537,7 +2559,7 @@ table?: string, constraint?: string, } | { "kind": "Connection", message: string
 /**
  * The hop of the connection's path that failed, when a dial did (DOC-33 OQ 60).
  */
-hop?: ErrorHop, } | { "kind": "Cancelled" } | { "kind": "Unsupported", message: string, } | { "kind": "NeedsProcedure", procedure: string, risk: SqlRisk, statementKind: string, } | { "kind": "OneStatement", statements: number, } | { "kind": "WrongConnectionName" } | { "kind": "StandardStringsOff" } | { "kind": "ExportNeedsRead", risk: SqlRisk, statementKind: string, } | { "kind": "TooLarge", maxBytes: number, } | { "kind": "NotFound" };
+hop?: ErrorHop, } | { "kind": "Cancelled" } | { "kind": "Unsupported", message: string, } | { "kind": "NeedsProcedure", procedure: string, risk: SqlRisk, statementKind: string, } | { "kind": "OneStatement", statements: number, } | { "kind": "WrongConnectionName" } | { "kind": "StandardStringsOff" } | { "kind": "ExportNeedsRead", risk: SqlRisk, statementKind: string, } | { "kind": "TooLarge", maxBytes: number, } | { "kind": "ExplainOfExplain" } | { "kind": "ExplainAnalyzeNeedsRead", risk: SqlRisk, statementKind: string, } | { "kind": "NotFound" };
 
 /**
  * Input of `db.query.read` and `db.query.write`.
@@ -8652,6 +8674,9 @@ export interface Procedures {
   readonly "db.compare": ProcedureDef<"query", DbCompareInput, DbComparison, ToolError>;
   readonly "db.connect": ProcedureDef<"mutation", DbConnectInput, DbConnectOutput, ToolError>;
   readonly "db.disconnect": ProcedureDef<"mutation", DbConnIdInput, Empty, ToolError>;
+  readonly "db.explain.destroy": ProcedureDef<"stream", DbExplainDestroyInput, DbQuerySummary, DbQueryError>;
+  readonly "db.explain.read": ProcedureDef<"stream", DbExplainInput, DbQuerySummary, DbQueryError>;
+  readonly "db.explain.write": ProcedureDef<"stream", DbExplainInput, DbQuerySummary, DbQueryError>;
   readonly "db.export": ProcedureDef<"stream", DbExportInput, DbExportSummary, DbQueryError>;
   readonly "db.map.basemap": ProcedureDef<"query", DbBasemapInput, DbBasemap, ToolError>;
   readonly "db.map.basemapTile": ProcedureDef<"stream", DbBasemapTileInput, DbBasemapTileSummary, ToolError>;
@@ -9117,6 +9142,11 @@ export interface Api {
     readonly compare: Procedures["db.compare"];
     readonly connect: Procedures["db.connect"];
     readonly disconnect: Procedures["db.disconnect"];
+    readonly explain: {
+      readonly destroy: Procedures["db.explain.destroy"];
+      readonly read: Procedures["db.explain.read"];
+      readonly write: Procedures["db.explain.write"];
+    };
     readonly export: Procedures["db.export"];
     readonly map: {
       readonly basemap: Procedures["db.map.basemap"];
@@ -10578,6 +10608,38 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+    explain: {
+      destroy: {
+        name: "db.explain.destroy",
+        kind: "stream",
+        perm: "db.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 300000,
+        timeoutMaxMs: 3600000,
+      },
+      read: {
+        name: "db.explain.read",
+        kind: "stream",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 300000,
+        timeoutMaxMs: 3600000,
+      },
+      write: {
+        name: "db.explain.write",
+        kind: "stream",
+        perm: "db.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 300000,
+        timeoutMaxMs: 3600000,
+      },
     },
     export: {
       name: "db.export",

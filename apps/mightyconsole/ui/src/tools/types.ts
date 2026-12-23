@@ -154,6 +154,9 @@ export interface LinkEvent {
 /** The shell's per-tab actions (spec §3.4). */
 export interface TabActionHandlers {
   primary?: () => void;
+  /** A query tab's plan, estimated or measured. */
+  explain?: () => void;
+  explainAnalyze?: () => void;
   stop?: () => void;
   /** There is something for Stop to end, on a tab that shows no live state. */
   stoppable?: boolean;

@@ -9,7 +9,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import type { DbColumnInfo, DbTableInfo } from "@/gen/api";
 import { formatFor } from "@/i18n/format";
 import { formatLocaleOf, i18n } from "@/i18n/i18n";
-import { ArrowClockwise, ColumnTriple, Eye, Folder, Key, Link, List, Subtract } from "@/lib/icons";
+import { ArrowClockwise, ColumnTriple, ErrorCircle, Eye, Folder, Key, Link, List, Subtract } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceAction, ResourceNode } from "../types";
 import { comparePlace, type CompareSide } from "./compare-place";
@@ -160,6 +160,8 @@ export function dbTree(p: ProfileRecord, connId: string): readonly ResourceNode[
   return [
     refreshRow,
     ...tree.schemas.map((s): ResourceNode => {
+      const failed = tree.tables.get(s);
+      if (failed?.error && !failed.items) return { id: node.schema(p.id, s), label: s, icon: <Icon icon={Folder} />, hasChildren: true, error: failed.error, retry: () => void refresh(connId) };
       const all = tree.tables.get(s)?.items ?? [];
       const tables = all.filter((x) => x.kind === "table" || x.kind === "partitioned table");
       const views = all.filter((x) => !tables.includes(x));
@@ -174,9 +176,19 @@ export function dbTree(p: ProfileRecord, connId: string): readonly ResourceNode[
         id: node.schema(p.id, s),
         label: s,
         icon: <Icon icon={Folder} />,
-        meta: count(all.length),
+        meta: failed?.error ? (
+          <span className="flex items-center gap-inline-xs" title={failed.error}>
+            <Icon icon={ErrorCircle} size="xs" tone="danger" /> {count(all.length)}
+          </span>
+        ) : (
+          count(all.length)
+        ),
         actions: [showDiagram(s), ...compareActions(p.id, connId, s)],
-        children: [group(node.tables(p.id, s), t(($) => $.tree.tables, { ns: "db" }), ColumnTriple, tables, t(($) => $.tree.noTables, { ns: "db", schema: s })), ...(views.length > 0 ? [group(node.views(p.id, s), t(($) => $.tree.views, { ns: "db" }), Eye, views, "")] : [])],
+        children: [
+          // The tables of an earlier read stay, under the word that they are.
+          ...(failed?.error ? [{ id: `${node.schema(p.id, s)}/stale`, label: t(($) => $.tree.stale, { ns: "db", error: failed.error }), icon: <Icon icon={ErrorCircle} tone="danger" />, actions: [{ label: t(($) => $.tree.refresh, { ns: "db" }), run: () => refresh(connId) }] }] : []),
+          group(node.tables(p.id, s), t(($) => $.tree.tables, { ns: "db" }), ColumnTriple, tables, t(($) => $.tree.noTables, { ns: "db", schema: s })), ...(views.length > 0 ? [group(node.views(p.id, s), t(($) => $.tree.views, { ns: "db" }), Eye, views, "")] : []),
+        ],
       };
     }),
   ];

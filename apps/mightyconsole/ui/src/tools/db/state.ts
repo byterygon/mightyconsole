@@ -122,11 +122,21 @@ export async function snapshotOf(connId: string, schema: string): Promise<DbSnap
   return client ? saveSnapshot(client, connId, schema) : null;
 }
 
-async function readSchemas(connId: string, client: MightyClient): Promise<{ schemas: string[]; tables: Map<string, Loaded<DbTableInfo[]>> }> {
+/**
+ * The schemas and their tables. A schema whose list fails (one over the frame limit) keeps its
+ * error, and the tables it had, so the others still show; when every list fails, it throws.
+ */
+async function readSchemas(connId: string, client: MightyClient, old: Map<string, Loaded<DbTableInfo[]>>): Promise<{ schemas: string[]; tables: Map<string, Loaded<DbTableInfo[]>> }> {
   const schemas = (await client.db.schema.schemas({ connId })).filter((s) => !SYSTEM_SCHEMAS.has(s));
-  const lists = await Promise.all(schemas.map((schema) => client.db.schema.tables({ connId, schema })));
+  const lists = await Promise.allSettled(schemas.map((schema) => client.db.schema.tables({ connId, schema })));
+  if (lists.length > 0 && lists.every((l) => l.status === "rejected")) throw (lists[0] as PromiseRejectedResult).reason;
   // shortcut: every schema's tables are read with the schemas (the mockup counts them on closed schemas); read them on opening if databases with thousands of schemas come up.
-  return { schemas, tables: new Map(schemas.map((s, i) => [s, { items: lists[i]! }])) };
+  const loaded = (s: string, l: PromiseSettledResult<DbTableInfo[]>): Loaded<DbTableInfo[]> => {
+    if (l.status === "fulfilled") return { items: l.value };
+    const items = old.get(s)?.items;
+    return { error: describeError(l.reason).title, ...(items ? { items } : {}) };
+  };
+  return { schemas, tables: new Map(schemas.map((s, i) => [s, loaded(s, lists[i]!)])) };
 }
 
 /**
@@ -138,7 +148,7 @@ export async function refresh(connId: string, quiet = false): Promise<void> {
   const client = c?.client;
   if (!c || !client) return;
   try {
-    const { schemas, tables } = await readSchemas(connId, client);
+    const { schemas, tables } = await readSchemas(connId, client, c.tree.tables);
     const open = [...c.tree.columns.keys()].filter((k) => c.tree.columns.get(k)?.items);
     const columns = new Map(c.tree.columns);
     await Promise.all(

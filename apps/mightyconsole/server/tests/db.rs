@@ -1426,3 +1426,227 @@ async fn a_row_over_the_row_limit_is_refused_and_the_session_goes_on() {
         .await;
     stream(&mut a, 13).await.unwrap();
 }
+
+/// The plan a `db.explain.*` call streamed.
+async fn plan(tab: &mut Tab, id: u32) -> Value {
+    let (chunks, _) = stream(tab, id).await.unwrap();
+    serde_json::from_slice(&chunks.concat()).unwrap()
+}
+
+#[tokio::test]
+async fn a_plan_is_authorised_as_its_statement_and_analyze_runs_reads_only() {
+    use ambidex::Code;
+    let Some(c) = cluster() else { return };
+    let log = std::sync::Arc::new(security_types::MemoryAuditLog::new());
+    let t = start_with(
+        None,
+        StartOptions {
+            audit_sink: Some(
+                std::sync::Arc::clone(&log) as std::sync::Arc<dyn security_types::AuditSink>
+            ),
+            ..StartOptions::default()
+        },
+    )
+    .await;
+    let mut a = t.tab(&t.browser_as(&admin_id(&t), &[]).await).await;
+    let name = "plans";
+    a.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "db", "name": name, "owner": { "kind": "shared" },
+                "fields": fields(c, true), "secrets": { "password": APP.1 } }),
+    )
+    .await;
+    let shared = a.result(1).await["id"].as_str().unwrap().to_owned();
+    a.call(
+        2,
+        "admin.users.create",
+        json!({ "username": "vera", "roles": [{ "role": "viewer" }] }),
+    )
+    .await;
+    let vera = a.result(2).await["userId"].as_str().unwrap().to_owned();
+    let mut v = t.tab(&t.browser_as(&vera, &[]).await).await;
+    let (vc, vs, _) = session_on(&mut v, &shared).await;
+    let (ac, asn, _) = session_on(&mut a, &shared).await;
+    let with = |conn: &Value, session: &Value, sql: &str, analyze: bool| json!({ "connId": conn, "sessionId": session, "sql": sql, "analyze": analyze });
+
+    // A table of this test's own, in the administrator's session.
+    for (id, sql) in [
+        (3, "CREATE TEMP TABLE planned (n int)"),
+        (4, "INSERT INTO planned VALUES (1), (2), (3)"),
+    ] {
+        a.call(id, "db.query.write", query(&ac, &asn, sql)).await;
+        stream(&mut a, id).await.unwrap();
+    }
+
+    // A viewer: the plan of a read, and the read measured, in its READ ONLY session.
+    let select = "SELECT * FROM public.items WHERE id > 1 /* s3cret */";
+    v.call(1, "db.explain.read", with(&vc, &vs, select, false))
+        .await;
+    let out = plan(&mut v, 1).await;
+    assert!(out[0]["Plan"]["Node Type"].is_string(), "{out}");
+    assert!(out[0]["Plan"].get("Actual Rows").is_none(), "{out}");
+    v.call(2, "db.explain.read", with(&vc, &vs, select, true))
+        .await;
+    let out = plan(&mut v, 2).await;
+    assert!(out[0]["Plan"]["Actual Rows"].is_number(), "{out}");
+    assert!(out[0]["Execution Time"].is_number(), "{out}");
+
+    // Nothing gets a write past ANALYZE, whatever the procedure or the dress.
+    let delete = "DELETE FROM planned WHERE n = 1";
+    let refused = [
+        (delete, "ExplainAnalyzeNeedsRead"),
+        ("DELETE FROM planned", "ExplainAnalyzeNeedsRead"),
+        (
+            "/* x */ -- y\n delete from planned",
+            "ExplainAnalyzeNeedsRead",
+        ),
+        (
+            "WITH d AS (DELETE FROM planned RETURNING *) SELECT * FROM d",
+            "ExplainAnalyzeNeedsRead",
+        ),
+        (
+            "(SELECT n FROM planned) UNION (SELECT purge_items())",
+            "ExplainAnalyzeNeedsRead",
+        ),
+        ("SELECT purge_items()", "ExplainAnalyzeNeedsRead"),
+        ("ANALYZE planned", "ExplainAnalyzeNeedsRead"),
+        ("EXPLAIN SELECT 1", "ExplainOfExplain"),
+        (
+            "/* x */ explain analyze delete from planned",
+            "ExplainOfExplain",
+        ),
+        ("select 1; delete from planned", "OneStatement"),
+    ];
+    let mut id = 10;
+    for (procedure, sql, kind) in refused.iter().flat_map(|(sql, kind)| {
+        [
+            ("db.explain.read", sql, kind),
+            ("db.explain.write", sql, kind),
+        ]
+    }) {
+        id += 1;
+        a.call(id, procedure, with(&ac, &asn, sql, true)).await;
+        let (code, details) = stream(&mut a, id).await.unwrap_err();
+        assert_eq!(
+            (code, &details["kind"]),
+            (Code::InvalidArgument, &json!(kind)),
+            "{procedure} {sql}: {details}"
+        );
+    }
+    // Text PostgreSQL cannot explain fails there; a leading parenthesis is no way around.
+    for sql in [
+        "(analyze) delete from planned",
+        "((explain analyze delete from planned))",
+    ] {
+        id += 1;
+        a.call(id, "db.explain.write", with(&ac, &asn, sql, false))
+            .await;
+        assert!(stream(&mut a, id).await.is_err(), "{sql}");
+    }
+
+    // A plain plan needs the statement's own right.
+    v.call(3, "db.explain.read", with(&vc, &vs, delete, false))
+        .await;
+    let (_, details) = stream(&mut v, 3).await.unwrap_err();
+    assert_eq!(details["procedure"], "db.explain.write", "{details}");
+    v.call(4, "db.explain.write", with(&vc, &vs, delete, false))
+        .await;
+    assert_eq!(
+        stream(&mut v, 4).await.unwrap_err().0,
+        Code::PermissionDenied
+    );
+    a.call(60, "db.explain.write", with(&ac, &asn, delete, false))
+        .await;
+    assert_eq!(
+        plan(&mut a, 60).await[0]["Plan"]["Node Type"],
+        "ModifyTable"
+    );
+    let all = json!({ "connId": ac, "sessionId": asn, "sql": "DELETE FROM planned",
+                      "connectionName": name });
+    a.call(61, "db.explain.destroy", all.clone()).await;
+    assert_eq!(
+        stream(&mut a, 61).await.unwrap_err().0,
+        Code::ApprovalRequired
+    );
+    a.confirmed(62, "db.explain.destroy", all).await;
+    assert_eq!(
+        plan(&mut a, 62).await[0]["Plan"]["Node Type"],
+        "ModifyTable"
+    );
+
+    // Nothing above changed the table.
+    a.call(
+        63,
+        "db.query.read",
+        query(&ac, &asn, "SELECT string_agg(n::text, ',') FROM planned"),
+    )
+    .await;
+    assert_eq!(first_text(&stream(&mut a, 63).await.unwrap().0), "1,2,3");
+
+    // An error's position counts the person's text, not the server's EXPLAIN.
+    a.call(64, "db.explain.read", with(&ac, &asn, "SELECT nope", false))
+        .await;
+    let (_, details) = stream(&mut a, 64).await.unwrap_err();
+    assert_eq!(details["position"], 8, "{details}");
+
+    // Cancel reaches the database.
+    a.call(
+        65,
+        "db.explain.read",
+        with(
+            &ac,
+            &asn,
+            "SELECT count(*) FROM generate_series(1, 2000000000)",
+            true,
+        ),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    a.cancel(65).await;
+    let (code, _) = tokio::time::timeout(Duration::from_secs(10), stream(&mut a, 65))
+        .await
+        .expect("the database stopped the statement")
+        .unwrap_err();
+    assert_eq!(code, Code::Cancelled);
+
+    completions_written(|| Some(log.entries())).await;
+    let entries = log.entries();
+    let detail = |e: &security_types::AuditEntry, key: &str| {
+        e.detail
+            .as_ref()
+            .and_then(|d| d.iter().find(|(k, _)| *k == key).map(|(_, v)| v.to_owned()))
+    };
+    let writes: Vec<_> = entries
+        .iter()
+        .filter(|e| e.action.name == "db.explain.write" && e.is_completion())
+        .collect();
+    let ran = writes
+        .iter()
+        .find(|e| e.outcome == security_types::Outcome::Success)
+        .expect("the plan of the DELETE");
+    assert_eq!(detail(ran, "kind").as_deref(), Some("DELETE"));
+    assert_eq!(
+        detail(ran, "sql_sha256"),
+        Some(mightyconsole_server::tools::db::query::sql_sha256(delete))
+    );
+    let refusals = entries
+        .iter()
+        .filter(|e| {
+            e.action.name.starts_with("db.explain.")
+                && detail(e, "reason").as_deref() == Some("explain_analyze_not_read")
+        })
+        .count();
+    assert_eq!(refusals, 14, "one entry for each refusal");
+    // No entry holds the SQL or the plan.
+    let text = format!("{entries:?}");
+    for part in [
+        "planned",
+        "public.items",
+        "s3cret",
+        "Node Type",
+        "purge_items",
+    ] {
+        assert!(!text.contains(part), "{part} reached the audit log");
+    }
+}

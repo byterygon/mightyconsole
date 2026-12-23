@@ -22,6 +22,8 @@ export interface Confirming {
   approvalId: string;
   sql: string;
   statementKind: string;
+  /** The challenge is for a plan: nothing will run. */
+  explain?: boolean;
 }
 
 export interface ConfirmDialogProps {
@@ -54,7 +56,8 @@ export function ConfirmDialog({ confirming, client, name, server, user, as, type
   const [error, setError] = useState<string | null>(null);
   const [lapsed, setLapsed] = useState(false);
   const kind = confirming?.statementKind ?? "";
-  const what = /^DELETE\b/i.test(kind) ? t(($) => $.confirm.whatDelete) : /^UPDATE\b/i.test(kind) ? t(($) => $.confirm.whatUpdate) : /^(DROP|TRUNCATE)\b/i.test(kind) ? t(($) => $.confirm.whatDrop, { kind }) : t(($) => $.confirm.whatOther, { kind });
+  const explain = confirming?.explain === true;
+  const what = explain ? t(($) => $.confirm.explainWhat, { kind }) : /^DELETE\b/i.test(kind) ? t(($) => $.confirm.whatDelete) : /^UPDATE\b/i.test(kind) ? t(($) => $.confirm.whatUpdate) : /^(DROP|TRUNCATE)\b/i.test(kind) ? t(($) => $.confirm.whatDrop, { kind }) : t(($) => $.confirm.whatOther, { kind });
   const close = () => {
     setError(null);
     setLapsed(false);
@@ -95,7 +98,9 @@ export function ConfirmDialog({ confirming, client, name, server, user, as, type
           }}
         >
           <AlertDialogHeader>
-            <AlertDialogTitle title={t(($) => $.confirm.title, { kind, name })}>{t(($) => $.confirm.title, { kind, name: shortName(name) })}</AlertDialogTitle>
+            <AlertDialogTitle title={explain ? t(($) => $.confirm.explainTitle, { kind, name }) : t(($) => $.confirm.title, { kind, name })}>
+              {explain ? t(($) => $.confirm.explainTitle, { kind, name: shortName(name) }) : t(($) => $.confirm.title, { kind, name: shortName(name) })}
+            </AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogBody className="flex flex-col gap-stack-md">
             <DescriptionList>
@@ -159,7 +164,7 @@ export function ConfirmDialog({ confirming, client, name, server, user, as, type
                 <TooltipTrigger render={<span className="me-auto flex items-center gap-inline-xs text-caption-1 text-fg-muted" />}>
                   <Icon icon={History} size="xs" /> {t(($) => $.confirm.recordedAs, { name: as })}
                 </TooltipTrigger>
-                <TooltipContent>{t(($) => $.confirm.recordedHint)}</TooltipContent>
+                <TooltipContent>{explain ? t(($) => $.confirm.explainRecordedHint) : t(($) => $.confirm.recordedHint)}</TooltipContent>
               </Tooltip>
             ) : null}
             <AlertDialogCancel>{ts(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
@@ -175,7 +180,7 @@ export function ConfirmDialog({ confirming, client, name, server, user, as, type
               </AlertDialogAction>
             ) : (
               <AlertDialogAction type="submit" appearance="danger" disabled={typed !== name} loading={busy}>
-                {t(($) => $.confirm.button, { kind })}
+                {explain ? t(($) => $.confirm.explainButton, { kind }) : t(($) => $.confirm.button, { kind })}
               </AlertDialogAction>
             )}
           </AlertDialogFooter>

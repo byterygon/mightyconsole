@@ -1226,6 +1226,12 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       case "primary":
         handlers?.primary?.();
         break;
+      case "explain":
+        handlers?.explain?.();
+        break;
+      case "explainAnalyze":
+        handlers?.explainAnalyze?.();
+        break;
       case "stop":
         handlers?.stop?.();
         break;
@@ -1285,6 +1291,8 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       // Alt+Left and Alt+Right move by words in a text control (macOS).
       if ((action.id === "back" || action.id === "forward") && inText) return;
       if (action.id === "stop" && !(state.activeTab && ((state.live[state.activeTab] && state.live[state.activeTab]?.status !== "ended") || tabActions.current.get(state.activeTab)?.().stoppable))) return;
+      // Only a tab that explains takes these keys.
+      if ((action.id === "explain" || action.id === "explainAnalyze") && !(state.activeTab && tabActions.current.get(state.activeTab)?.()[action.id])) return;
       event.preventDefault();
       perform(action.id);
     };

@@ -76,6 +76,8 @@
     "clear": "Clear a live view",
     "closeTab": "Close tab",
     "duplicateTab": "Duplicate tab",
+    "explain": "Explain the statement (query tab)",
+    "explainAnalyze": "Explain analyze the statement (query tab)",
     "exportProfiles": "Export profiles",
     "find": "Find in view",
     "findTool": "Find a tool",
