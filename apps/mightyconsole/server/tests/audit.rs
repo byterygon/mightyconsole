@@ -259,6 +259,7 @@ fn the_sensitive_reads_are_the_ones_the_spec_names() {
             "db.export",
             // A map source is opened with its stored headers (DOC-33 §8).
             "db.map.openSource",
+            "db.map.openTable",
             "db.sessions.open",
             "db.test",
             // It runs commands on the host as the login (DOC-21 Open question 116, TSK-246).
@@ -712,4 +713,60 @@ async fn healthz_says_when_writes_are_refused_and_nothing_more() {
         health = t.http("/healthz", crate::support::HOST, None).await;
     }
     assert_eq!((health.status, health.body.trim()), (503, "writes refused"));
+}
+
+/// Opening a table's map is recorded with the names of the schema and the table, and no value of a
+/// row; what the map then reads is not recorded.
+#[tokio::test]
+async fn an_opened_table_map_is_recorded_by_its_table() {
+    use crate::db_catalogue::{ask, connected, done, my_profile, on};
+    let Some(c) = crate::db::cluster() else {
+        return;
+    };
+    let own = crate::db_table_map::gis(
+        c,
+        "mc_map_audit",
+        &[
+            "CREATE TABLE plots (id text PRIMARY KEY, g geometry(Point, 4326))",
+            "INSERT INTO plots VALUES ('hidden-value', 'SRID=4326;POINT(1 1)')",
+        ],
+    )
+    .await;
+    if own.is_none() {
+        return;
+    }
+    let log = Arc::new(security_types::MemoryAuditLog::new());
+    let t = crate::support::start_with(
+        None,
+        StartOptions {
+            audit_sink: Some(Arc::clone(&log) as Arc<dyn AuditSink>),
+            ..StartOptions::default()
+        },
+    )
+    .await;
+    let mut tab = t.tab(&t.browser().await).await;
+    let profile = my_profile(&mut tab, "maps", on(c, "mc_map_audit")).await;
+    let conn = connected(&mut tab, &profile).await;
+    let input = json!({ "connId": conn, "schema": "public", "table": "plots" });
+    let map = done(&mut tab, "db.map.openTable", input).await["mapId"].clone();
+    let input = json!({ "connId": conn, "mapId": map, "key": ["hidden-value"] });
+    done(&mut tab, "db.map.row", input).await;
+    let input = json!({ "connId": conn, "schema": "public", "table": "gone" });
+    ask(&mut tab, "db.map.openTable", input).await;
+
+    crate::support::completions_written(|| Some(log.entries())).await;
+    let entries = log.entries();
+    let named: Vec<Vec<_>> = entries
+        .iter()
+        .filter(|e| e.action.name == "db.map.openTable" && e.is_completion())
+        .map(|e| {
+            let detail = e.detail.iter().flat_map(|d| d.iter());
+            detail
+                .filter(|(k, _)| matches!(*k, "schema" | "table"))
+                .collect()
+        })
+        .collect();
+    let of = |table| vec![("schema", "public"), ("table", table)];
+    assert_eq!(named, [of("plots"), of("gone")]);
+    assert!(!format!("{entries:?}").contains("hidden-value"));
 }

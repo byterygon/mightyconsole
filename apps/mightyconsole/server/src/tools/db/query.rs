@@ -83,7 +83,7 @@ const EXPLAIN: &str = "EXPLAIN (FORMAT JSON) ";
 const EXPLAIN_ANALYZE: &str = "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ";
 
 /// How long a cancelled statement may take to end before its session is given up.
-const CANCEL_SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
+pub(super) const CANCEL_SETTLE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Statements that end a transaction: they run without the strings check, so a session whose
 /// transaction failed can still roll it back.

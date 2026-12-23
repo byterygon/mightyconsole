@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:f43df337b1e9e10274e3ebd9272020ae1669276504da0d6a2de9b8f45cbac4d3";
+export const SCHEMA_HASH = "sha256:3567544464d2aa98238e6bfbe5d075464ed7a7733440e0aefa14628228361129";
 
 // ---- Types
 
@@ -2527,6 +2527,8 @@ export type DbIndexModel = { name: string, unique: boolean,
  */
 definition: string, };
 
+export type DbMapCloseTableInput = { connId: string, mapId: string, };
+
 /**
  * A PostGIS column of a table or view the login may SELECT from.
  */
@@ -2552,6 +2554,12 @@ export type DbMapDetectOutput = {
  * The PostGIS extension's version; absent when the database has no PostGIS.
  */
 postgis?: string, columns: Array<DbMapColumn>, };
+
+export type DbMapField = { name: string, 
+/**
+ * The value as text, at most 200 characters and one more; absent for NULL.
+ */
+value?: string, };
 
 /**
  * One thing of an open map source.
@@ -2601,6 +2609,12 @@ export type DbMapOpenSourceInput = {
  */
 profileId: string, };
 
+export type DbMapOpenTableInput = { connId: string, schema: string, table: string, 
+/**
+ * The geometry or geography column; the table's first one when absent.
+ */
+column?: string | null, };
+
 export type DbMapPart = "tiles" | "fonts" | "icons" | "layers";
 
 /**
@@ -2613,6 +2627,22 @@ export type DbMapProblem = { part: DbMapPart, reason: DbMapReason,
 origin?: string, };
 
 export type DbMapReason = "origin" | "mapbox" | "unsupported" | "failed";
+
+export type DbMapRow = { 
+/**
+ * The row's first 30 columns that are no shapes.
+ */
+fields: Array<DbMapField>, 
+/**
+ * How many others there are.
+ */
+more: number, };
+
+export type DbMapRowInput = { connId: string, mapId: string, 
+/**
+ * The shape's `k0`, `k1`, ….
+ */
+key: Array<string>, };
 
 /**
  * What an open map source holds.
@@ -2649,6 +2679,62 @@ view?: DbMapHome,
 problems: Array<DbMapProblem>, };
 
 export type DbMapSourceFileInput = { connId: string, file: DbMapFile, };
+
+export type DbMapTable = { 
+/**
+ * What `tile`, `row` and `closeTable` name it by; absent with a `problem`.
+ */
+mapId?: string, problem?: DbMapTableProblem, 
+/**
+ * The PostGIS extension's version.
+ */
+postgis?: string, 
+/**
+ * The table's geometry and geography columns.
+ */
+columns: Array<string>, 
+/**
+ * The one that is drawn.
+ */
+column?: string, 
+/**
+ * The SRID of the shapes that are drawn.
+ */
+srid: number, 
+/**
+ * The column declares no SRID: `srid` is the commonest of the first rows, and rows with
+ * another one are not drawn.
+ */
+sridFromRows: boolean, 
+/**
+ * The primary key's columns: a shape carries their values as `k0`, `k1`, …; empty without one.
+ */
+key: Array<string>, 
+/**
+ * No row has a shape.
+ */
+empty: boolean, 
+/**
+ * About where the shapes are: west, south, east, north.
+ */
+bounds?: Array<number>, maxZoom: number, };
+
+/**
+ * Why a table cannot be drawn.
+ */
+export type DbMapTableProblem = "noPostgis" | "oldPostgis" | "noColumn" | "noSrid";
+
+export type DbMapTileInput = { connId: string, mapId: string, z: number, x: number, y: number, };
+
+export type DbMapTileSummary = { bytes: number, 
+/**
+ * Shapes in the tile.
+ */
+shapes: number, 
+/**
+ * The table has more shapes here than the tile holds.
+ */
+full: boolean, };
 
 export type DbObjectKind = "table" | "column" | "constraint" | "index";
 
@@ -9055,9 +9141,13 @@ export interface Procedures {
   readonly "db.map.basemap": ProcedureDef<"query", DbBasemapInput, DbBasemap, ToolError>;
   readonly "db.map.basemapTile": ProcedureDef<"stream", DbBasemapTileInput, DbBasemapTileSummary, ToolError>;
   readonly "db.map.basemaps": ProcedureDef<"query", DbConnIdInput, DbBasemapList, ToolError>;
+  readonly "db.map.closeTable": ProcedureDef<"mutation", DbMapCloseTableInput, Empty, ToolError>;
   readonly "db.map.detect": ProcedureDef<"query", DbMapDetectInput, DbMapDetectOutput, ToolError>;
   readonly "db.map.openSource": ProcedureDef<"mutation", DbMapOpenSourceInput, DbMapSource, ToolError>;
+  readonly "db.map.openTable": ProcedureDef<"mutation", DbMapOpenTableInput, DbMapTable, ToolError>;
+  readonly "db.map.row": ProcedureDef<"query", DbMapRowInput, DbMapRow, ToolError>;
   readonly "db.map.sourceFile": ProcedureDef<"stream", DbMapSourceFileInput, DbBasemapTileSummary, ToolError>;
+  readonly "db.map.tile": ProcedureDef<"stream", DbMapTileInput, DbMapTileSummary, ToolError>;
   readonly "db.perf.activity": ProcedureDef<"query", DbConnIdInput, DbPerfActivity, ToolError>;
   readonly "db.perf.cancelBackend": ProcedureDef<"mutation", DbPerfCancelInput, Empty, ToolError>;
   readonly "db.perf.indexes": ProcedureDef<"query", DbConnIdInput, DbPerfIndexes, ToolError>;
@@ -9538,9 +9628,13 @@ export interface Api {
       readonly basemap: Procedures["db.map.basemap"];
       readonly basemapTile: Procedures["db.map.basemapTile"];
       readonly basemaps: Procedures["db.map.basemaps"];
+      readonly closeTable: Procedures["db.map.closeTable"];
       readonly detect: Procedures["db.map.detect"];
       readonly openSource: Procedures["db.map.openSource"];
+      readonly openTable: Procedures["db.map.openTable"];
+      readonly row: Procedures["db.map.row"];
       readonly sourceFile: Procedures["db.map.sourceFile"];
+      readonly tile: Procedures["db.map.tile"];
     };
     readonly perf: {
       readonly activity: Procedures["db.perf.activity"];
@@ -11082,6 +11176,16 @@ export const procedures: Api = {
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
       },
+      closeTable: {
+        name: "db.map.closeTable",
+        kind: "mutation",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       detect: {
         name: "db.map.detect",
         kind: "query",
@@ -11102,8 +11206,38 @@ export const procedures: Api = {
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
       },
+      openTable: {
+        name: "db.map.openTable",
+        kind: "mutation",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      row: {
+        name: "db.map.row",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       sourceFile: {
         name: "db.map.sourceFile",
+        kind: "stream",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      tile: {
+        name: "db.map.tile",
         kind: "stream",
         perm: "db.read",
         risk: "Read",

@@ -324,7 +324,7 @@ test("Transform to WGS 84 wraps the statement, with quoted names, geography as g
 const made: { options: MapViewOptions; view: { [K in keyof MapView]: ReturnType<typeof vi.fn> } }[] = [];
 vi.mock("@/tools/db/map-view", () => ({
   createMapView: (options: MapViewOptions) => {
-    const view = { setShapes: vi.fn(), select: vi.fn((row: number | null) => row !== null), setBasemap: vi.fn(), zoomBy: vi.fn(), fit: vi.fn(), focus: vi.fn(), dispose: vi.fn() };
+    const view = { setShapes: vi.fn(), select: vi.fn((row: number | null) => row !== null), setBasemap: vi.fn(), setTable: vi.fn(), selectKey: vi.fn(), pickCentre: vi.fn(() => true), zoomBy: vi.fn(), fit: vi.fn(), focus: vi.fn(), dispose: vi.fn() };
     // MapLibre puts the popup into the map.
     options.container.append(options.popup);
     made.push({ options, view });
@@ -408,6 +408,21 @@ describe("the panel", () => {
     expect(made[0]!.view.focus).toHaveBeenCalled();
     act(() => made[0]!.options.onPick(1));
     expect(popup()).not.toBeNull();
+  });
+
+  test("over the cap, the map of the whole table is offered to a tab that was opened from one", async () => {
+    const data = await load(table([hex(point(1, 1, 4326))]));
+    const answer = { ...analyze({ batches: [], map: 1 } as unknown as AnalysisInput), drawn: MAX_SHAPES, capped: 5 };
+    vi.stubGlobal("Worker", class extends InlineWorker {
+      override postMessage() {
+        queueMicrotask(() => this.onmessage?.({ data: { result: answer } }));
+      }
+    });
+    const open = vi.fn();
+    render(<MapPanel {...base} {...data} tableMap={{ name: "parcels", open }} />);
+    await waitFor(() => button("Open the map of parcels") !== null, "the offer");
+    await click(button("Open the map of parcels"));
+    expect(open).toHaveBeenCalledTimes(1);
   });
 
   test("the answer for another run is not drawn", async () => {

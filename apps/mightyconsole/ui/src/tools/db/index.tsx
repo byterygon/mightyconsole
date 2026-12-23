@@ -4,8 +4,9 @@
 // Infrastructure (OQ 14), with Fluent's database icon. Under an open connection, the schema tree
 // (tree.tsx); the tabs are a query tab (QueryTab.tsx), opened from a table (Enter) or the
 // palette, the ER diagram (DiagramTab.tsx), from the menu of a schema or a table, and the
-// comparison of two schemas (CompareTab.tsx), from the menu of a schema, and the performance view
-// (PerfTab.tsx), from the tree's second row.
+// comparison of two schemas (CompareTab.tsx), from the menu of a schema, the map of a table with
+// shapes (MapTab.tsx), from its menu, and the performance view (PerfTab.tsx), from the tree's
+// second row.
 import { i18n } from "@/i18n/i18n";
 import { Database } from "@/lib/icons";
 import type { ToolModule } from "../types";
@@ -15,7 +16,9 @@ import { ConnectionForm } from "./ConnectionForm";
 import { diagramPlace, diagramTitle } from "./diagram-place";
 import { DiagramTab } from "./DiagramTab";
 import { mapSources } from "./MapSourceForm";
+import { tableMapTitle } from "./map-place";
 import { isMapSource } from "./map-source";
+import { MapTab } from "./MapTab";
 import { perfPlace, perfTitle } from "./perf";
 import { PerfTab } from "./PerfTab";
 import { profile, unencrypted } from "./profile";
@@ -50,6 +53,7 @@ export const dbTool: ToolModule = {
     "db.query": { title: queryTitle, renderTitle: queryTitle, Component: QueryTab },
     "db.diagram": { title: diagramTitle, renderTitle: diagramTitle, Component: DiagramTab },
     "db.compare": { title: compareTitle, renderTitle: compareTitle, Component: CompareTab },
+    "db.map": { title: tableMapTitle, renderTitle: tableMapTitle, Component: MapTab },
     "db.perf": { title: perfTitle, renderTitle: perfTitle, Component: PerfTab },
   },
   actions: [

@@ -25,6 +25,7 @@
 //! session it is always `pg_catalog, pg_temp` ([`AccessMode::Catalogue`]): what a statement does not
 //! qualify is PostgreSQL's own, never something the owner made. The query tabs' sessions keep the
 //! database's `search_path`, so a fixed statement on one qualifies everything.
+//! A table map's tiles ([`maptable`]) have sessions of their own, READ ONLY too.
 //! [`compare`] and [`snapshots`] work on what those read.
 
 pub mod basemaps;
@@ -35,6 +36,7 @@ pub mod compare;
 pub mod export;
 pub mod introspect;
 pub mod mapsource;
+pub mod maptable;
 pub mod perf;
 pub mod profile;
 pub mod query;
@@ -110,6 +112,8 @@ pub struct DbConnection {
     /// The stored profile: each session loads it and its secrets again (DOC-33 OQ 32).
     pub profile_id: String,
     pub sessions: Mutex<HashMap<String, Arc<sessions::DbSession>>>,
+    /// The open table maps, each with sessions of its own.
+    pub maps: maptable::Maps,
 }
 
 impl DbConnection {
@@ -141,6 +145,9 @@ pub fn connect_error(e: DbError, broker: &ProfileBroker) -> ToolError {
     }
 }
 
+/// What a statement that ran past its deadline fails with.
+const TIMED_OUT: &str = "no answer in time";
+
 /// The tool error of a driver error.
 pub fn db_error(e: DbError) -> ToolError {
     let message = |m: &str| ToolError::new(ToolErrorKind::Connect, TOOL, m).retryable(true);
@@ -156,7 +163,7 @@ pub fn db_error(e: DbError) -> ToolError {
             TOOL,
             "this connection cannot be opened",
         ),
-        DbError::Timeout => message("no answer in time"),
+        DbError::Timeout => message(TIMED_OUT),
         DbError::ConnectionLost => message("the database closed the connection"),
         DbError::InvalidQuery(q) | DbError::DatabaseError(q) => {
             let code = q.sqlstate.clone().unwrap_or_default();
@@ -182,7 +189,9 @@ pub async fn open(
     via: Via,
     access: AccessMode,
 ) -> Result<Box<dyn Connection>, ToolError> {
-    Ok(open_with_broker(profile, target, via, access).await?.0)
+    Ok(open_with_broker(profile, target, via, access, true)
+        .await?
+        .0)
 }
 
 /// [`open`], with the session's broker: it keeps why a later dial failed (a cancel's).
@@ -191,6 +200,7 @@ pub async fn open_with_broker(
     target: &TargetRef,
     via: Via,
     access: AccessMode,
+    jit: bool,
 ) -> Result<(Box<dyn Connection>, Arc<ProfileBroker>), ToolError> {
     let target_id = format!("{}:{}", target.kind, target.id);
     let tls_on = profile.tls_on();
@@ -222,7 +232,7 @@ pub async fn open_with_broker(
         via,
         bound,
     ));
-    let settings = Arc::new(ProfileSettings::new(
+    let settings = ProfileSettings::new(
         target_id.clone(),
         std::mem::take(&mut profile.user),
         std::mem::take(&mut profile.database),
@@ -230,8 +240,8 @@ pub async fn open_with_broker(
         pg_tls,
         access,
         profile.password.take().map(Password::new),
-    ));
-    let driver = PostgresDriver::new(Arc::clone(&broker) as _, settings);
+    );
+    let driver = PostgresDriver::new(Arc::clone(&broker) as _, Arc::new(settings.jit(jit)));
     driver
         .connect(&*broker, &target_id, None)
         .await
@@ -262,6 +272,7 @@ impl DbApi {
             types: Mutex::default(),
             profile_id: input.profile_id,
             sessions: Mutex::default(),
+            maps: maptable::Maps::default(),
         });
         let server_version = introspect::server_version(&connection).await;
         let handle = self

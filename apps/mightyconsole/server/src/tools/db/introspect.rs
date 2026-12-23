@@ -34,10 +34,11 @@ use ambidex::{Ctx, rpc};
 use arrow_array::cast::AsArray as _;
 use arrow_schema::{Field, Schema, SchemaRef};
 use db_driver::{Connection, DbError, ExecuteOptions, NextItem, OperationId};
-use db_driver_postgres::{TYPE_MODIFIER_METADATA, TYPE_OID_METADATA};
+use db_driver_postgres::{AccessMode, TYPE_MODIFIER_METADATA, TYPE_OID_METADATA};
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use tokio_util::sync::CancellationToken;
 use ts_rs::TS;
 
 use super::basemaps::{
@@ -45,9 +46,14 @@ use super::basemaps::{
 };
 use super::export::IpcDecoder;
 use super::mapsource::{self, DbMapOpenSourceInput, DbMapSource, DbMapSourceFileInput, MapSource};
+use super::maptable::{
+    self, DbMapCloseTableInput, DbMapOpenTableInput, DbMapRow, DbMapRowInput, DbMapTable,
+    DbMapTileInput, DbMapTileSummary,
+};
+use super::profile::ConnectDbProfile;
 use super::schema::{DbColumnInfo, DbTableInfo};
 use super::{DbConnIdInput, DbConnection, TOOL, db_error};
-use crate::core::{Hub, RemoteError, ToolError, ToolErrorKind, ToolResult, random_id};
+use crate::core::{Empty, Hub, RemoteError, ToolError, ToolErrorKind, ToolResult, random_id};
 
 /// One catalogue answer, at most: two of them and what differs still fit a frame (16 MiB).
 pub const MAX_ANSWER_BYTES: usize = 6 * 1024 * 1024;
@@ -251,7 +257,7 @@ pub struct DbMapDetectOutput {
 
 /// `text` as a string literal, whatever `standard_conforming_strings` says; a NUL, which no
 /// PostgreSQL text holds, is refused.
-fn literal(field: &str, text: &str) -> Result<String, ToolError> {
+pub(super) fn literal(field: &str, text: &str) -> Result<String, ToolError> {
     if text.contains('\0') {
         return Err(ToolError::invalid(TOOL, field, "no NUL character"));
     }
@@ -327,42 +333,85 @@ pub(super) async fn rows_on<T: DeserializeOwned + Send + 'static>(
     narrow: &'static str,
     deadline_ms: u64,
 ) -> Result<Vec<T>, ToolError> {
+    read_rows(session, sql, narrow, deadline_ms, CancellationToken::new()).await
+}
+
+/// [`rows_on`], whose statement is cancelled on the server when the caller goes away.
+pub(super) async fn rows_wanted<T: DeserializeOwned + Send + 'static>(
+    session: BrowserSession,
+    sql: String,
+    narrow: &'static str,
+    deadline_ms: u64,
+) -> Result<Vec<T>, ToolError> {
+    let unwanted = CancellationToken::new();
+    let _wanted = unwanted.clone().drop_guard();
+    read_rows(session, sql, narrow, deadline_ms, unwanted).await
+}
+
+async fn read_rows<T: DeserializeOwned + Send + 'static>(
+    session: BrowserSession,
+    sql: String,
+    narrow: &'static str,
+    deadline_ms: u64,
+    unwanted: CancellationToken,
+) -> Result<Vec<T>, ToolError> {
+    let op = OperationId(format!("catalogue-{}", random_id()));
     let read = async move {
-        let op = OperationId(format!("catalogue-{}", random_id()));
-        let opts = ExecuteOptions {
-            max_rows: None,
-            deadline_ms: Some(deadline_ms),
-            batch_size_hint: None,
-        };
-        let mut stream = session.execute(&op, &sql, opts).await.map_err(read_error)?;
-        let mut decoder = IpcDecoder::new();
-        let mut out = Vec::new();
-        let mut size = 0;
-        loop {
-            match stream.next().await.map_err(read_error)? {
-                Some(NextItem::Chunk(chunk)) => {
-                    for batch in decoder.push(&chunk).map_err(|_| unreadable())? {
-                        let texts = batch
-                            .columns()
-                            .first()
-                            .and_then(|c| c.as_string_opt::<i32>())
-                            .ok_or_else(unreadable)?;
-                        for text in texts {
-                            let text = text.ok_or_else(unreadable)?;
-                            size += text.len();
-                            if size > MAX_ANSWER_BYTES {
-                                return Err(too_large(narrow));
-                            }
-                            out.push(serde_json::from_str(text).map_err(|_| unreadable())?);
-                        }
-                    }
-                }
-                Some(NextItem::Finished(_)) => return Ok(out),
-                None => return Err(unreadable()),
+        let answer = rows_of(&session, &op, &sql, narrow, deadline_ms);
+        tokio::pin!(answer);
+        tokio::select! {
+            biased;
+            answer = &mut answer => answer,
+            () = unwanted.cancelled() => {
+                let _ = session.cancel(&op).await;
+                // The session is given back when the statement has ended.
+                let _ = tokio::time::timeout(super::query::CANCEL_SETTLE, answer).await;
+                Err(db_error(DbError::Cancelled))
             }
         }
     };
     tokio::spawn(read).await.map_err(|_| unreadable())?
+}
+
+async fn rows_of<T: DeserializeOwned>(
+    session: &BrowserSession,
+    op: &OperationId,
+    sql: &str,
+    narrow: &str,
+    deadline_ms: u64,
+) -> Result<Vec<T>, ToolError> {
+    let opts = ExecuteOptions {
+        max_rows: None,
+        deadline_ms: Some(deadline_ms),
+        batch_size_hint: None,
+    };
+    let mut stream = session.execute(op, sql, opts).await.map_err(read_error)?;
+    let mut decoder = IpcDecoder::new();
+    let mut out = Vec::new();
+    let mut size = 0;
+    loop {
+        match stream.next().await.map_err(read_error)? {
+            Some(NextItem::Chunk(chunk)) => {
+                for batch in decoder.push(&chunk).map_err(|_| unreadable())? {
+                    let texts = batch
+                        .columns()
+                        .first()
+                        .and_then(|c| c.as_string_opt::<i32>())
+                        .ok_or_else(unreadable)?;
+                    for text in texts {
+                        let text = text.ok_or_else(unreadable)?;
+                        size += text.len();
+                        if size > MAX_ANSWER_BYTES {
+                            return Err(too_large(narrow));
+                        }
+                        out.push(serde_json::from_str(text).map_err(|_| unreadable())?);
+                    }
+                }
+            }
+            Some(NextItem::Finished(_)) => return Ok(out),
+            None => return Err(unreadable()),
+        }
+    }
 }
 
 // ---- The schema tree ----
@@ -854,6 +903,101 @@ impl DbMapApi {
         Ok(DbBasemapTileSummary {
             bytes: data.len() as u32,
         })
+    }
+
+    /// Opens a table's geometry column as a map: what it is, about where its shapes are, or why it
+    /// cannot be drawn. The map has database sessions of its own, which are read only.
+    #[rpc::mutation(name = "openTable", perm = "db.read", risk = Risk::Read, audit = "always")]
+    async fn open_table(&self, ctx: Ctx, input: DbMapOpenTableInput) -> ToolResult<DbMapTable> {
+        let c = self
+            .0
+            .get::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)?
+            .value;
+        let place = c.maps.place()?;
+        let (profile, target, via) = self
+            .0
+            .connect_profile_via::<ConnectDbProfile>(&ctx, TOOL, c.profile_id.clone())
+            .await?;
+        self.0.audit_notes().add(
+            &ctx,
+            vec![
+                ("access", "read_only".to_owned()),
+                ("schema", input.schema.clone()),
+                ("table", input.table.clone()),
+            ],
+        );
+        // The planner takes PostGIS's functions for so dear that it would compile each tile's
+        // statement, for longer than the tile then takes.
+        let only = AccessMode::ReadOnly;
+        let ((a, _), (b, _)) = tokio::try_join!(
+            super::open_with_broker(profile.clone(), &target, via.clone(), only, false),
+            super::open_with_broker(profile, &target, via, only, false),
+        )?;
+        let sessions = [a, b].map(|s| Arc::new(tokio::sync::Mutex::new(s)));
+        let (mut out, map) = maptable::open(sessions, &input).await?;
+        out.map_id = map.map(|m| c.maps.keep(m, place));
+        Ok(out)
+    }
+
+    /// One vector tile of an open table map, its layer `shapes`; no bytes where there is none.
+    #[rpc::stream(perm = "db.read", risk = Risk::Read)]
+    async fn tile(
+        &self,
+        ctx: Ctx,
+        input: DbMapTileInput,
+        sink: ambidex::BinarySink,
+    ) -> ToolResult<DbMapTileSummary> {
+        let (h, _busy) = self
+            .0
+            .busy::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)?;
+        let map = h.value.maps.get(&input.map_id)?;
+        let tile = tokio::select! {
+            biased;
+            () = h.token.cancelled() => return Err(ToolError::connection_gone(TOOL).into()),
+            () = map.closed.cancelled() => return Err(maptable::closed().into()),
+            // Dropping the read cancels its statement.
+            () = ctx.cancelled() => return Err(db_error(DbError::Cancelled).into()),
+            tile = map.tile(input.z, input.x, input.y) => tile?,
+        };
+        for chunk in tile
+            .data
+            .chunks(sink.max_chunk_bytes().clamp(1, 256 * 1024))
+        {
+            sink.send(chunk.to_vec()).await?;
+        }
+        Ok(DbMapTileSummary {
+            bytes: tile.data.len() as u32,
+            shapes: tile.shapes,
+            full: tile.full,
+        })
+    }
+
+    /// The other columns of one shape's row, by its primary key.
+    #[rpc::query(perm = "db.read", risk = Risk::Read)]
+    async fn row(&self, ctx: Ctx, input: DbMapRowInput) -> ToolResult<DbMapRow> {
+        let h = self
+            .0
+            .get::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)?;
+        let map = h.value.maps.get(&input.map_id)?;
+        tokio::select! {
+            biased;
+            () = h.token.cancelled() => Err(ToolError::connection_gone(TOOL).into()),
+            () = map.closed.cancelled() => Err(maptable::closed().into()),
+            () = ctx.cancelled() => Err(db_error(DbError::Cancelled).into()),
+            row = map.row(&input.key) => Ok(row?),
+        }
+    }
+
+    /// Closes a table map and its sessions; idempotent.
+    #[rpc::mutation(name = "closeTable", perm = "db.read", risk = Risk::Read)]
+    async fn close_table(&self, ctx: Ctx, input: DbMapCloseTableInput) -> ToolResult<Empty> {
+        if let Ok(h) = self
+            .0
+            .get::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)
+        {
+            h.value.maps.close(&input.map_id);
+        }
+        Ok(Empty {})
     }
 }
 

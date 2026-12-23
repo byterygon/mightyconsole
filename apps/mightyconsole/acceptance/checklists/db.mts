@@ -199,6 +199,18 @@ export default {
       ],
     },
     {
+      id: "table-map",
+      text: "Open map on a table with a geometry or geography column draws it from PostGIS's own tiles, read only and as the login: a tile that cannot hold every shape says so, one that nobody wants is cancelled, a row's other columns are read when its shape is picked, and nothing the database's owner puts before pg_catalog runs.",
+      lab: true,
+      checks: [
+        cargo("no_statement_has_a_bare_operator_function_or_type"),
+        cargo("a_message_of_the_database_is_not_passed_on"),
+        lab("lab_a_tables_shapes_come_as_tiles"),
+        vitest("test/db-table-map.test.tsx"),
+        walk,
+      ],
+    },
+    {
       id: "map-source",
       text: "A map source (style, TileJSON or XYZ) is a profile: the server fetches its files with GET from the approved origins only, bounded, its header values are secrets, and the browser asks the tile server nothing.",
       lab: true,

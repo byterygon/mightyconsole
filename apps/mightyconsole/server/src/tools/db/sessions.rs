@@ -150,7 +150,7 @@ impl DbSessionsApi {
             .add(&ctx, vec![("access", mode.to_owned())]);
         let id = format!("dbs_{}", random_id());
         let name = profile.name.clone();
-        let (conn, broker) = open_with_broker(profile, &target, via, access).await?;
+        let (conn, broker) = open_with_broker(profile, &target, via, access, true).await?;
         let session = Arc::new(DbSession {
             conn,
             access,

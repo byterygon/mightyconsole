@@ -168,11 +168,13 @@ def seed_kafka():
         except Exception:
             pass
 
-    producer = Producer({"bootstrap.servers": KAFKA_BOOTSTRAP, "linger.ms": 5})
+    producer = Producer({"bootstrap.servers": KAFKA_BOOTSTRAP, "linger.ms": 5, "enable.idempotence": True})
+    # Times that only grow with the offset, whatever the clock or a retry does: a read from a time relies on it.
+    first_ms = int(time.time() * 1000) - 2000
     for i in range(2000):
         key = f"customer-{i % 17}"
         value = {"id": f"ord-{i:05d}", "customer": key, "amount": round(10 + (i % 90) + i / 100, 2), "status": ["placed", "paid", "shipped"][i % 3]}
-        producer.produce("orders", key=key.encode(), value=json.dumps(value).encode(), headers=[("lab-seq", str(i).encode()), ("content-type", b"application/json"), ("trace-id", f"t-{i:06x}".encode())])
+        producer.produce("orders", key=key.encode(), value=json.dumps(value).encode(), headers=[("lab-seq", str(i).encode()), ("content-type", b"application/json"), ("trace-id", f"t-{i:06x}".encode())], timestamp=first_ms + i)
     for i in range(300):
         account = f"acct-{i % 25}"
         producer.produce("payments", key=account.encode(), value=json.dumps({"account": account, "balance": i * 3}).encode())

@@ -34,6 +34,7 @@ mod db_lab;
 mod db_maps;
 mod db_perf;
 mod db_signal;
+mod db_table_map;
 mod default_admin;
 mod docker;
 mod docker_lab;

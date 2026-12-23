@@ -976,6 +976,18 @@ async fn read_only_mode_refuses_writes_for_agent_reads() {
     // Introspection works in read-only mode as well.
     assert!(conn.schemas().await.unwrap().contains(&"sales".to_owned()));
 
+    let settings = db_driver_postgres::PgSettings {
+        jit: false,
+        ..read_only(login(APP))
+    };
+    let plain = env.connect(alice(), settings).await.unwrap();
+    for (conn, jit) in [(&conn, "on"), (&plain, "off")] {
+        assert_eq!(
+            text(&**conn, "jit", "SELECT current_setting('jit')").await,
+            jit
+        );
+    }
+
     // The same login in read-write mode can write (to a temporary table).
     let rw = env.connect(alice(), login(APP)).await.unwrap();
     run(&*rw, "w", "CREATE TEMP TABLE t (v int4)", opts())

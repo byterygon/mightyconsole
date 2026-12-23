@@ -491,6 +491,9 @@ async fn startup(wire: &mut Wire, settings: &PgSettings) -> Result<BackendKey, D
     if settings.access != AccessMode::ReadWrite {
         params.push(("default_transaction_read_only", "on"));
     }
+    if !settings.jit {
+        params.push(("jit", "off"));
+    }
     let mut buf = BytesMut::new();
     frontend::startup_message(params, &mut buf)
         .map_err(|_| DbError::Unsupported("invalid connection settings".into()))?;

@@ -292,6 +292,7 @@ pub struct ProfileSettings {
     application_name: String,
     tls: PgTls,
     access: AccessMode,
+    jit: bool,
     password: Mutex<Option<Password>>,
     used: AtomicBool,
 }
@@ -313,9 +314,15 @@ impl ProfileSettings {
             application_name,
             tls,
             access,
+            jit: true,
             password: Mutex::new(password),
             used: AtomicBool::new(false),
         }
+    }
+
+    /// Whether the server may compile what it runs.
+    pub fn jit(self, jit: bool) -> ProfileSettings {
+        ProfileSettings { jit, ..self }
     }
 }
 
@@ -343,6 +350,7 @@ impl SettingsSource for ProfileSettings {
                 tls: self.tls.clone(),
                 access: self.access,
                 application_name: self.application_name.clone(),
+                jit: self.jit,
                 connect_timeout: CONNECT_TIMEOUT,
                 // DOC-33 OQ 37: one huge row cannot exhaust the server's memory.
                 max_row_bytes: db_driver_postgres::DEFAULT_MAX_ROW_BYTES,
