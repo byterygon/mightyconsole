@@ -29,7 +29,8 @@ import { formatDuration, formatSize } from "./format";
 import { durationText, parseCount, parseSize, sizeText } from "./stream-form";
 import { reloadStreams } from "./tree-data";
 import { PlaceRowButton } from "@/app/place-link";
-import { Ago, FirstUse } from "./parts";
+import { useLiveConfig } from "./live-config";
+import { Ago, ChangedMeanwhile, FirstUse } from "./parts";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
 
@@ -92,14 +93,18 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
   const [opened, setOpened] = useState(0);
   const [busy, setBusy] = useState(false);
   const [server, setServer] = useState<{ title: string; field: string | null } | null>(null);
-  useEffect(() => {
-    if (!open) return;
-    const taken = edit ? objectStoreDraftOf(edit) : EMPTY_OBJECT_STORE;
+  const { live, changed, take: takeLive, news } = useLiveConfig(edit, (b) => JSON.stringify(objectStoreConfigOf(objectStoreDraftOf(b))));
+  const take = (value: typeof edit) => {
+    const taken = value ? objectStoreDraftOf(value) : EMPTY_OBJECT_STORE;
+    takeLive(value);
     setD(taken);
     setStart(taken);
     setOpened((n) => n + 1);
     marks.clear();
     setServer(null);
+  };
+  useEffect(() => {
+    if (open) take(edit);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the draft is taken when the sheet opens
   }, [open]);
   const set = (patch: Partial<ObjectStoreDraft>) => {
@@ -121,6 +126,11 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
     }
     setBusy(true);
     try {
+      // The save sends the whole configuration: it must not undo a change nobody has seen here.
+      if (edit && news(await client.nats.obj.buckets.info({ connId, bucket: edit.bucket }))) {
+        setServer(null);
+        return;
+      }
       const info = edit ? await client.nats.obj.buckets.update({ connId, config }) : await client.nats.obj.buckets.create({ connId, config });
       releaseGuard();
       onCreated(info);
@@ -159,6 +169,7 @@ export function ObjectStoreSheet({ open, onOpenChange, profileName, connId, clie
           <SheetTitle>{edit ? t(($) => $.objectForm.editTitle, { bucket: edit.bucket }) : t(($) => $.objectForm.title)}</SheetTitle>
           <SheetDescription>{profileName}</SheetDescription>
         </SheetHeader>
+        {changed ? <ChangedMeanwhile title={t(($) => $.objectForm.changedTitle)} onReload={() => take(live)} /> : null}
         <SheetBody>
           <form
             key={opened}

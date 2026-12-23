@@ -517,9 +517,11 @@ describe("the KV bucket sheet", () => {
   const mount = async (edit: NatsKvBucketInfo | null = null) => {
     const create = vi.fn(async (_: unknown) => BUCKET);
     const update = vi.fn(async (_: unknown) => BUCKET);
-    const client = { nats: { kv: { buckets: { create, update } } } } as unknown as MightyClient;
+    // What the server has now: a save reads it first.
+    const info = vi.fn(async (_: unknown) => edit ?? BUCKET);
+    const client = { nats: { kv: { buckets: { create, update, info } } } } as unknown as MightyClient;
     await show(<BucketSheet open onOpenChange={noop} profileName="edge" connId="c1" client={client} onCreated={noop} edit={edit} />);
-    return { create, update };
+    return { create, update, info };
   };
 
   test("basics first, sections closed on the defaults and open with a value", async () => {
@@ -579,6 +581,48 @@ describe("the KV bucket sheet", () => {
     await press("Save");
     expect(update.mock.calls[0]![0]).toEqual({ connId: "c1", config: { ...defaults, bucket: "config", history: 6 } });
   });
+
+  test("changed by someone else while open: Save warns and sends nothing, a second Save overwrites", async () => {
+    const { update, info } = await mount(BUCKET);
+    await type(field("Description"), "typed");
+    // Values that move are no change.
+    info.mockResolvedValue({ ...BUCKET, bytes: 999, history: 9 });
+    await press("Save");
+    await settle();
+    expect(update).not.toHaveBeenCalled();
+    expect(byText("The bucket changed meanwhile")).not.toBeNull();
+    expect(field("Description").value).toBe("typed");
+    expect(await axeViolations()).toEqual([]);
+    await press("Save");
+    await settle();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0]![0]).toMatchObject({ config: { description: "typed", history: 5 } });
+  });
+
+  test("Reload takes the live values; counts that moved are no change", async () => {
+    const { update, info } = await mount(BUCKET);
+    await type(field("Description"), "typed");
+    info.mockResolvedValue({ ...BUCKET, history: 9 });
+    await press("Save");
+    await settle();
+    await press("Reload");
+    expect(byText("The bucket changed meanwhile")).toBeNull();
+    expect(field("Description").value).toBe("");
+    expect(field("History").value).toBe("9");
+    await type(field("Description"), "again");
+    info.mockResolvedValue({ ...BUCKET, bytes: 999, history: 9 });
+    await press("Save");
+    await settle();
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  test("the tab's own refresh warns too, before Save", async () => {
+    const { live } = await showLive(BUCKET, (b, close) => <BucketSheet open onOpenChange={close} profileName="edge" connId="c1" client={{} as MightyClient} onCreated={noop} edit={b} />);
+    await live({ ...BUCKET, bytes: 999 });
+    expect(byText("The bucket changed meanwhile")).toBeNull();
+    await live({ ...BUCKET, history: 9 });
+    expect(byText("The bucket changed meanwhile")).not.toBeNull();
+  });
 });
 
 describe("the object store sheet", () => {
@@ -586,9 +630,11 @@ describe("the object store sheet", () => {
   const mount = async (edit: NatsObjBucketInfo | null = null) => {
     const create = vi.fn(async (_: unknown) => STORE);
     const update = vi.fn(async (_: unknown) => STORE);
-    const client = { nats: { obj: { buckets: { create, update } } } } as unknown as MightyClient;
+    // What the server has now: a save reads it first.
+    const info = vi.fn(async (_: unknown) => edit ?? STORE);
+    const client = { nats: { obj: { buckets: { create, update, info } } } } as unknown as MightyClient;
     await show(<ObjectStoreSheet open onOpenChange={noop} profileName="edge" connId="c1" client={client} onCreated={noop} edit={edit} />);
-    return { create, update };
+    return { create, update, info };
   };
 
   test("basics first, the section closed on the defaults and open with a value", async () => {
@@ -625,5 +671,47 @@ describe("the object store sheet", () => {
     await type(field("Description"), "docs");
     await press("Save");
     expect(update.mock.calls[0]![0]).toEqual({ connId: "c1", config: { bucket: "files", description: "docs", ttlMs: null, maxBytes: null, storage: "file", replicas: 1, compression: false } });
+  });
+
+  test("changed by someone else while open: Save warns and sends nothing, a second Save overwrites", async () => {
+    const { update, info } = await mount(STORE);
+    await type(field("Description"), "typed");
+    // Values that move are no change.
+    info.mockResolvedValue({ ...STORE, bytes: 999, maxBytes: 1024 });
+    await press("Save");
+    await settle();
+    expect(update).not.toHaveBeenCalled();
+    expect(byText("The object store changed meanwhile")).not.toBeNull();
+    expect(field("Description").value).toBe("typed");
+    expect(await axeViolations()).toEqual([]);
+    await press("Save");
+    await settle();
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update.mock.calls[0]![0]).toMatchObject({ config: { description: "typed", maxBytes: null } });
+  });
+
+  test("Reload takes the live values; counts that moved are no change", async () => {
+    const { update, info } = await mount(STORE);
+    await type(field("Description"), "typed");
+    info.mockResolvedValue({ ...STORE, maxBytes: 1024 });
+    await press("Save");
+    await settle();
+    await press("Reload");
+    expect(byText("The object store changed meanwhile")).toBeNull();
+    expect(field("Description").value).toBe("");
+    expect(field("Max bytes").value).toBe("1 KiB");
+    await type(field("Description"), "again");
+    info.mockResolvedValue({ ...STORE, bytes: 999, maxBytes: 1024 });
+    await press("Save");
+    await settle();
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  test("the tab's own refresh warns too, before Save", async () => {
+    const { live } = await showLive(STORE, (b, close) => <ObjectStoreSheet open onOpenChange={close} profileName="edge" connId="c1" client={{} as MightyClient} onCreated={noop} edit={b} />);
+    await live({ ...STORE, bytes: 999 });
+    expect(byText("The object store changed meanwhile")).toBeNull();
+    await live({ ...STORE, maxBytes: 1024 });
+    expect(byText("The object store changed meanwhile")).not.toBeNull();
   });
 });
