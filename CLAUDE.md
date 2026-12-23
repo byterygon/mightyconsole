@@ -41,6 +41,12 @@ summarises what a session needs when Notion is unavailable.
   the queue works for an agent: `docs/agents/ci.md`, "The merge queue". Keep edits to shared files (`Cargo.toml`, lockfiles,
   CI) minimal and list them in the PR description.
 - Put the task link in the PR, the PR link in the task, and add a **Work Log** entry when done.
+- Clean the disk regularly (Uy Son, 2026-12-23): a worktree's `target/` alone reaches 40 to 75 GB.
+  Once the PR has merged, take down the task's lab (`lab down`, with its `COMPOSE_PROJECT_NAME`) and
+  remove its worktree. Before that, run `cargo clean` in it when `target/` passes about 40 GB or the
+  task will wait for long, and no build is running there. First look for uncommitted files and
+  unpushed commits. Remove only what your own task made: never another session's worktree,
+  containers or volumes, and never `docker system prune` or `docker volume prune`.
 
 ## Layout (ADR "Repository layout and licensing")
 
