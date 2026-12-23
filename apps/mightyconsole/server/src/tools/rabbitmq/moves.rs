@@ -347,6 +347,13 @@ struct Copy {
     back: Option<(String, bool)>,
 }
 
+/// A Return that is refused names the other way (DOC-36 §6.7).
+fn or_move(mut stop: Stop) -> Stop {
+    stop.message
+        .push_str("; use Move to choose where it goes instead");
+    stop
+}
+
 /// RabbitMQ did not confirm the copy: the original stays.
 struct NotThere {
     stop: Stop,
@@ -388,8 +395,9 @@ impl Work {
         let (to, options, back) = match self {
             Work::Discard => return Ok(None),
             Work::Return => {
-                let origin = routes::origin(headers)?;
-                let to = routes.back(&origin, source, headers).await?;
+                let origin = routes::origin(headers).map_err(or_move)?;
+                let back = routes.back(&origin, source, headers).await;
+                let to = back.map_err(or_move)?;
                 let rekeyed = to.0.is_empty() && !origin.was_through_default();
                 let back = Some((origin.queue, rekeyed));
                 (to, RabbitmqCopyOptions::default(), back)

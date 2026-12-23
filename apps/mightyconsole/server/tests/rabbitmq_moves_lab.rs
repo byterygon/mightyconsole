@@ -232,6 +232,8 @@ async fn refusals(mut lab: Lab) {
     let refused = async |s: &mut Session, reason: &str, case: &str| {
         let out = batch(s, "rabbitmq.messages.returnAll", all(&dead)).await;
         assert_eq!(out["stopped"]["reason"], reason, "{version} {case}: {out}");
+        let message = out["stopped"]["message"].as_str().unwrap();
+        assert!(message.contains("use Move"), "{case}: {message}");
         let done = (&out["done"], &out["end"], &out["givenBack"]);
         assert_eq!(done, (&json!(0), &json!("stopped"), &json!(true)), "{case}");
         assert_eq!(out["maybeTwice"], 0, "{case}");
