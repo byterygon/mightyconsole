@@ -16,8 +16,9 @@ export { TOKEN_TYPES, aliasesIn, checkValue, colorToOklch, colorValue, cssValue,
 export { type DecodedState, type StudioState, STATE_DENSITIES, STATE_HASH_VERSION, STATE_MODES, base64urlDecode, base64urlEncode, decodeState, encodeState, readThemeFile } from "./state.js";
 export { IMPORT_FORMATS, IMPORT_FORMAT_LABELS, type ImportFormat, type ImportOptions, type ImportResult, detectImportFormat, importTheme, parseShadcnColor } from "./import.js";
 export { type FixAllResult, applyFix, fixAll, isApplicable } from "./fix.js";
+export { mainNearDanger } from "./danger.js";
 export { PIN_RULE } from "./pins.js";
 export { SOLID_RULE } from "./solid.js";
-export { PRESET_LABELS, THEME_NAME_PATTERN, copyName, duplicateTheme, presetLabel, presetOrder } from "./presets.js";
+export { PRESET_LABELS, PRESET_SUMMARIES, THEME_NAME_PATTERN, copyName, duplicateTheme, presetLabel, presetOrder } from "./presets.js";
 export { MONACO_COLORS, MONACO_TOKENS, type MonacoThemeData, luminance, monacoTheme } from "./monaco.js";
 export { type CssRule, type RegistryThemeInput, cssSelectors, formatRegistryThemeItem, parseCss, registryThemeItem } from "./registry-theme.js";

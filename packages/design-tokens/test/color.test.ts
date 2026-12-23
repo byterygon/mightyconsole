@@ -18,6 +18,7 @@ import {
   oklchToDisplayRgb,
   oklchToHex,
   parseColor,
+  parseColorInput,
   rgbToHex,
   solveLightness,
   srgbToOklch,
@@ -192,4 +193,14 @@ test("ramp options: AAA thresholds, solid lightness, determinism, gamut warning"
   const loud = generateRamp({ hue: 180, chroma: 0.3 }, "light");
   const warning = loud.warnings.find((w) => w.kind === "gamut");
   assert.ok(warning && warning.step === 9 && warning.required === 0.3 && (warning.measured ?? 1) < 0.3);
+});
+
+test("a pasted colour: rgb() in both spellings, hex with or without #, and what parseColor reads", () => {
+  const want = parseColor("#0e7490")!;
+  for (const text of ["rgb(14, 116, 144)", "rgb(14 116 144)", "RGB( 14 116 144 / 0.5 )", "rgba(14, 116, 144, 1)", "0e7490", "#0E7490"]) assert.deepEqual(parseColorInput(text), want, text);
+  assert.deepEqual(parseColorInput("rgb(100%, 0%, 0%)"), parseColor("#ff0000"));
+  assert.deepEqual(parseColorInput("oklch(0.6 0.15 30 / 0.5)"), { l: 0.6, c: 0.15, h: 30 });
+  for (const text of ["", "rgb(300, 0, 0)", "rgb(1, 2)", "rgb(a, b, c)", "teal", "#12345", "hsl(200 50% 50%)"]) assert.equal(parseColorInput(text), undefined, text);
+  // A theme file's own notations did not grow.
+  assert.equal(parseColor("rgb(14, 116, 144)"), undefined);
 });

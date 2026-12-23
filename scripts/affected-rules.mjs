@@ -71,8 +71,9 @@ export const EDGES = [
   // Byterygon UI's stand-ins for Monaco and xterm.js (the vite configs alias them for tests), the
   // data grid's IPC chunks, the codecs' schema fixtures.
   { files: ["packages/ui/test/fakes/**"], affects: { packages: ["@byterygon/mightyconsole", "@byterygon/theme-studio", "@byterygon/ui-site"] }, tests: true },
-  // TSK-357: the UI site's rules pages and component table are generated from the guidelines.
-  { files: ["docs/design/guidelines.md"], affects: { packages: ["@byterygon/ui-site"] } },
+  // TSK-357: the UI site's rules pages and component table are generated from the guidelines; TSK-340:
+  // so are the Theme Studio's rule texts (its test compares them).
+  { files: ["docs/design/guidelines.md"], affects: { packages: ["@byterygon/theme-studio", "@byterygon/ui-site"] } },
   // Its build writes the notices of what it bundles.
   { files: ["scripts/third-party-notices.mjs"], affects: { packages: ["@byterygon/ui-site"] } },
   { files: ["packages/data-grid/test/support.ts"], affects: { packages: ["@byterygon/mightyconsole"] }, tests: true },

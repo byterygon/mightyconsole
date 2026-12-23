@@ -3,7 +3,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { PRESET_LABELS, copyName, duplicateTheme, presetLabel, presetOrder } from "../src/presets.js";
+import { PRESET_LABELS, PRESET_SUMMARIES, copyName, duplicateTheme, presetLabel, presetOrder } from "../src/presets.js";
 import { ROOT } from "./helpers.js";
 
 const FILES = readdirSync(join(ROOT, "themes"))
@@ -12,6 +12,7 @@ const FILES = readdirSync(join(ROOT, "themes"))
 
 test("every preset in themes/ has a label, and every label a preset", () => {
   assert.deepEqual(Object.keys(PRESET_LABELS).sort(), [...FILES].sort());
+  assert.deepEqual(Object.keys(PRESET_SUMMARIES), Object.keys(PRESET_LABELS));
   assert.equal(presetLabel("default"), "Byterygon");
   assert.equal(presetLabel("high-contrast"), "High contrast");
   assert.equal(presetLabel("my-ocean-theme"), "My ocean theme");

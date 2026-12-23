@@ -20,6 +20,21 @@ export const PRESET_LABELS: Readonly<Record<string, string>> = {
   "high-contrast": "High contrast",
 };
 
+/**
+ * One line per built-in preset for a person choosing a look, in everyday words (the theme file's
+ * `description` is for the people who maintain it). The test above keeps it equal to `themes/` too.
+ */
+export const PRESET_SUMMARIES: Readonly<Record<string, string>> = {
+  default: "Blue on plain grey",
+  aurora: "Violet with a soft glow",
+  classic: "Teal on cool grey",
+  slate: "Quiet grey-blue",
+  paper: "Warm cream, larger text",
+  midnight: "Dark, deep blue",
+  terminal: "Dark, green, code-style text",
+  "high-contrast": "Strongest text, thick focus outline",
+};
+
 /** A preset's label: its entry in `PRESET_LABELS`, else its name with dashes as spaces, capitalised. */
 export function presetLabel(name: string): string {
   const known = PRESET_LABELS[name];

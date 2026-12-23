@@ -15,7 +15,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run",
+    "rules": "node scripts/rules.ts",
+    "rules:check": "node scripts/rules.ts --check",
+    "test": "node scripts/rules.ts --check && vitest run",
     "check:browser": "node scripts/browser-check.ts",
     "lint": "eslint . && stylelint \"**/*.css\""
   },

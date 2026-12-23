@@ -7,6 +7,7 @@ import { oklchToHex, parseColor } from "../src/color/index.js";
 import { renderTokensCss } from "../src/outputs.js";
 import { applyFix, fixAll } from "../src/fix.js";
 import { generateTokens } from "../src/generate.js";
+import { mainNearDanger } from "../src/danger.js";
 import { importTheme } from "../src/import.js";
 import type { ColorValue, ThemeFile, TokenSet } from "../src/model.js";
 import { resolve } from "../src/resolve.js";
@@ -160,4 +161,14 @@ test("a light brand's tokens.css imports as the same theme", () => {
   assert.ok(!imported.diagnostics.some((d) => d.rule === "import-unmapped"), JSON.stringify(imported.diagnostics));
   const again = generateTokens(imported.theme).set;
   for (const path of ["color.accent.bg", "color.accent.bg-active", "color.accent.compound"]) for (const scheme of SCHEMES) assert.equal(oklchToHex(colour(again, path, scheme)), oklchToHex(colour(set, path, scheme)), path);
+});
+
+test("a main colour close to the red of Delete is known, and breaks nothing", () => {
+  const near = (hex: string) => mainNearDanger(generateTokens(withMain(defaultTheme(), hex)).set);
+  for (const hex of ["#d32f2f", "#c8372d"]) {
+    assert.ok(near(hex), hex);
+    assert.deepEqual(check(withMain(defaultTheme(), hex)).diagnostics.filter((d) => d.severity === "error"), [], hex);
+  }
+  for (const hex of ["#2b69e4", "#8b0000", "#ff9800", "#c22f6b", "#ffeb3b"]) assert.ok(!near(hex), hex);
+  for (const preset of presets) assert.ok(!mainNearDanger(generateTokens(preset).set), preset.name);
 });
