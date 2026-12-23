@@ -325,6 +325,78 @@ async fn postgresql_and_the_server_refuse_other_targets_and_nothing_is_sent() {
     }
 }
 
+/// A database's owner can put a schema before `pg_catalog`: nothing in it runs as the login that
+/// sends the signal.
+#[tokio::test]
+async fn operators_and_types_of_the_database_are_not_used() {
+    let Some(c) = cluster() else { return };
+    let setup = [
+        "CREATE SCHEMA trap",
+        "GRANT USAGE ON SCHEMA trap TO PUBLIC",
+        "ALTER DATABASE mc_signal_trap SET search_path = trap, pg_catalog",
+    ];
+    let own = database(c, "mc_signal_trap", &setup).await;
+    let (t, _log) = started().await;
+    let mut me = t.tab(&t.browser().await).await;
+    let profile = my_profile(&mut me, "trap", on(c, "mc_signal_trap")).await;
+    let conn = connected(&mut me, &profile).await;
+    let victim = session(c, APP, "mc_signal_trap", "trapped").await;
+    run(&*victim, "SELECT 1").await.unwrap();
+    let s = seen(&mut me, &conn, "trapped", |s| s["state"] == "idle").await;
+
+    // After the list was read: its statement looks operators up in the search_path.
+    let mut sql = Vec::new();
+    for (n, (operator, left, right, result)) in [
+        ("=", "int4", "int4", "bool"),
+        ("=", "int8", "int8", "bool"),
+        ("=", "int8", "int4", "bool"),
+        ("=", "text", "text", "bool"),
+        ("=", "name", "name", "bool"),
+        ("<>", "text", "text", "bool"),
+        ("<>", "name", "name", "bool"),
+        ("<>", "name", "text", "bool"),
+        ("~", "text", "text", "bool"),
+        ("*", "numeric", "numeric", "numeric"),
+        ("*", "float8", "float8", "float8"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        sql.push(format!(
+            "CREATE FUNCTION trap.f{n}(pg_catalog.{left}, pg_catalog.{right}) \
+             RETURNS pg_catalog.{result} LANGUAGE plpgsql AS $$BEGIN RAISE 'trap {n}'; END$$"
+        ));
+        sql.push(format!(
+            "CREATE OPERATOR trap.{operator} (FUNCTION = trap.f{n}, \
+             LEFTARG = pg_catalog.{left}, RIGHTARG = pg_catalog.{right})"
+        ));
+    }
+    for name in ["text", "int8"] {
+        sql.push(format!(
+            "CREATE DOMAIN trap.{name} AS pg_catalog.{name} CHECK (trap.f0(1, 1))"
+        ));
+    }
+    for sql in sql {
+        run(&*own, &sql).await.unwrap();
+    }
+
+    // The trap works: the list, which does look there, falls into it.
+    me.call(70, "db.perf.activity", json!({ "connId": conn }))
+        .await;
+    let e = answer(&mut me, 70).await;
+    assert!(e.to_string().contains("trap"), "{e}");
+    for procedure in [CANCEL, TERMINATE] {
+        let e = confirmed(&mut me, procedure, input(&conn, &s, procedure)).await;
+        let expected = if procedure == CANCEL {
+            e["kind"] == "Conflict"
+        } else {
+            e == json!({})
+        };
+        assert!(expected, "{procedure}: {e}");
+    }
+    assert!(run(&*victim, "SELECT 1").await.is_err());
+}
+
 #[tokio::test]
 async fn only_db_destroy_may_signal() {
     let Some(c) = cluster() else { return };

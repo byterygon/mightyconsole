@@ -771,6 +771,8 @@
     "goneDetail": "Session {{pid}} is not the one you saw any more. Nothing was sent.",
     "hint": "The session's PID. The server checks it too.",
     "keep": "Keep it running",
+    "noAnswer": "No answer from PostgreSQL",
+    "noAnswerDetail": "The connection was lost, so the signal to session {{pid}} may have been sent. Refresh the list to see whether the session is still there.",
     "noQuery": "The session runs no query now.",
     "notClient": "This is a process of the server, not a client's session.",
     "queryStart": "Query start",

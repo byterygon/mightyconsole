@@ -738,6 +738,8 @@
     "goneDetail": "Phiên {{pid}} không còn là phiên bạn đã thấy. Chưa gửi gì.",
     "hint": "PID của phiên. Máy chủ cũng kiểm tra.",
     "keep": "Để phiên chạy tiếp",
+    "noAnswer": "PostgreSQL không trả lời",
+    "noAnswerDetail": "Kết nối bị mất, nên tín hiệu tới phiên {{pid}} có thể đã được gửi. Hãy làm mới danh sách để xem phiên đó còn không.",
     "noQuery": "Phiên hiện không chạy truy vấn nào.",
     "notClient": "Đây là tiến trình của máy chủ, không phải phiên của máy khách.",
     "queryStart": "Truy vấn bắt đầu",

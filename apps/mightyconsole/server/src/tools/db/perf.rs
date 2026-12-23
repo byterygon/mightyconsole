@@ -503,18 +503,20 @@ SELECT pg_catalog.json_build_object(
 
 /// The session `{pid}`, whether it is still the one the person saw, and only then `{signal}`: `CASE`
 /// stops at the first that holds. A hidden session has no start to compare, so it is never signalled.
+/// Operators and types are named with `pg_catalog`, as in [`readable`]: a database's owner may put a schema with others
+/// before `pg_catalog` in its `search_path`. (`IS DISTINCT FROM` looks its operator up there too.)
 const SIGNAL: &str = r#"
-WITH s AS MATERIALIZED (SELECT * FROM pg_catalog.pg_stat_activity WHERE pid = {pid})
+WITH s AS MATERIALIZED (SELECT * FROM pg_catalog.pg_stat_activity WHERE pid OPERATOR(pg_catalog.=) {pid})
 SELECT pg_catalog.json_build_object(
   'user', {usename}, 'application', {application},
   'found', CASE
     WHEN s.pid IS NULL THEN 'gone'
-    WHEN s.pid = pg_catalog.pg_backend_pid() THEN 'own'
+    WHEN s.pid OPERATOR(pg_catalog.=) pg_catalog.pg_backend_pid() THEN 'own'
     WHEN s.backend_type IS NULL THEN 'hidden'
-    WHEN s.backend_type <> 'client backend' THEN 'notClient'
-    WHEN (extract(epoch FROM s.backend_start) * 1000000)::int8 IS DISTINCT FROM {started} THEN 'gone'
-    WHEN {changed} THEN 'changed'
-    ELSE {signal} END)::text
+    WHEN s.backend_type OPERATOR(pg_catalog.<>) 'client backend' THEN 'notClient'
+    WHEN {started} IS NOT TRUE THEN 'gone'
+    WHEN {same} IS NOT TRUE THEN 'changed'
+    ELSE {signal} END)::pg_catalog.text
 FROM (SELECT 1) one LEFT JOIN s ON true
 "#;
 
@@ -800,13 +802,13 @@ const NOT_IN_ENCODING: &str = "22021";
 fn readable(text: &str) -> String {
     // The bytes, without a function that checks them.
     let bytes = format!(
-        "pg_catalog.decode(pg_catalog.replace({text}::text, E'\\\\', E'\\\\\\\\'), 'escape')"
+        "pg_catalog.decode(pg_catalog.replace({text}::pg_catalog.text, E'\\\\', E'\\\\\\\\'), 'escape')"
     );
     format!(
-        "CASE WHEN pg_catalog.getdatabaseencoding() NOT IN ('UTF8', 'SQL_ASCII') \
-           OR pg_catalog.encode({bytes}, 'hex') ~ '^([0-7].|(c[2-9a-f]|d.)[89ab].|e0[ab].[89ab].\
+        "CASE WHEN pg_catalog.getdatabaseencoding() OPERATOR(pg_catalog.<>) ALL ('{{UTF8,SQL_ASCII}}'::pg_catalog.name[]) \
+           OR pg_catalog.encode({bytes}, 'hex') OPERATOR(pg_catalog.~) '^([0-7].|(c[2-9a-f]|d.)[89ab].|e0[ab].[89ab].\
 |e[1-9a-cef][89ab].[89ab].|ed[89].[89ab].|f0[9ab].[89ab].[89ab].|f[1-3][89ab].[89ab].[89ab].\
-|f48.[89ab].[89ab].)*$' THEN {text}::text \
+|f48.[89ab].[89ab].)*$' THEN {text}::pg_catalog.text \
          ELSE pg_catalog.replace(pg_catalog.encode({bytes}, 'escape'), E'\\\\\\\\', E'\\\\') END"
     )
 }
@@ -911,15 +913,21 @@ struct Target {
 
 /// `send`: signal the session when it is the one; otherwise only look.
 fn signal_sql(pid: i32, started_us: i64, signal: Signal, send: bool) -> String {
-    let (function, changed) = match signal {
+    let at = |column: &str, us: i64| {
+        format!(
+            "((extract(epoch FROM s.{column}) OPERATOR(pg_catalog.*) 1000000)::pg_catalog.int8 \
+             OPERATOR(pg_catalog.=) '{us}'::pg_catalog.int8)"
+        )
+    };
+    let (function, same) = match signal {
         Signal::Cancel { query_started_us } => (
             "pg_cancel_backend",
             format!(
-                "s.state IS DISTINCT FROM 'active' OR \
-                 (extract(epoch FROM s.query_start) * 1000000)::int8 IS DISTINCT FROM {query_started_us}"
+                "(s.state OPERATOR(pg_catalog.=) 'active' AND {})",
+                at("query_start", query_started_us)
             ),
         ),
-        Signal::Terminate => ("pg_terminate_backend", "false".to_owned()),
+        Signal::Terminate => ("pg_terminate_backend", "true".to_owned()),
     };
     // PostgreSQL answers false for a process that has just ended.
     let sent = format!("CASE WHEN pg_catalog.{function}(s.pid) THEN 'sent' ELSE 'gone' END");
@@ -927,8 +935,8 @@ fn signal_sql(pid: i32, started_us: i64, signal: Signal, send: bool) -> String {
         .replace("{pid}", &pid.to_string())
         .replace("{usename}", &readable("s.usename"))
         .replace("{application}", &readable("s.application_name"))
-        .replace("{started}", &started_us.to_string())
-        .replace("{changed}", &changed)
+        .replace("{started}", &at("backend_start", started_us))
+        .replace("{same}", &same)
         .replace("{signal}", if send { &sent } else { "'ready'" })
 }
 

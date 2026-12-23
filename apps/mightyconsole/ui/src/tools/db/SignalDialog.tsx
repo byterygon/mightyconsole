@@ -95,6 +95,8 @@ export function SignalDialog({ signal: { kind, session: s }, target: { client, c
     if (e.remoteCode === NOT_PERMITTED) return { title: t(($) => $.signal.refused), words: e.title, detail: t(($) => $.signal.refusedWhy, { user }) };
     if (e.kind === "NotFound" && e.resource === "session") return { title: t(($) => $.signal.gone), detail: t(($) => $.signal.goneDetail, { pid }) };
     if (e.kind === "Conflict") return { title: t(($) => $.signal.changed), detail: t(($) => $.signal.changedDetail, { pid }) };
+    // The connection was lost on the way: PostgreSQL may have got the signal.
+    if (e.kind === "Connect") return { title: t(($) => $.signal.noAnswer), words: e.title, detail: t(($) => $.signal.noAnswerDetail, { pid }) };
     return { title: t(($) => $.signal.failed), words: e.title };
   };
   const send = async () => {
