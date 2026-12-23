@@ -503,9 +503,8 @@ SELECT pg_catalog.json_build_object(
 
 /// The session `{pid}`, whether it is still the one the person saw, and only then `{signal}`: `CASE`
 /// stops at the first that holds. A hidden session has no start to compare, so it is never signalled.
-/// Operators and types are named with `pg_catalog`, as in [`readable`]: a database's owner may put a
-/// schema with others before `pg_catalog` in its `search_path`. (`IS DISTINCT FROM` looks its
-/// operator up there too.)
+/// Operators and types are named with `pg_catalog`, as in [`readable`], although the browser session
+/// finds no others ([`super`]): this one does more than read.
 const SIGNAL: &str = r#"
 WITH s AS MATERIALIZED (SELECT * FROM pg_catalog.pg_stat_activity WHERE pid OPERATOR(pg_catalog.=) {pid})
 SELECT pg_catalog.json_build_object(
@@ -548,14 +547,24 @@ SELECT pg_catalog.json_build_object(
 "#;
 
 /// Where `pg_stat_statements` is. Its version is the extension's, not the server's: 1.8 split the
-/// time into planning and execution, 1.9 says when it was reset.
+/// time into planning and execution, 1.9 says when it was reset. What is read there must be the
+/// extension's (`own`, `info`): whoever may create in its schema can make what an old version lacks,
+/// and that would run with the login's rights.
 const STATEMENTS_EXTENSION: &str = r#"
 SELECT pg_catalog.json_build_object('schema', n.nspname,
+  'own', EXISTS (SELECT 1 FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_depend d ON d.objid = p.oid
+                 WHERE p.pronamespace = n.oid AND p.proname = 'pg_stat_statements'
+                   AND p.proargtypes::text = 'bool'::pg_catalog.regtype::oid::text
+                   AND d.classid = 'pg_catalog.pg_proc'::pg_catalog.regclass AND d.deptype = 'e'
+                   AND d.refclassid = 'pg_catalog.pg_extension'::pg_catalog.regclass AND d.refobjid = e.oid),
   'split', EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute a ON a.attrelid = c.oid
                    WHERE c.relnamespace = n.oid AND c.relname = 'pg_stat_statements'
                      AND a.attname = 'total_exec_time'),
-  'info', EXISTS (SELECT 1 FROM pg_catalog.pg_class c
-                  WHERE c.relnamespace = n.oid AND c.relname = 'pg_stat_statements_info'))::text
+  'info', EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_depend d ON d.objid = c.oid
+                  WHERE c.relnamespace = n.oid AND c.relname = 'pg_stat_statements_info'
+                    AND d.classid = 'pg_catalog.pg_class'::pg_catalog.regclass AND d.deptype = 'e'
+                    AND d.refclassid = 'pg_catalog.pg_extension'::pg_catalog.regclass
+                    AND d.refobjid = e.oid))::text
 FROM pg_catalog.pg_extension e JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace
 WHERE e.extname = 'pg_stat_statements'
 "#;
@@ -865,6 +874,8 @@ async fn database_size(c: &DbConnection) -> Option<u64> {
 #[derive(Deserialize)]
 struct Extension {
     schema: String,
+    /// The function that lists the statements is the extension's.
+    own: bool,
     split: bool,
     info: bool,
 }
@@ -1038,6 +1049,13 @@ async fn statements(
     let failed = |e: &ToolError, code: &str| e.remote.as_ref().is_some_and(|r| r.code == code);
     let status = match &extension {
         None => DbPerfStatementsStatus::NotInstalled,
+        Some(e) if !e.own => {
+            return Err(ToolError::new(
+                ToolErrorKind::Remote,
+                TOOL,
+                "this version of pg_stat_statements is too old: run ALTER EXTENSION pg_stat_statements UPDATE",
+            ));
+        }
         Some(e) => match one::<DbPerfStatements>(c, statements_sql(e, sort, true)).await {
             Err(e) if failed(&e, NOT_LOADED) => DbPerfStatementsStatus::NotLoaded,
             // The extension reads the texts of every database, and stops at the first it cannot
@@ -1301,6 +1319,7 @@ mod tests {
         for split in [false, true] {
             let e = Extension {
                 schema: "ext".into(),
+                own: true,
                 split,
                 info: split,
             };
@@ -1314,6 +1333,7 @@ mod tests {
         // The extension's schema may have any name.
         let odd = Extension {
             schema: "a\"{rows}".into(),
+            own: true,
             split: true,
             info: true,
         };

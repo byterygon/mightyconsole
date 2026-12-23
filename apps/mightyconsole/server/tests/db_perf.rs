@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::db::*;
-use crate::db_catalogue::{ask, connected, database, done, my_profile, on};
+use crate::db_catalogue::{ask, connected, database, done, my_profile, on, own_rows};
 use crate::support::*;
 use ambidex::Code;
 use db_driver::Connection;
@@ -238,6 +238,43 @@ async fn tables_indexes_and_the_views_with_nothing_to_show() {
     );
     let progress = done(&mut me, "db.perf.progress", input).await;
     assert!(progress["tasks"].is_array(), "{progress}");
+}
+
+/// A version of the extension from before `pg_stat_statements_info`, in a schema where another role
+/// may create: what that role puts there under the extension's names is not read.
+#[tokio::test]
+async fn only_what_the_statistics_extension_owns_is_read() {
+    let Some(c) = cluster() else { return };
+    let own = database(c, "mc_perf_planted", &[]).await;
+    let available = "SELECT 1 FROM pg_available_extension_versions \
+                     WHERE name = 'pg_stat_statements' AND version = '1.7'";
+    if own_rows(&*own, available).await == 0 {
+        eprintln!("skipping: the server has no pg_stat_statements 1.7");
+        return;
+    }
+    for sql in [
+        "CREATE EXTENSION pg_stat_statements VERSION '1.7'",
+        "CREATE FUNCTION public.fires() RETURNS timestamptz LANGUAGE plpgsql AS $$BEGIN RAISE 'trap'; END$$",
+        "CREATE VIEW public.pg_stat_statements_info AS SELECT public.fires() AS stats_reset",
+        "GRANT SELECT ON public.pg_stat_statements_info TO PUBLIC",
+    ] {
+        run(&*own, sql).await.unwrap();
+    }
+    let t = start_with(None, StartOptions::default()).await;
+    let mut me = t.tab(&t.browser().await).await;
+    let profile = my_profile(&mut me, "planted", on(c, "mc_perf_planted")).await;
+    let conn = connected(&mut me, &profile).await;
+    let input = json!({ "connId": conn, "sort": "calls" });
+    // Not loaded, when the server does not preload the library.
+    let out = done(&mut me, "db.perf.statements", input.clone()).await;
+    assert_ne!(out["status"], "notInstalled", "{out}");
+    assert!(out.get("resetMs").is_none(), "{out}");
+
+    // The function itself, when it is not the extension's.
+    let leave = "ALTER EXTENSION pg_stat_statements DROP FUNCTION pg_stat_statements(boolean)";
+    run(&*own, leave).await.unwrap();
+    let e = ask(&mut me, "db.perf.statements", input).await;
+    assert!(e["message"].as_str().unwrap().contains("too old"), "{e}");
 }
 
 #[tokio::test]

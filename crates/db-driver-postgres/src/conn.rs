@@ -112,7 +112,7 @@ impl Session {
             }
         }
         self.in_flight = false;
-        if shared.access == AccessMode::ReadOnly && self.status != b'I' {
+        if shared.access != AccessMode::ReadWrite && self.status != b'I' {
             let mut buf = BytesMut::new();
             frontend::query("ROLLBACK", &mut buf).map_err(|_| DbError::Internal)?;
             self.send(&buf, 1).await?;
@@ -488,7 +488,7 @@ async fn startup(wire: &mut Wire, settings: &PgSettings) -> Result<BackendKey, D
         ("application_name", settings.application_name.as_str()),
         ("client_encoding", "UTF8"),
     ];
-    if settings.access == AccessMode::ReadOnly {
+    if settings.access != AccessMode::ReadWrite {
         params.push(("default_transaction_read_only", "on"));
     }
     let mut buf = BytesMut::new();

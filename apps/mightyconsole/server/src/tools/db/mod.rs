@@ -21,7 +21,10 @@
 //!
 //! The browser session is READ ONLY for everyone: only fixed statements over the catalogue run on
 //! it: the schema tree's, those of [`introspect`] (relations, PostGIS columns, type names) and
-//! those of [`perf`] over the statistics.
+//! those of [`perf`] over the statistics. A database's owner chooses its `search_path`, so on that
+//! session it is always `pg_catalog, pg_temp` ([`AccessMode::Catalogue`]): what a statement does not
+//! qualify is PostgreSQL's own, never something the owner made. The query tabs' sessions keep the
+//! database's `search_path`, so a fixed statement on one qualifies everything.
 //! [`compare`] and [`snapshots`] work on what those read.
 
 pub mod basemaps;
@@ -100,7 +103,7 @@ pub struct DbConnIdInput {
 /// A live connection: its browser session (the catalogue's), opened by `db.connect`, and the
 /// query tabs' sessions. It keeps no access mode: each of those asks the roles when it opens.
 pub struct DbConnection {
-    /// Always read only. One read at a time: the others wait for the lock.
+    /// Always [`AccessMode::Catalogue`]. One read at a time: the others wait for the lock.
     pub browser: Arc<tokio::sync::Mutex<Box<dyn Connection>>>,
     /// The user-defined types its results had.
     pub types: Mutex<introspect::TypeCache>,
@@ -253,7 +256,7 @@ impl DbApi {
         let may_write = self.0.permits(&ctx, TOOL, WRITE, &target).await?;
         let unencrypted = !profile.tls_on();
         let default_row_limit = profile.default_row_limit;
-        let browser = open(profile, &target, via, AccessMode::ReadOnly).await?;
+        let browser = open(profile, &target, via, AccessMode::Catalogue).await?;
         let connection = Arc::new(DbConnection {
             browser: Arc::new(tokio::sync::Mutex::new(browser)),
             types: Mutex::default(),

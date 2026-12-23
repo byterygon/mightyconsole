@@ -61,6 +61,9 @@ query, cancel), which is about 1,000 lines and covered by the tests below.
   `BEGIN TRANSACTION READ ONLY` and is rolled back. Session `SET`s and `COMMIT` tricks therefore
   do not carry over. This is defence in depth: database role privileges remain the real limit
   (for example `dblink` or `pg_terminate_backend` are not writes to this database).
+- **`AccessMode::Catalogue`** (the host's own fixed statements): `ReadOnly`, and each of those
+  transactions sets `search_path = pg_catalog, pg_temp`, so no operator, function or type of the
+  database stands in for PostgreSQL's. `schema = None` then lists nothing.
 - **Introspection:** `pg_catalog` with bound parameters. `schema = None` follows `search_path`
   (`pg_table_is_visible`), minus `pg_catalog`/`information_schema` in table listings. A missing
   table is `42P01`; a table without columns is an empty list.

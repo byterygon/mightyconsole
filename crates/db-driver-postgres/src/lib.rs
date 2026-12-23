@@ -17,7 +17,8 @@
 //! - Row limit: a row over [`PgSettings::max_row_bytes`] is refused before it is allocated, and
 //!   the session stays usable.
 //! - [`AccessMode::ReadOnly`]: every statement runs inside `BEGIN TRANSACTION READ ONLY` and is
-//!   rolled back, for agent Read calls.
+//!   rolled back, for agent Read calls. [`AccessMode::Catalogue`] also fixes the `search_path`, for
+//!   the host's own statements.
 
 mod batch;
 mod cancel;
@@ -48,8 +49,29 @@ pub enum AccessMode {
     /// `BEGIN TRANSACTION READ ONLY` transaction, which is then rolled back. The session also
     /// starts with `default_transaction_read_only = on`. For agent Read calls.
     ReadOnly,
+    /// [`AccessMode::ReadOnly`] for a session that runs only the host's own fixed statements: in
+    /// each transaction the `search_path` is `pg_catalog, pg_temp`, so an unqualified operator,
+    /// function or type is PostgreSQL's own, whatever the database's or the login's setting
+    /// says. That setting is still `reset_val` in `pg_settings`.
+    Catalogue,
     /// Statements run as sent, in the session's own transaction state.
     ReadWrite,
+}
+
+impl AccessMode {
+    /// What opens each statement's transaction, which is then rolled back; `None` when statements
+    /// run as sent.
+    fn begin(self) -> Option<&'static str> {
+        match self {
+            AccessMode::ReadOnly => Some("BEGIN TRANSACTION READ ONLY"),
+            // Per transaction, not once per session: nothing (a pooler, a RESET) can undo it.
+            // `pg_temp` is named because PostgreSQL searches it first when it is not.
+            AccessMode::Catalogue => {
+                Some("BEGIN TRANSACTION READ ONLY; SET LOCAL search_path = pg_catalog, pg_temp")
+            }
+            AccessMode::ReadWrite => None,
+        }
+    }
 }
 
 /// Transport security the driver negotiates. It must match the connection grant: the broker

@@ -524,7 +524,7 @@ async fn the_catalogue_is_read_only_whole_or_not_at_all_and_alike_for_every_logi
 }
 
 /// How many rows `sql` answers on `postgres`'s session.
-async fn own_rows(own: &dyn Connection, sql: &str) -> u64 {
+pub(crate) async fn own_rows(own: &dyn Connection, sql: &str) -> u64 {
     use db_driver::{ExecuteOptions, NextItem, OperationId};
     let id = OperationId(format!("count-{}", mightyconsole_server::core::random_id()));
     let mut stream = own

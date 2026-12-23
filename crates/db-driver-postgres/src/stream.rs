@@ -22,7 +22,6 @@ use postgres_protocol::message::backend::Message;
 use postgres_protocol::message::frontend;
 use tokio::sync::OwnedMutexGuard;
 
-use crate::AccessMode;
 use crate::batch::{BatchBuilder, Columns, DEFAULT_BATCH_ROWS, IpcStream, MAX_BATCH_BYTES};
 use crate::conn::{OpGuard, Session, Shared};
 use crate::error::{Diagnostic, invalid_query};
@@ -148,22 +147,21 @@ impl PgStream {
     }
 
     async fn start(&mut self, sql: &str) -> Result<(), Halt> {
-        let read_only = self.op.shared().access == AccessMode::ReadOnly;
+        let begin = self.op.shared().access.begin();
         let shared = self.op.shared().clone();
         self.session()?.settle(&shared).await?;
         self.check_cancelled()?;
 
         let mut buf = BytesMut::new();
-        if read_only {
-            frontend::query("BEGIN TRANSACTION READ ONLY", &mut buf)
-                .map_err(|_| DbError::Internal)?;
+        if let Some(begin) = begin {
+            frontend::query(begin, &mut buf).map_err(|_| DbError::Internal)?;
         }
         frontend::parse("", sql, None::<u32>, &mut buf)
             .map_err(|_| invalid_query("query contains a NUL character", "22021"))?;
         frontend::describe(b'S', "", &mut buf).map_err(|_| DbError::Internal)?;
         frontend::sync(&mut buf);
         self.session()?
-            .send(&buf, 1 + usize::from(read_only))
+            .send(&buf, 1 + usize::from(begin.is_some()))
             .await?;
 
         let mut params = 0;
