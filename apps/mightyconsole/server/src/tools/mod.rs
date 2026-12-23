@@ -33,6 +33,7 @@ pub mod k8s;
 pub mod kafka;
 pub mod langgraph;
 pub mod nats;
+pub mod rabbitmq;
 pub mod temporal;
 
 use std::sync::Arc;
@@ -56,6 +57,10 @@ pub fn infos() -> Vec<ToolInfo> {
         ToolInfo {
             id: kafka::TOOL.into(),
             version: kafka::LIBRARY.into(),
+        },
+        ToolInfo {
+            id: rabbitmq::TOOL.into(),
+            version: rabbitmq::LIBRARY.into(),
         },
         ToolInfo {
             id: docker::TOOL.into(),
@@ -93,6 +98,7 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(echo::EchoMessagesApi(Arc::clone(hub)))?;
     nats::mount(router, hub)?;
     kafka::mount(router, hub)?;
+    rabbitmq::mount(router, hub)?;
     docker::mount(router, hub)?;
     k8s::mount(router, hub)?;
     langgraph::mount(router, hub)?;

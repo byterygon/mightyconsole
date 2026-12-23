@@ -67,6 +67,12 @@ fn drafts(host: &str) -> Vec<(&'static str, &'static str, Value, Value)> {
             json!({ "kind": "map", "address": "style", "url": format!("http://{host}/style.json") }),
             json!({}),
         ),
+        (
+            "rabbitmq.test",
+            "rabbitmq",
+            json!({ "managementUrl": format!("http://{host}:15672"), "username": "u" }),
+            json!({ "password": "p" }),
+        ),
     ]
 }
 
@@ -86,10 +92,12 @@ async fn tests_to(t: &TestServer, host: &str) -> Vec<(String, Value)> {
         };
         tab.call(id, procedure, input).await;
         let frame = tab.frame(id).await;
-        out.push((
-            procedure.to_owned(),
-            serde_json::from_slice(&frame.payload).unwrap_or(Value::Null),
-        ));
+        let mut answer: Value = serde_json::from_slice(&frame.payload).unwrap_or(Value::Null);
+        // RabbitMQ's Test answers a line per protocol, each with its own error (DOC-36 §5.1).
+        if procedure == "rabbitmq.test" {
+            answer = answer["httpApi"]["error"].take();
+        }
+        out.push((procedure.to_owned(), answer));
     }
     // A stored Docker profile connects through its SSH host, through the policy too.
     let host = tab

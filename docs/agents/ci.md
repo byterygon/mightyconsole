@@ -64,7 +64,8 @@ reads the labels and the scope, `scripts/lab-labels.mjs groups` turns the tools 
 matrix (GROUPS: foundation + security + net-route's routes tests, which bring up every tool on a
 full run; NATS + messaging + Kafka + Kubernetes; Temporal + LangGraph), each with only the tools its
 checklists need; a scoped run starts only the jobs it needs, and a tool no checklist needs
-(`lab:docker`, `lab:routes`) goes to the foundation job. "Mightyconsole lab" sums them up and leaves
+(`lab:docker`, `lab:routes`, and `lab:rabbitmq`, whose lab tests are a step of that job) goes to the
+foundation job. "Mightyconsole lab" sums them up and leaves
 the lab-pass marker only when every tool ran and all three passed. Each job uploads its evidence as
 `mightyconsole-acceptance-evidence-<group>`. A new checklist goes into one group of GROUPS and into
 the "Checklists to run" step (a test checks both). In the NATS, messaging, Kafka and Kubernetes

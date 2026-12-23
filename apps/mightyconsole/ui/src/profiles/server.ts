@@ -232,6 +232,10 @@ export async function testProfile(client: MightyClient, record: ProfileRecord, b
     case "api":
       // What discovery found and whether each environment answers: the API's form shows it.
       return client.api.test(input);
+    case "rabbitmq":
+      // A line each for the HTTP API and AMQP: a failed line is in the answer, not thrown. The
+      // tool has no form yet; the one that calls this must read both.
+      return client.rabbitmq.test(input);
     default:
       throw new Error(`${record.tool} has no Test connection`);
   }

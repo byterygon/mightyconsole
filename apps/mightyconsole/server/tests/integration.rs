@@ -55,6 +55,8 @@ mod nats_lab;
 mod nats_monitor_lab;
 mod preferences;
 mod profiles;
+mod rabbitmq;
+mod rabbitmq_lab;
 mod redaction;
 mod registry_path;
 mod roles;

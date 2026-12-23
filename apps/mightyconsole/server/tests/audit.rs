@@ -283,6 +283,9 @@ fn the_sensitive_reads_are_the_ones_the_spec_names() {
             "nats.connect",
             "nats.obj.get",
             "nats.test",
+            // RabbitMQ (DOC-36 §8): opening a connection and Test connection.
+            "rabbitmq.connect",
+            "rabbitmq.test",
             // The SSH host form's Test, as Test connection (TSK-144).
             "sshHosts.test",
             "temporal.connect",

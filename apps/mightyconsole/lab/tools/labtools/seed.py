@@ -11,7 +11,7 @@ import time
 from decimal import Decimal
 
 from . import protos
-from .common import credentials, log, wait_for
+from .common import RABBITMQ_DEAD_LETTERS, RABBITMQ_POLICY, RABBITMQ_QUEUES, RABBITMQ_SHOVEL, credentials, log, rabbitmq_nodes, wait_for
 
 NATS_URL = "nats://nats:4222"
 KAFKA_BOOTSTRAP = "kafka:19092"
@@ -333,7 +333,35 @@ def seed_langgraph_heavy(base):
         log(f"langgraph: thread {heavy} with checkpoints of up to 6 MiB")
 
 
-SEEDS = {"nats": lambda: asyncio.run(seed_nats()), "kafka": seed_kafka, "temporal": lambda: asyncio.run(wait_temporal_long()), "langgraph": seed_langgraph}
+def seed_rabbitmq():
+    """TSK-347: queues, a policy and a shovel, declared again as they are, and the dead letters of a
+    failing consumer, made anew (idempotent)."""
+    import requests
+
+    for name, _, base, login in rabbitmq_nodes():
+        wait_for(lambda: requests.get(f"{base}/api/whoami", auth=login, timeout=2).ok, name, 60)
+        for queue, arguments in RABBITMQ_QUEUES.items():
+            requests.put(f"{base}/api/queues/%2F/{queue}", auth=login, json={"durable": True, "arguments": arguments}, timeout=10).raise_for_status()
+        requests.put(f"{base}/api/policies/%2F/orders-limit", auth=login, json=RABBITMQ_POLICY, timeout=10).raise_for_status()
+        requests.put(f"{base}/api/parameters/shovel/%2F/lab-shovel", auth=login, json={"value": RABBITMQ_SHOVEL}, timeout=10).raise_for_status()
+        # The failing consumer: it takes every job and rejects it, so each goes to `billing.failed`.
+        # It runs once, here: one that kept running would change the counts under the tests.
+        for queue in ("billing.jobs", "billing.failed"):
+            requests.delete(f"{base}/api/queues/%2F/{queue}/contents", auth=login, timeout=10).raise_for_status()
+        for i in range(RABBITMQ_DEAD_LETTERS):
+            job = {"properties": {"content_type": "application/json", "message_id": f"job-{i:03d}", "delivery_mode": 2}, "routing_key": "billing.jobs", "payload": json.dumps({"job": i, "customer": f"customer-{i % 7}"}), "payload_encoding": "string"}
+            sent = requests.post(f"{base}/api/exchanges/%2F/amq.default/publish", auth=login, json=job, timeout=10)
+            sent.raise_for_status()
+            if not sent.json()["routed"]:
+                sys.exit(f"{name}: job {i} reached no queue")
+        taken = requests.post(f"{base}/api/queues/%2F/billing.jobs/get", auth=login, json={"count": RABBITMQ_DEAD_LETTERS, "ackmode": "reject_requeue_false", "encoding": "auto"}, timeout=10)
+        taken.raise_for_status()
+        if len(taken.json()) != RABBITMQ_DEAD_LETTERS:
+            sys.exit(f"{name}: the consumer got {len(taken.json())} jobs, not {RABBITMQ_DEAD_LETTERS}")
+        log(f"{name}: {len(RABBITMQ_QUEUES)} queues, policy orders-limit, lab-shovel and {RABBITMQ_DEAD_LETTERS} dead letters")
+
+
+SEEDS = {"nats": lambda: asyncio.run(seed_nats()), "kafka": seed_kafka, "temporal": lambda: asyncio.run(wait_temporal_long()), "langgraph": seed_langgraph, "rabbitmq": seed_rabbitmq}
 
 
 def main(argv):

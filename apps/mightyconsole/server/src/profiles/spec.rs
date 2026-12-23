@@ -42,7 +42,7 @@ pub struct HostAccess {
 /// The target field of every profile (DOC-23).
 pub const ROUTE_FIELD: &str = "routeId";
 
-pub const SPECS: [ToolSpec; 9] = [
+pub const SPECS: [ToolSpec; 10] = [
     ToolSpec {
         tool: "echo",
         version: 1,
@@ -251,6 +251,19 @@ pub const SPECS: [ToolSpec; 9] = [
                 secrets: &["password", "headerValues", "tls.clientKeyPem"],
             },
         ],
+        host_access: &[],
+    },
+    // DOC-36 §5.1, §8: the password and the client key go to both the HTTP API and AMQP. `amqp`
+    // is a target as a whole: its addresses, their order and whether they use TLS. The user and
+    // the virtual host are on the same server, so not targets.
+    ToolSpec {
+        tool: "rabbitmq",
+        version: 1,
+        secrets: &["password", "clientKeyPem"],
+        groups: &[TargetGroup {
+            targets: &["managementUrl", "amqp", "tls.caPem", "tls.serverName"],
+            secrets: &["password", "clientKeyPem"],
+        }],
         host_access: &[],
     },
 ];
@@ -504,6 +517,44 @@ mod tests {
             after[key] = value;
             let unbound = db.secrets_to_unbind(&source, &after);
             assert_eq!(!unbound.contains(&"headerValues"), kept, "{after}");
+        }
+    }
+
+    /// A stored RabbitMQ password follows neither another address of either protocol nor TLS
+    /// turned off; another user or virtual host on the same server keeps it.
+    #[test]
+    fn rabbitmq_secrets_stay_with_their_server() {
+        let rabbitmq = spec("rabbitmq").unwrap();
+        let before = json!({ "managementUrl": "https://mq", "username": "app", "vhost": "/",
+            "amqp": { "addresses": ["mq:5671"], "tls": true }, "tls": { "caPem": "CA" } });
+        let with = |key: &str, value: serde_json::Value| {
+            let mut after = before.clone();
+            after[key] = value;
+            after
+        };
+        for after in [
+            with("managementUrl", json!("https://evil")),
+            with("managementUrl", json!("http://mq")),
+            with("amqp", json!({ "addresses": ["evil:5671"], "tls": true })),
+            with(
+                "amqp",
+                json!({ "addresses": ["mq:5671", "evil:5671"], "tls": true }),
+            ),
+            with("amqp", json!({ "addresses": ["mq:5671"], "tls": false })),
+            with("amqp", json!(null)),
+            with("tls", json!({ "caPem": "OTHER" })),
+            with("tls", json!({ "caPem": "CA", "serverName": "evil" })),
+            with("routeId", json!("R1")),
+        ] {
+            let mut lost = rabbitmq.secrets_to_unbind(&before, &after);
+            lost.sort_unstable();
+            assert_eq!(lost, ["clientKeyPem", "password"], "{after}");
+        }
+        for after in [with("username", json!("b")), with("vhost", json!("shop"))] {
+            assert!(
+                rabbitmq.secrets_to_unbind(&before, &after).is_empty(),
+                "{after}"
+            );
         }
     }
 

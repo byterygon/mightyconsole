@@ -325,6 +325,10 @@ fn check_record(spec: &ToolSpec, fields: &Value, extras: &Value) -> Result<(), P
         crate::tools::db::profile::check_fields(fields)
             .map_err(|e| invalid(&e.field, e.message))?;
     }
+    if spec.tool == crate::tools::rabbitmq::TOOL {
+        crate::tools::rabbitmq::profile::check_fields(fields)
+            .map_err(|(field, message)| invalid(field, message))?;
+    }
     // The NATS Monitor's thresholds (DOC-28 §3.5): the poller trusts what the store kept.
     if spec.tool == "nats" {
         nats::monitor::rules::parse(extras.get("monitor"))

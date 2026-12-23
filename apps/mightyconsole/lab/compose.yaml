@@ -1,6 +1,6 @@
 # The Mightyconsole test lab (TSK-79, Mightyconsole spec section 14). Use it through lab.mts:
 #
-#   pnpm --filter @byterygon/mightyconsole lab up [nats kafka k8s temporal docker langgraph]
+#   pnpm --filter @byterygon/mightyconsole lab up [nats kafka rabbitmq k8s temporal docker langgraph]
 #   pnpm --filter @byterygon/mightyconsole lab check
 #   pnpm --filter @byterygon/mightyconsole lab down
 #
@@ -117,6 +117,34 @@ services:
     command: ["kafka-member"]
     depends_on: { kafka: { condition: service_healthy } }
     profiles: [kafka, all]
+
+  # RabbitMQ (DOC-36, TSK-347): 4.4 with the management, shovel and federation plugins, and 4.2, the
+  # oldest version the tool supports, on other ports with its HTTP API under /broker. Users (one per
+  # tag, one without) from .generated/rabbitmq/definitions.json; queues and a policy from `lab seed`.
+  rabbitmq: &rabbitmq
+    image: rabbitmq:4.4-management-alpine@sha256:6d46b6db6905068152b2930d3301ec7a8ab5ed4b287e2c8f57f23c86a338cd5a
+    # The node keeps its data under its host name.
+    hostname: rabbitmq
+    # Erlang sizes its tables by the limit of open files, which some Docker hosts leave at a billion.
+    ulimits: { nofile: 65536 }
+    volumes: ["./.generated:/generated:ro", "./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro", "./rabbitmq/lab.conf:/etc/rabbitmq/conf.d/20-lab.conf:ro", "rabbitmq-data:/var/lib/rabbitmq"]
+    ports: ["127.0.0.1:15672:15672", "127.0.0.1:15671:15671", "127.0.0.1:5672:5672", "127.0.0.1:5671:5671"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:15672/"]
+      interval: 2s
+      retries: 60
+    profiles: [rabbitmq, all]
+
+  rabbitmq-42:
+    <<: *rabbitmq
+    image: rabbitmq:4.2-management-alpine@sha256:3c183621981f7b5535650833a7bb7abf79fcce7dec753bf31ff7d1d221fce2c2
+    hostname: rabbitmq-42
+    volumes: ["./.generated:/generated:ro", "./rabbitmq/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro", "./rabbitmq/lab-4.2.conf:/etc/rabbitmq/conf.d/20-lab.conf:ro", "rabbitmq-42-data:/var/lib/rabbitmq"]
+    ports: ["127.0.0.1:15682:15672", "127.0.0.1:5682:5672"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:15672/broker/"]
+      interval: 2s
+      retries: 60
 
   k3s:
     image: rancher/k3s:v1.34.1-k3s1@sha256:5e0707cfd1239b358ef73f3254bc3eadc027dd30cd5ec6ca41e29e47652a1b8c
@@ -361,6 +389,8 @@ volumes:
   seaweedfs-data: {}
   nats-data: {}
   kafka-data: {}
+  rabbitmq-data: {}
+  rabbitmq-42-data: {}
   k3s-data: {}
   k3s-output: {}
   docker-host-data: {}
