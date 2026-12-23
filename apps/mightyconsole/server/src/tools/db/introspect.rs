@@ -918,9 +918,14 @@ impl DbMapApi {
             .0
             .connect_profile_via::<ConnectDbProfile>(&ctx, TOOL, c.profile_id.clone())
             .await?;
-        self.0
-            .audit_notes()
-            .add(&ctx, vec![("access", "read_only".to_owned())]);
+        self.0.audit_notes().add(
+            &ctx,
+            vec![
+                ("access", "read_only".to_owned()),
+                ("schema", input.schema.clone()),
+                ("table", input.table.clone()),
+            ],
+        );
         let (a, b) = tokio::try_join!(
             super::open(profile.clone(), &target, via.clone(), AccessMode::ReadOnly),
             super::open(profile, &target, via, AccessMode::ReadOnly),

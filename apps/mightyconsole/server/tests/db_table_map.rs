@@ -87,7 +87,7 @@ fn at(zoom: u32, lng: f64, lat: f64) -> [u32; 3] {
 }
 
 /// A database with PostGIS in the schema `gis`, or `None` when this server has none.
-async fn gis(c: &Cluster, name: &str, setup: &[&str]) -> Option<Box<dyn Connection>> {
+pub(crate) async fn gis(c: &Cluster, name: &str, setup: &[&str]) -> Option<Box<dyn Connection>> {
     let own = database(c, name, &["CREATE SCHEMA gis"]).await;
     if let Err(e) = run(&*own, "CREATE EXTENSION postgis SCHEMA gis").await {
         eprintln!("skipping: no PostGIS here: {e:?}");
