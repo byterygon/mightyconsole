@@ -180,7 +180,15 @@ async fn a_tile_has_the_shapes_of_every_kind_of_column() {
                (6, 'SRID=4326;POLYHEDRALSURFACE(((120 0, 140 0, 140 20, 120 20, 120 0)), ((140 0, 150 0, 150 20, 140 20, 140 0)))'), \
                (7, 'SRID=4326;GEOMETRYCOLLECTION(POINT(-60 0), GEOMETRYCOLLECTION(TIN(((-60 0, -40 0, -60 20, -60 0)))), \
                     POLYHEDRALSURFACE(((-90 0, -80 0, -80 20, -90 0))), CIRCULARSTRING(0 0, 1 1, 2 0))'), \
-               (8, 'SRID=4326;TIN EMPTY'), (9, 'SRID=4326;POINT(200 95)')",
+               (8, 'SRID=4326;TIN EMPTY'), (9, 'SRID=4326;POINT(200 95)'), \
+               (10, 'SRID=4326;GEOMETRYCOLLECTION(TRIANGLE((0 0, 9 0, 9 9, 0 0)))')",
+            // Triangles PostGIS stores as they come: of two points, and not closed, alone and in a TIN.
+            "INSERT INTO hard SELECT 11 + n, ST_SetSRID((ARRAY[ \
+                 '0111000000010000000200000000000000000000000000000000000000000000000000F03F0000000000000000', \
+                 '01110000000100000004000000' || ring, \
+                 '01100000000100000001110000000100000004000000' || ring])[n]::geometry, 4326) \
+               FROM generate_series(1, 3) n, (SELECT repeat('0', 32) || '000000000000F03F' || repeat('0', 16) \
+                 || repeat('000000000000F03F', 3) || repeat('0', 16)) r(ring)",
             // Degrees on other datums, with rows no projection takes.
             "CREATE TABLE nad83 (id int PRIMARY KEY, g geometry(Geometry, 4269))",
             "INSERT INTO nad83 SELECT id, ST_SetSRID(g, 4269) FROM hard",
@@ -395,6 +403,54 @@ async fn a_tile_has_the_shapes_of_every_kind_of_column() {
         opened += usize::from(out["mapId"].is_string());
     }
     assert_eq!(opened, 3);
+}
+
+/// PostGIS's own functions fail, never end, or end the server's process on a collection nested so
+/// deep; PostgreSQL then drops every session of the server.
+#[tokio::test]
+async fn a_deeply_nested_collection_does_not_break_the_server() {
+    let Some(c) = cluster() else { return };
+    // The deepest that WKT takes is just under 5,000.
+    let fill = "SELECT d, ST_SetSRID((repeat('GEOMETRYCOLLECTION(', d) || 'POINT(9 50)' || repeat(')', d))::geometry, 4326) \
+                FROM unnest(ARRAY[0, 33, 150, 4990]) d";
+    let into = |table: &str, ty: &str, shape: &str| {
+        [
+            format!("CREATE TABLE {table} (id int PRIMARY KEY, g {ty})"),
+            format!("INSERT INTO {table} SELECT d, {shape} FROM ({fill}) s(d, g)"),
+        ]
+    };
+    let setup: Vec<String> = [
+        into("degrees", "geometry(Geometry, 4326)", "g"),
+        into("nad83", "geometry(Geometry, 4269)", "ST_SetSRID(g, 4269)"),
+        into("globe", "geography(Geometry, 4326)", "g::geography"),
+        into("web", "geometry(Geometry, 3857)", "ST_Transform(g, 3857)"),
+        into("utm", "geometry(Geometry, 25832)", "ST_Transform(g, 25832)"),
+        into("loose", "geometry", "g"),
+    ]
+    .concat();
+    let setup: Vec<&str> = setup.iter().map(String::as_str).collect();
+    let Some(own) = gis(c, "mc_tiles_deep", &setup).await else {
+        return;
+    };
+    let (_t, mut me, conn) = on_it(c, "mc_tiles_deep").await;
+    for table in ["degrees", "nad83", "globe", "web", "utm", "loose"] {
+        let map = open_table(&mut me, &conn, "public", table).await;
+        assert!(map["bounds"].is_array(), "{table}: {map}");
+        for z in [0, 4, 6, 14] {
+            let found = tile(&mut me, &conn, &map["mapId"], at(z, 9.0, 50.0)).await;
+            let mut found = keys(&found);
+            found.sort();
+            assert_eq!(found, ["0", "150", "33", "4990"], "{table} {z}");
+        }
+        let input = json!({ "connId": conn, "mapId": map["mapId"], "key": ["4990"] });
+        done(&mut me, "db.map.row", input).await;
+        close(&mut me, &conn, &map).await;
+        // What the map of a result wraps its statement in.
+        let wrap = format!("SELECT ST_Transform(g::geometry, 4326) FROM {table}");
+        run(&*own, &wrap).await.unwrap();
+    }
+    // This session was open all along: the server is still the same one.
+    run(&*own, "SELECT 1").await.unwrap();
 }
 
 #[tokio::test]

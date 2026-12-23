@@ -369,16 +369,30 @@ impl Layer {
     }
 
     /// The column in points, lines and polygons, all that a tile holds: arcs as short lines, the
-    /// faces of a TIN or a polyhedral surface as polygons, also inside a collection.
+    /// faces of a TIN or a polyhedral surface as polygons. A triangle is stored as it came, so one
+    /// that is no closed ring is left out: it would fail the tile.
+    ///
+    /// Never `ST_Dump` on a collection: nested more than 32 deep it fails, and deeper it breaks the
+    /// stack of the server's process, which ends every session of the server (PostGIS 3.5.2).
+    /// `ST_AsMVTGeom` does not come back from one either, so a collection is made flat here.
+    /// shortcut: a TIN or triangle in a collection is not drawn, until PostGIS extracts them.
     fn drawable(&self) -> String {
         let (gis, shape, eq) = (&self.gis, self.geometry(), op("="));
+        let some = |shape: &str| format!("NOT {gis}.ST_IsEmpty({shape})");
         format!(
-            "CASE WHEN {gis}.ST_GeometryType({shape}) {eq} ANY \
-               ('{{ST_Triangle,ST_Tin,ST_PolyhedralSurface,ST_GeometryCollection}}'::pg_catalog.text[]) \
-             THEN (SELECT {gis}.ST_Collect(CASE WHEN {gis}.ST_GeometryType(d.geom) {eq} 'ST_Triangle'::pg_catalog.text \
-                 THEN {gis}.ST_MakePolygon({gis}.ST_ExteriorRing(d.geom)) ELSE {gis}.ST_CurveToLine(d.geom) END) \
-               FROM {gis}.ST_Dump({shape}) d WHERE NOT {gis}.ST_IsEmpty(d.geom)) \
-             ELSE {gis}.ST_CurveToLine({shape}) END"
+            "CASE WHEN {gis}.ST_GeometryType({shape}) {eq} 'ST_GeometryCollection'::pg_catalog.text \
+             THEN (SELECT {gis}.ST_Collect(p.p) FROM (SELECT {gis}.ST_CurveToLine({shape}) AS g OFFSET 0) c, \
+               pg_catalog.unnest(ARRAY[{gis}.ST_CollectionExtract(c.g, 1), {gis}.ST_CollectionExtract(c.g, 2), \
+                 {gis}.ST_CollectionExtract(c.g, 3)]) p WHERE {}) \
+             WHEN {gis}.ST_GeometryType({shape}) {eq} ANY \
+               ('{{ST_Triangle,ST_Tin,ST_PolyhedralSurface}}'::pg_catalog.text[]) \
+             THEN (SELECT {gis}.ST_Collect(CASE WHEN {gis}.ST_GeometryType(d.geom) {eq} 'ST_Polygon'::pg_catalog.text THEN d.geom \
+                 WHEN {gis}.ST_NPoints(d.geom) {eq} 4 AND {gis}.ST_IsClosed({gis}.ST_ExteriorRing(d.geom)) \
+                 THEN {gis}.ST_MakePolygon({gis}.ST_ExteriorRing(d.geom)) END) \
+               FROM {gis}.ST_Dump({shape}) d WHERE {}) \
+             ELSE {gis}.ST_CurveToLine({shape}) END",
+            some("p.p"),
+            some("d.geom"),
         )
     }
 
