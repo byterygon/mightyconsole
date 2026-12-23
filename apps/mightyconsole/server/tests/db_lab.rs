@@ -198,3 +198,32 @@ async fn drop_after(odd: Box<dyn Connection>, me: Tab, own: &dyn Connection, sql
     me.disconnect().await;
     run(own, sql).await;
 }
+
+#[tokio::test]
+async fn lab_statements_come_from_the_extension() {
+    let t = start().await;
+    let mut me = t.tab(&t.browser().await).await;
+    let conn = connected(&mut me, "lab").await;
+    // The other sorts are the same statement with another ORDER BY.
+    for sort in [
+        "totalTime",
+        "meanTime",
+        "calls",
+        "rows",
+        "blocksHit",
+        "blocksRead",
+    ] {
+        let input = json!({ "connId": conn, "sort": sort });
+        let out = done(&mut me, "db.perf.statements", input).await;
+        assert_eq!(out["status"], "ready", "{out}");
+        assert_eq!(out["database"], "lab");
+        let first = &out["statements"][0];
+        assert!(first["calls"].as_u64().unwrap() >= 1, "{out}");
+        // A text, or said to be hidden from this login.
+        assert_eq!(
+            first["query"].is_string(),
+            first["hidden"] == false,
+            "{first}"
+        );
+    }
+}

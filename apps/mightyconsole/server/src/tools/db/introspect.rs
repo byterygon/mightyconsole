@@ -50,7 +50,7 @@ pub const MAX_ANSWER_BYTES: usize = 6 * 1024 * 1024;
 /// One catalogue read, at most.
 const DEADLINE_MS: u64 = 30_000;
 /// A catalogue read waits at most this long for a table another session has locked.
-const LOCK_WAIT_MS: u64 = 2_000;
+pub(super) const LOCK_WAIT_MS: u64 = 2_000;
 /// What `pg_get_expr`, `pg_get_constraintdef` and `pg_get_indexdef` print constants and names
 /// with, set to PostgreSQL's own defaults (and UTC): a login or a database may have others.
 const PRINTED_WITH: [(&str, &str); 8] = [
@@ -260,7 +260,7 @@ fn literal(field: &str, text: &str) -> Result<String, ToolError> {
 }
 
 /// `name` as a quoted identifier.
-fn identifier(name: &str) -> String {
+pub(super) fn identifier(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
@@ -268,9 +268,9 @@ fn identifier(name: &str) -> String {
 const LOCK_NOT_AVAILABLE: &str = "55P03";
 
 /// The browser session, held.
-type BrowserSession = tokio::sync::OwnedMutexGuard<Box<dyn Connection>>;
+pub(super) type BrowserSession = tokio::sync::OwnedMutexGuard<Box<dyn Connection>>;
 
-fn unreadable() -> ToolError {
+pub(super) fn unreadable() -> ToolError {
     ToolError::new(
         ToolErrorKind::Remote,
         TOOL,
@@ -317,7 +317,7 @@ async fn rows<T: DeserializeOwned + Send + 'static>(
 
 /// Runs one fixed statement whose single column is a JSON text, one `T` per row. It runs as its
 /// own task: a caller that goes away does not leave the session's wire in the middle of a message.
-async fn rows_on<T: DeserializeOwned + Send + 'static>(
+pub(super) async fn rows_on<T: DeserializeOwned + Send + 'static>(
     session: BrowserSession,
     sql: String,
     narrow: &'static str,
@@ -496,7 +496,7 @@ fn column_names(numbers: &str, table: &str) -> String {
 }
 
 /// Sets `name` for the transaction, as SQL.
-fn set_local(name: &str, value: &str) -> String {
+pub(super) fn set_local(name: &str, value: &str) -> String {
     format!("pg_catalog.set_config('{name}', '{value}', true)")
 }
 

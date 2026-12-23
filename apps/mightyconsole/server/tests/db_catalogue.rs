@@ -29,7 +29,7 @@ fn quoted(name: &str) -> String {
 
 /// The database `name`, made anew from `template0` with `setup` run in it by `postgres`, who owns
 /// everything: the tests' login has no right on it but `CONNECT` and what `setup` grants. Answers `postgres`'s session.
-async fn database(c: &Cluster, name: &str, setup: &[&str]) -> Box<dyn Connection> {
+pub(crate) async fn database(c: &Cluster, name: &str, setup: &[&str]) -> Box<dyn Connection> {
     let as_postgres = async |database: &str| {
         let mut p = profile(c, ("postgres", ""), false);
         p.database = database.to_owned();
@@ -39,7 +39,9 @@ async fn database(c: &Cluster, name: &str, setup: &[&str]) -> Box<dyn Connection
     };
     let server = as_postgres("postgres").await;
     for sql in [
-        format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"),
+        // PostgreSQL 12 has no DROP DATABASE ... WITH (FORCE).
+        format!("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{name}'"),
+        format!("DROP DATABASE IF EXISTS {name}"),
         format!("CREATE DATABASE {name} TEMPLATE template0 ENCODING 'UTF8'"),
     ] {
         run(&*server, &sql).await.unwrap();
@@ -54,7 +56,7 @@ async fn database(c: &Cluster, name: &str, setup: &[&str]) -> Box<dyn Connection
 }
 
 /// The fields of a connection to the database `name`.
-fn on(c: &Cluster, name: &str) -> Value {
+pub(crate) fn on(c: &Cluster, name: &str) -> Value {
     let mut f = fields(c, false);
     f["database"] = json!(name);
     f
@@ -66,7 +68,7 @@ fn next_call() -> u32 {
 }
 
 /// The answer of a call: its result or its error's details, for the caller to tell apart.
-async fn ask(tab: &mut Tab, procedure: &str, input: Value) -> Value {
+pub(crate) async fn ask(tab: &mut Tab, procedure: &str, input: Value) -> Value {
     let id = next_call();
     tab.call(id, procedure, input).await;
     answer(tab, id).await
@@ -80,13 +82,13 @@ pub(crate) async fn done(tab: &mut Tab, procedure: &str, input: Value) -> Value 
 }
 
 /// A new connection with the stored `profile`.
-async fn connected(tab: &mut Tab, profile: &str) -> Value {
+pub(crate) async fn connected(tab: &mut Tab, profile: &str) -> Value {
     let out = ask(tab, "db.connect", json!({ "profileId": profile })).await;
     assert!(out["connId"].is_string(), "{out}");
     out["connId"].clone()
 }
 
-async fn my_profile(tab: &mut Tab, name: &str, fields: Value) -> String {
+pub(crate) async fn my_profile(tab: &mut Tab, name: &str, fields: Value) -> String {
     tab.store_profile("db", name, fields, json!({ "password": APP.1 }))
         .await
 }

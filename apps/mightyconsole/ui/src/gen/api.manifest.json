@@ -8839,6 +8839,825 @@
         }
       ]
     },
+    "DbPerfActivity": {
+      "properties": {
+        "active": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sessions": {
+          "description": "Of `total`, those that block or wait first, then the active ones, the oldest first; at most\n500. The session this is read on is left out.",
+          "items": {
+            "$ref": "#/$defs/DbPerfSession"
+          },
+          "type": "array"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sessions",
+        "total",
+        "active"
+      ],
+      "type": "object"
+    },
+    "DbPerfIndex": {
+      "properties": {
+        "lastUsedMs": {
+          "description": "PostgreSQL 16 and later.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "scans": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schema": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "table": {
+          "type": "string"
+        },
+        "unique": {
+          "description": "It keeps values unique (a key, a constraint), so it is needed without a scan too.",
+          "type": "boolean"
+        },
+        "valid": {
+          "description": "False: left behind by a CREATE INDEX CONCURRENTLY that failed, or still being built.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "schema",
+        "table",
+        "name",
+        "scans",
+        "unique",
+        "valid"
+      ],
+      "type": "object"
+    },
+    "DbPerfIndexes": {
+      "properties": {
+        "indexes": {
+          "description": "The largest 200 of `total`.",
+          "items": {
+            "$ref": "#/$defs/DbPerfIndex"
+          },
+          "type": "array"
+        },
+        "resetMs": {
+          "description": "When the database's statistics were last reset: no scan means none since then.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "indexes",
+        "total"
+      ],
+      "type": "object"
+    },
+    "DbPerfLock": {
+      "properties": {
+        "blockedBy": {
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "granted": {
+          "type": "boolean"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "object": {
+          "description": "The table or index, for a lock on one of this database.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "otherDatabase": {
+          "description": "The database, when it is another one: its tables cannot be named from here.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pid": {
+          "description": "Absent for a prepared transaction's.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "type": {
+          "description": "`relation`, `transactionid`, `tuple`, …",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "mode",
+        "granted",
+        "blockedBy"
+      ],
+      "type": "object"
+    },
+    "DbPerfLocks": {
+      "properties": {
+        "locks": {
+          "description": "Of `total`, those waited for first; at most 500.",
+          "items": {
+            "$ref": "#/$defs/DbPerfLock"
+          },
+          "type": "array"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "locks",
+        "total"
+      ],
+      "type": "object"
+    },
+    "DbPerfProgress": {
+      "properties": {
+        "tasks": {
+          "items": {
+            "$ref": "#/$defs/DbPerfTask"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "tasks"
+      ],
+      "type": "object"
+    },
+    "DbPerfReplica": {
+      "properties": {
+        "application": {
+          "type": "string"
+        },
+        "client": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hidden": {
+          "description": "PostgreSQL hides how far the replica is from the login.",
+          "type": "boolean"
+        },
+        "mode": {
+          "description": "`async`, `sync`, `quorum`, `potential`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pid": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "replayLagMs": {
+          "description": "Absent while the replica has nothing to replay.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "`streaming`, `catchup`, …",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unsentBytes": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "pid",
+        "hidden",
+        "application"
+      ],
+      "type": "object"
+    },
+    "DbPerfReplication": {
+      "properties": {
+        "inRecovery": {
+          "description": "This server is a replica itself.",
+          "type": "boolean"
+        },
+        "replicas": {
+          "items": {
+            "$ref": "#/$defs/DbPerfReplica"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "inRecovery",
+        "replicas"
+      ],
+      "type": "object"
+    },
+    "DbPerfSample": {
+      "description": "The server's and the database's counters at one moment. The counters only grow, until\n`resetMs` or `startedMs` changes; a rate is the difference of two samples.",
+      "properties": {
+        "active": {
+          "description": "Client connections of the whole server, by state.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "atMs": {
+          "description": "When the counters were read, by the server's clock.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "blocksHit": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "blocksRead": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "commits": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "connections": {
+          "description": "All of them, with the states not named here.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "database": {
+          "type": "string"
+        },
+        "deadlocks": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hidden": {
+          "description": "Connections whose state PostgreSQL hides from the login.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "idle": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "idleInTransaction": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxConnections": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "resetMs": {
+          "description": "When the database's statistics were last reset, if ever.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "rollbacks": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rowsFetched": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rowsReturned": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sizeBytes": {
+          "description": "The database's size, at most a minute old; absent when it could not be read in time.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "startedMs": {
+          "description": "When the server started.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "tempBytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tempFiles": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "atMs",
+        "startedMs",
+        "database",
+        "active",
+        "idle",
+        "idleInTransaction",
+        "hidden",
+        "connections",
+        "maxConnections",
+        "commits",
+        "rollbacks",
+        "blocksHit",
+        "blocksRead",
+        "rowsReturned",
+        "rowsFetched",
+        "deadlocks",
+        "tempFiles",
+        "tempBytes"
+      ],
+      "type": "object"
+    },
+    "DbPerfSampleInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "everyMs": {
+          "default": null,
+          "description": "Milliseconds from one answer to the next question: 2000 to 60000, 5000 when absent.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "DbPerfSession": {
+      "description": "A session of the server.",
+      "properties": {
+        "application": {
+          "type": "string"
+        },
+        "blockedBy": {
+          "description": "It waits for a lock these sessions hold or asked for first; 0 is a prepared transaction.",
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "client": {
+          "description": "The client's address; absent for a local socket.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "database": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hidden": {
+          "description": "PostgreSQL hides what the session does from the login: only the fields it still gives are\nhere.",
+          "type": "boolean"
+        },
+        "kind": {
+          "description": "`client backend`, `autovacuum worker`, `walsender`, …",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pid": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "query": {
+          "description": "The query, or the last one, at most 2000 characters; bytes that are no UTF-8 as `\\351`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "queryAgeMs": {
+          "description": "Since the query started; for an idle session it is the last one.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "As PostgreSQL says it: `active`, `idle`, `idle in transaction`, …",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "transactionAgeMs": {
+          "description": "Since its open transaction started.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "user": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "waitEvent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "waitMs": {
+          "description": "Since it waits for the lock (PostgreSQL 14 and later).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "waitType": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "pid",
+        "hidden",
+        "application",
+        "blockedBy"
+      ],
+      "type": "object"
+    },
+    "DbPerfStatement": {
+      "properties": {
+        "blocksHit": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "blocksRead": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "calls": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hidden": {
+          "description": "PostgreSQL hides the statement's text from the login.",
+          "type": "boolean"
+        },
+        "meanMs": {
+          "format": "double",
+          "type": "number"
+        },
+        "query": {
+          "description": "The statement with its constants taken out, at most 8000 characters. Absent on one that is\nnot hidden: a text of another database's encoding keeps PostgreSQL from giving any.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rows": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "totalMs": {
+          "format": "double",
+          "type": "number"
+        },
+        "user": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "hidden",
+        "calls",
+        "totalMs",
+        "meanMs",
+        "rows",
+        "blocksHit",
+        "blocksRead"
+      ],
+      "type": "object"
+    },
+    "DbPerfStatementSort": {
+      "enum": [
+        "totalTime",
+        "meanTime",
+        "calls",
+        "rows",
+        "blocksHit",
+        "blocksRead"
+      ],
+      "type": "string"
+    },
+    "DbPerfStatements": {
+      "properties": {
+        "database": {
+          "type": "string"
+        },
+        "resetMs": {
+          "description": "Since when the statistics count (PostgreSQL 14 and later).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "statements": {
+          "description": "The first 100 of `total` in the order asked for, of this database only.",
+          "items": {
+            "$ref": "#/$defs/DbPerfStatement"
+          },
+          "type": "array"
+        },
+        "status": {
+          "$ref": "#/$defs/DbPerfStatementsStatus"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "status",
+        "database",
+        "statements",
+        "total"
+      ],
+      "type": "object"
+    },
+    "DbPerfStatementsInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "sort": {
+          "$ref": "#/$defs/DbPerfStatementSort"
+        }
+      },
+      "required": [
+        "connId",
+        "sort"
+      ],
+      "type": "object"
+    },
+    "DbPerfStatementsStatus": {
+      "oneOf": [
+        {
+          "enum": [
+            "ready"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "notInstalled",
+          "description": "The database has no `pg_stat_statements` extension.",
+          "type": "string"
+        },
+        {
+          "const": "notLoaded",
+          "description": "It has, but the server did not load the library (`shared_preload_libraries`).",
+          "type": "string"
+        }
+      ]
+    },
+    "DbPerfTable": {
+      "properties": {
+        "analyzedMs": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "bloat": {
+          "description": "The share of the table's pages its rows do not need, 0 to 1, estimated from the planner's\nstatistics; absent for a small table or one without them.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "bloatHidden": {
+          "description": "The login may not read the table, so PostgreSQL hides the statistics `bloat` needs.",
+          "type": "boolean"
+        },
+        "deadRows": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "indexScans": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "liveRows": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "schema": {
+          "type": "string"
+        },
+        "sequentialScans": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sizeBytes": {
+          "description": "With its indexes and TOAST; absent while another session holds the table exclusively.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "vacuumedMs": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "schema",
+        "name",
+        "sequentialScans",
+        "indexScans",
+        "liveRows",
+        "deadRows",
+        "bloatHidden"
+      ],
+      "type": "object"
+    },
+    "DbPerfTables": {
+      "properties": {
+        "tables": {
+          "description": "The largest 200 of `total`.",
+          "items": {
+            "$ref": "#/$defs/DbPerfTable"
+          },
+          "type": "array"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tables",
+        "total"
+      ],
+      "type": "object"
+    },
+    "DbPerfTask": {
+      "description": "A command that says how far it is.",
+      "properties": {
+        "command": {
+          "description": "`VACUUM`, `CREATE INDEX CONCURRENTLY`, …",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "database": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "done": {
+          "description": "Of the phase, 0 to 1, when PostgreSQL knows the total.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hidden": {
+          "description": "PostgreSQL hides the rest from the login.",
+          "type": "boolean"
+        },
+        "object": {
+          "description": "The table, when it is one of this database.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phase": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pid": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pid",
+        "hidden"
+      ],
+      "type": "object"
+    },
     "DbPostgisKind": {
       "enum": [
         "geometry",
@@ -31939,6 +32758,174 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/DbConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.perf.activity",
+      "output": {
+        "$ref": "#/$defs/DbPerfActivity"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.perf.indexes",
+      "output": {
+        "$ref": "#/$defs/DbPerfIndexes"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.perf.locks",
+      "output": {
+        "$ref": "#/$defs/DbPerfLocks"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.perf.progress",
+      "output": {
+        "$ref": "#/$defs/DbPerfProgress"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.perf.replication",
+      "output": {
+        "$ref": "#/$defs/DbPerfReplication"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbPerfSampleInput"
+      },
+      "kind": "subscription",
+      "log_input": false,
+      "name": "db.perf.sample",
+      "output": {
+        "$ref": "#/$defs/DbPerfSample"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": null,
+      "timeout_max_ms": null
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbPerfStatementsInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.perf.statements",
+      "output": {
+        "$ref": "#/$defs/DbPerfStatements"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "db.perf.tables",
+      "output": {
+        "$ref": "#/$defs/DbPerfTables"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/DbClassifyInput"
       },
       "kind": "query",
@@ -38519,5 +39506,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:37955b8cec58b27222591c1c55a620b11f1155ff0b5f1bbce46425fce08013cc"
+  "schema_hash": "sha256:68996b286b40c195f2111621a8a3a3738dbfb331918a7488c3fffc63b8315288"
 }

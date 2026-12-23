@@ -31,6 +31,7 @@ mod codegen;
 mod db;
 mod db_catalogue;
 mod db_lab;
+mod db_perf;
 mod default_admin;
 mod docker;
 mod docker_lab;
