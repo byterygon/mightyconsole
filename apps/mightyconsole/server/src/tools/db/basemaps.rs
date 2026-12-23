@@ -515,7 +515,8 @@ mod tests {
 
     #[test]
     fn a_generated_column_calls_no_function() {
-        // SQLite does not ask the authorizer about these: `instr` alone took 21 s on 1 MB.
+        // SQLite does not ask the authorizer about these: `instr` alone took 21 s on 1 MB. The
+        // column comes after the row, or the INSERT would compute it here.
         for call in [
             "instr(a, b)",
             "replace(a, 'a', b)",
@@ -523,14 +524,14 @@ mod tests {
             "a LIKE b",
             "a -> b",
         ] {
-            let start = Instant::now();
             let sql = format!(
-                "CREATE TABLE tiles (zoom_level int, tile_column int, tile_row int, a text, b text,
-                   tile_data blob GENERATED ALWAYS AS ({call}));
-                 INSERT INTO tiles (zoom_level, tile_column, tile_row, a, b)
-                   VALUES (0, 0, 0, replace(hex(zeroblob(500000)), '0', 'a'), replace(hex(zeroblob(200000)), '0', 'a') || 'b');"
+                "CREATE TABLE tiles (zoom_level int, tile_column int, tile_row int, a text, b text);
+                 INSERT INTO tiles
+                   VALUES (0, 0, 0, replace(hex(zeroblob(500000)), '0', 'a'), replace(hex(zeroblob(200000)), '0', 'a') || 'b');
+                 ALTER TABLE tiles ADD COLUMN tile_data blob GENERATED ALWAYS AS ({call});"
             );
             let dir = folder("a.mbtiles", &sql);
+            let start = Instant::now();
             assert!(open(dir.path(), "a.mbtiles").is_err(), "{call}");
             assert!(start.elapsed() < Duration::from_secs(2), "{call}");
         }

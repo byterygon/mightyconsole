@@ -145,7 +145,9 @@ export function createMapView({ container, label, popup: content, onPick, onZoom
   });
   // A listener keeps MapLibre from writing them to the console; a tile's failure is told by mc-map.
   map.on("error", () => undefined);
-  map.on("webglcontextlost", onLost);
+  // The canvas's own event: the map's comes too when MapLibre restarts its workers and goes on.
+  const canvas = map.getCanvas();
+  canvas.addEventListener("webglcontextlost", onLost);
 
   let sign = performance.now();
   map.on("data", () => {
@@ -232,6 +234,8 @@ export function createMapView({ container, label, popup: content, onPick, onZoom
       results.delete(resultId);
       if (basemap) basemaps.delete(basemap.id);
       popup.remove();
+      // Removing the map gives its context back, which is no loss.
+      canvas.removeEventListener("webglcontextlost", onLost);
       map.remove();
       tokens.dispose();
     },
