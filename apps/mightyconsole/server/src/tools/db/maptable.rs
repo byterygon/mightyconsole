@@ -507,6 +507,8 @@ impl Layer {
     ///
     /// - Not `ST_AsMVTGeom`: it makes each polygon valid, which for one row that crosses itself takes
     ///   minutes that neither a timeout nor a cancel ends. A tile needs no valid polygons.
+    /// - `ST_CollectionExtract` comes before `ST_SnapToGrid`: it drops empty parts, and one in a
+    ///   multipolygon breaks the server's process there, which ends every session (PostGIS 3.0.3).
     /// - Shapes smaller than half a pixel become a point, or a table of houses would be empty from
     ///   afar.
     /// - From afar a datum's shift is within the margin, so any degrees are taken for the tile's own.
@@ -625,9 +627,10 @@ impl Layer {
                WHERE (SELECT {path}) IS NOT NULL AND {found} LIMIT {hits} \
              ), c AS ( \
                SELECT CASE WHEN h.torn IS NOT TRUE AND NOT {gis}.ST_IsEmpty(v.g) \
-                 THEN {gis}.ST_ForcePolygonCCW({gis}.ST_CollectionExtract(v.g, {gis}.ST_Dimension(v.g) {add} 1)) END AS geom, h.torn{of_h} \
+                 THEN {gis}.ST_ForcePolygonCCW(v.g) END AS geom, h.torn{of_h} \
                FROM h CROSS JOIN LATERAL (SELECT {gis}.ST_SnapToGrid({gis}.ST_TransScale( \
-                 CASE WHEN {narrow} AND {low} THEN {gis}.ST_Centroid(h.g) ELSE h.g END, \
+                 CASE WHEN {narrow} AND {low} THEN {gis}.ST_Centroid(h.g) \
+                   ELSE {gis}.ST_CollectionExtract(h.g, {gis}.ST_Dimension(h.g) {add} 1) END, \
                  {left}, {top}, {scale}, {flip}), {unit}) AS g OFFSET 0) v \
              ), w AS MATERIALIZED ( \
                SELECT c.*, {gis}.ST_NPoints(c.geom) AS n, pg_catalog.sum(CASE \

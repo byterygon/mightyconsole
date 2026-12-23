@@ -453,6 +453,52 @@ async fn a_deeply_nested_collection_does_not_break_the_server() {
     run(&*own, "SELECT 1").await.unwrap();
 }
 
+/// PostGIS 3.0's `ST_SnapToGrid` ends the server's process on a multipolygon with an empty part,
+/// stored so or left by the cut at a tile's edge.
+#[tokio::test]
+async fn an_empty_part_does_not_break_the_server() {
+    let Some(c) = cluster() else { return };
+    let square = "((0 0, 9 0, 9 9, 0 9, 0 0))";
+    let shapes = [
+        format!("MULTIPOLYGON(EMPTY, {square})"),
+        format!("MULTIPOLYGON({square}, EMPTY)"),
+        format!("GEOMETRYCOLLECTION(POLYGON EMPTY, POINT EMPTY, POLYGON{square})"),
+        "MULTIPOLYGON(EMPTY, EMPTY)".to_owned(),
+        "MULTILINESTRING(EMPTY, (0 0, 9 9))".to_owned(),
+        "MULTIPOINT(EMPTY, 5 5)".to_owned(),
+    ];
+    let rows: Vec<String> = shapes
+        .iter()
+        .enumerate()
+        .map(|(id, wkt)| format!("({id}, 'SRID=4326;{wkt}')"))
+        .collect();
+    let setup = [
+        "CREATE TABLE degrees (id int PRIMARY KEY, g geometry(Geometry, 4326))".to_owned(),
+        format!("INSERT INTO degrees VALUES {}", rows.join(", ")),
+        // Too many points to be cut whole, and most parts beside the tile.
+        "INSERT INTO degrees SELECT 6, ST_Collect(ST_Buffer(ST_SetSRID(ST_MakePoint(i % 100, i / 100), 4326), 0.4, 8)) \
+           FROM generate_series(1, 1000) i"
+            .to_owned(),
+        "CREATE TABLE web (id int PRIMARY KEY, g geometry(Geometry, 3857))".to_owned(),
+        "INSERT INTO web SELECT id, ST_Transform(g, 3857) FROM degrees".to_owned(),
+    ];
+    let setup: Vec<&str> = setup.iter().map(String::as_str).collect();
+    let Some(own) = gis(c, "mc_tiles_empty", &setup).await else {
+        return;
+    };
+    let (_t, mut me, conn) = on_it(c, "mc_tiles_empty").await;
+    for table in ["degrees", "web"] {
+        let map = open_table(&mut me, &conn, "public", table).await;
+        for z in [0, 5, 6] {
+            let found = tile(&mut me, &conn, &map["mapId"], at(z, 5.0, 5.0)).await;
+            let mut found = keys(&found);
+            found.sort();
+            assert_eq!(found, ["0", "1", "2", "4", "5", "6"], "{table} {z}");
+        }
+    }
+    run(&*own, "SELECT 1").await.unwrap();
+}
+
 /// Shapes that cross themselves and the tile's edge over and over: PostGIS would take minutes to make
 /// one valid, or to cut it, and look at neither a timeout nor a cancel meanwhile.
 #[tokio::test]
