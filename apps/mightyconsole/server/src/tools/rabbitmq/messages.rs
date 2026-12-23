@@ -3,12 +3,18 @@
 //! # Looking at a queue's messages
 //!
 //! RabbitMQ has no look that changes nothing. The server takes messages with `basic.get`, keeps
-//! copies, and gives **all of them back at once** with one `basic.nack`. The rules:
+//! copies, and gives **all of them back** with `basic.nack`. The rules:
 //!
 //! - It never closes the channel, or the connection, to give them back: RabbitMQ counts a lost
 //!   channel as a delivery in every version. The taking runs in a task of its own
 //!   (`Taking::start`), so a Cancel, a closed tab or a released profile only tells it to stop:
-//!   it still gives back what it took. The nack is confirmed before the channel is closed.
+//!   it still gives back what it took. The nacks are done before the channel is closed.
+//! - A quorum queue gets them back `CHUNK` at a time, and the next chunk only once the queue
+//!   says that it has the last one. RabbitMQ makes each message of a nack a command of its own to
+//!   the queue; with more than 32 of them on their way it holds the rest back and sends them on in
+//!   no order. An answer on the channel alone does not say that the queue has them. Other queues
+//!   keep the order with one nack.
+//! - The order is worth `IN_ORDER`, not more: what is left then goes back with one nack.
 //! - Messages are held for at most [`HOLD`]. What was read by then is shown and given back.
 //! - It stops at the number asked or at [`MAX_BYTES`]. A message's size is known only once it is
 //!   there, so the last one may go over.
@@ -18,7 +24,8 @@
 //!
 //! Where the profile has no AMQP address, or none can be reached, both go through the HTTP API,
 //! and the answer says so. A refused login, TLS or the outbound policy is an error instead, and a
-//! publish that may have left is never sent again.
+//! publish that may have left is never sent again. The HTTP API gives back all
+//! at once, so a look at more than 32 messages of a quorum queue can change their order there.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,9 +35,11 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use lapin::options::{
     BasicGetOptions, BasicNackOptions, BasicPublishOptions, ConfirmSelectOptions,
+    QueueDeclareOptions,
 };
+use lapin::protocol::AMQPErrorKind;
 use lapin::types::{AMQPValue, ByteArray, FieldTable, LongString};
-use lapin::{BasicProperties, Channel, Confirmation};
+use lapin::{BasicProperties, Channel, Confirmation, ErrorKind};
 use message_codecs::filter::Filter;
 use message_codecs::message::HeaderInput;
 use message_codecs::{ComposePayload, DecodeOptions, Header, Message, Part, Target};
@@ -47,7 +56,7 @@ use super::lists::{self, TAKE_MAX, exchange_segment, named};
 use super::{RabbitmqConnection, TOOL, message};
 use crate::core::messaging::tail::{self, Feed, PullSource, TailRequest, TailSummary};
 use crate::core::messaging::{jq_filter, tool_error};
-use crate::core::{Hub, ToolError, ToolErrorKind, ToolResult};
+use crate::core::{Finishing, Hub, ToolError, ToolErrorKind, ToolResult};
 
 /// Longest that messages are held (DOC-36 §6.3).
 pub const HOLD: Duration = Duration::from_secs(10);
@@ -58,6 +67,16 @@ pub const MAX_BYTES: usize = 16 << 20;
 /// Time for RabbitMQ to take the messages back.
 const GIVE_BACK: Duration = Duration::from_secs(10);
 
+/// Messages given back to a quorum queue at once: below RabbitMQ's 32, with room for a get that
+/// was still under way.
+const CHUNK: usize = 25;
+
+/// Time spent on giving messages back in order; part of [`GIVE_BACK`].
+const IN_ORDER: Duration = Duration::from_secs(3);
+
+/// Between two looks at whether the queue has a chunk.
+const CHUNK_POLL: Duration = Duration::from_millis(5);
+
 /// Time for a publish to be confirmed (DOC-36 §9).
 const CONFIRM: Duration = Duration::from_secs(30);
 
@@ -66,6 +85,12 @@ const HTTP_CALL: Duration = Duration::from_secs(40);
 
 /// Time to ask which alarm holds publishers back.
 const ALARM: Duration = Duration::from_secs(5);
+
+/// Kept of a publish's time to answer in: its outcome has to be told before the call ends.
+const ANSWER: Duration = Duration::from_secs(2);
+
+/// Time for a publish whose call has none.
+const PUBLISH: Duration = Duration::from_secs(58);
 
 /// Base64 bytes of payloads asked of the HTTP API: with the rest of the reply below its 16 MiB.
 const HTTP_PAYLOADS: u64 = 12 << 20;
@@ -105,7 +130,9 @@ pub struct RabbitmqGetInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub count: Option<u32>,
-    /// `maxPayloadBytes` goes up to 16 MiB.
+    /// `maxPayloadBytes` counts up to 16 MiB, but a row must fit an answer of 16 MiB with its text
+    /// and its bytes: about 8 MiB of a text show. Over the HTTP API at most 9 MiB are asked for.
+    /// What was cut says so.
     #[serde(default)]
     #[ts(optional = nullable)]
     pub decode: Option<DecodeOptions>,
@@ -148,8 +175,8 @@ pub struct RabbitmqGetSummary {
     pub amqp_error: Option<ToolError>,
     pub taken: u32,
     pub end: RabbitmqGetEnd,
-    /// The messages went back with `basic.nack`. When false the connection broke first: RabbitMQ
-    /// puts them back by itself, and that counts as a delivery.
+    /// All messages went back with `basic.nack`. When false the connection broke first: RabbitMQ
+    /// puts the rest back by itself, and that counts as a delivery.
     pub given_back: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -170,18 +197,21 @@ struct Taking {
     lease: Lease,
     channel: Channel,
     queue: String,
+    /// A quorum queue: see [`CHUNK`].
+    quorum: bool,
     count: usize,
     max_bytes: usize,
     hold: Duration,
-    stop: CancellationToken,
+    /// Any of them ends the taking.
+    stops: [CancellationToken; 4],
 }
 
 impl Taking {
     /// Runs in a task of its own, so nothing that ends the call ends the giving back; dropping
     /// the answer changes nothing for it.
-    fn start(self) -> oneshot::Receiver<Result<Taken, ToolError>> {
+    fn start(self, finishing: &Finishing) -> oneshot::Receiver<Result<Taken, ToolError>> {
         let (tx, rx) = oneshot::channel();
-        tokio::spawn(async move {
+        finishing.spawn(async move {
             let _ = tx.send(self.run().await);
         });
         rx
@@ -191,6 +221,7 @@ impl Taking {
         let queue = short("queue", &self.queue)?;
         let until = Instant::now() + self.hold;
         let mut messages: Vec<Message> = Vec::new();
+        let mut tags = Vec::new();
         let mut bytes = 0usize;
         let mut error = None;
         let end = loop {
@@ -200,7 +231,7 @@ impl Taking {
             if bytes >= self.max_bytes {
                 break RabbitmqGetEnd::Bytes;
             }
-            if self.stop.is_cancelled() {
+            if self.stops.iter().any(CancellationToken::is_cancelled) {
                 break RabbitmqGetEnd::Cancelled;
             }
             // A get under way is waited for, also after Cancel: its message is ours to give back.
@@ -211,6 +242,7 @@ impl Taking {
                 Err(_) => break RabbitmqGetEnd::Time,
                 Ok(Ok(None)) => break RabbitmqGetEnd::Empty,
                 Ok(Ok(Some(got))) => {
+                    tags.push(got.delivery.delivery_tag);
                     let m = message::from_amqp(&self.queue, got.delivery, now_us());
                     bytes += weight(&m);
                     messages.push(m);
@@ -229,7 +261,7 @@ impl Taking {
         // After an error the channel is gone, and with it what it held.
         let given_back = match error {
             Some(_) => false,
-            None => match tokio::time::timeout(GIVE_BACK, self.give_back()).await {
+            None => match tokio::time::timeout(GIVE_BACK, self.give_back(&tags)).await {
                 Ok(Ok(())) => true,
                 Ok(Err(e)) => {
                     error = Some(self.amqp.failed(&e, "queue"));
@@ -254,20 +286,73 @@ impl Taking {
         })
     }
 
-    /// One nack for every message this channel holds, a get still under way included. Tag 0 with
-    /// `multiple` is "all"; RabbitMQ works a channel's calls in order, so its answer to the close
-    /// means the nack is done.
-    async fn give_back(&self) -> lapin::Result<()> {
+    /// Every message this channel holds, a get still under way included: tag 0 is "all". RabbitMQ
+    /// works a channel's calls in order, so its answer to the close means the nacks are done.
+    async fn give_back(&self, tags: &[u64]) -> lapin::Result<()> {
+        if self.quorum && tags.len() > CHUNK {
+            self.give_back_in_order(tags).await?;
+        }
+        self.nack_to(0).await?;
+        self.channel.close(200, "OK".into()).await
+    }
+
+    /// All but the last chunk, each once the queue has the one before.
+    async fn give_back_in_order(&self, tags: &[u64]) -> lapin::Result<()> {
+        let until = Instant::now() + IN_ORDER;
+        let (ready_before, held_before) = self.counts().await?;
+        let mut back = 0;
+        for chunk in tags[..(tags.len() - 1) / CHUNK * CHUNK].chunks(CHUNK) {
+            self.nack_to(chunk[CHUNK - 1]).await?;
+            back += CHUNK;
+            loop {
+                let (ready, held) = self.counts().await?;
+                // A message held by a get counts as a consumer until it is back, whatever others
+                // publish or take meanwhile; should a server not count so, the ready ones tell.
+                let done = if held_before >= tags.len() {
+                    held + back <= held_before
+                } else {
+                    ready >= ready_before + back
+                };
+                if done {
+                    break;
+                }
+                if Instant::now() >= until {
+                    return Ok(());
+                }
+                tokio::time::sleep(CHUNK_POLL).await;
+            }
+        }
+        Ok(())
+    }
+
+    /// The queue's own count of ready messages and of consumers. Every user may ask it.
+    async fn counts(&self) -> lapin::Result<(usize, usize)> {
+        let options = QueueDeclareOptions {
+            passive: true,
+            ..QueueDeclareOptions::default()
+        };
+        let queue = self.queue.as_str().into();
+        let queue = self
+            .channel
+            .queue_declare(queue, options, FieldTable::default())
+            .await?;
+        Ok((
+            queue.message_count() as usize,
+            queue.consumer_count() as usize,
+        ))
+    }
+
+    /// Gives back every message up to `tag`.
+    async fn nack_to(&self, tag: u64) -> lapin::Result<()> {
         self.channel
             .basic_nack(
-                0,
+                tag,
                 BasicNackOptions {
                     multiple: true,
                     requeue: true,
                 },
             )
-            .await?;
-        self.channel.close(200, "OK".into()).await
+            .await
     }
 }
 
@@ -292,14 +377,18 @@ fn truncate(count: u32, wanted: usize, ready_bytes: Option<u64>) -> u64 {
 /// read them all. It is let finish whatever happens to the call: a request cut off would close
 /// RabbitMQ's channel, and count.
 async fn take_over_http(
+    finishing: &Finishing,
     connection: Arc<RabbitmqConnection>,
     vhost: String,
     queue: String,
     count: u32,
     truncate: u64,
 ) -> Result<Taken, ToolError> {
+    if finishing.stopping().is_cancelled() {
+        return Err(ToolError::connection_gone(TOOL));
+    }
     let (tx, rx) = oneshot::channel();
-    tokio::spawn(async move {
+    finishing.spawn(async move {
         let body = json!({ "count": count, "ackmode": "ack_requeue_true", "encoding": "base64",
                            "truncate": truncate });
         let got = connection
@@ -568,35 +657,51 @@ impl Draft {
     }
 }
 
-/// Publishes over AMQP as mandatory and waits for the confirm. `Err` of kind `Connect` means
-/// nothing was sent: the HTTP API may stand in. From the moment the message leaves, a lost
-/// connection is "not confirmed", never sent again.
+/// Whether RabbitMQ said that it did not take a message already sent: only by closing the channel
+/// (no such exchange, no right). A connection that ends, whoever ended it and why, says nothing.
+fn says_not_taken(e: &lapin::Error) -> bool {
+    matches!(e.kind(), ErrorKind::ProtocolError(e) if matches!(e.kind(), AMQPErrorKind::Soft(_)))
+}
+
+/// What is left until `end`, at most `most`.
+fn left(end: Instant, most: Duration) -> Duration {
+    end.saturating_duration_since(Instant::now()).min(most)
+}
+
+/// Publishes over AMQP as mandatory and waits for the confirm; done by `end`. `Err` of kind
+/// `Connect` means nothing was sent: the HTTP API may stand in. From the moment the message
+/// leaves, a lost connection is "not confirmed", never sent again.
 async fn publish_over_amqp(
     connection: &RabbitmqConnection,
     amqp: &Amqp,
     vhost: &str,
     draft: &Draft,
-    confirm: Duration,
+    end: Instant,
 ) -> Result<Outcome, ToolError> {
     let (exchange, key) = (
         short("exchange", &draft.exchange)?,
         short("routingKey", &draft.routing_key)?,
     );
     let properties = draft.amqp_properties()?;
-    let (lease, channel) = amqp.channel(vhost, Purpose::Publish).await?;
-    tokio::time::timeout(
-        ALARM,
-        channel.confirm_select(ConfirmSelectOptions { nowait: false }),
-    )
-    .await
-    .map_err(|_| {
-        ToolError::new(
-            ToolErrorKind::Connect,
-            TOOL,
-            "RabbitMQ did not answer on the AMQP connection in time",
+    // Opening leaves time for a confirm, or for the HTTP API when nobody answers.
+    let opening = async {
+        let (lease, channel) = amqp.channel(vhost, Purpose::Publish).await?;
+        tokio::time::timeout(
+            ALARM,
+            channel.confirm_select(ConfirmSelectOptions { nowait: false }),
         )
-    })?
-    .map_err(|e| amqp.failed(&e, "exchange"))?;
+        .await
+        .map_err(|_| silent())?
+        .map_err(|e| amqp.failed(&e, "exchange"))?;
+        Ok::<_, ToolError>((lease, channel))
+    };
+    let opened = tokio::time::timeout(left(end, CONFIRM), opening).await;
+    let (lease, channel) = opened.map_err(|_| silent())??;
+    // Beside it, time to ask for the alarm.
+    let confirm = left(end, CONFIRM + ALARM).saturating_sub(ALARM);
+    if confirm.is_zero() {
+        return Err(not_sent());
+    }
 
     let sent = async {
         let options = BasicPublishOptions {
@@ -624,14 +729,14 @@ async fn publish_over_amqp(
             Some("RabbitMQ did not confirm the message".into()),
         ),
         Ok(Err(e)) => {
-            let e = amqp.failed(&e, "exchange");
-            if e.kind != ToolErrorKind::Connect {
-                return Err(e);
+            let error = amqp.failed(&e, "exchange");
+            if says_not_taken(&e) {
+                return Err(error);
             }
-            (RabbitmqPublishOutcome::NotConfirmed, Some(e.message))
+            (RabbitmqPublishOutcome::NotConfirmed, Some(error.message))
         }
         Err(_) => {
-            let alarm = alarm(connection, lease.blocked()).await;
+            let alarm = alarm(connection, lease.blocked(), end).await;
             let waited = format!("RabbitMQ did not confirm within {} s", confirm.as_secs());
             (
                 RabbitmqPublishOutcome::NotConfirmed,
@@ -643,20 +748,20 @@ async fn publish_over_amqp(
         }
     };
     if outcome.0 != RabbitmqPublishOutcome::NotConfirmed {
-        let _ = tokio::time::timeout(ALARM, channel.close(200, "OK".into())).await;
+        let _ = tokio::time::timeout(left(end, ALARM), channel.close(200, "OK".into())).await;
     }
     Ok(outcome)
 }
 
 /// The alarm that keeps RabbitMQ from reading what is published, if one is on. The profile's user
 /// may not be allowed to ask which; that the connection is blocked is known without.
-async fn alarm(connection: &RabbitmqConnection, blocked: bool) -> Option<String> {
+async fn alarm(connection: &RabbitmqConnection, blocked: bool, end: Instant) -> Option<String> {
     let asked = connection.http.get_with(
         &["nodes"],
         &[("columns", "name,mem_alarm,disk_free_alarm")],
         "nodes",
     );
-    let nodes = tokio::time::timeout(ALARM, asked)
+    let nodes = tokio::time::timeout(left(end, ALARM), asked)
         .await
         .ok()
         .and_then(Result::ok)
@@ -676,11 +781,13 @@ async fn alarm(connection: &RabbitmqConnection, blocked: bool) -> Option<String>
     blocked.then(|| "RabbitMQ holds publishers back because of a memory or disk alarm".to_owned())
 }
 
-/// Publishes through the HTTP API, which publishes as mandatory and waits for the confirm too.
+/// Publishes through the HTTP API, which publishes as mandatory and waits for the confirm too;
+/// done by `end`.
 async fn publish_over_http(
     connection: &RabbitmqConnection,
     vhost: &str,
     draft: &Draft,
+    end: Instant,
 ) -> Result<Outcome, ToolError> {
     let body = draft.http_body()?;
     let path = [
@@ -689,10 +796,11 @@ async fn publish_over_http(
         exchange_segment(&draft.exchange),
         "publish",
     ];
-    let answer = connection
-        .http
-        .post(&path, &body, "exchange", HTTP_CALL)
-        .await;
+    let limit = left(end, HTTP_CALL);
+    if limit.is_zero() {
+        return Err(not_sent());
+    }
+    let answer = connection.http.post(&path, &body, "exchange", limit).await;
     let failure = match answer {
         Ok(v) => {
             return match v["routed"].as_bool() {
@@ -701,24 +809,44 @@ async fn publish_over_http(
                     RabbitmqPublishOutcome::Unroutable,
                     Some("no queue is bound for this exchange and routing key".into()),
                 )),
-                None => Err(connection.http.not_rabbitmq("a publish")),
+                // Another service, or a proxy's own page: whether it passed the message on is
+                // not known.
+                None => Ok((
+                    RabbitmqPublishOutcome::NotConfirmed,
+                    Some(connection.http.not_rabbitmq("a publish").message),
+                )),
             };
         }
         Err(failure) => failure,
     };
     let error = failure.error;
-    if failure.unanswered {
-        return Ok((RabbitmqPublishOutcome::NotConfirmed, Some(error.message)));
-    }
     let remote = error.remote.as_ref();
     match remote.and_then(|r| r.name.as_deref()) {
         Some("rejected") => Ok((RabbitmqPublishOutcome::Refused, Some(error.message))),
         Some("confirm_timeout") => {
-            let why = alarm(connection, false).await.unwrap_or(error.message);
+            let why = alarm(connection, false, end).await.unwrap_or(error.message);
             Ok((RabbitmqPublishOutcome::NotConfirmed, Some(why)))
         }
+        _ if failure.unanswered => Ok((RabbitmqPublishOutcome::NotConfirmed, Some(error.message))),
         _ => Err(error),
     }
+}
+
+/// Before anything was sent.
+fn silent() -> ToolError {
+    ToolError::new(
+        ToolErrorKind::Connect,
+        TOOL,
+        "RabbitMQ did not answer on the AMQP connection in time",
+    )
+}
+
+fn not_sent() -> ToolError {
+    ToolError::new(
+        ToolErrorKind::Connect,
+        TOOL,
+        "the time for this call was over before the message could be sent; nothing was sent",
+    )
 }
 
 /// `rabbitmq.messages.get`, `rabbitmq.messages.publish`.
@@ -781,9 +909,9 @@ impl RabbitmqMessagesApi {
             Some(_) => RabbitmqWay::Amqp,
             None => RabbitmqWay::HttpApi,
         };
-        // Told to stop when the connection is released, and when this call ends for any reason.
-        let stop = h.token.child_token();
-        let _stop = stop.clone().drop_guard();
+        // This call is over, for any reason.
+        let over = CancellationToken::new();
+        let _over = over.clone().drop_guard();
         let taken = match over_amqp {
             Some((amqp, lease, channel)) => {
                 let taking = Taking {
@@ -791,19 +919,27 @@ impl RabbitmqMessagesApi {
                     lease,
                     channel,
                     queue: input.queue.clone(),
+                    quorum: lists::kind_of(&queue) == "quorum",
                     count: count as usize,
                     max_bytes: MAX_BYTES,
                     hold: HOLD,
-                    stop,
+                    stops: [
+                        over,
+                        // A Cancel: the call itself is dropped only a second later.
+                        ctx.cancellation_token().clone(),
+                        h.token.clone(),
+                        self.0.finishing().stopping().clone(),
+                    ],
                 };
                 taking
-                    .start()
+                    .start(self.0.finishing())
                     .await
                     .map_err(|_| ToolError::connection_gone(TOOL))??
             }
             None => {
                 let truncate = truncate(count, shown, queue["message_bytes_ready"].as_u64());
                 take_over_http(
+                    self.0.finishing(),
                     Arc::clone(&h.value),
                     input.vhost.clone(),
                     input.queue.clone(),
@@ -857,6 +993,9 @@ impl RabbitmqMessagesApi {
             .0
             .busy::<RabbitmqConnection>(&session, TOOL, &input.conn_id)?;
         let codecs = self.0.codecs(&session, &input.conn_id)?;
+        // One deadline for every step, so what became of the message is told before the call ends.
+        let end = ctx.deadline().and_then(|at| at.checked_sub(ANSWER));
+        let end = end.unwrap_or_else(|| Instant::now() + PUBLISH);
         // Through the default exchange the message goes to the queue its key names.
         let target = if input.exchange.is_empty() {
             Target::Queue {
@@ -874,9 +1013,10 @@ impl RabbitmqMessagesApi {
             .map(HeaderInput::to_header)
             .collect::<Result<Vec<Header>, _>>()
             .map_err(|e| tool_error(TOOL, e))?;
-        let encoded = codecs
-            .encode(Some(&target), Part::Value, &input.payload)
+        let encoding = codecs.encode(Some(&target), Part::Value, &input.payload);
+        let encoded = tokio::time::timeout_at(end, encoding)
             .await
+            .map_err(|_| not_sent())?
             .map_err(|e| tool_error(TOOL, e))?;
         let size = encoded.bytes.len() as u64;
         let draft = Draft {
@@ -891,7 +1031,7 @@ impl RabbitmqMessagesApi {
         let mut amqp_error = None;
         let mut published = None;
         if let Some(amqp) = &h.value.amqp {
-            match publish_over_amqp(&h.value, amqp, &input.vhost, &draft, CONFIRM).await {
+            match publish_over_amqp(&h.value, amqp, &input.vhost, &draft, end).await {
                 Ok(outcome) => published = Some(outcome),
                 Err(e) if falls_back(&e) => amqp_error = Some(e),
                 Err(e) => return Err(e.into()),
@@ -901,7 +1041,7 @@ impl RabbitmqMessagesApi {
             Some(outcome) => (RabbitmqWay::Amqp, outcome),
             None => (
                 RabbitmqWay::HttpApi,
-                publish_over_http(&h.value, &input.vhost, &draft).await?,
+                publish_over_http(&h.value, &input.vhost, &draft, end).await?,
             ),
         };
         Ok(RabbitmqPublishOutput {

@@ -143,7 +143,7 @@ time = { version = "0.3.55", default-features = false, features = ["std", "forma
 tokio = { version = "1.54.1", default-features = false, features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 # TLS to Docker's TCP API (DOC-23 §6.3, TSK-116); already in the tree through hyper-rustls.
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
-tokio-util = { version = "0.7.20", default-features = false }
+tokio-util = { version = "0.7.20", default-features = false, features = ["rt"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 tower-service = "0.3.3"
 toml = { version = "1.1.8", default-features = false, features = ["parse", "serde", "std"] }

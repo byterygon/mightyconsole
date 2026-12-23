@@ -17,6 +17,7 @@ use mightyconsole_server::core::ToolErrorKind;
 use mightyconsole_server::core::route::Via;
 use mightyconsole_server::tools::rabbitmq::amqp::{Amqp, Lease, Purpose};
 use mightyconsole_server::tools::rabbitmq::client::HttpApi;
+use mightyconsole_server::tools::rabbitmq::lists::looking;
 use serde_json::{Value, json};
 
 fn generated() -> PathBuf {
@@ -328,7 +329,7 @@ fn number(n: i64) -> AMQPValue {
 
 /// A tab with one connection, and the ids of its calls.
 struct Session {
-    _server: TestServer,
+    server: TestServer,
     tab: Tab,
     conn: Value,
     id: u32,
@@ -344,7 +345,7 @@ impl Session {
         let connected = connect(&mut tab, 1, profile).await;
         assert!(connected["connId"].is_string(), "{connected}");
         Session {
-            _server: server,
+            server,
             tab,
             conn: connected["connId"].clone(),
             id: 1,
@@ -461,7 +462,7 @@ async fn looks_give_every_message_back_and_opening_takes_none() {
             own.ready_is(&queue, 5).await;
 
             // Fewer than there are. A classic queue puts them back where they were. A quorum queue
-            // keeps what was returned in a list of its own, so they are now behind the others.
+            // puts them behind what came back earlier, which after the first look is all of it.
             let (bodies, _, summary) = s.get(&queue, json!({ "count": 2 })).await;
             assert_eq!(bodies, ["m0", "m1"]);
             assert_eq!(summary["end"], "count");
@@ -513,23 +514,85 @@ async fn on_4_2_a_look_uses_up_a_delivery() {
     own.delete(&queue).await;
 }
 
-/// A Cancel, a released connection and a closed tab in the middle of a look: all goes back.
+fn numbered(n: usize) -> Vec<String> {
+    (0..n).map(|i| format!("{i:04}")).collect()
+}
+
+/// A quorum queue has its messages back in the order they were in, however many a look took:
+/// RabbitMQ mixes them up when more than 32 are returned at once.
+#[tokio::test]
+async fn a_long_look_keeps_the_order_of_a_quorum_queue() {
+    let c = creds();
+    for (version, url) in nodes(&c) {
+        let own = Own::new(&c, &url);
+        let mut s = Session::open(profile(&c, &url, "administrator")).await;
+        for many in [25, 26, 50, 500] {
+            let queue = own.declare(&format!("long.{many}"), "quorum", &[]).await;
+            let expected = numbered(many);
+            own.fill(&queue, expected.iter().map(|b| b.clone().into_bytes()))
+                .await;
+            for look in 0..5 {
+                let started = Instant::now();
+                let (bodies, _, summary) = s.get(&queue, json!({ "count": 500 })).await;
+                println!("{version} {many}, look {look}: {:?}", started.elapsed());
+                let wrong = bodies.iter().zip(&expected).position(|(a, b)| a != b);
+                assert!(
+                    wrong.is_none() && bodies.len() == many,
+                    "{version} {many}, look {look}: from {wrong:?}: {bodies:?}"
+                );
+                assert_eq!(summary["givenBack"], true, "{summary}");
+                own.ready_is(&queue, u32::try_from(many).unwrap()).await;
+            }
+            own.delete(&queue).await;
+        }
+    }
+}
+
+/// How many messages a look took that was cut short: each of them, and no other, was acquired
+/// before, and none was delivered. Only RabbitMQ 4.3 and later tell the two apart: a message that
+/// went back with its channel, and not by `basic.nack`, has a delivery there.
+fn taken_and_returned(headers: &[Option<String>]) -> usize {
+    let of = |name: &str| -> Vec<bool> {
+        let has = |h: &Option<String>| h.as_deref().is_some_and(|h| h.contains(name));
+        headers.iter().map(has).collect()
+    };
+    assert!(
+        !of("x-delivery-count").contains(&true),
+        "a message went back with its channel, not by a nack"
+    );
+    let acquired = of("x-acquired-count");
+    let taken = acquired.iter().take_while(|a| **a).count();
+    assert!(!acquired[taken..].contains(&true), "not from the head on");
+    taken
+}
+
+/// A Cancel, a released connection and a closed tab in the middle of a look: all goes back, by a
+/// nack, and in order.
 #[tokio::test]
 async fn a_look_that_is_cut_short_gives_everything_back() {
     let c = creds();
     for (version, url) in nodes(&c) {
         let own = Own::new(&c, &url);
         for kind in ["classic", "quorum"] {
-            let queue = own.declare(&format!("cut.{kind}"), kind, &[]).await;
-            own.fill(&queue, (0..400).map(|i| format!("{i:04}").into_bytes()))
-                .await;
+            let warm = own.declare(&format!("warm.{kind}"), kind, &[]).await;
+            let expected = numbered(400);
+            let bodies = || expected.iter().map(|b| b.clone().into_bytes());
+            own.fill(&warm, bodies()).await;
             for how in ["cancel", "disconnect", "close"] {
+                // A queue nobody looked at: a quorum queue puts what comes back behind what came
+                // back earlier, so a second partial look changes the order by itself.
+                let queue = own.declare(&format!("cut.{kind}"), kind, &[]).await;
+                own.fill(&queue, bodies()).await;
                 let mut s = Session::open(profile(&c, &url, "administrator")).await;
-                // Warm, so the look under test starts taking at once.
-                s.get(&queue, json!({ "count": 1 })).await;
+                // Opens the connection.
+                s.get(&warm, json!({ "count": 1 })).await;
                 let input = s.look(&queue, json!({ "count": 400 }));
                 let id = s.send("rabbitmq.messages.get", input).await;
-                tokio::time::sleep(Duration::from_millis(15)).await;
+                // Mid-look by the broker's own count, with more taken than go back at once.
+                let until = Instant::now() + Duration::from_secs(10);
+                while own.ready(&queue).await > 340 {
+                    assert!(Instant::now() < until, "the look does not get on");
+                }
                 match how {
                     "cancel" => s.tab.cancel(id).await,
                     "disconnect" => {
@@ -538,16 +601,99 @@ async fn a_look_that_is_cut_short_gives_everything_back() {
                     _ => s.tab.disconnect().await,
                 }
                 own.ready_is(&queue, 400).await;
+                let mut s = Session::open(profile(&c, &url, "administrator")).await;
+                let input = s.look(&queue, json!({ "count": 500 }));
+                let id = s.send("rabbitmq.messages.get", input).await;
+                let (batches, _) = read_messages(&mut s.tab, id).await;
+                let bodies: Vec<String> = texts(&batches, "payloadText")
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                assert_eq!(bodies, expected, "{version} {kind} {how}");
+                if kind == "quorum" && version == "4.4." {
+                    let taken = taken_and_returned(&texts(&batches, "headers"));
+                    println!("{how}: cut after {taken}");
+                    assert!((60..=399).contains(&taken), "{how}: {taken} were taken");
+                }
+                own.delete(&queue).await;
             }
-            let mut s = Session::open(profile(&c, &url, "administrator")).await;
-            let (mut bodies, _, _) = s.get(&queue, json!({ "count": 500 })).await;
-            // A quorum queue puts returned messages behind the ones returned before.
-            if kind == "quorum" {
-                bodies.sort();
+            own.delete(&warm).await;
+        }
+    }
+}
+
+/// A server that stops in the middle of a look waits until everything went back.
+#[tokio::test]
+async fn a_stop_waits_for_a_look_to_give_back() {
+    let c = creds();
+    let url = &c["managementUrl"];
+    let own = Own::new(&c, url);
+    let queue = own.declare("stop", "quorum", &[]).await;
+    let expected = numbered(400);
+    own.fill(&queue, expected.iter().map(|b| b.clone().into_bytes()))
+        .await;
+    let mut s = Session::open(profile(&c, url, "administrator")).await;
+    let input = s.look(&queue, json!({ "count": 400 }));
+    s.send("rabbitmq.messages.get", input).await;
+    let until = Instant::now() + Duration::from_secs(10);
+    while own.ready(&queue).await > 340 {
+        assert!(Instant::now() < until, "the look does not get on");
+    }
+    let hub = std::sync::Arc::clone(s.server.server.hub());
+    assert!(!hub.finishing().is_empty());
+    s.server.server.shutdown().await.unwrap();
+    assert!(hub.finishing().is_empty(), "the stop left a look behind");
+    assert_eq!(own.ready(&queue).await, 400);
+
+    let mut s = Session::open(profile(&c, url, "administrator")).await;
+    let input = s.look(&queue, json!({ "count": 500 }));
+    let id = s.send("rabbitmq.messages.get", input).await;
+    let (batches, _) = read_messages(&mut s.tab, id).await;
+    let taken = taken_and_returned(&texts(&batches, "headers"));
+    assert!((60..=399).contains(&taken), "{taken} were taken");
+    own.delete(&queue).await;
+}
+
+/// The delivery limit in force where the argument and a policy disagree, as RabbitMQ says it and
+/// as the tool works it out before RabbitMQ does.
+#[tokio::test]
+async fn the_delivery_limit_is_the_one_in_force() {
+    let c = creds();
+    for (version, url) in nodes(&c) {
+        let own = Own::new(&c, &url);
+        let connect = serde_json::from_value(profile(&c, &url, "administrator")).unwrap();
+        let api = HttpApi::new(&connect, Via::Direct).unwrap();
+        for (argument, policy, limit) in [(5, -1, Some(5)), (-1, 5, Some(5)), (5, 3, Some(3))] {
+            let tag = format!("agree.{}", argument + 1);
+            let queue = own
+                .declare(&tag, "quorum", &[("x-delivery-limit", number(argument))])
+                .await;
+            let name = format!("mc-test-{}", std::process::id());
+            let policy = json!({ "vhost": "/", "name": name, "pattern": format!("^{queue}$"),
+                "apply-to": "queues", "priority": 90, "definition": { "delivery-limit": policy } });
+            // Its answer has no body.
+            let wait = Duration::from_secs(30);
+            let made = json!({ "policies": [policy] });
+            let _ = api.post(&["definitions"], &made, "policy", wait).await;
+            let end = Instant::now() + Duration::from_secs(30);
+            let said = loop {
+                let q = api.get(&["queues", "/", &queue], "queue").await.unwrap();
+                let in_force = !q["effective_policy_definition"]["delivery-limit"].is_null();
+                if in_force && !q["delivery_limit"].is_null() {
+                    break q;
+                }
+                assert!(Instant::now() < end, "{q}");
+                tokio::time::sleep(Duration::from_millis(300)).await;
+            };
+            let mut unsaid = said.clone();
+            unsaid.as_object_mut().unwrap().remove("delivery_limit");
+            for q in [&said, &unsaid] {
+                let looking = looking(q, Some((4, 4))).unwrap();
+                assert_eq!(looking.delivery_limit, limit, "{version}: {q}");
             }
-            let expected: Vec<String> = (0..400).map(|i| format!("{i:04}")).collect();
-            assert_eq!(bodies, expected, "{version} {kind}");
             own.delete(&queue).await;
+            let path = format!("/api/policies/%2F/{name}");
+            assert_eq!(admin_at(&c, &url, "DELETE", &path).await, 204);
         }
     }
 }
@@ -794,6 +940,10 @@ async fn the_lists_show_the_seeded_queues_and_where_dead_letters_go() {
 
 /// One request with the test's own login, for what the tool cannot do yet.
 async fn admin(c: &Value, method: &str, path: &str) -> u16 {
+    admin_at(c, &c["managementUrl"], method, path).await
+}
+
+async fn admin_at(c: &Value, url: &Value, method: &str, path: &str) -> u16 {
     use base64::Engine as _;
     use tokio::io::AsyncWriteExt as _;
     let user = &c["users"]["administrator"];
@@ -803,8 +953,12 @@ async fn admin(c: &Value, method: &str, path: &str) -> u16 {
         user["password"].as_str().unwrap()
     );
     let login = base64::engine::general_purpose::STANDARD.encode(login);
-    let host = c["managementUrl"].as_str().unwrap();
-    let host = host.trim_start_matches("http://");
+    let host = url.as_str().unwrap().trim_start_matches("http://");
+    let (host, prefix) = host.split_once('/').unwrap_or((host, ""));
+    let path = match prefix {
+        "" => path.to_owned(),
+        prefix => format!("/{prefix}{path}"),
+    };
     let mut stream = tokio::net::TcpStream::connect(host).await.unwrap();
     let request = format!(
         "{method} {path} HTTP/1.1\r\nHost: {host}\r\nAuthorization: Basic {login}\r\n\

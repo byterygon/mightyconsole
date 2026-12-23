@@ -25361,7 +25361,7 @@
             }
           ],
           "default": null,
-          "description": "`maxPayloadBytes` goes up to 16 MiB."
+          "description": "`maxPayloadBytes` counts up to 16 MiB, but a row must fit an answer of 16 MiB with its text\nand its bytes: about 8 MiB of a text show. Over the HTTP API at most 9 MiB are asked for.\nWhat was cut says so."
         },
         "filter": {
           "anyOf": [
@@ -25450,7 +25450,7 @@
           ]
         },
         "givenBack": {
-          "description": "The messages went back with `basic.nack`. When false the connection broke first: RabbitMQ\nputs them back by itself, and that counts as a delivery.",
+          "description": "All messages went back with `basic.nack`. When false the connection broke first: RabbitMQ\nputs the rest back by itself, and that counts as a delivery.",
           "type": "boolean"
         },
         "lastPositions": {

@@ -43,8 +43,9 @@ const MAX_DETAIL: usize = 2000;
 #[derive(Debug)]
 pub struct Failure {
     pub error: ToolError,
-    /// The request may have reached RabbitMQ, which then never answered it: what it asked for may
-    /// have happened.
+    /// The request may have reached RabbitMQ and nobody said what came of it: what it asked for may
+    /// have happened. No answer, one that is not RabbitMQ's, or any 5xx: a proxy that gave up
+    /// (502, 504), or RabbitMQ failing at a point nobody knows.
     pub unanswered: bool,
 }
 
@@ -211,9 +212,15 @@ impl HttpApi {
                 unanswered: true,
             })??;
         if !status.is_success() {
-            return Err(self.refused(status, &body, resource).into());
+            return Err(Failure {
+                error: self.refused(status, &body, resource),
+                unanswered: status.is_server_error(),
+            });
         }
-        serde_json::from_slice(&body).map_err(|_| self.not_rabbitmq(&path).into())
+        serde_json::from_slice(&body).map_err(|_| Failure {
+            error: self.not_rabbitmq(&path),
+            unanswered: true,
+        })
     }
 
     async fn send(&self, request: Request<Full<Bytes>>) -> Result<(StatusCode, Bytes), Failure> {

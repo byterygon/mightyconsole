@@ -7176,7 +7176,9 @@ export type RabbitmqGetInput = { connId: string, streamId: string, vhost: string
  */
 count?: number | null, 
 /**
- * `maxPayloadBytes` goes up to 16 MiB.
+ * `maxPayloadBytes` counts up to 16 MiB, but a row must fit an answer of 16 MiB with its text
+ * and its bytes: about 8 MiB of a text show. Over the HTTP API at most 9 MiB are asked for.
+ * What was cut says so.
  */
 decode?: DecodeOptions | null, 
 /**
@@ -7190,8 +7192,8 @@ export type RabbitmqGetSummary = { way: RabbitmqWay,
  */
 amqpError?: ToolError, taken: number, end: RabbitmqGetEnd, 
 /**
- * The messages went back with `basic.nack`. When false the connection broke first: RabbitMQ
- * puts them back by itself, and that counts as a delivery.
+ * All messages went back with `basic.nack`. When false the connection broke first: RabbitMQ
+ * puts the rest back by itself, and that counts as a delivery.
  */
 givenBack: boolean, error?: ToolError, scanned: number, matched: number, dropped: number, decodeErrors: number, endReason: EndReason, lastPositions: Array<LastPosition>, 
 /**

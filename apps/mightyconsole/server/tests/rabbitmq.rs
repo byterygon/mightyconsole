@@ -173,6 +173,12 @@ fn objects(api: &str, query: &str, body: &Value) -> Option<Response> {
         ),
         "exchanges/shop/amq.default/publish" => match body["routing_key"].as_str() {
             Some("nowhere") => answer(200, json!({ "routed": false })),
+            // A proxy in front of it gave up, or RabbitMQ failed: the message may have arrived.
+            Some("proxy") => (StatusCode::BAD_GATEWAY, "<html>bad gateway</html>").into_response(),
+            Some("late") => StatusCode::GATEWAY_TIMEOUT.into_response(),
+            Some("broken") => answer(500, json!({ "error": "internal", "reason": "it broke" })),
+            Some("page") => "<html>sign in</html>".into_response(),
+            Some("other") => answer(200, json!({ "ok": true })),
             Some("full") => answer(400, json!({ "error": "rejected", "reason": "nacked" })),
             Some("slow") => answer(
                 400,
@@ -546,6 +552,11 @@ async fn a_publish_through_the_http_api_says_what_became_of_it() {
         (3, "nowhere", "unroutable", "no queue"),
         (4, "full", "refused", "nacked"),
         (5, "slow", "notConfirmed", "memory alarm is on at rabbit@a"),
+        (6, "proxy", "notConfirmed", "502"),
+        (7, "late", "notConfirmed", "504"),
+        (8, "broken", "notConfirmed", "it broke"),
+        (9, "page", "notConfirmed", "something else than RabbitMQ"),
+        (10, "other", "notConfirmed", "something else than RabbitMQ"),
     ] {
         let input = json!({ "connId": conn, "vhost": "shop", "exchange": "", "routingKey": key,
             "payload": { "codec": "json", "text": "{\"a\":1}" },
@@ -558,12 +569,143 @@ async fn a_publish_through_the_http_api_says_what_became_of_it() {
         let reason = out["reason"].as_str().unwrap_or_default();
         assert!(reason.contains(says), "{reason}");
     }
+    assert_eq!(broker.posted("/publish").len(), 9, "each was sent once");
     let sent = &broker.posted("/publish")[0];
     assert_eq!(sent["payload"], STANDARD.encode("{\"a\":1}"));
     assert_eq!(
         sent["properties"],
         json!({ "delivery_mode": 2, "priority": 4, "headers": { "h": "v" } })
     );
+}
+
+/// Enough of an AMQP server to publish to. What becomes of a message is its routing key.
+async fn start_amqp() -> SocketAddr {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    fn method(channel: u16, class: u16, id: u16, arguments: &[u8]) -> Vec<u8> {
+        let mut out = vec![1];
+        out.extend(channel.to_be_bytes());
+        out.extend(u32::try_from(arguments.len() + 4).unwrap().to_be_bytes());
+        out.extend([class.to_be_bytes(), id.to_be_bytes()].concat());
+        out.extend(arguments);
+        out.push(0xce);
+        out
+    }
+    /// The arguments of a close: code, text, and no method to blame.
+    fn close(code: u16, text: &str) -> Vec<u8> {
+        let mut out = code.to_be_bytes().to_vec();
+        out.push(u8::try_from(text.len()).unwrap());
+        out.extend(text.as_bytes());
+        out.extend([0; 4]);
+        out
+    }
+    async fn serve(mut s: tokio::net::TcpStream) -> std::io::Result<()> {
+        let mut header = [0; 8];
+        s.read_exact(&mut header).await?;
+        let start = [
+            &[0, 9, 0, 0, 0, 0][..],
+            &[0, 0, 0, 5],
+            b"PLAIN",
+            &[0, 0, 0, 5],
+            b"en_US",
+        ];
+        s.write_all(&method(0, 10, 10, &start.concat())).await?;
+        let mut key = String::new();
+        loop {
+            let mut head = [0; 7];
+            s.read_exact(&mut head).await?;
+            let size = u32::from_be_bytes(head[3..7].try_into().unwrap()) as usize;
+            let mut frame = vec![0; size + 1];
+            s.read_exact(&mut frame).await?;
+            let channel = u16::from_be_bytes([head[1], head[2]]);
+            let answer = match (head[0], &frame[..4.min(size)]) {
+                // Start-Ok: Tune. Open, Channel.Open, Confirm.Select and Channel.Close: their Ok.
+                (1, [0, 10, 0, 11]) => method(0, 10, 30, &[0, 0, 0, 2, 0, 0, 0, 0]),
+                (1, [0, 10, 0, 40]) => method(0, 10, 41, &[0]),
+                (1, [0, 20, 0, 10]) => method(channel, 20, 11, &[0; 4]),
+                (1, [0, 85, 0, 10]) => method(channel, 85, 11, &[]),
+                (1, [0, 20, 0, 40]) => method(channel, 20, 41, &[]),
+                (1, [0, 60, 0, 40]) => {
+                    let exchange = usize::from(frame[6]);
+                    let at = 8 + exchange;
+                    let length = usize::from(frame[7 + exchange]);
+                    key = String::from_utf8(frame[at..at + length].to_vec()).unwrap();
+                    continue;
+                }
+                // The body: the message is all here.
+                (3, _) => match key.as_str() {
+                    "forced" => {
+                        method(0, 10, 50, &close(320, "CONNECTION_FORCED - closed by hand"))
+                    }
+                    "internal" => method(0, 10, 50, &close(541, "INTERNAL_ERROR")),
+                    "missing" => method(channel, 20, 40, &close(404, "NOT_FOUND - no exchange")),
+                    "dropped" => return Ok(()),
+                    "mute" => continue,
+                    _ => method(channel, 60, 80, &[0, 0, 0, 0, 0, 0, 0, 1, 0]),
+                },
+                _ => continue,
+            };
+            s.write_all(&answer).await?;
+        }
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((s, _)) = listener.accept().await {
+            tokio::spawn(serve(s));
+        }
+    });
+    addr
+}
+
+/// Once the message left, only a refusal of the channel's says that it did not arrive. A lost
+/// connection, whoever closed it, is "not confirmed", and the HTTP API does not send it again.
+#[tokio::test]
+async fn a_connection_lost_after_a_publish_is_not_confirmed() {
+    let (broker, addr) = start_broker(None).await;
+    let amqp = start_amqp().await;
+    let server = start().await;
+    let browser = server.browser().await;
+    let mut tab = server.tab(&browser).await;
+    let mut p = profile(&format!("http://{addr}/broker"), PASSWORD);
+    p["amqp"]["addresses"] = json!([amqp.to_string()]);
+    tab.call(1, "rabbitmq.connect", json!({ "profile": p }))
+        .await;
+    let connected = tab.result(1).await;
+    assert_eq!(connected["amqp"], json!({ "state": "ok" }));
+    let publish = |key: &str| {
+        json!({ "connId": connected["connId"], "vhost": "shop", "exchange": "x",
+            "routingKey": key, "payload": { "codec": "utf8", "text": "hello" } })
+    };
+    for (id, key, outcome, says) in [
+        (2, "fine", "confirmed", ""),
+        (3, "forced", "notConfirmed", "CONNECTION_FORCED"),
+        (4, "internal", "notConfirmed", "INTERNAL_ERROR"),
+        (5, "dropped", "notConfirmed", "AMQP connection broke"),
+        (6, "fine", "confirmed", ""),
+    ] {
+        tab.call(id, "rabbitmq.messages.publish", publish(key))
+            .await;
+        let out = tab.result(id).await;
+        assert_eq!(
+            (&out["outcome"], &out["way"]),
+            (&json!(outcome), &json!("amqp")),
+            "{key}: {out}"
+        );
+        let reason = out["reason"].as_str().unwrap_or_default();
+        assert!(reason.contains(says), "{key}: {reason}");
+    }
+    tab.call(7, "rabbitmq.messages.publish", publish("missing"))
+        .await;
+    let error = tab.error(7, Code::NotFound).await;
+    assert!(error.message.contains("NOT_FOUND"), "{error:?}");
+
+    // The outcome is told before the call's own time is over.
+    let input = publish("mute");
+    tab.call_for(8, "rabbitmq.messages.publish", input, 9000)
+        .await;
+    let out = tab.result(8).await;
+    assert_eq!(out["outcome"], "notConfirmed", "{out}");
+    assert!(broker.posted("/publish").is_empty(), "it was sent again");
 }
 
 /// Looking takes messages, so a viewer may not (DOC-36 §8); the refusal is in the audit log.
