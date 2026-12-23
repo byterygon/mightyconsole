@@ -118,7 +118,7 @@ describe("the blocks", () => {
     expect(container.querySelector('[role="alertdialog"]')).toBeNull();
     const popup = document.querySelector('[role="alertdialog"]')!;
     expect(popup.closest("[data-theme]")!.getAttribute("data-theme")).toBe("light");
-    expect(popup.contains(document.activeElement)).toBe(true);
+    await waitFor(() => expect(popup.contains(document.activeElement)).toBe(true));
   });
 
   test("the filters narrow the table, and Clear filters brings the rows back", async () => {
