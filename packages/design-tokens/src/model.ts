@@ -133,7 +133,7 @@ export type ModeContext = Readonly<Record<string, string>>;
 export interface RampInfo {
   readonly name: string;
   readonly scheme: "light" | "dark";
-  readonly step: number | "contrast";
+  readonly step: number | "contrast" | "solid-active";
   readonly alpha?: boolean;
 }
 

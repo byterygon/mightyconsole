@@ -11,7 +11,7 @@ import { type Oklch, type Rgb, srgbToOklch } from "./convert.js";
 import { alphaOver, wcagContrast } from "./contrast.js";
 import { oklchToDisplayRgb, oklchToHex, roundOklch } from "./css.js";
 import { gamutMapSrgb } from "./gamut.js";
-import { settle, solveLightness } from "./solve.js";
+import { type SolveResult, settle, solveLightness } from "./solve.js";
 
 export type Scheme = "light" | "dark";
 
@@ -57,6 +57,8 @@ export interface SchemeRecipe {
   readonly tint: readonly number[];
   /** The dark candidate for text on the solid: lightness, and chroma as a cap. */
   readonly ink: { readonly l: number; readonly c: number };
+  /** With `keepLightSolid`: how much darker than a solid under ink its hover and its press are. */
+  readonly lightSolid: { readonly hover: number; readonly active: number };
   /** What alpha variants are computed over: white, or a step of the reference ramp. */
   readonly alphaBackdrop: "white" | number;
 }
@@ -107,6 +109,7 @@ export const DEFAULT_RECIPE: RampRecipe = {
     solidHoverDelta: 0.045,
     tint: [0.6, 1, 1.4, 1.8, 2.2],
     ink: { l: 0.16, c: 0.03 },
+    lightSolid: { hover: 0.03, active: 0.06 },
     alphaBackdrop: "white",
   },
   dark: {
@@ -137,6 +140,7 @@ export const DEFAULT_RECIPE: RampRecipe = {
     solidHoverDelta: 0.05,
     tint: [0.6, 1, 1.4, 1.8, 2.2],
     ink: { l: 0.16, c: 0.03 },
+    lightSolid: { hover: 0.03, active: 0.06 },
     alphaBackdrop: 2,
   },
 };
@@ -176,6 +180,8 @@ export interface Ramp {
   readonly contrast: Oklch;
   readonly contrastHex: string;
   readonly contrastIs: "white" | "ink";
+  /** The pressed solid of a kept light solid (`RampOptions.keepLightSolid`): only when `contrastIs` is "ink". */
+  readonly solidActive?: Oklch;
   readonly warnings: readonly RampWarning[];
 }
 
@@ -195,6 +201,13 @@ export interface RampOptions {
    * scheme's subtle text.
    */
   readonly solidText?: "white-first" | "higher-contrast";
+  /**
+   * For the ramp that fills buttons (the brand, TSK-363). A pinned solid that takes ink stays as
+   * asked, and its hover (step 10) and press (`Ramp.solidActive`) are slightly darker instead of
+   * lighter, so a yellow does not wash out to white. A pinned solid on which neither text colour
+   * holds, its hover and press included, moves to the closest lightness where one does.
+   */
+  readonly keepLightSolid?: boolean;
 }
 
 /** Chroma lost to gamut mapping on the solid before the generator warns about it. */
@@ -230,7 +243,7 @@ export function generateRamp(seed: RampSeed, scheme: Scheme, options: RampOption
   // and takes dark ink only when the seed pins its lightness (an amber) where white fails and ink
   // contrasts more. "higher-contrast": whichever contrasts more at the recipe's lightness.
   const pinned = seed.solid?.[scheme] !== undefined;
-  const contrastIs: "white" | "ink" =
+  let contrastIs: "white" | "ink" =
     (options.solidText ?? "white-first") === "white-first"
       ? pinned && whiteOnSolid < thresholds.text && inkOnSolid > whiteOnSolid
         ? "ink"
@@ -238,14 +251,25 @@ export function generateRamp(seed: RampSeed, scheme: Scheme, options: RampOption
       : whiteOnSolid >= inkOnSolid
         ? "white"
         : "ink";
+  const solveSolid = (text: "white" | "ink"): SolveResult =>
+    solveLightness({ color: requested[8]!, against: [text === "white" ? WHITE_RGB : rgbOf(ink)], ratio: thresholds.text, direction: text === "white" ? -1 : 1 });
+  let solid: SolveResult;
+  if (options.keepLightSolid && pinned && whiteOnSolid < thresholds.text) {
+    // The press is the darkest state, so it decides how dark a solid under ink may be.
+    const drop = recipe.lightSolid.active;
+    const start = requested[8]!;
+    const press = solveLightness({ color: { ...start, l: start.l - drop }, against: [rgbOf(ink)], ratio: thresholds.text, direction: 1 });
+    const underInk: SolveResult = press.moved ? { ...press, color: settle({ ...start, l: Math.min(1, press.color.l + drop) }) } : { ...press, color: solidStart };
+    const underWhite = solveSolid("white");
+    const distance = (result: SolveResult) => (result.reached ? Math.abs(result.color.l - start.l) : Infinity);
+    contrastIs = distance(underInk) <= distance(underWhite) ? "ink" : "white";
+    solid = contrastIs === "ink" ? underInk : underWhite;
+  } else {
+    solid = solveSolid(contrastIs);
+  }
   const contrast = contrastIs === "white" ? WHITE : ink;
   const solidDirection = contrastIs === "white" ? -1 : 1;
-  const solid = solveLightness({
-    color: requested[8]!,
-    against: [rgbOf(contrast)],
-    ratio: thresholds.text,
-    direction: solidDirection,
-  });
+  const lightSolid = options.keepLightSolid === true && contrastIs === "ink";
   colors[8] = solid.color;
   solved[8] = solid.moved;
   if (!solid.reached) {
@@ -257,8 +281,9 @@ export function generateRamp(seed: RampSeed, scheme: Scheme, options: RampOption
       required: thresholds.text,
     });
   }
-  const hoverLightness = Math.min(1, Math.max(0, solid.color.l + solidDirection * recipe.solidHoverDelta));
-  requested[9] = { l: hoverLightness, c: seed.chroma * recipe.steps[9]!.c, h: seed.hue };
+  const hoverLightness = lightSolid ? solid.color.l - recipe.lightSolid.hover : Math.min(1, Math.max(0, solid.color.l + solidDirection * recipe.solidHoverDelta));
+  requested[9] = { l: hoverLightness, c: seed.chroma * (lightSolid ? 1 : recipe.steps[9]!.c), h: seed.hue };
+  const solidActive = lightSolid ? settle({ ...requested[8]!, l: solid.color.l - recipe.lightSolid.active }) : undefined;
   colors[9] = settle(requested[9]);
   solved[9] = solid.moved || seed.solid?.[scheme] !== undefined;
 
@@ -321,7 +346,7 @@ export function generateRamp(seed: RampSeed, scheme: Scheme, options: RampOption
     };
   });
 
-  return { scheme, seed, steps, contrast, contrastHex: oklchToHex(contrast), contrastIs, warnings };
+  return { scheme, seed, steps, contrast, contrastHex: oklchToHex(contrast), contrastIs, ...(solidActive ? { solidActive } : {}), warnings };
 }
 
 function round4(value: number): number {

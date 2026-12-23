@@ -9,6 +9,7 @@
 import { DEFAULT_CATALOG } from "./catalog/default.js";
 import { type Catalog, type RoleValue, isModed } from "./catalog/authoring.js";
 import { type Ramp, type Scheme, WCAG_AA, WCAG_AAA, generateRamp } from "./color/index.js";
+import { fitCompoundText } from "./compound.js";
 import {
   type Axis,
   type ContrastTargets,
@@ -20,8 +21,9 @@ import {
   type TokenValue,
   SCHEMA_VERSION,
 } from "./model.js";
-import { pinDiagnostics } from "./pins.js";
+import { pinDiagnostics, withoutWhiteTextPress } from "./pins.js";
 import { type ResolvedSeeds, resolveSeeds } from "./seeds.js";
+import { solidDiagnostics } from "./solid.js";
 import { closest, isPlainObject } from "./util.js";
 import { colorValue, isValidPath, parseLiteral } from "./values.js";
 
@@ -156,7 +158,7 @@ export function generateTokens(theme: unknown, catalog: Catalog = DEFAULT_CATALO
     for (const rampName of rampNames) {
       const seed = seeds.colors[rampName]!;
       const generated =
-        rampName === "neutral" && reference ? reference : generateRamp(seed, scheme, { thresholds, ...(reference ? { reference } : {}) });
+        rampName === "neutral" && reference ? reference : generateRamp(seed, scheme, { thresholds, keepLightSolid: rampName === "brand", ...(reference ? { reference } : {}) });
       addRamp(rampName, scheme, generated, add);
       ramps.set(groupName(rampName, scheme), generated);
       for (const warning of generated.warnings) {
@@ -210,9 +212,15 @@ export function generateTokens(theme: unknown, catalog: Catalog = DEFAULT_CATALO
   if (overrides !== undefined && !isPlainObject(overrides)) {
     themeError("overrides", "overrides must be an object of token path to value");
   } else if (overrides) {
-    for (const [path, input] of Object.entries(overrides)) applyOverride(path, input, tokens, axes, diagnostics);
+    for (const [path, input] of Object.entries(overrides)) {
+      const own = withoutWhiteTextPress(path, input, ramps);
+      if (own !== undefined) applyOverride(path, own, tokens, axes, diagnostics);
+    }
     diagnostics.push(...pinDiagnostics(overrides, ramps, thresholds));
   }
+
+  // After the pins: following the seed again comes before moving it.
+  diagnostics.push(...solidDiagnostics(seeds.colors["brand"], ramps, isPlainObject(overrides) ? overrides : {}));
 
   const set: TokenSet = {
     name,
@@ -223,6 +231,7 @@ export function generateTokens(theme: unknown, catalog: Catalog = DEFAULT_CATALO
     contrast,
     shadcn: catalog.shadcn,
   };
+  if (isPlainObject(overrides) && ramps.get("brand")?.solidActive) fitCompoundText(set, tokens, overrides);
   return { set, seeds, diagnostics };
 }
 
@@ -268,6 +277,16 @@ function addRamp(name: string, scheme: Scheme, generated: Ramp, add: (token: Tok
     description: `${label}: the text and icon colour for its solids (steps 9 and 10), ${generated.contrastIs === "white" ? "white" : "a near-black ink, because the solid is too light for white"}. ${PRIMITIVE_RULE}`,
     ramp: { name, scheme, step: "contrast" },
   });
+  if (generated.solidActive) {
+    add({
+      path: `color.${group}.solid-active`,
+      type: "color",
+      tier: "primitive",
+      value: colorValue(generated.solidActive),
+      description: `${label}: the solid while pressed, slightly darker than its hover (step 10) and still light enough for its dark text. Only a light solid has it. ${PRIMITIVE_RULE}`,
+      ramp: { name, scheme, step: "solid-active" },
+    });
+  }
 }
 
 function applyOverride(

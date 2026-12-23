@@ -17,6 +17,7 @@ export { type DecodedState, type StudioState, STATE_DENSITIES, STATE_HASH_VERSIO
 export { IMPORT_FORMATS, IMPORT_FORMAT_LABELS, type ImportFormat, type ImportOptions, type ImportResult, detectImportFormat, importTheme, parseShadcnColor } from "./import.js";
 export { type FixAllResult, applyFix, fixAll, isApplicable } from "./fix.js";
 export { PIN_RULE } from "./pins.js";
+export { SOLID_RULE } from "./solid.js";
 export { PRESET_LABELS, THEME_NAME_PATTERN, copyName, duplicateTheme, presetLabel, presetOrder } from "./presets.js";
 export { MONACO_COLORS, MONACO_TOKENS, type MonacoThemeData, luminance, monacoTheme } from "./monaco.js";
 export { type CssRule, type RegistryThemeInput, cssSelectors, formatRegistryThemeItem, parseCss, registryThemeItem } from "./registry-theme.js";

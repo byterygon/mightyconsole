@@ -229,8 +229,9 @@ const accent: RoleDef[] = [
     type: "color",
     // Dark: under white text (the usual case) step 11 is a light text step that white fails on,
     // so the press goes to step 7, a darker fill (Fluent's dark pressed brand is darker than its
-    // rest colour too). A brand whose dark solid takes dark ink keeps step 11, lighter still.
-    value: (seeds) => ramp("brand", 11, solidTextOf(seeds, "brand", "dark") === "ink" ? 11 : 7),
+    // rest colour too). A light brand (its solid pinned, under dark ink) has its own pressed
+    // colour in both schemes: slightly darker than the solid, where the ink still holds.
+    value: (seeds) => ramp("brand", brandIsLight(seeds, "light") ? "solid-active" : 11, brandIsLight(seeds, "dark") ? "solid-active" : 7),
     tailwind: "--color-accent-active",
     tailwindAliases: ["--color-accent-solid-active"],
     use: "color.accent.bg while pressed.",
@@ -238,11 +239,12 @@ const accent: RoleDef[] = [
   },
   // Fluent's compound brand: the accent where it must stand out from the surface rather than
   // carry white text. Light: the solid itself. Dark: the solid is dark enough for white text, so
-  // these take the ramp's light steps.
+  // these take the ramp's light steps. A light brand (a yellow) is too light against a white page,
+  // so in light its compound mirrors the dark scheme: steps 11 and 12, with step 1 on them.
   {
     path: "color.accent.compound",
     type: "color",
-    value: ramp("brand", 9, 11),
+    value: (seeds) => ramp("brand", brandIsLight(seeds, "light") ? 11 : 9, 11),
     tailwind: "--color-accent-compound",
     use: "The accent as a fill, stroke or indicator on a neutral surface: a checked checkbox, switch or radio, a slider, a progress bar, a spinner, the selected tab's line, a focused field's underline, a selection outline (Fluent's compound brand). At least 3:1 on every surface.",
     avoid: "Not the fill of a button with a label: use color.accent.bg. Text on it uses color.accent.compound-fg, never color.accent.fg.",
@@ -250,7 +252,7 @@ const accent: RoleDef[] = [
   {
     path: "color.accent.compound-hover",
     type: "color",
-    value: ramp("brand", 10, 12),
+    value: (seeds) => ramp("brand", brandIsLight(seeds, "light") ? 12 : 10, 12),
     tailwind: "--color-accent-compound-hover",
     use: "color.accent.compound while hovered (lighter in the dark scheme, as Fluent's).",
     avoid: "Not a resting colour.",
@@ -268,7 +270,7 @@ const accent: RoleDef[] = [
     path: "color.accent.compound-fg",
     type: "color",
     // Dark: step 1 is the darkest step, and step 11 is solved to 4.5:1 against it.
-    value: byTheme(ref("color.brand.contrast"), ref("color.brand-dark.1")),
+    value: (seeds) => ramp("brand", brandIsLight(seeds, "light") ? 1 : "contrast", 1),
     tailwind: "--color-accent-compound-fg",
     use: "The check mark, switch thumb or number on color.accent.compound and its hover and pressed colours: white in light, a dark ink in dark (Fluent's inverted neutral foreground).",
     avoid: "Not on color.accent.bg: use color.accent.fg.",
@@ -635,11 +637,11 @@ const WASHES = [
   "color.interactive.drag",
 ];
 const SURFACES = ["color.bg.canvas", "color.bg.surface", "color.bg.raised", "color.bg.overlay", "color.bg.inset"];
-/** The text colour the engine gives a ramp's solids in a scheme ("white" or "ink"). */
-function solidTextOf(seeds: ResolvedSeeds, rampName: string, scheme: Scheme): "white" | "ink" {
-  const seed = seeds.colors[rampName];
-  if (!seed) return "white";
-  return generateRamp(seed, scheme, { thresholds: seeds.contrast.level === "AAA" ? WCAG_AAA : WCAG_AA }).contrastIs;
+/** True when the theme's brand is light in a scheme: its pinned solid stays and takes dark ink. */
+function brandIsLight(seeds: ResolvedSeeds, scheme: Scheme): boolean {
+  const seed = seeds.colors["brand"];
+  if (seed?.solid?.[scheme] === undefined) return false;
+  return generateRamp(seed, scheme, { thresholds: seeds.contrast.level === "AAA" ? WCAG_AAA : WCAG_AA, keepLightSolid: true }).contrastIs === "ink";
 }
 
 const SOLIDS = ["color.accent.bg", "color.accent.bg-hover", "color.accent.bg-active"];

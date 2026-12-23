@@ -244,9 +244,9 @@ test("preset create: a new seed under pinned colours is reported, fix makes them
   const square = await cli("preset", "create", "square", "--set", "seeds.radius=2", "--unset", "overrides.radius.lg", "--json");
   assert.deepEqual([square.code, square.json.notes, square.json.preset.overrides["radius.lg"]], [EXIT.ok, [], undefined]);
   // A theme that breaks a rule is written only with --force, for by-tokens fix to repair.
-  const refused = await cli("preset", "create", "forest-aurora", "--from", "aurora", "--set", "seeds.colors.brand.hue=150", "--json");
+  const refused = await cli("preset", "create", "forest-aurora", "--from", "aurora", "--set", "seeds.colors.brand.hue=140", "--json");
   assert.deepEqual([refused.code, refused.json.written], [EXIT.invalid, false]);
-  const forced = await cli("preset", "create", "forest-aurora", "--from", "aurora", "--set", "seeds.colors.brand.hue=150", "--force", "--json");
+  const forced = await cli("preset", "create", "forest-aurora", "--from", "aurora", "--set", "seeds.colors.brand.hue=140", "--force", "--json");
   assert.deepEqual([forced.code, forced.json.written], [EXIT.invalid, true]);
   assert.equal((await cli("fix", "--theme", "forest-aurora.theme.json", "--json")).code, EXIT.ok);
   assert.equal((await cli("preset", "create", "y", "--unset", "overrides.nope", "--json")).code, EXIT.usage);

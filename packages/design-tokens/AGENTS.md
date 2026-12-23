@@ -76,7 +76,8 @@ tab) carries the same `fix`. Command-line mistakes come back as `"error": { "cod
 
 `by-tokens fix --theme <file>` applies them (`src/fix.ts`, the Theme Studio's Fix all): the first
 error that has a fix, then validate again, until no error has one. Of the warnings it applies
-`override-pins-preset` (see "Presets"), before the contrast errors it causes, and leaves gamut. It
+`override-pins-preset` (see "Presets"), before the contrast errors it causes, and `solid-moved`, and
+leaves gamut. It
 writes the theme file in place (`--out` elsewhere; required for a built-in preset) and reports each
 applied fix; `--dry-run` writes nothing and prints the fixed file. `applyFix(theme, fix, set)` is the
 one-fix step: overrides replace the theme's for that token, except that a per-mode fix keeps the
@@ -260,7 +261,7 @@ Studio all show it, with the fix that follows the new seed:
 
 It is a warning because keeping the preset's colour is a valid choice: leave it alone. `by-tokens
 fix` applies it, then fixes the contrast failures that are left; a test does this over the hue
-circle and expects none. With Aurora's pins still in place some hues (about 120 to 200) break
+circle and expects none. With Aurora's pins still in place a few hues (about 140) break
 contrast, so `preset create` writes nothing there without `--force` (exit 1 still). Detection is by
 the pin's own value (a neutral pin by its lightness), so a colour someone changed by hand is theirs
 and is not reported. `radius.lg` (8 px) is pinned too and a new `seeds.radius` does not reach it:
@@ -273,13 +274,22 @@ To use a theme of your own in a project: the MCP server's `install_theme` (`pack
 `by-tokens export registry --theme <file>` for the shadcn CLI, or `export css` / `tailwind` /
 `shadcn` for the three CSS files.
 
-A theme whose brand solid is light enough to take dark text (a yellow, a lime: the seed pins
-`solid` light) needs overrides the catalogue cannot make for it in the light scheme:
-`color.accent.bg-active` points at step 11, a dark text step, so dark text on it fails (override it
-to `{ "light": "{color.brand.10}" }`), and `color.accent.compound` (with it `color.ring`,
-`color.border.focus-underline` and `grid.selection-border`) is a step too light against a white
-page (alias it to step 8). In the dark scheme the catalogue follows the ramp: `color.accent.bg-active`
-is step 7 under white text and step 11 under ink. `validate` reports each with its pair and mode.
+**A light main colour (TSK-363).** An exact brand colour is a seed with its lightness pinned
+(`seeds.colors.brand.solid`). When white text fails on it and dark ink holds (a yellow, a lime, a sky
+blue), the engine keeps it on buttons and derives the rest; nothing is written in the theme file:
+
+- hover (step 10) and press (`color.brand.solid-active`, a primitive only such a theme has) are 0.03 and
+  0.06 darker in lightness, in both schemes;
+- in light, `color.accent.compound` (with it the ring, focus underline and selection outline that
+  alias it), `-hover`, `-active` and `-fg` take steps 11, 12, 11 and 1, as they do in dark;
+- the default's and Aurora's dark `color.accent.bg-active` override (`{color.brand.11}`, chosen for
+  white text) is passed over, because ink never reads on that step. Any other override wins;
+- a theme with its own light `color.accent.compound` where step 1 misses the text target gets the ordinary
+  text (`{color.brand.contrast}`) and hover (step 10) back when they read better (`src/compound.ts`).
+
+When neither text colour holds on rest, hover and press (#808080), the ramp takes the closest
+lightness that works and `solid-moved` (a warning) names it, with the fix that writes it. A `solid`
+outside 0.2-0.95 is a `seed-invalid` error whose fix is the nearest bound.
 
 ## Three tiers, one direction
 
@@ -306,7 +316,7 @@ steps 1-5, and on the same steps of the neutral ramp), 12 high-contrast text. `b
 brand: the solid is darkened until white holds, in both schemes, so the dark solids sit near
 lightness 0.55-0.59 instead of 0.72. Dark ink only when the seed pins `solid` for that scheme where
 white fails and ink contrasts more (amber). The hover moves away from the text colour (darker under
-white). The neutral ramp is the exception (`solidText: "higher-contrast"`, `src/generate.ts`): its
+white), except on a light brand (see "A light main colour"). The neutral ramp is the exception (`solidText: "higher-contrast"`, `src/generate.ts`): its
 dark solid stays light with ink, Fluent's inverted neutral, because its dark steps 9-10 are also
 `color.fg.subtle` and syntax comments. A dark solid under white text is too dark to stand out from
 a dark surface, so what must reach 3:1 there uses Fluent's compound brand instead:
@@ -324,9 +334,10 @@ step 11) for invalid edges. Those carry the `ui` pairs; `color.accent.bg` and
 `alias-cycle`, `alias-type-mismatch`, `tier-direction`, `path-collision`,
 `raw-color-outside-primitive`, `contrast`, `contrast-apca`, `contrast-pair-unknown-token`,
 `output-mapping`, and for the theme file `theme-schema`, `seed-invalid`,
-`override-unknown-token`, `override-invalid-value`, `ramp-contrast-unreachable`. Two are warnings:
-`gamut` (a seed chroma that sRGB cannot show was reduced; hue and lightness are kept) and
-`override-pins-preset` (a copied preset's own colour stays where the seed has moved; see "Presets").
+`override-unknown-token`, `override-invalid-value`, `ramp-contrast-unreachable`. Three are warnings:
+`gamut` (a seed chroma that sRGB cannot show was reduced; hue and lightness are kept),
+`override-pins-preset` (a copied preset's own colour stays where the seed has moved; see "Presets") and
+`solid-moved` (an exact main colour no text reads on; see "Presets").
 
 Contrast is measured on the 8-bit sRGB colours a screen shows, in every mode a pair depends on;
 a translucent background is composited over the surface under it first. A pair's `over` may be a

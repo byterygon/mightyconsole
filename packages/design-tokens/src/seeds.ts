@@ -3,7 +3,7 @@
  * turns a theme file's partial `seeds` into a complete, validated set.
  */
 import type { RampSeed } from "./color/index.js";
-import type { Diagnostic, Seeds, SeedsInput } from "./model.js";
+import type { Diagnostic, Fix, Seeds, SeedsInput } from "./model.js";
 import { closest, isPlainObject } from "./util.js";
 
 /**
@@ -77,12 +77,13 @@ export function resolveSeeds(input: SeedsInput | undefined): { seeds: ResolvedSe
     }
   }
 
-  const number = (path: string, value: unknown, min: number, max: number, fallback: number): number => {
+  const number = (path: string, value: unknown, min: number, max: number, fallback: number, fix?: (nearest: number) => Fix): number => {
     if (value === undefined) return fallback;
     if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) {
       error(path, `${path} must be a number from ${min} to ${max}`, {
         measured: typeof value === "number" ? value : JSON.stringify(value),
         required: `${min}..${max}`,
+        ...(fix && typeof value === "number" && Number.isFinite(value) ? { fix: fix(Math.min(max, Math.max(min, value))) } : {}),
       });
       return fallback;
     }
@@ -153,8 +154,12 @@ export function resolveSeeds(input: SeedsInput | undefined): { seeds: ResolvedSe
         for (const key of Object.keys(solid)) {
           if (key !== "light" && key !== "dark") error(`${path}.solid.${key}`, `unknown key "${key}"; use light or dark`);
         }
-        if (solid["light"] !== undefined) out.light = number(`${path}.solid.light`, solid["light"], 0.2, 0.95, 0.55);
-        if (solid["dark"] !== undefined) out.dark = number(`${path}.solid.dark`, solid["dark"], 0.2, 0.95, 0.72);
+        const nearest = (scheme: "light" | "dark") => (l: number) => ({
+          summary: `Set ${path}.solid.${scheme} to ${l}, the closest lightness a solid can have.`,
+          seeds: { colors: { [name]: { solid: { [scheme]: l } } } },
+        });
+        if (solid["light"] !== undefined) out.light = number(`${path}.solid.light`, solid["light"], 0.2, 0.95, 0.55, nearest("light"));
+        if (solid["dark"] !== undefined) out.dark = number(`${path}.solid.dark`, solid["dark"], 0.2, 0.95, 0.72, nearest("dark"));
         ramp.solid = out;
       }
     }

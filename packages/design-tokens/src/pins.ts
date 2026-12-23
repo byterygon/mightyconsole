@@ -7,6 +7,7 @@
 import { type ContrastThresholds, type Ramp, type RampSeed, formatOklch, generateRamp, oklchToHex, parseColor, settle } from "./color/index.js";
 import type { Diagnostic } from "./model.js";
 import { presetLabel } from "./presets.js";
+import { isPlainObject } from "./util.js";
 
 export const PIN_RULE = "override-pins-preset";
 
@@ -91,4 +92,20 @@ export function pinDiagnostics(overrides: Readonly<Record<string, unknown>>, ram
     });
   }
   return diagnostics;
+}
+
+/**
+ * The pressed button the default and Aurora presets choose for white text in dark: the light ramp's
+ * step 11, a dark text step. Dark ink never reads on it (it is solved to 4.5:1 on white), so when the
+ * theme's brand is a light colour the engine's own pressed colour takes its place. Any other value of
+ * the token is the theme's, and stays.
+ */
+const WHITE_TEXT_PRESS = { path: "color.accent.bg-active", dark: "{color.brand.11}" };
+
+/** The override without the preset's press for white text when the dark brand takes ink; undefined when nothing is left. */
+export function withoutWhiteTextPress(path: string, input: unknown, ramps: ReadonlyMap<string, Ramp>): unknown {
+  if (path !== WHITE_TEXT_PRESS.path || !isPlainObject(input) || input["dark"] !== WHITE_TEXT_PRESS.dark) return input;
+  if (!ramps.get("brand-dark")?.solidActive) return input;
+  const { dark: _dark, ...rest } = input;
+  return Object.keys(rest).length > 0 ? rest : undefined;
 }
