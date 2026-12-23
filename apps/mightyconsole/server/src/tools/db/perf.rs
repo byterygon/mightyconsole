@@ -143,7 +143,7 @@ pub struct DbPerfSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub wait_ms: Option<i64>,
-    /// The query, or the last one, at most 2000 characters.
+    /// The query, or the last one, at most 2000 characters; bytes that are no UTF-8 as `\351`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub query: Option<String>,
@@ -223,7 +223,8 @@ pub enum DbPerfStatementsStatus {
 pub struct DbPerfStatement {
     /// PostgreSQL hides the statement's text from the login.
     pub hidden: bool,
-    /// The statement with its constants taken out, at most 8000 characters.
+    /// The statement with its constants taken out, at most 8000 characters. Absent on one that is
+    /// not hidden: a text of another database's encoding keeps PostgreSQL from giving any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub query: Option<String>,
@@ -422,8 +423,6 @@ WHERE d.datname = pg_catalog.current_database()
 /// The server's own processes are left out; a sender of WAL has no database, so it is found by its
 /// replica. `pg_blocking_pids` stops the lock manager for a moment, so it is asked only about those that
 /// wait: `pg_locks` shows them to every login.
-/// shortcut: a query of a database in another encoding can make the answer unreadable; compare
-/// `pg_database.encoding` if one comes up.
 const ACTIVITY: &str = r#"
 WITH w AS MATERIALIZED (
   SELECT l.pid, pg_catalog.min(pg_catalog.to_jsonb(l) ->> 'waitstart')::timestamptz AS since
@@ -440,22 +439,22 @@ WITH w AS MATERIALIZED (
   WHERE s.pid <> pg_catalog.pg_backend_pid() AND (
     s.datid IS NOT NULL OR s.pid IN (SELECT r.pid FROM pg_catalog.pg_stat_replication r))
 ), top AS (
-  SELECT * FROM a ORDER BY rank, COALESCE(xact_start, query_start, backend_start), pid LIMIT {rows}
+  SELECT a.*, CASE WHEN NOT hidden AND query <> '' THEN {query} END AS shown
+  FROM a ORDER BY rank, COALESCE(xact_start, query_start, backend_start), pid LIMIT {rows}
 )
 SELECT pg_catalog.json_build_object(
   'total', (SELECT pg_catalog.count(*) FROM a),
   'active', (SELECT pg_catalog.count(*) FROM a WHERE state = 'active'),
   'sessions', COALESCE((SELECT pg_catalog.json_agg(pg_catalog.json_build_object(
-    'pid', pid, 'hidden', hidden, 'user', usename, 'application', COALESCE(application_name, ''),
-    'database', datname, 'client', pg_catalog.host(client_addr), 'kind', backend_type,
+    'pid', pid, 'hidden', hidden, 'user', {usename}, 'application', COALESCE(application_name, ''),
+    'database', {datname}, 'client', pg_catalog.host(client_addr), 'kind', backend_type,
     'state', state, 'waitType', wait_event_type, 'waitEvent', wait_event,
     'queryAgeMs', (extract(epoch FROM now - query_start) * 1000)::int8,
     'transactionAgeMs', (extract(epoch FROM now - xact_start) * 1000)::int8,
     'blockedBy', COALESCE((SELECT pg_catalog.json_agg(DISTINCT p) FROM pg_catalog.unnest(by) p), '[]'),
     'waitMs', (extract(epoch FROM now - since) * 1000)::int8,
-    'query', CASE WHEN hidden OR query = '' THEN NULL
-                  WHEN pg_catalog.length(query) > {text} THEN pg_catalog.left(query, {text}) || '…'
-                  ELSE query END)
+    'query', CASE WHEN pg_catalog.length(shown) > {text} THEN {cut} || '...'
+                  ELSE shown END)
     ORDER BY rank, COALESCE(xact_start, query_start, backend_start), pid) FROM top), '[]'))::text
 "#;
 
@@ -478,7 +477,7 @@ SELECT pg_catalog.json_build_object(
     'object', (SELECT n.nspname || '.' || c.relname
                FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
                WHERE c.oid = t.relation AND t.database IN (0, me.oid)),
-    'otherDatabase', (SELECT d.datname FROM pg_catalog.pg_database d
+    'otherDatabase', (SELECT {datname} FROM pg_catalog.pg_database d
                       WHERE d.oid = t.database AND d.oid <> me.oid),
     'mode', t.mode, 'granted', t.granted,
     'blockedBy', COALESCE((SELECT pg_catalog.json_agg(DISTINCT p) FROM pg_catalog.unnest(t.by) p), '[]'))
@@ -503,20 +502,20 @@ const STATEMENTS: &str = r#"
 WITH s AS MATERIALIZED (
   SELECT userid, queryid, query, calls, {total} AS total_ms, {mean} AS mean_ms, rows,
          shared_blks_hit, shared_blks_read
-  FROM {schema}.pg_stat_statements
+  FROM {schema}.pg_stat_statements({texts})
   WHERE dbid = (SELECT oid FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database())
 ), top AS (
-  SELECT * FROM s ORDER BY {sort} DESC, queryid LIMIT {rows}
+  SELECT s.*, CASE WHEN queryid IS NOT NULL THEN {query} END AS shown
+  FROM s ORDER BY {sort} DESC, queryid LIMIT {rows}
 )
 SELECT pg_catalog.json_build_object(
   'status', 'ready', 'database', pg_catalog.current_database(), 'resetMs', {reset},
   'total', (SELECT pg_catalog.count(*) FROM s),
   'statements', COALESCE((SELECT pg_catalog.json_agg(pg_catalog.json_build_object(
     'hidden', queryid IS NULL,
-    'query', CASE WHEN queryid IS NULL THEN NULL
-                  WHEN pg_catalog.length(query) > {text} THEN pg_catalog.left(query, {text}) || '…'
-                  ELSE query END,
-    'user', (SELECT r.rolname FROM pg_catalog.pg_roles r WHERE r.oid = userid),
+    'query', CASE WHEN pg_catalog.length(shown) > {text} THEN {cut} || '...'
+                  ELSE shown END,
+    'user', (SELECT {rolname} FROM pg_catalog.pg_roles r WHERE r.oid = userid),
     'calls', calls, 'totalMs', total_ms, 'meanMs', mean_ms, 'rows', rows,
     'blocksHit', shared_blks_hit, 'blocksRead', shared_blks_read)
     ORDER BY {sort} DESC, queryid) FROM top), '[]'))::text
@@ -706,7 +705,7 @@ fn progress_sql(have: &[String]) -> Option<String> {
     Some(format!(
         "SELECT pg_catalog.json_build_object('tasks', COALESCE(pg_catalog.json_agg( \
            pg_catalog.json_build_object('pid', p.pid, 'hidden', p.hidden, \
-             'command', CASE WHEN NOT p.hidden THEN p.command END, 'database', p.datname, \
+             'command', CASE WHEN NOT p.hidden THEN p.command END, 'database', {}, \
              'object', CASE WHEN p.datname = pg_catalog.current_database() THEN \
                (SELECT n.nspname || '.' || c.relname FROM pg_catalog.pg_class c \
                 JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.oid = p.relid) END, \
@@ -714,12 +713,40 @@ fn progress_sql(have: &[String]) -> Option<String> {
              'done', CASE WHEN p.total > 0 THEN LEAST(1, p.done / p.total) END) \
            ORDER BY p.pid), '[]'))::text \
          FROM ({}) p",
+        readable("p.datname"),
         parts.join(" UNION ALL ")
     ))
 }
 
 /// SQLSTATE `object_not_in_prerequisite_state`: the library is not in `shared_preload_libraries`.
 const NOT_LOADED: &str = "55000";
+
+/// SQLSTATE `character_not_in_repertoire`: a text that is not of this database's encoding.
+const NOT_IN_ENCODING: &str = "22021";
+
+/// `text`, as SQL that always reads. PostgreSQL hands out a query of another database, and the name
+/// of a role or a database, as the bytes it was written with. One that is no UTF-8 would end the
+/// whole answer and the connection with it, so its odd bytes are written as `\351`. A server in
+/// another encoding converts what it sends itself.
+/// shortcut: a byte that encoding has no character for still fails; check it here too if one comes up.
+fn readable(text: &str) -> String {
+    // The bytes, without a function that checks them.
+    let bytes = format!(
+        "pg_catalog.decode(pg_catalog.replace({text}::text, E'\\\\', E'\\\\\\\\'), 'escape')"
+    );
+    format!(
+        "CASE WHEN pg_catalog.getdatabaseencoding() NOT IN ('UTF8', 'SQL_ASCII') \
+           OR pg_catalog.encode({bytes}, 'hex') ~ '^([0-7].|(c[2-9a-f]|d.)[89ab].|e0[ab].[89ab].\
+|e[1-9a-cef][89ab].[89ab].|ed[89].[89ab].|f0[9ab].[89ab].[89ab].|f[1-3][89ab].[89ab].[89ab].\
+|f48.[89ab].[89ab].)*$' THEN {text}::text \
+         ELSE pg_catalog.replace(pg_catalog.encode({bytes}, 'escape'), E'\\\\\\\\', E'\\\\') END"
+    )
+}
+
+/// The first characters of `shown`. A SQL_ASCII database counts bytes, and can cut one in two.
+fn cut(characters: usize) -> String {
+    readable(&format!("pg_catalog.left(shown, {characters})"))
+}
 
 /// The one answer of a fixed statement, after the reads before it on the browser session.
 async fn one<T: DeserializeOwned + Send + 'static>(
@@ -761,7 +788,24 @@ struct Extension {
     info: bool,
 }
 
-fn statements_sql(e: &Extension, sort: DbPerfStatementSort) -> String {
+fn activity_sql() -> String {
+    ACTIVITY
+        .replace("{query}", &readable("query"))
+        .replace("{usename}", &readable("usename"))
+        .replace("{datname}", &readable("datname"))
+        .replace("{rows}", &MAX_SESSIONS.to_string())
+        .replace("{cut}", &cut(SESSION_TEXT))
+        .replace("{text}", &SESSION_TEXT.to_string())
+}
+
+fn locks_sql() -> String {
+    LOCKS
+        .replace("{datname}", &readable("d.datname"))
+        .replace("{rows}", &MAX_LOCKS.to_string())
+}
+
+/// `texts`: with the statements' text.
+fn statements_sql(e: &Extension, sort: DbPerfStatementSort, texts: bool) -> String {
     let schema = identifier(&e.schema);
     let (total, mean) = if e.split {
         ("total_exec_time", "mean_exec_time")
@@ -789,8 +833,12 @@ fn statements_sql(e: &Extension, sort: DbPerfStatementSort) -> String {
         .replace("{mean}", mean)
         .replace("{sort}", sort)
         .replace("{rows}", &MAX_STATEMENTS.to_string())
+        .replace("{cut}", &cut(STATEMENT_TEXT))
         .replace("{text}", &STATEMENT_TEXT.to_string())
         .replace("{reset}", &reset)
+        .replace("{texts}", if texts { "true" } else { "false" })
+        .replace("{query}", &readable("query"))
+        .replace("{rolname}", &readable("r.rolname"))
         .replace("{schema}", &schema)
 }
 
@@ -801,11 +849,15 @@ async fn statements(
     let extension = many::<Extension>(c, STATEMENTS_EXTENSION.into())
         .await?
         .pop();
+    let failed = |e: &ToolError, code: &str| e.remote.as_ref().is_some_and(|r| r.code == code);
     let status = match &extension {
         None => DbPerfStatementsStatus::NotInstalled,
-        Some(e) => match one::<DbPerfStatements>(c, statements_sql(e, sort)).await {
-            Err(e) if e.remote.as_ref().is_some_and(|r| r.code == NOT_LOADED) => {
-                DbPerfStatementsStatus::NotLoaded
+        Some(e) => match one::<DbPerfStatements>(c, statements_sql(e, sort, true)).await {
+            Err(e) if failed(&e, NOT_LOADED) => DbPerfStatementsStatus::NotLoaded,
+            // The extension reads the texts of every database, and stops at the first it cannot
+            // convert: the numbers are there without them.
+            Err(why) if failed(&why, NOT_IN_ENCODING) => {
+                return one(c, statements_sql(e, sort, false)).await;
             }
             other => return other,
         },
@@ -896,17 +948,14 @@ impl DbPerfApi {
     #[rpc::query(perm = "db.read", risk = Risk::Read)]
     async fn activity(&self, ctx: Ctx, input: DbConnIdInput) -> ToolResult<DbPerfActivity> {
         let c = self.connection(&ctx, &input.conn_id)?;
-        let sql = ACTIVITY
-            .replace("{rows}", &MAX_SESSIONS.to_string())
-            .replace("{text}", &SESSION_TEXT.to_string());
-        Ok(one(&c, sql).await?)
+        Ok(one(&c, activity_sql()).await?)
     }
 
     /// The locks held and waited for.
     #[rpc::query(perm = "db.read", risk = Risk::Read)]
     async fn locks(&self, ctx: Ctx, input: DbConnIdInput) -> ToolResult<DbPerfLocks> {
         let c = self.connection(&ctx, &input.conn_id)?;
-        Ok(one(&c, LOCKS.replace("{rows}", &MAX_LOCKS.to_string())).await?)
+        Ok(one(&c, locks_sql()).await?)
     }
 
     /// The database's statements that cost most, from `pg_stat_statements`; without it, why.
@@ -969,6 +1018,8 @@ mod tests {
             sample_sql(false),
             relations_sql(TABLES),
             relations_sql(INDEXES),
+            activity_sql(),
+            locks_sql(),
         ];
         for split in [false, true] {
             let e = Extension {
@@ -976,10 +1027,12 @@ mod tests {
                 split,
                 info: split,
             };
-            all.push(statements_sql(&e, DbPerfStatementSort::TotalTime));
+            all.push(statements_sql(&e, DbPerfStatementSort::TotalTime, split));
         }
         for sql in all {
             assert!(!sql.contains('{'), "{sql}");
+            // A database in another encoding may have no other characters.
+            assert!(sql.is_ascii(), "{sql}");
         }
         // The extension's schema may have any name.
         let odd = Extension {
@@ -987,8 +1040,8 @@ mod tests {
             split: true,
             info: true,
         };
-        let sql = statements_sql(&odd, DbPerfStatementSort::Calls);
-        assert!(sql.contains("FROM \"a\"\"{rows}\".pg_stat_statements\n"));
+        let sql = statements_sql(&odd, DbPerfStatementSort::Calls, true);
+        assert!(sql.contains("FROM \"a\"\"{rows}\".pg_stat_statements(true)\n"));
         assert!(sql.contains("ORDER BY calls DESC"));
     }
 

@@ -442,7 +442,8 @@ export function Statements({ params, set, user, failed, data }: ListProps & { da
     return ratio === null ? "—" : f.percent(ratio, 1);
   };
   const rows = data.statements.filter((s) => matches(search, s.query, s.user));
-  const name = (s: DbPerfStatement) => s.query?.replace(/\s+/g, " ").trim() ?? HIDDEN;
+  const name = (s: DbPerfStatement) => s.query?.replace(/\s+/g, " ").trim() ?? (s.hidden ? HIDDEN : t(($) => $.perf.noText));
+  const whyNot = (s: DbPerfStatement) => (s.hidden ? why : s.query === undefined ? t(($) => $.perf.noTextWhy) : null);
   return (
     <>
       <PageBar aria-label={t(($) => $.perf.statements)}>
@@ -482,7 +483,7 @@ export function Statements({ params, set, user, failed, data }: ListProps & { da
                 return (
                   <TableRow key={i}>
                     <TableCell>
-                      <LinkButton className={s.hidden ? undefined : "font-mono"} title={s.hidden ? why : s.query} onOpen={() => setOpened(s)}>
+                      <LinkButton className={whyNot(s) === null ? "font-mono" : undefined} title={whyNot(s) ?? s.query} onOpen={() => setOpened(s)}>
                         {name(s)}
                       </LinkButton>
                     </TableCell>
@@ -517,7 +518,7 @@ export function Statements({ params, set, user, failed, data }: ListProps & { da
             [order.blocksRead, f.count(opened.blocksRead)],
           ]}
           query={opened.query}
-          hiddenWhy={opened.hidden ? why : null}
+          hiddenWhy={whyNot(opened)}
           onClose={() => setOpened(null)}
         />
       ) : null}

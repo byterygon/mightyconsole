@@ -619,9 +619,13 @@ impl Tab {
     }
 
     pub async fn subscribe_events(&mut self, id: u32) {
+        self.subscribe(id, "app.events", json!({})).await;
+    }
+
+    pub async fn subscribe(&mut self, id: u32, procedure: &str, input: Value) {
         let wire = self.assign(id);
         self.client
-            .send(&[subscribe_frame(wire, "app.events", json!({}), None)])
+            .send(&[subscribe_frame(wire, procedure, input, None)])
             .await;
     }
 

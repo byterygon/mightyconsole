@@ -73,14 +73,15 @@ const continues = (a: DbPerfSample, b: DbPerfSample): boolean => a.resetMs === b
 /**
  * The history with one more sample. `everyMs` is how often samples were asked for: two that are
  * much further apart (a hidden tab, Pause, a lost connection) leave a gap and no rate, because an
- * average over minutes is not what the chart shows. A counter that started again leaves no rate.
+ * average over minutes is not what the chart shows; so does a restart, however short. A counter that
+ * started again leaves no rate.
  */
 export function addSample(history: PerfHistory, next: DbPerfSample, everyMs: number): PerfHistory {
   const { last, points } = history;
   const elapsed = last ? next.atMs - last.atMs : 0;
   // The same read twice (PostgreSQL 14 and earlier write their statistics late), or a clock set back.
   if (last && elapsed <= 0 && last.startedMs === next.startedMs) return elapsed === 0 ? history : { last: next, points: [] };
-  const gap = last !== null && elapsed > GAP * everyMs;
+  const gap = last !== null && (elapsed > GAP * everyMs || last.startedMs !== next.startedMs);
   const rated = last !== null && !gap && elapsed > 0 && continues(last, next) ? last : null;
   const rate = (of: (s: DbPerfSample) => number) => (rated ? ((of(next) - of(rated)) * 1000) / elapsed : null);
   const point: PerfPoint = {

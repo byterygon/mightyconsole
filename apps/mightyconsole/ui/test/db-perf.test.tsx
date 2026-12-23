@@ -49,8 +49,8 @@ describe("the rates", () => {
     expect([b!.transactions, b!.returned, b!.fetched, b!.hit]).toEqual([10, 100, 20, 0.9]);
   });
 
-  test("no rate over a reset, a restart or a counter that went back; the next one is there again", () => {
-    for (const over of [{ resetMs: START + 4000 }, { startedMs: START + 4000 }, { commits: 3 }] as Partial<DbPerfSample>[]) {
+  test("no rate over a reset or a counter that went back; the next one is there again", () => {
+    for (const over of [{ resetMs: START + 4000 }, { commits: 3 }] as Partial<DbPerfSample>[]) {
       const points = run([sample(0), sample(5, over), sample(10, { ...over, ...(over.commits !== undefined ? { commits: 53 } : {}) })]);
       expect(points.map((p) => p.transactions), JSON.stringify(over)).toEqual([null, null, 10]);
       expect(points.map((p) => p.active)).toEqual([2, 2, 2]);
@@ -61,6 +61,10 @@ describe("the rates", () => {
     const points = run([sample(0), sample(5), sample(120), sample(125)]);
     expect(points.map((p) => p.transactions)).toEqual([null, 10, null, null, 10]);
     expect(points[2]!.active).toBeNull();
+    // A restart is one, however short: what was open before it is not what is open now.
+    const restarted = run([sample(0), sample(5), sample(10, { startedMs: START + 7000 })]);
+    expect(restarted.map((p) => p.active)).toEqual([2, 2, null, 2]);
+    expect(restarted.at(-1)!.transactions).toBeNull();
     // A late answer is not a gap.
     expect(run([sample(0), sample(14)]).map((p) => p.transactions)).toEqual([null, 10]);
   });
@@ -276,6 +280,35 @@ describe("the tab", () => {
     change({ active: false });
     change({});
     expect(perf.subs).toHaveLength(before);
+  });
+
+  test("after a reconnect the charts go on with what was there; another database's start again", async () => {
+    localStorage.setItem("mightyconsole.refresh.db.perf", "5000");
+    const { perf, change } = await setup();
+    act(() => {
+      perf.subs[0]!.push(sample(0));
+      perf.subs[0]!.push(sample(5));
+    });
+    const charts = () => document.querySelectorAll('[data-slot="chart-plot"]').length;
+    await waitFor(() => charts() === 4, "the charts");
+    change({ connId: null });
+    expect(charts()).toBe(0);
+    change({ connId: "c2" });
+    await waitFor(() => charts() === 4, "the charts of before");
+    expect(perf.sample).toHaveBeenLastCalledWith({ connId: "c2", everyMs: 5000 });
+    change({ connId: "c2", profile: { id: "01P", tool: "db", name: "orders-prod", fields: { user: "app_ro", database: "billing" } } as unknown as TabProps["profile"] });
+    expect(charts()).toBe(0);
+  });
+
+  test("statements PostgreSQL gives no text of are not called hidden", async () => {
+    const { perf, container } = await setup();
+    perf.statements.mockResolvedValue({ ...STATEMENTS, statements: [{ ...STATEMENTS.statements[1]!, hidden: false }] });
+    await click(tab("Top statements"));
+    await waitFor(() => rows().length === 1, "the statement");
+    expect(rows()[0]![0]).toBe("text not readable");
+    await click(button("text not readable"));
+    expect(text()).toContain("in an encoding this one cannot read");
+    expect(await axeViolations(container)).toEqual([]);
   });
 
   test("a failed sample keeps the cards, says so, and is tried again after the interval", async () => {

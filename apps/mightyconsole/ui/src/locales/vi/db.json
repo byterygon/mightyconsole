@@ -422,6 +422,8 @@
     "noReplicas": "Không có replica nào đọc từ máy chủ này.",
     "noSessions": "Không có phiên nào khác",
     "noStatements": "Chưa đếm câu lệnh nào",
+    "noText": "không đọc được nội dung",
+    "noTextWhy": "Một cơ sở dữ liệu khác có câu lệnh dùng bảng mã mà cơ sở dữ liệu này không đọc được, nên PostgreSQL không trả nội dung của câu lệnh nào. Các số liệu vẫn đúng. Hãy kết nối tới cơ sở dữ liệu đó để đọc câu lệnh của nó.",
     "noTables": "Không có bảng",
     "noTasks": "Không có vacuum, tạo index, copy hay backup nào đang chạy.",
     "note": "Ghi chú",

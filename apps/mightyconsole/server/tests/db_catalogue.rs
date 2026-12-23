@@ -39,7 +39,9 @@ pub(crate) async fn database(c: &Cluster, name: &str, setup: &[&str]) -> Box<dyn
     };
     let server = as_postgres("postgres").await;
     for sql in [
-        format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)"),
+        // PostgreSQL 12 has no DROP DATABASE ... WITH (FORCE).
+        format!("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{name}'"),
+        format!("DROP DATABASE IF EXISTS {name}"),
         format!("CREATE DATABASE {name} TEMPLATE template0 ENCODING 'UTF8'"),
     ] {
         run(&*server, &sql).await.unwrap();

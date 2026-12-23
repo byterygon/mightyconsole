@@ -3,7 +3,7 @@
 // OQ 49) drives the samples behind the overview (perf-samples.ts) and the list on the screen. The
 // SQL text of other sessions is shown and kept in this component's state only: never in the tab's
 // params, the browser's storage or the diagnostics (DOC-33 §6).
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { Page, PageFooter, PageHeader, PageRegion } from "@/app/page";
@@ -18,7 +18,7 @@ import type { DbPerfActivity, DbPerfIndexes, DbPerfLocks, DbPerfProgress, DbPerf
 import { useFormat } from "@/i18n/format";
 import { ArrowClockwise } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
-import { hitRatio, type PerfHistory, type PerfParams, type PerfPoint, type PerfView, perfPlace, readPerf, sizeText } from "./perf";
+import { hitRatio, NO_HISTORY, type PerfHistory, type PerfParams, type PerfPoint, type PerfView, perfPlace, readPerf, sizeText } from "./perf";
 import { useSamples } from "./perf-samples";
 import { Activity, PerfLoading, Relations, Running, Statements } from "./PerfLists";
 import { serverOf } from "./state";
@@ -153,13 +153,19 @@ function Overview({ history, everyMs, paused }: { history: PerfHistory; everyMs:
 }
 
 export function PerfTab(props: TabProps) {
-  const { connId, profile } = props;
-  if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
-  // Another connection has other counters: it starts again.
-  return <Performance key={connId} {...props} connId={connId} />;
+  // The charts go on after a reconnect, with a gap; another server's start again.
+  const { host, port, database } = props.profile.fields;
+  return <PerfOf key={JSON.stringify([host, port, database])} {...props} />;
 }
 
-function Performance({ tab, profile, connId, client, active, useTabActions, note, navigate }: TabProps & { connId: string }) {
+function PerfOf(props: TabProps) {
+  const { connId, profile } = props;
+  const kept = useRef<PerfHistory>(NO_HISTORY);
+  if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
+  return <Performance key={connId} {...props} connId={connId} kept={kept} />;
+}
+
+function Performance({ tab, profile, connId, client, active, useTabActions, note, navigate, kept }: TabProps & { connId: string; kept: RefObject<PerfHistory> }) {
   const { t } = useTranslation("db");
   const f = useFormat();
   // The tab's place, and what was chosen here since (a screen without the shell keeps only that).
@@ -235,7 +241,7 @@ function Performance({ tab, profile, connId, client, active, useTabActions, note
     note,
   });
   const everyMs = auto.paused ? 0 : auto.ms;
-  const samples = useSamples({ client, connId, active, everyMs, asked, note });
+  const samples = useSamples({ client, connId, active, everyMs, asked, kept, note });
   const at = list === null ? samples.at : (answer?.at ?? null);
   const refresh = () => (list === null ? setAsked((n) => n + 1) : void load(list));
   useTabActions({ refresh });

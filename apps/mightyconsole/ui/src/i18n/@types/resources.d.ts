@@ -1843,6 +1843,8 @@ export default interface Resources {
       "noStatements": "No statements counted yet",
       "noTables": "No tables",
       "noTasks": "No vacuum, index build, copy or backup is running.",
+      "noText": "text not readable",
+      "noTextWhy": "Another database has a statement in an encoding this one cannot read, so PostgreSQL gives no text for any statement. The figures are right. Connect to that database to read its own.",
       "notInstalled": "pg_stat_statements is not installed on {{database}}",
       "notLoaded": "PostgreSQL did not load pg_stat_statements",
       "notUsed": "Not used",

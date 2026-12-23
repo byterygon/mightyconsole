@@ -251,7 +251,8 @@ async fn samples_come_at_the_interval_until_the_connection_ends() {
 
     for ms in [0, 1_999, 60_001] {
         let input = json!({ "connId": conn, "everyMs": ms });
-        let e = ask(&mut me, "db.perf.sample", input).await;
+        me.subscribe(ms, "db.perf.sample", input).await;
+        let e = me.error(ms, Code::InvalidArgument).await.details.unwrap();
         assert_eq!(
             (&e["kind"], &e["field"]),
             (&json!("Invalid"), &json!("everyMs")),
@@ -260,7 +261,7 @@ async fn samples_come_at_the_interval_until_the_connection_ends() {
     }
 
     let input = json!({ "connId": conn, "everyMs": 2000 });
-    me.call(1, "db.perf.sample", input.clone()).await;
+    me.subscribe(1, "db.perf.sample", input.clone()).await;
     let first = me.event(1, |_| true).await;
     assert_eq!(first["database"], "mc_perf_sample");
     assert!(first["sizeBytes"].as_u64().unwrap() > 1_000_000, "{first}");
@@ -292,11 +293,11 @@ async fn samples_come_at_the_interval_until_the_connection_ends() {
     done(&mut me, "db.perf.activity", json!({ "connId": conn })).await;
 
     // A closed connection ends the subscription, and refuses the reads.
-    me.call(2, "db.perf.sample", input).await;
+    me.subscribe(2, "db.perf.sample", input).await;
     me.event(2, |_| true).await;
     done(&mut me, "db.disconnect", json!({ "connId": conn })).await;
     not_found_connection(&me.error(2, Code::NotFound).await);
-    for procedure in ["sample", "activity", "locks", "tables", "indexes"] {
+    for procedure in ["activity", "locks", "tables", "indexes"] {
         let e = ask(
             &mut me,
             &format!("db.perf.{procedure}"),
@@ -305,4 +306,97 @@ async fn samples_come_at_the_interval_until_the_connection_ends() {
         .await;
         assert_eq!(e["kind"], "NotFound", "{procedure}: {e}");
     }
+}
+
+/// PostgreSQL gives the query of another database as its bytes: `é` in LATIN1 is no UTF-8.
+#[tokio::test]
+async fn a_query_in_another_encoding_does_not_break_the_list() {
+    let Some(c) = cluster() else { return };
+    let own = database(c, "mc_perf_utf8", &SHOP).await;
+    // An external server may have it already.
+    let _ = run(
+        &*own,
+        "CREATE DATABASE mc_perf_latin1 ENCODING 'LATIN1' LC_COLLATE 'C' LC_CTYPE 'C' TEMPLATE template0",
+    )
+    .await;
+    let t = start_with(None, StartOptions::default()).await;
+    let mut me = t.tab(&t.browser().await).await;
+    let profile = my_profile(&mut me, "perf", on(c, "mc_perf_utf8")).await;
+    let conn = connected(&mut me, &profile).await;
+    let latin1 = session(c, APP, "mc_perf_latin1").await;
+    let utf8 = session(c, APP, "mc_perf_utf8").await;
+    run(&*latin1, r"SELECT 'café', 'a\b'").await.unwrap();
+    run(&*utf8, r"SELECT 'café', 'a\b'").await.unwrap();
+
+    let all = done(&mut me, "db.perf.activity", json!({ "connId": conn })).await;
+    let of = |name: &str| {
+        sessions(&all, name)
+            .into_iter()
+            .find_map(|s| s["query"].as_str().filter(|q| q.contains("caf")))
+            .unwrap_or_else(|| panic!("{name}: {all}"))
+            .to_owned()
+    };
+    assert_eq!(of("mc_perf_latin1"), r"SELECT 'caf\351', 'a\b'");
+    assert_eq!(of("mc_perf_utf8"), r"SELECT 'café', 'a\b'");
+
+    // Every read works from a database that is not UTF-8.
+    let profile = my_profile(&mut me, "latin1", on(c, "mc_perf_latin1")).await;
+    let conn = connected(&mut me, &profile).await;
+    for procedure in [
+        "activity",
+        "locks",
+        "tables",
+        "indexes",
+        "replication",
+        "progress",
+    ] {
+        let input = json!({ "connId": conn });
+        done(&mut me, &format!("db.perf.{procedure}"), input).await;
+    }
+    let statements = json!({ "connId": conn, "sort": "calls" });
+    done(&mut me, "db.perf.statements", statements).await;
+    me.subscribe(1, "db.perf.sample", json!({ "connId": conn }))
+        .await;
+    me.event(1, |_| true).await;
+}
+
+/// A read that takes longer than the interval: the next one waits for it, and then the interval.
+#[tokio::test]
+async fn a_slow_sample_does_not_pile_up() {
+    let Some(c) = cluster() else { return };
+    let own = database(c, "mc_perf_slow", &SHOP).await;
+    let t = start_with(None, StartOptions::default()).await;
+    let mut me = t.tab(&t.browser().await).await;
+    let profile = my_profile(&mut me, "perf", on(c, "mc_perf_slow")).await;
+    let conn = connected(&mut me, &profile).await;
+    me.subscribe(
+        1,
+        "db.perf.sample",
+        json!({ "connId": conn, "everyMs": 2000 }),
+    )
+    .await;
+    me.event(1, |_| true).await;
+
+    // Holds the view the sample reads, of this database only.
+    if let Err(e) = run(&*own, "SET allow_system_table_mods = on").await {
+        eprintln!("skipped: PostgreSQL 12 sets it at the start only: {e:?}");
+        return;
+    }
+    for sql in [
+        "BEGIN",
+        "ALTER VIEW pg_catalog.pg_stat_database SET (security_barrier = false)",
+    ] {
+        run(&*own, sql).await.unwrap();
+    }
+    // More than three intervals: one read waits, not three.
+    tokio::time::sleep(Duration::from_millis(6_500)).await;
+    let watcher = session(c, ("postgres", ""), "mc_perf_slow").await;
+    let one_waits = "SELECT 1 / (count(*) = 1)::int FROM pg_stat_activity \
+                     WHERE datname = 'mc_perf_slow' AND wait_event_type = 'Lock'";
+    run(&*watcher, one_waits).await.unwrap();
+    run(&*own, "ROLLBACK").await.unwrap();
+    me.event(1, |_| true).await;
+    let started = Instant::now();
+    me.event(1, |_| true).await;
+    assert!(started.elapsed() > Duration::from_millis(1500));
 }
