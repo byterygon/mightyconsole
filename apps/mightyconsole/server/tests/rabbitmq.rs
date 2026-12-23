@@ -578,17 +578,36 @@ async fn a_publish_through_the_http_api_says_what_became_of_it() {
     );
 }
 
-/// Enough of an AMQP server to publish to. What becomes of a message is its routing key.
-async fn start_amqp() -> SocketAddr {
+/// The tags of the `basic.nack` calls a stand-in got.
+type Nacks = Arc<Mutex<Vec<u64>>>;
+
+/// Enough of an AMQP server to publish to and to take messages from. What becomes of a published
+/// message is its routing key. A queue always has a message ready, and a channel that asks for a
+/// queue's counts gets no answer any more, as when the queue has no leader.
+async fn start_amqp() -> (SocketAddr, Nacks) {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-    fn method(channel: u16, class: u16, id: u16, arguments: &[u8]) -> Vec<u8> {
-        let mut out = vec![1];
+    fn frame_of(kind: u8, channel: u16, payload: &[u8]) -> Vec<u8> {
+        let mut out = vec![kind];
         out.extend(channel.to_be_bytes());
-        out.extend(u32::try_from(arguments.len() + 4).unwrap().to_be_bytes());
-        out.extend([class.to_be_bytes(), id.to_be_bytes()].concat());
-        out.extend(arguments);
+        out.extend(u32::try_from(payload.len()).unwrap().to_be_bytes());
+        out.extend(payload);
         out.push(0xce);
         out
+    }
+    fn method(channel: u16, class: u16, id: u16, arguments: &[u8]) -> Vec<u8> {
+        let name = [class.to_be_bytes(), id.to_be_bytes()].concat();
+        frame_of(1, channel, &[&name, arguments].concat())
+    }
+    /// Get-Ok with the message `x`: its tag, not redelivered, no names, none left.
+    fn got(channel: u16, tag: u64) -> Vec<u8> {
+        let ok = method(channel, 60, 71, &[&tag.to_be_bytes()[..], &[0; 7]].concat());
+        let header = [&[0, 60, 0, 0][..], &1u64.to_be_bytes(), &[0, 0]].concat();
+        [
+            ok,
+            frame_of(2, channel, &header),
+            frame_of(3, channel, b"x"),
+        ]
+        .concat()
     }
     /// The arguments of a close: code, text, and no method to blame.
     fn close(code: u16, text: &str) -> Vec<u8> {
@@ -598,7 +617,7 @@ async fn start_amqp() -> SocketAddr {
         out.extend([0; 4]);
         out
     }
-    async fn serve(mut s: tokio::net::TcpStream) -> std::io::Result<()> {
+    async fn serve(mut s: tokio::net::TcpStream, nacks: Nacks) -> std::io::Result<()> {
         let mut header = [0; 8];
         s.read_exact(&mut header).await?;
         let start = [
@@ -610,6 +629,8 @@ async fn start_amqp() -> SocketAddr {
         ];
         s.write_all(&method(0, 10, 10, &start.concat())).await?;
         let mut key = String::new();
+        let mut tag = 0;
+        let mut stuck = None;
         loop {
             let mut head = [0; 7];
             s.read_exact(&mut head).await?;
@@ -617,7 +638,22 @@ async fn start_amqp() -> SocketAddr {
             let mut frame = vec![0; size + 1];
             s.read_exact(&mut frame).await?;
             let channel = u16::from_be_bytes([head[1], head[2]]);
+            if let (1, [0, 60, 0, 120]) = (head[0], &frame[..4.min(size)]) {
+                let tag = u64::from_be_bytes(frame[4..12].try_into().unwrap());
+                nacks.lock().unwrap().push(tag);
+            }
+            if stuck == Some(channel) {
+                continue;
+            }
             let answer = match (head[0], &frame[..4.min(size)]) {
+                (1, [0, 50, 0, 10]) => {
+                    stuck = Some(channel);
+                    continue;
+                }
+                (1, [0, 60, 0, 70]) => {
+                    tag += 1;
+                    got(channel, tag)
+                }
                 // Start-Ok: Tune. Open, Channel.Open, Confirm.Select and Channel.Close: their Ok.
                 (1, [0, 10, 0, 11]) => method(0, 10, 30, &[0, 0, 0, 2, 0, 0, 0, 0]),
                 (1, [0, 10, 0, 40]) => method(0, 10, 41, &[0]),
@@ -649,12 +685,40 @@ async fn start_amqp() -> SocketAddr {
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
+    let nacks = Nacks::default();
+    let log = Arc::clone(&nacks);
     tokio::spawn(async move {
         while let Ok((s, _)) = listener.accept().await {
-            tokio::spawn(serve(s));
+            tokio::spawn(serve(s, Arc::clone(&log)));
         }
     });
-    addr
+    (addr, nacks)
+}
+
+/// Keeping the order is worth less than giving back: when the queue does not say what it has, all
+/// goes back at once, well before the time for giving back is over.
+#[tokio::test]
+async fn a_queue_that_does_not_answer_gets_its_messages_back_all_the_same() {
+    let (_, addr) = start_broker(None).await;
+    let (amqp, nacks) = start_amqp().await;
+    let server = start().await;
+    let browser = server.browser().await;
+    let mut tab = server.tab(&browser).await;
+    let mut p = profile(&format!("http://{addr}/broker"), PASSWORD);
+    p["amqp"]["addresses"] = json!([amqp.to_string()]);
+    tab.call(1, "rabbitmq.connect", json!({ "profile": p }))
+        .await;
+    let connected = tab.result(1).await;
+    let look = json!({ "connId": connected["connId"], "streamId": "a", "vhost": "shop",
+        "queue": "jobs", "count": 30 });
+    tab.call(2, "rabbitmq.messages.get", look).await;
+    let until = tokio::time::Instant::now() + std::time::Duration::from_secs(8);
+    while nacks.lock().unwrap().is_empty() {
+        assert!(tokio::time::Instant::now() < until, "nothing went back");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    // Tag 0 is every message.
+    assert_eq!(*nacks.lock().unwrap(), [0]);
 }
 
 /// Once the message left, only a refusal of the channel's says that it did not arrive. A lost
@@ -662,7 +726,7 @@ async fn start_amqp() -> SocketAddr {
 #[tokio::test]
 async fn a_connection_lost_after_a_publish_is_not_confirmed() {
     let (broker, addr) = start_broker(None).await;
-    let amqp = start_amqp().await;
+    let (amqp, _) = start_amqp().await;
     let server = start().await;
     let browser = server.browser().await;
     let mut tab = server.tab(&browser).await;

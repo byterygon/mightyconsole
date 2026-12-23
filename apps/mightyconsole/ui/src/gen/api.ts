@@ -7193,7 +7193,8 @@ export type RabbitmqGetSummary = { way: RabbitmqWay,
 amqpError?: ToolError, taken: number, end: RabbitmqGetEnd, 
 /**
  * All messages went back with `basic.nack`. When false the connection broke first: RabbitMQ
- * puts the rest back by itself, and that counts as a delivery.
+ * puts the rest back by itself, and that counts as a delivery. (Those of a queue deleted
+ * meanwhile are gone with it; `error` says so.)
  */
 givenBack: boolean, error?: ToolError, scanned: number, matched: number, dropped: number, decodeErrors: number, endReason: EndReason, lastPositions: Array<LastPosition>, 
 /**

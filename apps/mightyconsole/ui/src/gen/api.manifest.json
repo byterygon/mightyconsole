@@ -25450,7 +25450,7 @@
           ]
         },
         "givenBack": {
-          "description": "All messages went back with `basic.nack`. When false the connection broke first: RabbitMQ\nputs the rest back by itself, and that counts as a delivery.",
+          "description": "All messages went back with `basic.nack`. When false the connection broke first: RabbitMQ\nputs the rest back by itself, and that counts as a delivery. (Those of a queue deleted\nmeanwhile are gone with it; `error` says so.)",
           "type": "boolean"
         },
         "lastPositions": {

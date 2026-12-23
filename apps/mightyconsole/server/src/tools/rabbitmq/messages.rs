@@ -176,7 +176,8 @@ pub struct RabbitmqGetSummary {
     pub taken: u32,
     pub end: RabbitmqGetEnd,
     /// All messages went back with `basic.nack`. When false the connection broke first: RabbitMQ
-    /// puts the rest back by itself, and that counts as a delivery.
+    /// puts the rest back by itself, and that counts as a delivery. (Those of a queue deleted
+    /// meanwhile are gone with it; `error` says so.)
     pub given_back: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -290,15 +291,19 @@ impl Taking {
     /// works a channel's calls in order, so its answer to the close means the nacks are done.
     async fn give_back(&self, tags: &[u64]) -> lapin::Result<()> {
         if self.quorum && tags.len() > CHUNK {
-            self.give_back_in_order(tags).await?;
+            // A queue that does not answer costs the order, never the giving back.
+            let in_order = self.give_back_in_order(tags);
+            if let Ok(done) = tokio::time::timeout(IN_ORDER, in_order).await {
+                done?;
+            }
         }
         self.nack_to(0).await?;
         self.channel.close(200, "OK".into()).await
     }
 
-    /// All but the last chunk, each once the queue has the one before.
+    /// All but the last chunk, each once the queue has the one before. It ends only when the queue
+    /// has them: the caller bounds it.
     async fn give_back_in_order(&self, tags: &[u64]) -> lapin::Result<()> {
-        let until = Instant::now() + IN_ORDER;
         let (ready_before, held_before) = self.counts().await?;
         let mut back = 0;
         for chunk in tags[..(tags.len() - 1) / CHUNK * CHUNK].chunks(CHUNK) {
@@ -307,7 +312,10 @@ impl Taking {
             loop {
                 let (ready, held) = self.counts().await?;
                 // A message held by a get counts as a consumer until it is back, whatever others
-                // publish or take meanwhile; should a server not count so, the ready ones tell.
+                // publish meanwhile; should a server not count so, the ready ones tell. Consumers
+                // and other looks that come or go mislead it: two looks that give back at once can
+                // mix their messages, and one more consumer uses up the time. Only the order
+                // suffers.
                 let done = if held_before >= tags.len() {
                     held + back <= held_before
                 } else {
@@ -315,9 +323,6 @@ impl Taking {
                 };
                 if done {
                     break;
-                }
-                if Instant::now() >= until {
-                    return Ok(());
                 }
                 tokio::time::sleep(CHUNK_POLL).await;
             }
