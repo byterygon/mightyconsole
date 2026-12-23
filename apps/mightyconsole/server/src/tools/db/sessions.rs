@@ -24,8 +24,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::broker::ProfileBroker;
 use super::profile::ConnectDbProfile;
-use super::{DbConnection, TOOL, WRITE, access_mode, db_error, open};
+use super::{DbConnection, TOOL, WRITE, access_mode, db_error, open_with_broker};
 use crate::core::{Empty, Hub, ToolError, ToolErrorKind, ToolResult, random_id};
 
 /// Query-tab sessions per connection, at most: each is a database connection.
@@ -40,6 +41,8 @@ const STANDARD_STRINGS: &str =
 pub struct DbSession {
     pub conn: Box<dyn Connection>,
     pub access: AccessMode,
+    /// Keeps the hop a dial of this session failed at.
+    pub broker: Arc<ProfileBroker>,
     /// The profile's name when the session opened.
     pub name: String,
     /// One statement at a time.
@@ -147,9 +150,11 @@ impl DbSessionsApi {
             .add(&ctx, vec![("access", mode.to_owned())]);
         let id = format!("dbs_{}", random_id());
         let name = profile.name.clone();
+        let (conn, broker) = open_with_broker(profile, &target, via, access).await?;
         let session = Arc::new(DbSession {
-            conn: open(profile, &target, via, access).await?,
+            conn,
             access,
+            broker,
             name,
             turn: tokio::sync::Mutex::new(()),
             id: id.clone(),

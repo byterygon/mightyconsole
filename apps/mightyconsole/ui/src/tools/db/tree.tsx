@@ -6,9 +6,10 @@ import { useTranslation } from "react-i18next";
 import { AutoRefreshControl } from "@/app/auto-refresh";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
-import type { DbTableInfo } from "@/gen/api";
-import { i18n } from "@/i18n/i18n";
-import { ArrowClockwise, ColumnTriple, Eye, Folder, List, Subtract } from "@/lib/icons";
+import type { DbColumnInfo, DbTableInfo } from "@/gen/api";
+import { formatFor } from "@/i18n/format";
+import { formatLocaleOf, i18n } from "@/i18n/i18n";
+import { ArrowClockwise, ColumnTriple, Eye, Folder, Key, Link, List, Subtract } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceAction, ResourceNode } from "../types";
 import { diagramPlace } from "./diagram-place";
@@ -38,13 +39,29 @@ export function openTable(schema: string, table: string): NonNullable<ResourceNo
 
 const count = (n: number) => <span className="text-caption-1 text-fg-muted">{n}</span>;
 
+/** PostgreSQL's estimate of a table's rows, rounded ("1.2M"), with "About n rows" as its title (OQ 26). */
+const estimate = (n: number) => {
+  const f = formatFor(formatLocaleOf(i18n.resolvedLanguage));
+  return (
+    <span className="text-caption-1 text-fg-muted" title={t(($) => $.tree.about, { ns: "db", count: n, n: f.count(n) })}>
+      {f.number(n, { notation: "compact", maximumFractionDigits: 1 })}
+    </span>
+  );
+};
+
+/** What a column's key marks say: its icon is only drawn. */
+const keysOf = (c: DbColumnInfo): string[] => [
+  ...(c.primaryKey ? [t(($) => $.tree.primaryKey, { ns: "db" })] : []),
+  ...(c.references ? [t(($) => $.tree.references, { ns: "db", table: `${c.references.schema}.${c.references.name}` })] : []),
+];
+
 /** The tree's first row: when it was read, the auto refresh and Refresh. */
 function SchemaRefresh({ connId }: { connId: string }) {
   const { t: td } = useTranslation("db");
   const auto = autoOf(connId);
   return (
     <span className="flex items-center gap-inline-xs" data-testid="db-schema-refresh">
-      <AutoRefreshControl auto={auto} />
+      <AutoRefreshControl auto={auto} compact />
       <IconButton
         tabIndex={-1}
         size="small"
@@ -64,8 +81,7 @@ function SchemaRefresh({ connId }: { connId: string }) {
 
 /**
  * PostgreSQL's short names for the long SQL names its catalogue gives (as the mockup draws them:
- * timestamptz, char(3)); the whole name stays in the title.
- * shortcut: a long name with no short form (a domain, geometry(Point,4326)) still leaves the column's name little room; a tree meta that shrinks would fix it.
+ * timestamptz, char(3)); the whole name stays in the title. A long one is cut before the column's name (OQ 70).
  */
 export function shortType(name: string): string {
   return name
@@ -94,19 +110,25 @@ function tableNode(p: string, connId: string, info: DbTableInfo, schema: string)
   };
   // Views have no keys to draw.
   if (info.kind === "table" || info.kind === "partitioned table") out.actions = [showDiagram(schema, info.name)];
+  if (info.rows !== undefined) out.meta = estimate(info.rows);
   if (cols?.loading) out.loading = true;
   if (cols?.error) out.error = cols.error;
   if (cols?.items) {
-    out.children = cols.items.map((c) => ({
-      id: `${out.id}/${c.name}`,
-      label: c.name,
-      icon: <Icon icon={Subtract} />,
-      meta: (
-        <span className="font-mono text-caption-1 text-fg-subtle" title={c.nullable ? t(($) => $.tree.nullable, { ns: "db", type: c.typeName }) : t(($) => $.tree.notNull, { ns: "db", type: c.typeName })}>
-          {shortType(c.typeName)}
-        </span>
-      ),
-    }));
+    out.children = cols.items.map((c) => {
+      const keys = keysOf(c);
+      return {
+        id: `${out.id}/${c.name}`,
+        label: c.name,
+        icon: <Icon icon={c.primaryKey ? Key : c.references ? Link : Subtract} />,
+        metaShrinks: true,
+        meta: (
+          <span className="font-mono text-caption-1 text-fg-subtle" title={[c.nullable ? t(($) => $.tree.nullable, { ns: "db", type: c.typeName }) : t(($) => $.tree.notNull, { ns: "db", type: c.typeName }), ...keys].join(" · ")}>
+            {shortType(c.typeName)}
+            {keys.length > 0 ? <span className="sr-only"> {keys.join(", ")}</span> : null}
+          </span>
+        ),
+      };
+    });
   }
   return out;
 }

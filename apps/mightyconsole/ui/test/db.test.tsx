@@ -84,7 +84,7 @@ function setup(options: { me?: Partial<api.Me>; readOnly?: boolean; sql?: string
   };
   const raw = fake.services.client as unknown as Record<string, unknown>;
   raw["db"] = {
-    connect: vi.fn(async () => ({ connId: "c1", readOnly: options.readOnly ?? false, unencrypted: false })),
+    connect: vi.fn(async () => ({ connId: "c1", readOnly: options.readOnly ?? false, unencrypted: false, serverVersion: "16.4" })),
     disconnect: vi.fn(async () => ({})),
     query: { classify: vi.fn(async ({ sql }: { sql: string }) => classifyOf(sql)), read: db.read, write: db.write, destroy: db.destroy },
     sessions: { open: db.open, close: vi.fn(async () => ({})) },
@@ -183,6 +183,7 @@ describe("the query tab", () => {
     expect((db.read.mock.calls[0]![0] as api.DbQueryInput).sql).toMatch(/^SELECT id, email FROM public\.orders;?$/);
     await waitFor(() => $("[data-testid=db-snapshot]") !== null, "the snapshot");
     expect($("[data-testid=db-status]")?.textContent).toContain("2 rows in");
+    expect($("[data-testid=db-query] header")?.textContent).toContain("database payments as app_rw · PostgreSQL 16.4");
     // Two statements: the one that runs is marked.
     expect(monaco.decorations).toHaveLength(1);
     expect(await axeViolations(container)).toEqual([]);
@@ -308,7 +309,7 @@ describe("the query tab", () => {
     await mount({ readOnly: true, me: { roles: [{ role: "viewer", scope: null, via: "pinned" }], permissions: everyPermission().filter((g) => g.perm === "db.read") } });
     expect($("[data-testid=db-read-only-badge]")).not.toBeNull();
     expect($("[data-testid=db-read-only]")?.textContent).toContain("This session cannot change data.");
-    expect(dbTool.statusText?.(record(), "c1")).toBe("payments · app_rw · read only");
+    expect(dbTool.statusText?.(record(), "c1")).toBe("PostgreSQL 16.4 · payments · app_rw · read only");
   });
 
   test("read only is each tab's own: a newer read-write session does not clear an older read-only tab", async () => {
@@ -341,7 +342,7 @@ describe("the query tab", () => {
     expect(inTab("tab-b", "[data-testid=db-read-only-badge]")).toBeNull();
     expect(inTab("tab-b", "[data-testid=db-read-only]")).toBeNull();
     // The status bar shows the connection's own answer (db.connect), which no tab overwrites.
-    expect(dbTool.statusText?.(record(), "c1")).toBe("payments · app_rw · read only");
+    expect(dbTool.statusText?.(record(), "c1")).toBe("PostgreSQL 16.4 · payments · app_rw · read only");
   });
 
   test("a syntax error is marked in the editor at its position", async () => {
@@ -384,6 +385,53 @@ describe("the query tab", () => {
     await click($("[data-testid=db-run]"));
     await waitFor(() => $("[data-testid=db-error]") !== null, "the error");
     expect($("[data-testid=db-error] details")?.textContent).toContain("c-7f3a");
+  });
+
+  test("a database error names its table and constraint, a failed way its hop", async () => {
+    const { db } = await mount();
+    const facts = () => $("[data-testid=db-error] dl")?.textContent ?? "";
+    db.read.mockImplementationOnce(() => call([], summary(), new RpcError("FailedPrecondition", "duplicate key", { details: { kind: "Database", message: "duplicate key", sqlstate: "23505", vendorCode: null, table: "public.refunds", constraint: "refunds_payment_id_key" } })));
+    await badge("Read");
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => facts() !== "", "the error");
+    expect(facts()).toContain("Tablepublic.refunds");
+    expect(facts()).toContain("Constraintrefunds_payment_id_key");
+    const hop = { index: 0, kind: "ssh", label: "jump.example:22" };
+    db.read.mockImplementationOnce(() => call([], summary(), new RpcError("Unavailable", "timed out", { details: { kind: "Connection", message: "timed out", hop } })));
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => facts().includes("Failed at"), "the hop");
+    expect(facts()).toContain("jump.example:22");
+    expect(facts()).toContain("Not sent");
+  });
+
+  test("a session that cannot open names the hop too", async () => {
+    const { db } = await mount();
+    db.open.mockImplementationOnce(async () => {
+      throw new RpcError("Unavailable", "hop 1 timed out", { details: { kind: "Connect", system: "db", message: "hop 1 timed out", retryable: true, hop: { index: 0, kind: "ssh", label: "jump.example:22" } } });
+    });
+    await badge("Read");
+    await click($("[data-testid=db-run]"));
+    await waitFor(() => $("[data-testid=db-error] dl")?.textContent?.includes("jump.example:22") === true, "the hop");
+  });
+
+  test("the row limit is kept with the tab, no limit too", async () => {
+    const s = setup();
+    await dbTool.connect(s.client as MightyClient, record());
+    const withLimit = (maxRows: number | null): TabProps => ({ ...s.props, tab: { ...s.props.tab, params: { ...s.props.tab.params, maxRows } } });
+    const limit = () => $<HTMLInputElement>('input[aria-label="Row limit"]')!;
+    render(s.wrapIn(<QueryTab {...withLimit(250)} />));
+    await waitFor(() => limit() !== null, "the row limit");
+    expect(limit().value).toBe("250");
+    await type(limit(), "40");
+    limit().blur();
+    await waitFor(() => (s.props.navigate as ReturnType<typeof vi.fn>).mock.calls.some(([place]) => place.params.maxRows === 40), "the limit in the params");
+    cleanup();
+    released("c1");
+    (s.client as unknown as { db: { connect: ReturnType<typeof vi.fn> } }).db.connect.mockImplementationOnce(async () => ({ connId: "c1", readOnly: false, unencrypted: false, defaultRowLimit: 500 }));
+    await dbTool.connect(s.client as MightyClient, record());
+    render(s.wrapIn(<QueryTab {...withLimit(null)} />));
+    await waitFor(() => limit() !== null, "the row limit");
+    expect(limit().value).toBe("");
   });
 
   test("a column width stays in this browser for results with the same columns", async () => {
@@ -465,7 +513,7 @@ describe("the query tab in Vietnamese and in the pseudo-language", () => {
     await useLanguage("pseudo");
     await mount({ readOnly: true });
     await badge("Read");
-    expect(leftovers($("[data-testid=db-query]")!, [...DATA, NAME, "orders-prod", "payments", "app_rw", "SELECT", "id", "email", "FROM", "public.orders", "Ctrl"])).toEqual([]);
+    expect(leftovers($("[data-testid=db-query]")!, [...DATA, NAME, "orders-prod", "payments", "app_rw", "PostgreSQL", "SELECT", "id", "email", "FROM", "public.orders", "Ctrl"])).toEqual([]);
   });
 });
 
@@ -476,14 +524,18 @@ describe("the schema tree", () => {
     const s = setup();
     const raw = s.fake.services.client as unknown as { db: { schema: Record<string, ReturnType<typeof vi.fn>> } };
     raw.db.schema["tables"]!.mockImplementation(async () => [
-      { schema: "public", name: "orders", kind: "table" },
+      { schema: "public", name: "orders", kind: "table", rows: 1_234_567 },
       { schema: "public", name: "open_orders", kind: "view" },
     ]);
     // The first read of the columns fails: the tree says so and does not ask again until Retry.
     raw.db.schema["columns"]!.mockImplementationOnce(async () => {
       throw new RpcError("Unavailable", "connection reset");
     });
-    raw.db.schema["columns"]!.mockImplementation(async () => [{ name: "id", typeName: "bigint", nullable: false }]);
+    raw.db.schema["columns"]!.mockImplementation(async () => [
+      { name: "id", typeName: "bigint", nullable: false, primaryKey: true },
+      { name: "customer_id", typeName: "bigint", nullable: true, primaryKey: false, references: { schema: "public", name: "customers" } },
+    ]);
+    raw.db.schema["schemas"]!.mockImplementation(async () => ["information_schema", "pg_catalog", "public"]);
     await s.fake.storage.putProfile(record());
     const persisted = await loadPersisted(s.fake.storage, ["db"]);
     const { container } = render(
@@ -502,7 +554,10 @@ describe("the schema tree", () => {
     await waitFor(() => item("public") !== null, "the schema");
     expect(raw.db.schema["tables"]).toHaveBeenCalledWith({ connId: "c1", schema: "public" });
     // Auto refresh is Off for a new screen (OQ 18).
-    expect(document.querySelector("[data-testid=db-schema-refresh]")?.textContent).toContain("Refresh off");
+    expect(document.querySelector("[data-testid=db-schema-refresh]")?.textContent).toMatch(/Updated [\d:]+ *Off *$/);
+    // PostgreSQL's own schemas are left out, and not read (OQ 62).
+    expect([item("pg_catalog"), item("information_schema")]).toEqual([null, null]);
+    expect(raw.db.schema["tables"]).toHaveBeenCalledTimes(1);
     const open = async (label: string) => {
       await click(item(label));
       await key("ArrowRight", {}, item(label));
@@ -523,7 +578,12 @@ describe("the schema tree", () => {
     await click(retry());
     await waitFor(() => raw.db.schema["columns"]!.mock.calls.length === 2, "the columns again");
     await waitFor(() => item("id") !== null, "the column");
-    expect(item("id")?.textContent).toContain("bigint");
+    expect(item("id")?.textContent).toContain("bigint Primary key");
+    expect(item("customer_id")?.querySelector("[title]")?.getAttribute("title")).toBe("bigint · nullable · References public.customers");
+    const rows = item("orders")!.querySelector("[title]")!;
+    // The letter's case is the locale data's.
+    expect(rows.textContent).toMatch(/^1\.2m$/i);
+    expect(rows.getAttribute("title")).toBe("About 1,234,567 rows");
     await click(item("orders"));
     await key("Enter", {}, item("orders"));
     await waitFor(() => document.querySelector("[data-testid=db-query]") !== null, "the query tab");

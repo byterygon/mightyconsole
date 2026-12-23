@@ -13,7 +13,7 @@
       "name": "nodes",
       "type": "TreeNode[]",
       "required": true,
-      "description": "The top-level nodes; a TreeNode is { id, label, icon?, meta?, children?, hasChildren?, loading?, error?, disabled?, action? }; action is a button at the row's end, shown on hover or on the focused row (tabIndex -1), whose click neither selects nor runs onAction."
+      "description": "The top-level nodes; a TreeNode is { id, label, icon?, meta?, metaShrinks?, children?, hasChildren?, loading?, error?, disabled?, action? }; metaShrinks cuts a long text meta before the label; action is a button at the row's end, shown on hover or on the focused row (tabIndex -1), whose click neither selects nor runs onAction."
     },
     {
       "name": "expanded",

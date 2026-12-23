@@ -173,6 +173,7 @@ impl Connection for FakeConnection {
                     position: Some(8),
                     sqlstate: Some("42601".into()),
                     vendor_code: None,
+                    object: None,
                 }));
             }
             let (chunks, hang, rows) = if lower.starts_with("show server_version") {

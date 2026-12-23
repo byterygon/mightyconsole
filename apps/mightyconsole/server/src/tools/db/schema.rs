@@ -1,6 +1,6 @@
 //! `db.schema.schemas`, `tables`, `columns` (DOC-33 §4): the schema tree, read on the
-//! connection's browser session (opened by `db.connect`, always read only) with the driver's fixed
-//! introspection queries.
+//! connection's browser session (opened by `db.connect`, always read only): the schemas with the
+//! driver's fixed query, the tables and columns with those of [`super::introspect`].
 
 use std::sync::Arc;
 
@@ -9,6 +9,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::introspect::{self, DbTableRef};
 use super::{DbConnIdInput, DbConnection, TOOL, db_error};
 use crate::core::{Hub, ToolResult};
 
@@ -32,21 +33,31 @@ pub struct DbColumnsInput {
     pub table: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DbTableInfo {
     pub schema: Option<String>,
     pub name: String,
-    /// The driver's kind: `table`, `view`, `materialized view`, …
+    /// `table`, `view`, `materialized view`, …
     pub kind: String,
+    /// PostgreSQL's estimate of its rows; absent for a view, or before the table was analysed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub rows: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct DbColumnInfo {
     pub name: String,
     pub type_name: String,
     pub nullable: bool,
+    /// Part of the table's primary key.
+    pub primary_key: bool,
+    /// The table a foreign key of this column references (the first by name, if several do).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub references: Option<DbTableRef>,
 }
 
 /// `db.schema.*`.
@@ -72,40 +83,12 @@ impl DbSchemaApi {
     #[rpc::query(perm = "db.read", risk = Risk::Read)]
     async fn tables(&self, ctx: Ctx, input: DbTablesInput) -> ToolResult<Vec<DbTableInfo>> {
         let c = self.connection(&ctx, &input.conn_id)?;
-        let tables = c
-            .browser
-            .lock()
-            .await
-            .tables(input.schema.as_deref())
-            .await
-            .map_err(db_error)?;
-        Ok(tables
-            .into_iter()
-            .map(|t| DbTableInfo {
-                schema: t.schema,
-                name: t.name,
-                kind: t.kind,
-            })
-            .collect())
+        Ok(introspect::tables(&c, input.schema.as_deref()).await?)
     }
 
     #[rpc::query(perm = "db.read", risk = Risk::Read)]
     async fn columns(&self, ctx: Ctx, input: DbColumnsInput) -> ToolResult<Vec<DbColumnInfo>> {
         let c = self.connection(&ctx, &input.conn_id)?;
-        let columns = c
-            .browser
-            .lock()
-            .await
-            .columns(input.schema.as_deref(), &input.table)
-            .await
-            .map_err(db_error)?;
-        Ok(columns
-            .into_iter()
-            .map(|c| DbColumnInfo {
-                name: c.name,
-                type_name: c.type_name,
-                nullable: c.nullable,
-            })
-            .collect())
+        Ok(introspect::columns(&c, input.schema.as_deref(), &input.table).await?)
     }
 }

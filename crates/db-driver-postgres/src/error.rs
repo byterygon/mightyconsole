@@ -1,6 +1,6 @@
 //! Backend `ErrorResponse`/`NoticeResponse` to contract errors and notices.
 
-use db_driver::{DbError, QueryError};
+use db_driver::{DbError, ErrorObject, QueryError};
 use fallible_iterator::FallibleIterator;
 use postgres_protocol::message::backend::ErrorFields;
 
@@ -20,12 +20,16 @@ pub(crate) struct Diagnostic {
     /// One-based character position in the submitted SQL. PostgreSQL counts characters of the
     /// UTF-8 query string, which are the contract's Unicode scalar values.
     pub(crate) position: Option<u64>,
+    /// The table (`schema.table`) and the constraint the error is about.
+    pub(crate) table: Option<String>,
+    pub(crate) constraint: Option<String>,
 }
 
 impl Diagnostic {
     pub(crate) fn parse(mut fields: ErrorFields<'_>) -> Self {
         let mut d = Diagnostic::default();
         let mut localized_severity = String::new();
+        let mut schema = None;
         while let Ok(Some(field)) = fields.next() {
             // Cut before decoding, so invalid UTF-8 is not copied whole either.
             let bytes = field.value_bytes();
@@ -38,18 +42,24 @@ impl Diagnostic {
                 b'M' => d.message = value.to_owned(),
                 // `p` (internal position) refers to an internal query, not the caller's SQL.
                 b'P' => d.position = value.parse().ok().filter(|p| *p > 0),
-                // Detail, hint, context and constraint fields can quote row data; not reported.
+                b's' => schema = Some(value.to_owned()),
+                b't' => d.table = Some(value.to_owned()),
+                b'n' => d.constraint = Some(value.to_owned()),
+                // Detail, hint and context fields can quote row data; not reported.
                 _ => {}
             }
         }
         if d.severity.is_empty() {
             d.severity = localized_severity;
         }
+        if let (Some(schema), Some(table)) = (schema, &mut d.table) {
+            *table = format!("{schema}.{table}");
+        }
         d
     }
 
-    /// The contract error for a failed statement. Only the primary message, SQLSTATE and position
-    /// are kept.
+    /// The contract error for a failed statement. Only the primary message, SQLSTATE, position
+    /// and the names of the table and the constraint are kept.
     pub(crate) fn into_db_error(self) -> DbError {
         let class = self.sqlstate.get(..2).unwrap_or_default();
         match self.sqlstate.as_str() {
@@ -65,11 +75,18 @@ impl Diagnostic {
             return DbError::AuthenticationFailed;
         }
         let invalid = class == "42" && self.sqlstate != "42501";
+        let object = (self.table.is_some() || self.constraint.is_some()).then(|| {
+            Box::new(ErrorObject {
+                table: self.table,
+                constraint: self.constraint,
+            })
+        });
         let error = QueryError {
             message: self.message,
             position: self.position,
             sqlstate: (!self.sqlstate.is_empty()).then_some(self.sqlstate),
             vendor_code: None,
+            object,
         };
         if invalid {
             DbError::InvalidQuery(error)
@@ -90,6 +107,7 @@ pub(crate) fn invalid_query(message: &str, sqlstate: &str) -> DbError {
         position: None,
         sqlstate: Some(sqlstate.to_owned()),
         vendor_code: None,
+        object: None,
     })
 }
 
@@ -103,6 +121,7 @@ mod tests {
             sqlstate: sqlstate.into(),
             message: "m".into(),
             position: Some(3),
+            ..Diagnostic::default()
         }
     }
 
@@ -117,6 +136,7 @@ mod tests {
             position: Some(3),
             sqlstate: Some("42601".into()),
             vendor_code: None,
+            object: None,
         };
         assert_eq!(
             diag("42601").into_db_error(),

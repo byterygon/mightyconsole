@@ -32,6 +32,20 @@ const choose = async (label: string) => {
   await click(byRole("menuitemradio", label));
 };
 
+describe("the compact control", () => {
+  test("shows the interval alone; a failure keeps its words for a screen reader", () => {
+    const auto = { ms: 0, setMs() {}, defaultMs: 0, paused: false, togglePause() {}, updatedAt: null, failure: null };
+    const { container } = render(<AutoRefreshControl auto={auto} compact />);
+    expect(container.textContent?.trim()).toBe("Off");
+    cleanup();
+    render(<AutoRefreshControl auto={{ ...auto, ms: 10_000, failure: { title: "x", description: "no answer" } }} compact />);
+    expect(byRole("button", "Auto refresh")?.textContent?.trim()).toBe("10 secs");
+    const status = document.querySelector("[role=status]")!;
+    expect(status.querySelector(".sr-only")?.textContent).toBe("Unable to update, showing —");
+    expect(status.getAttribute("title")).toBe("Unable to update, showing —. no answer");
+  });
+});
+
 describe("useAutoRefresh", () => {
   test("is off until an interval is chosen, then runs every interval, and Pause stops it", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

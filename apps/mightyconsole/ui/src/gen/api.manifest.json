@@ -8039,6 +8039,21 @@
         "nullable": {
           "type": "boolean"
         },
+        "primaryKey": {
+          "description": "Part of the table's primary key.",
+          "type": "boolean"
+        },
+        "references": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DbTableRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The table a foreign key of this column references (the first by name, if several do)."
+        },
         "typeName": {
           "type": "string"
         }
@@ -8046,7 +8061,8 @@
       "required": [
         "name",
         "typeName",
-        "nullable"
+        "nullable",
+        "primaryKey"
       ],
       "type": "object"
     },
@@ -8247,6 +8263,13 @@
         "readOnly": {
           "description": "The caller holds `db.read` but not `db.write` here: every session is read only.",
           "type": "boolean"
+        },
+        "serverVersion": {
+          "description": "The server's version number (`16.4`), when it says one.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "unencrypted": {
           "description": "TLS is off: the UI marks the connection Unencrypted.",
@@ -8630,6 +8653,12 @@
         },
         {
           "properties": {
+            "constraint": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "kind": {
               "const": "Database",
               "type": "string"
@@ -8638,6 +8667,13 @@
               "type": "string"
             },
             "sqlstate": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "table": {
+              "description": "The table (`schema.table`) and the constraint the error is about: names, never\nvalues. The server's detail can quote a row, so it is not sent (DOC-33 OQ 60).",
               "type": [
                 "string",
                 "null"
@@ -8661,6 +8697,17 @@
         {
           "description": "The database session is gone, or the statement could not be sent.",
           "properties": {
+            "hop": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ErrorHop"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The hop of the connection's path that failed, when a dial did (DOC-33 OQ 60)."
+            },
             "kind": {
               "const": "Connection",
               "type": "string"
@@ -9149,11 +9196,20 @@
     "DbTableInfo": {
       "properties": {
         "kind": {
-          "description": "The driver's kind: `table`, `view`, `materialized view`, …",
+          "description": "`table`, `view`, `materialized view`, …",
           "type": "string"
         },
         "name": {
           "type": "string"
+        },
+        "rows": {
+          "description": "PostgreSQL's estimate of its rows; absent for a view, or before the table was analysed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "schema": {
           "type": [
@@ -38049,5 +38105,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:dfbeeed53dd9cc6945f7c85efd352772ec4512ab89b3c6d23c674577ce669b4a"
+  "schema_hash": "sha256:bc92ccfd50a18d59c12cb9ffc5aced4da72905771441dd8f6a8e3f5b12ed01fa"
 }

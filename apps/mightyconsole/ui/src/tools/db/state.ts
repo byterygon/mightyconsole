@@ -79,6 +79,12 @@ export function connectOf(connId: string): DbConnectOutput | undefined {
   return conns.get(connId)?.out;
 }
 
+/** "PostgreSQL 16.4": the handle's server, when it said its version. */
+export function serverOf(connId: string | null): string | null {
+  const version = connId ? connectOf(connId)?.serverVersion : undefined;
+  return version ? `PostgreSQL ${version}` : null;
+}
+
 /** The live handle of a profile. */
 export function handleOf(profileId: string): string | undefined {
   return handles.get(profileId);
@@ -99,8 +105,11 @@ export function released(connId: string): void {
   changed();
 }
 
+/** PostgreSQL's own schemas, which the tree leaves out (OQ 62). */
+const SYSTEM_SCHEMAS = new Set(["pg_catalog", "information_schema"]);
+
 async function readSchemas(connId: string, client: MightyClient): Promise<{ schemas: string[]; tables: Map<string, Loaded<DbTableInfo[]>> }> {
-  const schemas = await client.db.schema.schemas({ connId });
+  const schemas = (await client.db.schema.schemas({ connId })).filter((s) => !SYSTEM_SCHEMAS.has(s));
   const lists = await Promise.all(schemas.map((schema) => client.db.schema.tables({ connId, schema })));
   // shortcut: every schema's tables are read with the schemas (the mockup counts them on closed schemas); read them on opening if databases with thousands of schemas come up.
   return { schemas, tables: new Map(schemas.map((s, i) => [s, { items: lists[i]! }])) };

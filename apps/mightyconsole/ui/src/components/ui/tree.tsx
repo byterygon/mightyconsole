@@ -41,6 +41,8 @@ export interface TreeNode {
   icon?: ReactNode;
   /** Trailing content: a type, a badge, a status. */
   meta?: ReactNode;
+  /** The meta is text that gives way to the label: it is cut with an ellipsis first (a column's long type). Give it a title. */
+  metaShrinks?: boolean;
   /** Loaded children; leave undefined with hasChildren for children loaded on expand. */
   children?: readonly TreeNode[];
   /** The node can expand although its children are not loaded yet. */
@@ -87,7 +89,10 @@ const classes = {
   chevron: "flex size-icon-md shrink-0 items-center justify-center text-fg-muted transition-transform duration-[var(--by-motion-duration-faster)] ease-easy-ease motion-reduce:transition-none data-expanded:rotate-90",
   icon: "flex shrink-0 text-fg-muted",
   label: "min-w-0 flex-1 truncate",
+  // Its own width, so the meta beside it shrinks first.
+  labelFirst: "min-w-0 grow truncate",
   meta: "ms-auto shrink-0 ps-inline-sm text-caption-1 text-fg-muted",
+  metaShrinks: "ms-auto min-w-control-lg shrink-1000 truncate ps-inline-sm text-caption-1 text-fg-muted",
   action: "flex shrink-0 ps-inline-xs opacity-0 in-[[data-slot=tree-item]:hover]:opacity-100 in-[[data-slot=tree]:focus-visible_[data-active]]:opacity-100 focus-within:opacity-100",
   guide: "pointer-events-none absolute top-0 bottom-0 border-s border-border-subtle data-end:bottom-1/2 data-end:rounded-es-md data-end:border-b data-strong:border-border-strong",
   status: "text-fg-muted",
@@ -232,9 +237,9 @@ export function TreeItem({ id, node, level, setSize, posInSet, top, expanded, se
           {node.icon}
         </span>
       ) : null}
-      <span className={classes.label}>{node.label}</span>
+      <span className={node.meta && node.metaShrinks ? classes.labelFirst : classes.label}>{node.label}</span>
       {node.meta ? (
-        <span data-slot="tree-meta" className={classes.meta}>
+        <span data-slot="tree-meta" className={node.metaShrinks ? classes.metaShrinks : classes.meta}>
           {node.meta}
         </span>
       ) : null}

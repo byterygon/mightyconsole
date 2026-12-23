@@ -1,4 +1,5 @@
-//! What the catalogue says beyond the schema tree (DOC-33 §4, DOC-19 §2, TSK-66): the relations of
+//! What the catalogue says (DOC-33 §4, DOC-19 §2, TSK-66): the schema tree's tables and columns
+//! (`db.schema.tables`, `columns`), the server's version, the relations of
 //! a schema (`db.relations`, the ER diagram's and what [`super::compare`] compares), the PostGIS
 //! columns (`db.map.detect`) and the names of a result's user-defined types ([`headers`]).
 //!
@@ -37,6 +38,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::export::IpcDecoder;
+use super::schema::{DbColumnInfo, DbTableInfo};
 use super::{DbConnection, TOOL, db_error};
 use crate::core::{Hub, RemoteError, ToolError, ToolErrorKind, ToolResult, random_id};
 
@@ -356,6 +358,94 @@ async fn rows_on<T: DeserializeOwned + Send + 'static>(
     tokio::spawn(read).await.map_err(|_| unreadable())?
 }
 
+// ---- The schema tree ----
+
+/// The kinds of relation listed as tables.
+const RELKINDS: &str = "('r', 'p', 'v', 'm', 'f')";
+
+/// The name of the relation kind `relkind`, as SQL.
+fn kind_name(relkind: &str) -> String {
+    format!(
+        "CASE {relkind} WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned table' \
+           WHEN 'v' THEN 'view' WHEN 'm' THEN 'materialized view' ELSE 'foreign table' END"
+    )
+}
+
+/// The relations `c` (in the namespace `n`) of `schema`, or without one those an unqualified name
+/// finds, as SQL.
+fn listed(schema: Option<&str>) -> Result<String, ToolError> {
+    let of = match schema {
+        Some(schema) => format!("n.nspname::text = {}", literal("schema", schema)?),
+        None => "pg_catalog.pg_table_is_visible(c.oid)".to_owned(),
+    };
+    Ok(format!("c.relkind IN {RELKINDS} AND {of}"))
+}
+
+/// The tables and views of `schema`, by name, with PostgreSQL's estimate of their rows.
+pub async fn tables(c: &DbConnection, schema: Option<&str>) -> Result<Vec<DbTableInfo>, ToolError> {
+    let kind = kind_name("c.relkind");
+    let mut only = listed(schema)?;
+    if schema.is_none() {
+        // Always on the search path.
+        only += " AND n.nspname NOT IN ('pg_catalog', 'information_schema')";
+    }
+    // A table never analysed has -1, before PostgreSQL 14 no row and no page: not known, not empty.
+    let sql = format!(
+        "SELECT pg_catalog.json_build_object('schema', n.nspname, 'name', c.relname, \
+           'kind', {kind}, \
+           'rows', CASE WHEN c.relkind <> 'v' AND c.reltuples >= 0 \
+                     AND (c.reltuples > 0 OR c.relpages <> 0) THEN c.reltuples::int8 END)::text \
+         FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+         WHERE {only} ORDER BY n.nspname, c.relname"
+    );
+    rows(c, sql, "the schema has too many tables").await
+}
+
+/// The columns of a table, in its order, with the marks of its primary and foreign keys. A missing
+/// table is an error (`42P01`), not an empty list, because a table can have no columns.
+pub async fn columns(
+    c: &DbConnection,
+    schema: Option<&str>,
+    table: &str,
+) -> Result<Vec<DbColumnInfo>, ToolError> {
+    let only = listed(schema)?;
+    let name = literal("table", table)?;
+    // A table without columns answers one null. A foreign key PostgreSQL keeps for its own use is
+    // left out, as in the model.
+    let sql = format!(
+        "SELECT CASE WHEN a.attnum IS NULL THEN 'null' ELSE pg_catalog.json_build_object( \
+           'name', a.attname, 'typeName', pg_catalog.format_type(a.atttypid, a.atttypmod), \
+           'nullable', NOT a.attnotnull, \
+           'primaryKey', EXISTS (SELECT 1 FROM pg_catalog.pg_constraint k \
+              WHERE k.conrelid = c.oid AND k.contype = 'p' AND a.attnum = ANY (k.conkey)), \
+           'references', (SELECT pg_catalog.json_build_object('schema', o.nspname, 'name', r.relname) \
+              FROM pg_catalog.pg_constraint k JOIN pg_catalog.pg_class r ON r.oid = k.confrelid \
+              JOIN pg_catalog.pg_namespace o ON o.oid = r.relnamespace \
+              WHERE k.conrelid = c.oid AND k.contype = 'f' AND a.attnum = ANY (k.conkey) \
+                AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_constraint p \
+                                WHERE p.oid = k.conparentid AND p.conrelid = k.conrelid) \
+              ORDER BY k.conname LIMIT 1))::text END \
+         FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace \
+         LEFT JOIN pg_catalog.pg_attribute a \
+           ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped \
+         WHERE {only} AND c.relname::text = {name} ORDER BY a.attnum"
+    );
+    let found: Vec<Option<DbColumnInfo>> = rows(c, sql, "the table has too many columns").await?;
+    if found.is_empty() {
+        return Err(remote("relation does not exist".into(), "42P01"));
+    }
+    Ok(found.into_iter().flatten().collect())
+}
+
+/// The server's version number, without what its packager adds (`16.4 (Debian …)`). A server that
+/// does not say one is still a connection.
+pub async fn server_version(c: &DbConnection) -> Option<String> {
+    let sql = "SELECT pg_catalog.to_json(pg_catalog.current_setting('server_version'))::text";
+    let said: Vec<String> = rows(c, sql.into(), "").await.ok()?;
+    let number = said.first()?.split_whitespace().next()?;
+    Some(number.chars().take(32).collect())
+}
+
 // ---- The schema model ----
 
 /// One row of the model's statement.
@@ -449,6 +539,7 @@ fn model_sql(schema: &str, tables: Option<&[String]>) -> Result<String, ToolErro
         )
     };
     let (partition_of, inherits) = (parents("r.relispartition"), parents("NOT r.relispartition"));
+    let kind = kind_name("r.relkind");
     let own = column_names("c.conkey", "c.conrelid");
     let other = column_names("c.confkey", "c.confrelid");
     Ok(format!(
@@ -461,7 +552,7 @@ WITH s AS MATERIALIZED (
 ), r AS MATERIALIZED (
   SELECT c.oid, c.relname, c.relkind, c.relispartition, c.relpartbound, s.nspname, s.settings
   FROM s JOIN pg_catalog.pg_class c ON c.relnamespace = s.oid
-  WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') {only}
+  WHERE c.relkind IN {RELKINDS} {only}
 ), f AS (
   SELECT c.* FROM pg_catalog.pg_constraint c
   LEFT JOIN pg_catalog.pg_constraint p ON p.oid = c.conparentid
@@ -472,8 +563,7 @@ SELECT pg_catalog.json_build_object('k', 'schema',
 FROM s
 UNION ALL
 SELECT pg_catalog.json_build_object('k', 'table', 'name', r.relname,
-  'kind', CASE r.relkind WHEN 'r' THEN 'table' WHEN 'p' THEN 'partitioned table' WHEN 'v' THEN 'view'
-                         WHEN 'm' THEN 'materialized view' ELSE 'foreign table' END,
+  'kind', {kind},
   'partitionOf', (SELECT o.parent FROM ({partition_of}) o),
   'partitionBound', pg_catalog.pg_get_expr(r.relpartbound, r.oid),
   'partitionKey', pg_catalog.pg_get_partkeydef(r.oid),

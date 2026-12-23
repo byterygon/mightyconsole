@@ -131,7 +131,9 @@
   "error": {
     "connection": "Không thể kết nối tới {{name}}",
     "connectionShort": "Không thể kết nối",
+    "constraint": "Ràng buộc",
     "database": "PostgreSQL báo lỗi",
+    "failedAt": "Lỗi tại",
     "nothingChanged": "Không gì cả. Câu lệnh đã được rollback.",
     "notSent": "Chưa gửi. Trình soạn thảo vẫn giữ nó.",
     "oneStatement_one": "Mỗi lần chạy nhận một câu lệnh; vùng chọn này có {{count}}",
@@ -139,6 +141,7 @@
     "showInEditor": "Xem trong trình soạn thảo",
     "standardStrings": "Phiên này đang tắt standard_conforming_strings",
     "syntax": "Lỗi cú pháp",
+    "table": "Bảng",
     "tryAgain": "Thử lại"
   },
   "export": {
@@ -338,9 +341,13 @@
     "label": "Cơ sở dữ liệu"
   },
   "tree": {
+    "about_one": "Khoảng {{n}} hàng",
+    "about_other": "Khoảng {{n}} hàng",
     "noTables": "Không có bảng trong {{schema}}",
     "notNull": "{{type}} · không null",
     "nullable": "{{type}} · có thể null",
+    "primaryKey": "Khoá chính",
+    "references": "Tham chiếu {{table}}",
     "refresh": "Đọc lại schema",
     "schema": "Schema của cơ sở dữ liệu",
     "tables": "Bảng",

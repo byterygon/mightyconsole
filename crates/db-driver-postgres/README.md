@@ -40,7 +40,8 @@ query, cancel), which is about 1,000 lines and covered by the tests below.
 - **`max_rows`:** `Execute` limit `max_rows + 1`; the extra row sets `truncated` and is
   discarded, and the server stops there.
 - **Errors:** SQLSTATE, primary message and the server's one-based character position (= the
-  contract's Unicode scalar offset). Detail/hint/context are dropped (they can quote row data).
+  contract's Unicode scalar offset). The names of
+  the table and the constraint are kept; detail/hint/context are dropped (they can quote row data).
   `57014` → `Cancelled`, class `08`/`57P0x` → `ConnectionLost`, class `28` →
   `AuthenticationFailed` (without the server message), class `42` except `42501` →
   `InvalidQuery`, the rest → `DatabaseError`.

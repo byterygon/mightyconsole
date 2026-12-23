@@ -80,6 +80,10 @@ pub struct DbConnectOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub default_row_limit: Option<u64>,
+    /// The server's version number (`16.4`), when it says one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub server_version: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -165,11 +169,21 @@ pub fn db_error(e: DbError) -> ToolError {
 /// adapters are bound to this profile alone, and the password leaves them with this session's
 /// authentication.
 pub async fn open(
-    mut profile: ConnectDbProfile,
+    profile: ConnectDbProfile,
     target: &TargetRef,
     via: Via,
     access: AccessMode,
 ) -> Result<Box<dyn Connection>, ToolError> {
+    Ok(open_with_broker(profile, target, via, access).await?.0)
+}
+
+/// [`open`], with the session's broker: it keeps why a later dial failed (a cancel's).
+pub async fn open_with_broker(
+    mut profile: ConnectDbProfile,
+    target: &TargetRef,
+    via: Via,
+    access: AccessMode,
+) -> Result<(Box<dyn Connection>, Arc<ProfileBroker>), ToolError> {
     let target_id = format!("{}:{}", target.kind, target.id);
     let tls_on = profile.tls_on();
     let options = profile.tls.take().unwrap_or_default();
@@ -214,6 +228,7 @@ pub async fn open(
         .connect(&*broker, &target_id, None)
         .await
         .map_err(|e| connect_error(e, &broker))
+        .map(|connection| (connection, broker))
 }
 
 /// `db.connect`, `db.disconnect`, `db.test`, `db.export`, and over the catalogue `db.relations`,
@@ -234,22 +249,22 @@ impl DbApi {
         let unencrypted = !profile.tls_on();
         let default_row_limit = profile.default_row_limit;
         let browser = open(profile, &target, via, AccessMode::ReadOnly).await?;
-        let handle = self.0.insert_for(
-            &ctx.session().id,
-            TOOL,
-            Arc::new(DbConnection {
-                browser: Arc::new(tokio::sync::Mutex::new(browser)),
-                types: Mutex::default(),
-                profile_id: input.profile_id,
-                sessions: Mutex::default(),
-            }),
-            target,
-        );
+        let connection = Arc::new(DbConnection {
+            browser: Arc::new(tokio::sync::Mutex::new(browser)),
+            types: Mutex::default(),
+            profile_id: input.profile_id,
+            sessions: Mutex::default(),
+        });
+        let server_version = introspect::server_version(&connection).await;
+        let handle = self
+            .0
+            .insert_for(&ctx.session().id, TOOL, connection, target);
         Ok(DbConnectOutput {
             conn_id: handle.conn_id,
             read_only: !may_write,
             unencrypted,
             default_row_limit,
+            server_version,
         })
     }
 
@@ -349,6 +364,7 @@ mod tests {
                 position: None,
                 sqlstate: Some("3D000".into()),
                 vendor_code: None,
+                object: None,
             }),
             &broker,
         );

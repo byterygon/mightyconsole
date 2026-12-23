@@ -1393,6 +1393,7 @@ export default interface Resources {
       "hint": "Never under 5 s. A hidden tab stops asking.",
       "menu": "Auto refresh",
       "off": "Refresh off",
+      "offShort": "Off",
       "pause": "Pause auto refresh",
       "pausedLabel": "Paused",
       "resume": "Resume auto refresh",
@@ -1564,13 +1565,16 @@ export default interface Resources {
     "error": {
       "connection": "Unable to connect to {{name}}",
       "connectionShort": "Unable to connect",
+      "constraint": "Constraint",
       "database": "PostgreSQL reported an error",
+      "failedAt": "Failed at",
       "notSent": "Not sent. The editor keeps it.",
       "nothingChanged": "Nothing. The statement was rolled back.",
       "oneStatement": "A run takes one statement; this selection holds {{count}}" | "A run takes one statement; this selection holds {{count}}",
       "showInEditor": "Show in the editor",
       "standardStrings": "standard_conforming_strings is off in this session",
       "syntax": "Syntax error",
+      "table": "Table",
       "tryAgain": "Try again"
     },
     "export": {
@@ -1760,9 +1764,12 @@ export default interface Resources {
       "label": "Databases"
     },
     "tree": {
+      "about": "About {{n}} row" | "About {{n}} rows",
       "noTables": "No tables in {{schema}}",
       "notNull": "{{type}} · not null",
       "nullable": "{{type}} · nullable",
+      "primaryKey": "Primary key",
+      "references": "References {{table}}",
       "refresh": "Read the schema again",
       "schema": "Schema",
       "tables": "Tables",

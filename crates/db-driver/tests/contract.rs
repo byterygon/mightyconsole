@@ -80,8 +80,9 @@ fn wit_resolves_and_exports_driver_without_ambient_imports() {
         ),
         (
             "query-error",
-            vec!["message", "position", "sqlstate", "vendor-code"],
+            vec!["message", "position", "sqlstate", "vendor-code", "object"],
         ),
+        ("error-object", vec!["table", "constraint"]),
     ] {
         let wit_parser::TypeDefKind::Record(record) = &resolve.types[types.types[name]].kind else {
             panic!("expected record")

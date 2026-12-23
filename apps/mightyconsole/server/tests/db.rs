@@ -976,6 +976,36 @@ async fn statements_run_by_their_risk_in_the_caller_s_access_mode_and_are_audite
     ] {
         assert!(!text.contains(sql), "{sql} reached the audit log");
     }
+
+    // A database error names its table and constraint; the server's detail, which quotes the row,
+    // is not sent (DOC-33 OQ 60).
+    let mut o = t.tab(&t.browser_as(&users[1], &[]).await).await;
+    let (oc, os, _) = session_on(&mut o, &shared).await;
+    for (id, sql) in [
+        (
+            70,
+            "CREATE TEMP TABLE pay (ref text CONSTRAINT pay_ref UNIQUE)",
+        ),
+        (71, "INSERT INTO pay VALUES ('s3cret-value')"),
+    ] {
+        o.call(id, "db.query.write", query(&oc, &os, sql)).await;
+        stream(&mut o, id).await.unwrap();
+    }
+    let again = "INSERT INTO pay VALUES (concat('s3cret', '-value'))";
+    o.call(72, "db.query.write", query(&oc, &os, again)).await;
+    let (code, details) = stream(&mut o, 72).await.unwrap_err();
+    assert_eq!(code, Code::FailedPrecondition);
+    assert_eq!(
+        (&details["sqlstate"], &details["constraint"]),
+        (&json!("23505"), &json!("pay_ref")),
+        "{details}"
+    );
+    let table = details["table"].as_str().unwrap();
+    assert!(
+        table.starts_with("pg_temp") && table.ends_with(".pay"),
+        "{details}"
+    );
+    assert!(!details.to_string().contains("s3cret"), "{details}");
 }
 
 /// A TCP relay to the cluster that, once `stalled`, accepts new connections and answers nothing: a

@@ -41,7 +41,7 @@ import { ExportDialog } from "./ExportDialog";
 import { DEFAULT_PORT } from "./profile";
 import { ResultsPanel, type RunState } from "./ResultsPanel";
 import { type Procedure, type RunInput, approvalIdOf, isCancelled, procedureOf, queryErrorOf, start } from "./run";
-import { changesSchema, connectOf, dbTreeData, refresh, nextQuery } from "./state";
+import { changesSchema, connectOf, dbTreeData, refresh, nextQuery, serverOf } from "./state";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -121,9 +121,14 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
     go?.({ kind: now.kind, params: { ...now.params, sql, chart: next }, title: now.title }, { replace: true });
   };
 
-  // The row limit: the profile's default until the person changes it.
-  const [limit, setLimit] = useState<number | null | undefined>(() => (typeof tab.params["maxRows"] === "number" ? (tab.params["maxRows"] as number) : undefined));
+  // The row limit: the profile's default until the person changes it, then kept with the tab (OQ 66); null is no limit.
+  const [limit, setLimit] = useState<number | null | undefined>(() => (typeof tab.params["maxRows"] === "number" || tab.params["maxRows"] === null ? (tab.params["maxRows"] as number | null) : undefined));
   const maxRows = limit === undefined ? (out?.defaultRowLimit ?? null) : limit;
+  const keepLimit = (next: number | null) => {
+    setLimit(next);
+    const { tab: now, navigate: go } = latest.current;
+    go?.({ kind: now.kind, params: { ...now.params, sql, maxRows: next }, title: now.title }, { replace: true });
+  };
 
   // One session per tab, opened on the first run (DOC-33 §3.3).
   const session = useRef<{ connId: string; id: string } | null>(null);
@@ -296,6 +301,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
         </h2>
         <p className="truncate text-body-1 text-fg-muted">
           <b className="text-fg">{profile.name}</b> · {t(($) => $.query.subtitle, { database, user })}
+          {serverOf(connId) ? ` · ${serverOf(connId)}` : null}
         </p>
       </header>
       {readOnly ? (
@@ -350,7 +356,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
         <Separator orientation="vertical" className="h-control-sm" />
         <span className="flex items-center gap-inline-sm text-body-1 text-fg-muted">
           {t(($) => $.query.rowLimit)}
-          <NumberInput aria-label={t(($) => $.query.rowLimit)} value={maxRows} min={1} onValueChange={(v) => setLimit(v)} placeholder={t(($) => $.form.none)} className="w-field" />
+          <NumberInput aria-label={t(($) => $.query.rowLimit)} value={maxRows} min={1} onValueChange={keepLimit} placeholder={t(($) => $.form.none)} className="w-field" />
         </span>
       </div>
       <Resizable orientation="vertical" sizes={sizes} onSizesChange={setSizes} className="mt-stack-sm min-h-0 flex-1" aria-label={t(($) => $.query.split)}>

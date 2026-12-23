@@ -12,7 +12,7 @@ import { diagramPlace, diagramTitle } from "./diagram-place";
 import { DiagramTab } from "./DiagramTab";
 import { profile, unencrypted } from "./profile";
 import { QueryTab, queryTitle } from "./QueryTab";
-import { connectOf, connected, dbTreeData, nextQuery, released, treeOf } from "./state";
+import { connectOf, connected, dbTreeData, nextQuery, released, serverOf, treeOf } from "./state";
 import { dbTree, lineageOf } from "./tree";
 
 export const dbTool: ToolModule = {
@@ -66,7 +66,7 @@ export const dbTool: ToolModule = {
     const out = connectOf(connId);
     const db = typeof record.fields["database"] === "string" ? record.fields["database"] : "";
     const user = typeof record.fields["user"] === "string" ? record.fields["user"] : "";
-    const parts = [db, user, ...(out?.readOnly ? [i18n.t(($) => $.readOnly.status, { ns: "db" })] : [])].filter((x) => x !== "");
+    const parts = [serverOf(connId) ?? "", db, user, ...(out?.readOnly ? [i18n.t(($) => $.readOnly.status, { ns: "db" })] : [])].filter((x) => x !== "");
     return parts.length > 0 ? parts.join(" · ") : null;
   },
   async connect(client, record) {

@@ -350,6 +350,7 @@ pub(crate) fn too_large(tag: u8, limit: usize) -> DbError {
         position: None,
         sqlstate: Some(PROGRAM_LIMIT_EXCEEDED.into()),
         vendor_code: None,
+        object: None,
     })
 }
 
