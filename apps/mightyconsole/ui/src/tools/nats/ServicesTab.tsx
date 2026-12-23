@@ -13,6 +13,8 @@ import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { CopyButton, Page, PageHeader, gutterTable } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import type * as api from "@/gen/api";
+import { cn } from "@/lib/cn";
+import { focusRing } from "@/lib/control";
 import { ArrowClockwise, PlugConnected } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { Fact, FirstUse } from "./parts";
@@ -214,7 +216,7 @@ export function ServicesTab({ tab, navigate, profile, connId, client, active, us
                 return (
                   <TableRow key={key(s)} selected={key(s) === selected}>
                     <TableCell>
-                      <button type="button" onClick={() => setSelected(key(s))} className="cursor-pointer rounded-sm text-start text-fg-link hover:underline">
+                      <button type="button" onClick={() => setSelected(key(s))} title={s.name} className={cn("max-w-full cursor-pointer truncate rounded-sm text-start text-fg-link hover:underline", focusRing)}>
                         {s.name}
                       </button>
                     </TableCell>

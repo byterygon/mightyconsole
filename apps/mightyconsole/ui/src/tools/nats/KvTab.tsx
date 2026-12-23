@@ -142,7 +142,7 @@ function KeyPane({ bucket, keyName, expiresUs, profile, connId, client, note, on
   return (
     <aside aria-label={t(($) => $.kv.keyPane, { key: keyName })} className="flex w-panel-md shrink-0 flex-col gap-stack-sm overflow-auto border-s border-border-subtle px-inset-lg py-inset-md">
       <div className="flex items-center gap-inline-sm">
-        <h3 className="min-w-0 truncate font-mono text-body-1-strong text-fg">{keyName}</h3>
+        <h3 className="min-w-0 truncate font-mono text-body-1-strong text-fg" title={keyName}>{keyName}</h3>
         <CopyButton value={keyName} what={t(($) => $.copy.key)} />
       </div>
       {latest ? (

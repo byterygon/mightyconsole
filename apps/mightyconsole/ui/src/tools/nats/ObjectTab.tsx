@@ -238,7 +238,7 @@ function ObjectPane({ bucket, object, profile, connId, client, note, sealed, onD
   return (
     <aside aria-label={t(($) => $.object.pane, { name: object.name })} className="flex w-panel-md shrink-0 flex-col gap-stack-sm overflow-auto border-s border-border-subtle px-inset-lg py-inset-md">
       <div className="flex items-center gap-inline-sm">
-        <h3 className="min-w-0 truncate font-mono text-body-1-strong text-fg">{object.name}</h3>
+        <h3 className="min-w-0 truncate font-mono text-body-1-strong text-fg" title={object.name}>{object.name}</h3>
         <CopyButton value={object.name} what={t(($) => $.copy.objectName)} />
       </div>
       <p className="text-caption-1 text-fg-muted">

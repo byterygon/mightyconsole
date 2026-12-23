@@ -400,6 +400,7 @@ describe("Services (spec §6.3)", () => {
     const services = { discover: vi.fn(async () => [ECHO]), stats: vi.fn(async () => [STATS]), ping: vi.fn(async () => [PING]) };
     const { container } = render(<ServicesTab {...props({ nats: { services } }, "nats.services")} />);
     await waitFor(() => byRole("button", "echo") !== null, "the services");
+    expect(byRole("button", ECHO.name)!.title).toBe(ECHO.name); // a long name is cut (TSK-366)
     expect(services.discover).toHaveBeenCalledWith({ connId: "conn-1", timeoutMs: 2000 });
     expect(byText(/1 service, 1 instance answered within 2 s/)).not.toBeNull();
     const endpoints = document.querySelector<HTMLElement>("table[aria-label='Endpoints']")!;
