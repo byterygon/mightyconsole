@@ -9,11 +9,12 @@ import { IconButton } from "@/components/ui/icon-button";
 import type { DbColumnInfo, DbTableInfo } from "@/gen/api";
 import { formatFor } from "@/i18n/format";
 import { formatLocaleOf, i18n } from "@/i18n/i18n";
-import { ArrowClockwise, ColumnTriple, ErrorCircle, Eye, Folder, Key, Link, List, Subtract } from "@/lib/icons";
+import { ArrowClockwise, ColumnTriple, ErrorCircle, Eye, Flash, Folder, Key, Link, List, Subtract } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceAction, ResourceNode } from "../types";
 import { comparePlace, type CompareSide } from "./compare-place";
 import { diagramPlace } from "./diagram-place";
+import { perfPlace, perfTitle } from "./perf";
 import { quoteIdent } from "./sql";
 import { autoOf, columnsKey, loadColumns, refresh, snapshotOf, treeOf } from "./state";
 
@@ -42,6 +43,7 @@ const compareActions = (profileId: string, connId: string, schema: string): Reso
 /** The node ids under a profile; the tabs map back to them (`nodeOfTab`). */
 export const node = {
   refresh: (p: string) => `${p}/refresh`,
+  performance: (p: string) => `${p}/performance`,
   schema: (p: string, s: string) => `${p}/s/${s}`,
   tables: (p: string, s: string) => `${p}/s/${s}/tables`,
   views: (p: string, s: string) => `${p}/s/${s}/views`,
@@ -162,6 +164,7 @@ export function dbTree(p: ProfileRecord, connId: string): readonly ResourceNode[
   }
   return [
     refreshRow,
+    { id: node.performance(p.id), label: perfTitle(), icon: <Icon icon={Flash} />, open: perfPlace() },
     ...tree.schemas.map((s): ResourceNode => {
       const failed = tree.tables.get(s);
       if (failed?.error && !failed.items) return { id: node.schema(p.id, s), label: s, icon: <Icon icon={Folder} />, hasChildren: true, error: failed.error, retry: () => void refresh(connId) };

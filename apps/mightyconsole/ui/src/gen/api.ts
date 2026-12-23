@@ -2555,6 +2555,237 @@ postgis?: string, columns: Array<DbMapColumn>, };
 
 export type DbObjectKind = "table" | "column" | "constraint" | "index";
 
+export type DbPerfActivity = { 
+/**
+ * Of `total`, those that block or wait first, then the active ones, the oldest first; at most
+ * 500. The session this is read on is left out.
+ */
+sessions: Array<DbPerfSession>, total: number, active: number, };
+
+export type DbPerfIndex = { schema: string, table: string, name: string, sizeBytes?: number, scans: number, 
+/**
+ * PostgreSQL 16 and later.
+ */
+lastUsedMs?: number, 
+/**
+ * It keeps values unique (a key, a constraint), so it is needed without a scan too.
+ */
+unique: boolean, 
+/**
+ * False: left behind by a CREATE INDEX CONCURRENTLY that failed, or still being built.
+ */
+valid: boolean, };
+
+export type DbPerfIndexes = { 
+/**
+ * The largest 200 of `total`.
+ */
+indexes: Array<DbPerfIndex>, total: number, 
+/**
+ * When the database's statistics were last reset: no scan means none since then.
+ */
+resetMs?: number, };
+
+export type DbPerfLock = { 
+/**
+ * Absent for a prepared transaction's.
+ */
+pid?: number, 
+/**
+ * `relation`, `transactionid`, `tuple`, …
+ */
+type: string, 
+/**
+ * The table or index, for a lock on one of this database.
+ */
+object?: string, 
+/**
+ * The database, when it is another one: its tables cannot be named from here.
+ */
+otherDatabase?: string, mode: string, granted: boolean, blockedBy: Array<number>, };
+
+export type DbPerfLocks = { 
+/**
+ * Of `total`, those waited for first; at most 500.
+ */
+locks: Array<DbPerfLock>, total: number, };
+
+export type DbPerfProgress = { tasks: Array<DbPerfTask>, };
+
+export type DbPerfReplica = { pid: number, 
+/**
+ * PostgreSQL hides how far the replica is from the login.
+ */
+hidden: boolean, application: string, client?: string, 
+/**
+ * `streaming`, `catchup`, …
+ */
+state?: string, unsentBytes?: number, 
+/**
+ * Absent while the replica has nothing to replay.
+ */
+replayLagMs?: number, 
+/**
+ * `async`, `sync`, `quorum`, `potential`.
+ */
+mode?: string, };
+
+export type DbPerfReplication = { 
+/**
+ * This server is a replica itself.
+ */
+inRecovery: boolean, replicas: Array<DbPerfReplica>, };
+
+/**
+ * The server's and the database's counters at one moment. The counters only grow, until
+ * `resetMs` or `startedMs` changes; a rate is the difference of two samples.
+ */
+export type DbPerfSample = { 
+/**
+ * When the counters were read, by the server's clock.
+ */
+atMs: number, 
+/**
+ * When the server started.
+ */
+startedMs: number, 
+/**
+ * When the database's statistics were last reset, if ever.
+ */
+resetMs?: number, database: string, 
+/**
+ * The database's size, at most a minute old.
+ */
+sizeBytes?: number, 
+/**
+ * Client connections of the whole server, by state.
+ */
+active: number, idle: number, idleInTransaction: number, 
+/**
+ * Connections whose state PostgreSQL hides from the login.
+ */
+hidden: number, 
+/**
+ * All of them, with the states not named here.
+ */
+connections: number, maxConnections: number, commits: number, rollbacks: number, blocksHit: number, blocksRead: number, rowsReturned: number, rowsFetched: number, deadlocks: number, tempFiles: number, tempBytes: number, };
+
+export type DbPerfSampleInput = { connId: string, 
+/**
+ * Milliseconds from one answer to the next question: 2000 to 60000, 5000 when absent.
+ */
+everyMs?: number | null, };
+
+/**
+ * A session of the server.
+ */
+export type DbPerfSession = { pid: number, 
+/**
+ * PostgreSQL hides what the session does from the login: only the fields it still gives are
+ * here.
+ */
+hidden: boolean, user?: string, application: string, database?: string, 
+/**
+ * The client's address; absent for a local socket.
+ */
+client?: string, 
+/**
+ * `client backend`, `autovacuum worker`, `walsender`, …
+ */
+kind?: string, 
+/**
+ * As PostgreSQL says it: `active`, `idle`, `idle in transaction`, …
+ */
+state?: string, waitType?: string, waitEvent?: string, 
+/**
+ * Since the query started; for an idle session it is the last one.
+ */
+queryAgeMs?: number, 
+/**
+ * Since its open transaction started.
+ */
+transactionAgeMs?: number, 
+/**
+ * It waits for a lock these sessions hold or asked for first; 0 is a prepared transaction.
+ */
+blockedBy: Array<number>, 
+/**
+ * Since it waits for the lock (PostgreSQL 14 and later).
+ */
+waitMs?: number, 
+/**
+ * The query, or the last one, at most 2000 characters.
+ */
+query?: string, };
+
+export type DbPerfStatement = { 
+/**
+ * PostgreSQL hides the statement's text from the login.
+ */
+hidden: boolean, 
+/**
+ * The statement with its constants taken out, at most 8000 characters.
+ */
+query?: string, user?: string, calls: number, totalMs: number, meanMs: number, rows: number, blocksHit: number, blocksRead: number, };
+
+export type DbPerfStatementSort = "totalTime" | "meanTime" | "calls" | "rows" | "blocksHit" | "blocksRead";
+
+export type DbPerfStatements = { status: DbPerfStatementsStatus, database: string, 
+/**
+ * Since when the statistics count (PostgreSQL 14 and later).
+ */
+resetMs?: number, 
+/**
+ * The first 100 of `total` in the order asked for, of this database only.
+ */
+statements: Array<DbPerfStatement>, total: number, };
+
+export type DbPerfStatementsInput = { connId: string, sort: DbPerfStatementSort, };
+
+export type DbPerfStatementsStatus = "ready" | "notInstalled" | "notLoaded";
+
+export type DbPerfTable = { schema: string, name: string, 
+/**
+ * With its indexes and TOAST; absent while another session holds the table exclusively.
+ */
+sizeBytes?: number, sequentialScans: number, indexScans: number, liveRows: number, deadRows: number, vacuumedMs?: number, analyzedMs?: number, 
+/**
+ * The share of the table's pages its rows do not need, 0 to 1, estimated from the planner's
+ * statistics; absent for a small table or one without them.
+ */
+bloat?: number, 
+/**
+ * The login may not read the table, so PostgreSQL hides the statistics `bloat` needs.
+ */
+bloatHidden: boolean, };
+
+export type DbPerfTables = { 
+/**
+ * The largest 200 of `total`.
+ */
+tables: Array<DbPerfTable>, total: number, };
+
+/**
+ * A command that says how far it is.
+ */
+export type DbPerfTask = { pid: number, 
+/**
+ * PostgreSQL hides the rest from the login.
+ */
+hidden: boolean, 
+/**
+ * `VACUUM`, `CREATE INDEX CONCURRENTLY`, …
+ */
+command?: string, database?: string, 
+/**
+ * The table, when it is one of this database.
+ */
+object?: string, phase?: string, 
+/**
+ * Of the phase, 0 to 1, when PostgreSQL knows the total.
+ */
+done?: number, };
+
 export type DbPostgisKind = "geometry" | "geography";
 
 /**
@@ -8701,6 +8932,14 @@ export interface Procedures {
   readonly "db.map.basemapTile": ProcedureDef<"stream", DbBasemapTileInput, DbBasemapTileSummary, ToolError>;
   readonly "db.map.basemaps": ProcedureDef<"query", DbConnIdInput, DbBasemapList, ToolError>;
   readonly "db.map.detect": ProcedureDef<"query", DbMapDetectInput, DbMapDetectOutput, ToolError>;
+  readonly "db.perf.activity": ProcedureDef<"query", DbConnIdInput, DbPerfActivity, ToolError>;
+  readonly "db.perf.indexes": ProcedureDef<"query", DbConnIdInput, DbPerfIndexes, ToolError>;
+  readonly "db.perf.locks": ProcedureDef<"query", DbConnIdInput, DbPerfLocks, ToolError>;
+  readonly "db.perf.progress": ProcedureDef<"query", DbConnIdInput, DbPerfProgress, ToolError>;
+  readonly "db.perf.replication": ProcedureDef<"query", DbConnIdInput, DbPerfReplication, ToolError>;
+  readonly "db.perf.sample": ProcedureDef<"subscription", DbPerfSampleInput, DbPerfSample, ToolError>;
+  readonly "db.perf.statements": ProcedureDef<"query", DbPerfStatementsInput, DbPerfStatements, ToolError>;
+  readonly "db.perf.tables": ProcedureDef<"query", DbConnIdInput, DbPerfTables, ToolError>;
   readonly "db.query.classify": ProcedureDef<"query", DbClassifyInput, Classification, ToolError>;
   readonly "db.query.destroy": ProcedureDef<"stream", DbDestroyInput, DbQuerySummary, DbQueryError>;
   readonly "db.query.read": ProcedureDef<"stream", DbQueryInput, DbQuerySummary, DbQueryError>;
@@ -9172,6 +9411,16 @@ export interface Api {
       readonly basemapTile: Procedures["db.map.basemapTile"];
       readonly basemaps: Procedures["db.map.basemaps"];
       readonly detect: Procedures["db.map.detect"];
+    };
+    readonly perf: {
+      readonly activity: Procedures["db.perf.activity"];
+      readonly indexes: Procedures["db.perf.indexes"];
+      readonly locks: Procedures["db.perf.locks"];
+      readonly progress: Procedures["db.perf.progress"];
+      readonly replication: Procedures["db.perf.replication"];
+      readonly sample: Procedures["db.perf.sample"];
+      readonly statements: Procedures["db.perf.statements"];
+      readonly tables: Procedures["db.perf.tables"];
     };
     readonly query: {
       readonly classify: Procedures["db.query.classify"];
@@ -10703,6 +10952,88 @@ export const procedures: Api = {
       },
       detect: {
         name: "db.map.detect",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    perf: {
+      activity: {
+        name: "db.perf.activity",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      indexes: {
+        name: "db.perf.indexes",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      locks: {
+        name: "db.perf.locks",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      progress: {
+        name: "db.perf.progress",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      replication: {
+        name: "db.perf.replication",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      sample: {
+        name: "db.perf.sample",
+        kind: "subscription",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: null,
+        timeoutMaxMs: null,
+      },
+      statements: {
+        name: "db.perf.statements",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      tables: {
+        name: "db.perf.tables",
         kind: "query",
         perm: "db.read",
         risk: "Read",

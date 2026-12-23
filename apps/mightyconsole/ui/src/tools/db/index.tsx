@@ -4,7 +4,8 @@
 // Infrastructure (OQ 14), with Fluent's database icon. Under an open connection, the schema tree
 // (tree.tsx); the tabs are a query tab (QueryTab.tsx), opened from a table (Enter) or the
 // palette, the ER diagram (DiagramTab.tsx), from the menu of a schema or a table, and the
-// comparison of two schemas (CompareTab.tsx), from the menu of a schema.
+// comparison of two schemas (CompareTab.tsx), from the menu of a schema, and the performance view
+// (PerfTab.tsx), from the tree's second row.
 import { i18n } from "@/i18n/i18n";
 import { Database } from "@/lib/icons";
 import type { ToolModule } from "../types";
@@ -13,10 +14,12 @@ import { CompareTab } from "./CompareTab";
 import { ConnectionForm } from "./ConnectionForm";
 import { diagramPlace, diagramTitle } from "./diagram-place";
 import { DiagramTab } from "./DiagramTab";
+import { perfPlace, perfTitle } from "./perf";
+import { PerfTab } from "./PerfTab";
 import { profile, unencrypted } from "./profile";
 import { QueryTab, queryTitle } from "./QueryTab";
 import { connectOf, connected, dbTreeData, nextQuery, released, serverOf, treeOf } from "./state";
-import { dbTree, lineageOf } from "./tree";
+import { dbTree, lineageOf, node } from "./tree";
 
 /** The schema an action of the palette starts from. */
 const mainSchema = (connId: string): string => {
@@ -39,11 +42,12 @@ export const dbTool: ToolModule = {
   ConnectionForm,
   sidebarTree: ({ profile: p, connId }) => dbTree(p, connId),
   sidebarData: dbTreeData,
-  nodeOfTab: ({ params }, p) => lineageOf(p, params),
+  nodeOfTab: ({ kind, params }, p) => (kind === "db.perf" ? [node.performance(p.id)] : lineageOf(p, params)),
   tabKinds: {
     "db.query": { title: queryTitle, renderTitle: queryTitle, Component: QueryTab },
     "db.diagram": { title: diagramTitle, renderTitle: diagramTitle, Component: DiagramTab },
     "db.compare": { title: compareTitle, renderTitle: compareTitle, Component: CompareTab },
+    "db.perf": { title: perfTitle, renderTitle: perfTitle, Component: PerfTab },
   },
   actions: [
     {
@@ -76,6 +80,16 @@ export const dbTool: ToolModule = {
       run({ openTab, connId, profile: p }) {
         const schema = mainSchema(connId);
         openTab(comparePlace({ schema, to: { kind: "live", profileId: p.id, schema } }));
+      },
+    },
+    {
+      id: "show-performance",
+      get label() {
+        return i18n.t(($) => $.action.showPerformance, { ns: "db" });
+      },
+      keywords: ["sessions", "locks", "activity", "slow", "pg_stat_statements", "vacuum", "replication"],
+      run({ openTab }) {
+        openTab(perfPlace());
       },
     },
   ],
