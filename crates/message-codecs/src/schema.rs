@@ -203,6 +203,8 @@ pub fn mapping_matches(mapping: &MappingTarget, target: &Target) -> bool {
     match (mapping, target) {
         (MappingTarget::Topic { name }, Target::Topic { name: t }) => name == t,
         (MappingTarget::KvBucket { bucket }, Target::KvBucket { bucket: b }) => bucket == b,
+        (MappingTarget::Queue { name }, Target::Queue { name: q }) => name == q,
+        (MappingTarget::Exchange { name }, Target::Exchange { name: e }) => name == e,
         (MappingTarget::Subject { pattern }, Target::Subject { subject, .. }) => {
             subject_matches(pattern, subject)
         }
@@ -228,9 +230,102 @@ pub fn subject_matches(pattern: &str, subject: &str) -> bool {
     }
 }
 
+/// RabbitMQ topic matching: words split on `.`, `*` matches one word, `#` zero or more. The empty
+/// key has no words, as in RabbitMQ, so `#` matches it and `*` does not.
+pub fn routing_key_matches(pattern: &str, key: &str) -> bool {
+    let words = |s: &str| -> Vec<String> {
+        if s.is_empty() {
+            Vec::new()
+        } else {
+            s.split('.').map(str::to_owned).collect()
+        }
+    };
+    let key = words(key);
+    // `reach[i]`: whether the pattern so far matches the key's first `i` words.
+    let mut reach = vec![false; key.len() + 1];
+    reach[0] = true;
+    for p in words(pattern) {
+        if p == "#" {
+            for i in 0..key.len() {
+                reach[i + 1] |= reach[i];
+            }
+        } else {
+            for i in (0..key.len()).rev() {
+                reach[i + 1] = reach[i] && (p == "*" || p == key[i]);
+            }
+            reach[0] = false;
+        }
+    }
+    reach[key.len()]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn routing_keys() {
+        for (pattern, key, matches) in [
+            ("orders.*.created", "orders.eu.created", true),
+            ("orders.*.created", "orders.created", false),
+            ("orders.*", "orders.eu.created", false),
+            ("orders.#", "orders", true),
+            ("orders.#", "orders.eu.created", true),
+            ("#.created", "orders.eu.created", true),
+            ("#.created", "created", true),
+            ("a.#.b.#.c", "a.x.b.c", true),
+            ("a.#.b.#.c", "a.x.c", false),
+            ("#.*", "a", true),
+            ("#.*", "", false),
+            ("*", "", false),
+            ("#", "", true),
+            ("", "", true),
+            ("", "a", false),
+            // A wildcard inside a word is that character.
+            ("or*", "orders", false),
+            ("or*", "or*", true),
+            ("a..b", "a..b", true),
+            ("a.*.b", "a..b", true),
+        ] {
+            assert_eq!(
+                routing_key_matches(pattern, key),
+                matches,
+                "{pattern} {key}"
+            );
+        }
+        // Many `#` stay cheap.
+        let many = ["#"; 200].join(".");
+        assert!(!routing_key_matches(
+            &format!("{many}.x"),
+            &["a"; 200].join(".")
+        ));
+    }
+
+    #[test]
+    fn queues_and_exchanges_match_by_name_and_kind() {
+        let queue = MappingTarget::Queue { name: "a".into() };
+        let exchange = MappingTarget::Exchange { name: "a".into() };
+        assert!(mapping_matches(&queue, &Target::Queue { name: "a".into() }));
+        assert!(!mapping_matches(
+            &queue,
+            &Target::Queue { name: "b".into() }
+        ));
+        assert!(!mapping_matches(
+            &queue,
+            &Target::Exchange { name: "a".into() }
+        ));
+        assert!(mapping_matches(
+            &exchange,
+            &Target::Exchange { name: "a".into() }
+        ));
+        assert!(!mapping_matches(
+            &exchange,
+            &Target::Topic { name: "a".into() }
+        ));
+        let read: MappingTarget =
+            serde_json::from_value(serde_json::json!({ "kind": "queue", "name": "a" })).unwrap();
+        assert_eq!(read, queue);
+    }
 
     #[test]
     fn subjects() {

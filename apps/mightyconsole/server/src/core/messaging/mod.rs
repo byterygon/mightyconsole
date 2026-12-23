@@ -98,10 +98,18 @@ pub async fn decode_row(
             },
             0,
         )
-    } else if message.payload.len() > cap {
+    } else if message.payload_size() > cap.min(message.payload.len()) as u64 {
+        let shown = cap.min(message.payload.len());
+        // A queue cannot give the same message again by name, so there is nothing to load.
+        let queued = matches!(target, Some(Target::Queue { .. })) && message.offset.is_none();
+        let more = if queued {
+            "get the messages again with a larger limit per message"
+        } else {
+            "Load full payload"
+        };
         (
-            truncated(&message.payload[..cap], message.payload.len()),
-            cap,
+            truncated(&message.payload[..shown], message.payload_size(), more),
+            shown,
         )
     } else {
         (
@@ -122,7 +130,28 @@ pub async fn decode_row(
     }
 }
 
-fn truncated(prefix: &[u8], size: usize) -> Decoded {
+/// `row` as one chunk of at most `max` bytes can carry it. A chunk holds the payload's bytes and
+/// the decoded text, so a large message is cut to what fits both; without this the stream would
+/// end with an error.
+pub(crate) fn fit_row(mut row: Row, max: usize) -> Row {
+    let weight = row.weight();
+    if weight <= max {
+        return row;
+    }
+    let text = row.value.text.as_ref().map_or(0, String::len);
+    let rest = weight - row.inline_len - text;
+    let room = max.saturating_sub(rest) / 2;
+    let shown = room.min(row.message.payload.len());
+    row.value = truncated(
+        &row.message.payload[..shown],
+        row.message.payload_size(),
+        "more does not fit in one answer",
+    );
+    row.inline_len = shown;
+    row
+}
+
+fn truncated(prefix: &[u8], size: u64, more: &str) -> Decoded {
     let cut = match std::str::from_utf8(prefix) {
         Ok(s) => s.len(),
         Err(e) if e.error_len().is_none() => e.valid_up_to(), // a character cut at the end
@@ -140,7 +169,7 @@ fn truncated(prefix: &[u8], size: usize) -> Decoded {
         json: None,
         schema_ref: None,
         error: Some(format!(
-            "the payload is {size} bytes; the first {} are shown (Load full payload)",
+            "the payload is {size} bytes; the first {} are shown ({more})",
             prefix.len()
         )),
     }
@@ -721,6 +750,60 @@ pub fn needs_schema_without_one(choice: &message_codecs::CodecChoice) -> bool {
 mod tests {
     use super::*;
     use message_codecs::TimestampKind;
+
+    /// A row too large for one chunk is cut to what fits, bytes and text together.
+    #[tokio::test]
+    async fn a_row_over_the_chunk_limit_is_cut_to_fit() {
+        let row = async |size: usize| {
+            let m = Message::new("q", vec![b'a'; size], 0, TimestampKind::Received);
+            let opts = DecodeOptions {
+                max_payload_bytes: Some(1 << 20),
+                ..DecodeOptions::default()
+            };
+            decode_row(&Codecs::default(), m, &opts, None, 0).await
+        };
+        let small = fit_row(row(1000).await, 4000);
+        assert_eq!((small.inline_len, small.value.error), (1000, None));
+        let cut = fit_row(row(100_000).await, 4000);
+        assert!(cut.weight() <= 4000 && cut.inline_len > 1500);
+        assert_eq!(cut.message.payload_size(), 100_000);
+        assert_eq!(cut.value.text.as_ref().unwrap().len(), cut.inline_len);
+        let why = cut.value.error.unwrap();
+        assert!(
+            why.contains("100000 bytes") && why.contains("does not fit"),
+            "{why}"
+        );
+    }
+
+    /// A payload the source already cut keeps its real size, and a queue's says how to see more.
+    #[tokio::test]
+    async fn a_cut_payload_says_its_size_and_how_to_see_the_rest() {
+        let row = async |full: Option<u64>, target: Target| {
+            let mut m = Message::new("q", b"abcd".to_vec(), 0, TimestampKind::Received);
+            m.full_size = full;
+            decode_row(
+                &Codecs::default(),
+                m,
+                &DecodeOptions::default(),
+                Some(&target),
+                0,
+            )
+            .await
+        };
+        let queue = Target::Queue { name: "q".into() };
+        let cut = row(Some(10), queue.clone()).await;
+        assert_eq!((cut.inline_len, cut.message.payload_size()), (4, 10));
+        assert_eq!(cut.value.text.as_deref(), Some("abcd"));
+        let why = cut.value.error.unwrap();
+        assert!(
+            why.contains("10 bytes") && why.contains("larger limit"),
+            "{why}"
+        );
+        assert!(row(Some(4), queue).await.value.error.is_none());
+        let topic = Target::Topic { name: "t".into() };
+        let why = row(Some(10), topic).await.value.error.unwrap();
+        assert!(why.contains("Load full payload"), "{why}");
+    }
 
     #[tokio::test]
     async fn a_large_payload_is_cut_and_not_decoded() {

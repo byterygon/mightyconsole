@@ -210,6 +210,13 @@ async fn sample(
                 "a Kafka topic: NATS maps subjects, streams and key-value buckets",
             ));
         }
+        MappingTarget::Queue { .. } | MappingTarget::Exchange { .. } => {
+            return Err(ToolError::invalid(
+                TOOL,
+                "mapping.target",
+                "a RabbitMQ queue or exchange: NATS maps subjects, streams and key-value buckets",
+            ));
+        }
     };
     // The newest of every stream, oldest first.
     samples.sort_by_key(|s| (s.stored_us, s.sequence));

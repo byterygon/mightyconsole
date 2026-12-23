@@ -412,7 +412,7 @@ async fn messages_travel_as_arrow_batches_and_a_large_payload_is_cut() {
     let rows: usize = batches.iter().map(RecordBatch::num_rows).sum();
     assert_eq!(rows, 2);
     let b = arrow_select_concat(&batches);
-    assert_eq!(b.num_columns(), 21);
+    assert_eq!(b.num_columns(), 22);
     let partition: &Int32Array = b
         .column_by_name("partition")
         .unwrap()

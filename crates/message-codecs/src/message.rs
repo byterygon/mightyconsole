@@ -77,9 +77,10 @@ impl Header {
 /// One message as a backend reads it, before decoding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message {
-    /// Topic (Kafka), subject (core NATS), stream (JetStream) or bucket (KV).
+    /// Topic (Kafka), subject (core NATS), stream (JetStream), bucket (KV), or queue or exchange
+    /// (RabbitMQ).
     pub source: String,
-    /// NATS subject, or the KV key.
+    /// NATS subject, the KV key, or RabbitMQ's routing key.
     pub subject: Option<String>,
     pub partition: Option<i32>,
     pub offset: Option<i64>,
@@ -98,6 +99,12 @@ pub struct Message {
     pub payload: Vec<u8>,
     /// A Kafka record with a null value.
     pub tombstone: bool,
+    /// What the system keeps beside headers and payload, as a JSON object (RabbitMQ: the AMQP
+    /// properties without a column of their own, the exchange, redelivered); `None` elsewhere.
+    pub properties: Option<String>,
+    /// The payload's size where the system sent only its first bytes; `None` when `payload` is
+    /// all of it.
+    pub full_size: Option<u64>,
 }
 
 impl Message {
@@ -122,7 +129,15 @@ impl Message {
             key: None,
             payload: payload.into(),
             tombstone: false,
+            properties: None,
+            full_size: None,
         }
+    }
+
+    /// The payload's size, also when only its first bytes are here.
+    pub fn payload_size(&self) -> u64 {
+        let here = self.payload.len() as u64;
+        self.full_size.map_or(here, |full| full.max(here))
     }
 
     /// The `headers` column (spec §5.1): JSON `[[name, value, "text" | "base64"], …]`, text when

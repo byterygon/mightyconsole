@@ -9,13 +9,13 @@ configures. Licence: MIT OR Apache-2.0.
 
 | Module | What |
 | --- | --- |
-| `message` | `Message`: source, subject, partition, offset, sequence, timestamp and its kind, operation, reply subject, headers, key, payload. Raw bytes are always kept. |
+| `message` | `Message`: source, subject, partition, offset, sequence, timestamp and its kind, operation, reply subject, headers, key, payload, properties. Raw bytes are always kept. |
 | `codec` | The codec registry and `Codecs`, which holds one connected profile's registry, local schemas and mappings. `decode` never fails (a failure is in `Decoded::error`); `encode` returns `Invalid` errors with the field and the position. |
-| `schema` | `CompiledSchema` (Avro, Protobuf pool, JSON Schema validator), local schemas, mappings, NATS subject matching. |
+| `schema` | `CompiledSchema` (Avro, Protobuf pool, JSON Schema validator), local schemas, mappings, NATS subject and RabbitMQ routing key matching. |
 | `registry` | Confluent Schema Registry client: schemas by id (cached forever), subject versions, references resolved recursively, register, compatibility checks, levels, mode. |
 | `wire` | The Confluent wire format: magic byte 0, the schema id, then for Protobuf the message indexes. |
 | `naming` | `TopicNameStrategy`, `RecordNameStrategy`, `TopicRecordNameStrategy`, plus the topics that use a subject. |
-| `filter` | The filter of §5.4: key, subject (NATS wildcards), headers, text, time and position ranges, and jq through jaq; `check` lists issues per part with jq line and column. |
+| `filter` | The filter of §5.4: key, subject (NATS wildcards), routing key (RabbitMQ wildcards), headers, text, time and position ranges, and jq through jaq; `check` lists issues per part with jq line and column. |
 | `inspect` | A schema as the JSON Schema of its codec's JSON (Avro natural form, Protobuf canonical JSON), with an example payload. |
 | `types` | The wire types of the procedures (camelCase). With the `codegen` feature they derive `ts_rs::TS` and `schemars::JsonSchema`. |
 

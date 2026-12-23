@@ -49,7 +49,9 @@ pub static MESSAGE_SCHEMA: LazyLock<SchemaRef> = LazyLock::new(|| {
             f("payloadText", utf8.clone(), true),
             f("payloadCodec", utf8.clone(), false),
             f("schemaRef", utf8.clone(), true),
-            f("decodeError", utf8, true),
+            f("decodeError", utf8.clone(), true),
+            // JSON; null for the systems without properties (RabbitMQ spec §7).
+            f("properties", utf8, true),
         ],
         HashMap::from([(SCHEMA_KEY.to_owned(), SCHEMA_VALUE.to_owned())]),
     ))
@@ -97,6 +99,7 @@ impl Row {
             + self.message.headers.as_ref().map_or(0, |h| {
                 h.iter().map(|h| h.name.len() + h.value.len() * 2).sum()
             })
+            + self.message.properties.as_ref().map_or(0, String::len)
     }
 }
 
@@ -123,6 +126,7 @@ pub struct BatchBuilder {
     payload_codec: StringBuilder,
     schema_ref: StringBuilder,
     decode_error: StringBuilder,
+    properties: StringBuilder,
     rows: usize,
     bytes: usize,
 }
@@ -157,6 +161,7 @@ impl BatchBuilder {
             payload_codec: StringBuilder::new(),
             schema_ref: StringBuilder::new(),
             decode_error: StringBuilder::new(),
+            properties: StringBuilder::new(),
             rows: 0,
             bytes: 0,
         }
@@ -195,14 +200,15 @@ impl BatchBuilder {
             .append_option(row.key.as_ref().map(|k| k.codec.as_str()));
         self.payload_raw
             .append_value(&m.payload[..row.inline_len.min(m.payload.len())]);
-        self.payload_size.append_value(m.payload.len() as i64);
+        self.payload_size.append_value(m.payload_size() as i64);
         self.payload_truncated
-            .append_value(row.inline_len < m.payload.len());
+            .append_value((row.inline_len as u64) < m.payload_size());
         self.payload_text.append_option(row.value.text.as_deref());
         self.payload_codec.append_value(row.value.codec.as_str());
         self.schema_ref
             .append_option(row.value.schema_ref.as_deref());
         self.decode_error.append_option(row.decode_error());
+        self.properties.append_option(m.properties.as_deref());
         self.rows += 1;
         self.bytes += row.weight();
     }
@@ -231,6 +237,7 @@ impl BatchBuilder {
             Arc::new(self.payload_codec.finish()),
             Arc::new(self.schema_ref.finish()),
             Arc::new(self.decode_error.finish()),
+            Arc::new(self.properties.finish()),
         ];
         self.rows = 0;
         self.bytes = 0;
@@ -278,6 +285,7 @@ mod tests {
         });
         let mut big = m;
         big.payload = vec![b'x'; 10];
+        big.properties = Some(r#"{"redelivered":true}"#.into());
         b.push(&Row {
             row_id: 1,
             message: big,
@@ -303,7 +311,7 @@ mod tests {
                 .map(String::as_str),
             Some(SCHEMA_VALUE)
         );
-        assert_eq!(batch.num_columns(), 21);
+        assert_eq!(batch.num_columns(), 22);
         let col = |n: &str| batch.column_by_name(n).unwrap().clone();
         let raw = col("payloadRaw");
         let raw = raw.as_any().downcast_ref::<BinaryArray>().unwrap();
@@ -330,5 +338,9 @@ mod tests {
         assert!(err.is_null(0));
         assert_eq!(err.value(1), "bad");
         assert!(col("payloadText").is_null(1));
+        let properties = col("properties");
+        let properties = properties.as_any().downcast_ref::<StringArray>().unwrap();
+        assert!(properties.is_null(0));
+        assert_eq!(properties.value(1), r#"{"redelivered":true}"#);
     }
 }
