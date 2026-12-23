@@ -14,6 +14,8 @@ import { CompareTab } from "./CompareTab";
 import { ConnectionForm } from "./ConnectionForm";
 import { diagramPlace, diagramTitle } from "./diagram-place";
 import { DiagramTab } from "./DiagramTab";
+import { mapSources } from "./MapSourceForm";
+import { isMapSource } from "./map-source";
 import { perfPlace, perfTitle } from "./perf";
 import { PerfTab } from "./PerfTab";
 import { profile, unencrypted } from "./profile";
@@ -40,6 +42,7 @@ export const dbTool: ToolModule = {
   },
   profile,
   ConnectionForm,
+  sources: mapSources,
   sidebarTree: ({ profile: p, connId }) => dbTree(p, connId),
   sidebarData: dbTreeData,
   nodeOfTab: ({ kind, params }, p) => (kind === "db.perf" ? [node.performance(p.id)] : lineageOf(p, params)),
@@ -94,7 +97,7 @@ export const dbTool: ToolModule = {
     },
   ],
   profileBadges(record) {
-    return unencrypted(record.fields) ? [{ label: i18n.t(($) => $.badge.unencrypted, { ns: "db" }), tone: "warning", hint: i18n.t(($) => $.form.unencryptedLine, { ns: "db" }) }] : [];
+    return unencrypted(record.fields) ? [{ label: i18n.t(($) => $.badge.unencrypted, { ns: "db" }), tone: "warning", hint: i18n.t(($) => (isMapSource(record.fields) ? $.mapSource.unencrypted : $.form.unencryptedLine), { ns: "db" }) }] : [];
   },
   statusText(record, connId) {
     const out = connectOf(connId);

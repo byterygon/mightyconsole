@@ -29,7 +29,7 @@ import { browserKey, deleteProfile as deleteServerProfile, importRecord, listPro
 import type { ProfileRecord } from "@/profiles/record";
 import { applyImport, exportFile, exportFileName, type ImportPlan, planImport, remapHop, importedLine, parentsFirst } from "@/profiles/transfer";
 import { announce } from "@/tools/api/state";
-import { TOOLS, toolById, toolCategory, toolIcon } from "@/tools/registry";
+import { TOOLS, toolById, toolCategory, toolIcon, sourcesOf } from "@/tools/registry";
 import type { DescribedError, LiveState, ResourceNode, TabActionHandlers, TabEntry, TabPlace, TabProps, TabRecord, ToolModule } from "@/tools/types";
 import { AccessPage, AccessProvider, type AccessValue, DeniedTab, Gated, deniedItem, refusalToast } from "./access-ui";
 import { type Refusal, headline, holdsAnywhere, refusalBefore, toolOpen, toolPerm } from "./access";
@@ -459,7 +459,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     async (profileId: string, record?: ProfileRecord): Promise<boolean> => {
       const profile = record ?? profileById(profileId);
       const t = profile ? toolById(tools, profile.tool) : undefined;
-      if (!profile || !t) return false;
+      if (!profile || !t || sourcesOf(t, profile)) return false;
       const current = connOf(profileId);
       if (current.status === "connected") return true;
       // While the tool reconnects by itself its handle is still there: a second one would replace it.
@@ -1075,7 +1075,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       places,
       recent: recent.slice(0, 8),
       connections: tools.flatMap((t) => {
-        const mine = profiles.filter((p) => p.tool === t.id);
+        const mine = profiles.filter((p) => p.tool === t.id && !sourcesOf(t, p));
         return mine.length > 0 ? [{ tool: t.id, label: t.label, icon: toolIcon(t), profiles: mine.map((p) => ({ id: p.id, name: p.name })) }] : [];
       }),
       onShowProfile: (toolId: string, profileId: string) => {
@@ -1378,7 +1378,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
     }
     for (const p of profiles) {
       const t = toolById(tools, p.tool);
-      if (!t) continue;
+      if (!t || sourcesOf(t, p)) continue;
       const conn = state.conns[p.id] ?? DISCONNECTED;
       if (conn.status === "connected" || conn.status === "connecting" || conn.status === "reconnecting") connections.push({ id: `disconnect:${p.id}`, label: ts(($) => $.palette.disconnect, { tool: t.label, profile: p.name }), onSelect: () => disconnectProfile(p.id) });
       else connections.push({ id: `connect:${p.id}`, label: ts(($) => $.palette.connect, { tool: t.label, profile: p.name }), keywords: [t.id], onSelect: () => void connectProfile(p.id) });
@@ -1387,6 +1387,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       }
     }
     for (const t of tools) connections.push({ id: `add:${t.id}`, label: ts(($) => $.palette.add, { tool: t.label }), disabled: addRefusal !== null, onSelect: () => dispatch({ type: "dialog", dialog: { kind: "profile", tool: t.id } }) });
+    for (const t of tools) if (t.sources) connections.push({ id: `add-source:${t.id}`, label: `${t.label}: ${t.sources.add}`, disabled: addRefusal !== null, onSelect: () => dispatch({ type: "dialog", dialog: { kind: "profile", tool: t.id, source: true } }) });
     if (signedIn) {
       if (adminOpenable) app.push({ id: "account:admin", label: ts(($) => $.palette.admin), keywords: ["administration", "people", "roles", "groups", "backup"], onSelect: () => setAdminOpen(true) });
       if (session.me && holdsAnywhere(session.me, "audit.read")) app.push({ id: "account:audit", label: ts(($) => $.palette.audit), keywords: ["audit", "who did what", "history", "security"], onSelect: () => setAuditOpen(true) });
@@ -1410,6 +1411,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   const profileDialog = dialog.kind === "profile" ? dialog : null;
   const sheetTool = profileDialog ? (toolById(tools, profileDialog.tool) ?? tool) : tool;
   const sheetBase = profileDialog?.editId ? profiles.find((p) => p.id === profileDialog.editId) : profileDialog?.duplicateOf ? profiles.find((p) => p.id === profileDialog.duplicateOf) : profileDialog?.copyOf ? profiles.find((p) => p.id === profileDialog.copyOf) : undefined;
+  const sheetSource = profileDialog?.source ? sheetTool.sources : sourcesOf(sheetTool, sheetBase);
   const sheetMode = profileDialog?.editId ? "edit" : profileDialog?.duplicateOf ? "duplicate" : "add";
   // How many people a new shared profile of this tool reaches: asked of administrators while the add sheet is open.
   const canShareProfiles = session.me ? holdsAnywhere(session.me, "profiles.manage") && holdsAnywhere(session.me, "admin.users.read") : false;
@@ -1749,7 +1751,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                     <span className="text-subtitle-2">{tool.label}</span>
                     <span className="text-caption-1 text-fg-muted" data-testid="connections-summary">
                       {(() => {
-                        const n = profiles.filter((p) => p.tool === tool.id).length;
+                        const n = profiles.filter((p) => p.tool === tool.id && !sourcesOf(tool, p)).length;
                         return n === 0 ? ts(($) => $.sidebar.none) : ts(($) => $.sidebar.count, { count: n, connected: toolState(tool).connected });
                       })()}
                     </span>
@@ -1817,6 +1819,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                       if (profile && placeTool && node.open) void copyLink(placeHref(placeTool, profile, { kind: node.open.kind, params: node.open.params }));
                     }}
                     onAdd={() => perform("addConnection")}
+                    onAddSource={() => dispatch({ type: "dialog", dialog: { kind: "profile", tool: tool.id, source: true } })}
                     onImport={() => perform("importProfiles")}
                     addRefusal={addRefusal}
                     importRefusal={importRefusal}
@@ -2039,6 +2042,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         open={profileDialog !== null}
         onOpenChange={(open) => !open && closeDialog()}
         tool={sheetTool}
+        {...(sheetSource ? { source: sheetSource } : {})}
         {...(sheetBase ? { base: sheetBase } : {})}
         mode={sheetMode}
         {...(profileDialog?.name && sheetMode === "add" ? { name: profileDialog.name } : {})}

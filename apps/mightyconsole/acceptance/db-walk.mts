@@ -11,6 +11,7 @@
 //  1. Admin and viewer sign in. Admin adds the lab's SSH host (trusting its key) and three shared
 //     connections: direct with TLS and the lab's CA (the system's CAs are refused first), behind
 //     the SSH host, and without TLS through a TCP relay of the walk's own.
+//     A map source: a tile server of the walk's own, its key a secret header (DOC-33 §8).
 //  2. The tree; a table opens a query tab; Ctrl+Enter; a syntax and a database error with their
 //     correlation id; a destructive statement needs the connection's name; cancel, by button and
 //     by Shift+Escape, leaves nothing running; the same behind the SSH host.
@@ -30,6 +31,7 @@ import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { type AddressInfo, connect, createServer } from "node:net";
 import { arch, cpus, platform, release, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -38,6 +40,7 @@ import { fileURLToPath } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { field, press, shown } from "./admin-walk.mts";
 import { appearance, editorArea, pasteInEditor } from "./editors.mts";
+import { layer } from "../ui/test/support/pmtiles.ts";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APP = resolve(HERE, "..");
@@ -47,6 +50,8 @@ const DIRECT = "lab-direct";
 const TUNNEL = "lab-ssh";
 const PLAIN = "lab-plain";
 const HOST = "lab-jump";
+const TILES = "walk-tiles";
+const TILES_KEY = "walk-tiles-secret-7731";
 /** A value the walk writes into its own table: it must reach no log. */
 const ROW_VALUE = "row-value-8842";
 /** The statement that runs long enough to be cancelled, and reads only. */
@@ -91,7 +96,8 @@ const quantile = (sorted: number[], p: number) => sorted[Math.min(sorted.length 
 const sha256 = (text: string) => createHash("sha256").update(text.replace(/;$/, "")).digest("hex");
 
 /** A raster basemap of the whole world at zooms 0 to 2: every tile the same blue picture. */
-function worldMbtiles(path: string): void {
+/** A 256 pixel tile of one colour. */
+function tilePng(): Buffer {
   const chunk = (type: string, body: Buffer) => {
     const named = Buffer.concat([Buffer.from(type), body]);
     const out = Buffer.alloc(named.length + 8);
@@ -102,7 +108,43 @@ function worldMbtiles(path: string): void {
   };
   const header = Buffer.from([0, 0, 1, 0, 0, 0, 1, 0, 8, 2, 0, 0, 0]);
   const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(256 * 3, Buffer.from([70, 130, 200]))]);
-  const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.concat(Array<Buffer>(256).fill(row)))), chunk("IEND", Buffer.alloc(0))]);
+  return Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.concat(Array<Buffer>(256).fill(row)))), chunk("IEND", Buffer.alloc(0))]);
+}
+
+/** A tile server with a style of its own, for those who send its key; the style also names a server nobody approved. */
+async function tileServer() {
+  const asked: string[] = [];
+  const png = tilePng();
+  const place = Buffer.from(layer("places", 1, [9, 4096, 4096]));
+  const style = {
+    version: 8,
+    sources: { land: { type: "raster", tiles: ["/land/{z}/{x}/{y}.png"], tileSize: 256, attribution: "<b>Walk source</b>" }, places: { type: "vector", tiles: ["/places/{z}/{x}/{y}.pbf"] }, other: { type: "raster", tiles: ["http://127.0.0.1:9/{z}/{x}/{y}.png"], tileSize: 256 } },
+    glyphs: "/fonts/{fontstack}/{range}.pbf",
+    sprite: "/sprite",
+    layers: [
+      { id: "land", type: "raster", source: "land" },
+      { id: "other", type: "raster", source: "other" },
+      { id: "names", type: "symbol", source: "places", "source-layer": "places", layout: { "text-field": "Walk", "text-font": ["Walk Sans"], "icon-image": "pin" } },
+    ],
+  };
+  const http = createHttpServer((req, res) => {
+    const path = decodeURIComponent(req.url ?? "");
+    asked.push(path);
+    const send = (type: string, body: Buffer | string) => res.writeHead(200, { "content-type": type }).end(body);
+    if (req.headers["x-tiles-key"] !== TILES_KEY) res.writeHead(401).end();
+    else if (path === "/style.json") send("application/json", JSON.stringify(style));
+    else if (/^\/sprite(@2x)?\.json$/.test(path)) send("application/json", JSON.stringify({ pin: { x: 0, y: 0, width: 16, height: 16, pixelRatio: 1 } }));
+    else if (path.endsWith(".png")) send("image/png", png);
+    else if (path.startsWith("/places/")) send("application/x-protobuf", place);
+    else if (path.startsWith("/fonts/")) send("application/x-protobuf", "");
+    else res.writeHead(404).end();
+  });
+  await new Promise<void>((done) => http.listen(0, "127.0.0.1", done));
+  return { url: `http://127.0.0.1:${(http.address() as AddressInfo).port}/style.json`, asked, close: () => http.close() };
+}
+
+function worldMbtiles(path: string): void {
+  const png = tilePng();
   const db = new DatabaseSync(path);
   db.exec("CREATE TABLE metadata (name text, value text); CREATE TABLE tiles (zoom_level int, tile_column int, tile_row int, tile_data blob); INSERT INTO metadata VALUES ('name', 'walk'), ('format', 'png'), ('attribution', '<b>Walk tiles</b>')");
   const insert = db.prepare("INSERT INTO tiles VALUES (?, ?, ?, ?)");
@@ -160,6 +202,7 @@ async function main(server: string, evidence: string): Promise<number> {
   let child: ChildProcess | undefined;
   let output = "";
   let proxy: Awaited<ReturnType<typeof relay>> | undefined;
+  let tiles: Awaited<ReturnType<typeof tileServer>> | undefined;
   const browsers: ChildProcess[] = [];
   const pages: [string, Page][] = [];
   const failures: string[] = [];
@@ -337,6 +380,7 @@ async function main(server: string, evidence: string): Promise<number> {
 
   try {
     proxy = await relay(15432);
+    tiles = await tileServer();
     child = spawn(server, ["--config", config, "--data", data, "--ui", ui], { stdio: ["ignore", "ignore", "pipe"] });
     child.stderr!.on("data", (chunk: Buffer) => (output += chunk.toString()));
     await cdp.waitForLine(child, /open https:\/\/localhost:\d+\//, "mightyconsole-server");
@@ -378,6 +422,21 @@ async function main(server: string, evidence: string): Promise<number> {
     await addConnection(admin, { name: DIRECT, host: "127.0.0.1", port: 15432, tls: true, refusedFirst: true });
     await addConnection(admin, { name: TUNNEL, host: "db.routes.internal", port: 5432, tls: true, from: HOST });
     await addConnection(admin, { name: PLAIN, host: "127.0.0.1", port: proxy.port, tls: false });
+
+    // A map source (DOC-33 §8): a profile of its own, its header a secret.
+    await click(admin, `document.querySelector('[aria-label="Add map source"]')`, "Add map source");
+    await need(admin, field("URL"), "the map source sheet");
+    await type(admin, field("Name"), TILES);
+    await type(admin, field("URL"), tiles.url);
+    await click(admin, `__mc.button("Test connection")`);
+    check(await until(admin, `[...document.querySelectorAll("[data-slot=alert]")].some((a) => a.textContent.includes("401"))`), "without its header the tile server refuses, and the form says so");
+    await openSection(admin, "Request headers");
+    await type(admin, field("Request headers"), `X-Tiles-Key: ${TILES_KEY}`);
+    await click(admin, `__mc.button("Test connection")`);
+    check(await until(admin, `[...document.querySelectorAll("[data-slot=alert]")].some((a) => a.textContent.includes("http://127.0.0.1:9 serves the tiles and is not an allowed origin"))`), "with the header, Test connection reads the style and names the server it takes tiles from that is not approved");
+    await shot(admin, "map-source-form");
+    await click(admin, `__mc.button("Save")`);
+    await need(admin, tree(TILES), "the map source is saved under Map sources");
     check(await until(admin, `${tree(PLAIN)}?.textContent.includes("Unencrypted")`), `${PLAIN}: the list marks it Unencrypted`);
     check(!(await run<boolean>(admin, `${tree(DIRECT)}.textContent.includes("Unencrypted")`)), `${DIRECT}: with TLS it is not marked`);
 
@@ -556,6 +615,26 @@ async function main(server: string, evidence: string): Promise<number> {
         await key(admin, "Escape", "Escape", 27);
         await cdp.sleep(2000);
         check(await until(admin, `!${map(" [data-testid=db-map-busy]")}`) && !(await run<string>(admin, `${map("")}.innerText`)).includes("did not load"), "its tiles load through /rpc/ws");
+
+        // A map source: MapLibre takes the rewritten style, and only the server asks the tile server.
+        await click(admin, within("[data-testid=db-basemap]"), "Basemap");
+        await tap(admin, `[...document.querySelectorAll("[role=dialog] label")].find((l) => l.textContent.trim() === "A map source")?.querySelector("[role=radio]")`);
+        await need(admin, `document.querySelector("[role=dialog] [role=combobox]")`, "the map sources");
+        await click(admin, `document.querySelector("[role=dialog] [role=combobox]")`, "the sources");
+        await need(admin, `[...document.querySelectorAll("[role=option]")].some((o) => o.textContent.trim() === "${TILES}")`, "the source in the list");
+        await click(admin, `[...document.querySelectorAll("[role=option]")].find((o) => o.textContent.trim() === "${TILES}")`, "the source");
+        check(await until(admin, `${map(" [data-testid=db-map-source]")}?.textContent === "${TILES} · Walk source"`), "a map source is the basemap, its attribution as text");
+        await key(admin, "Escape", "Escape", 27);
+        await cdp.sleep(2000);
+        const text = await run<string>(admin, `${map("")}.innerText`);
+        check((await until(admin, `!${map(" [data-testid=db-map-busy]")}`)) && !/did not load|could not be used/.test(text), "MapLibre takes the source's own style and its tiles");
+        check(text.includes("http://127.0.0.1:9"), "what the style takes from a server that is not approved is left out, and named");
+        for (const [what, asked] of [["tiles", /^\/land\/\d+\/\d+\/\d+\.png$/], ["vector tiles", /^\/places\//], ["icons", /^\/sprite(@2x)?\.png$/], ["glyphs", /^\/fonts\/Walk Sans\/0-255\.pbf$/]] as const) check(tiles.asked.some((path) => asked.test(path)), `the map asked for its ${what} through the server`);
+        check(!(await run<boolean>(admin, `performance.getEntriesByType("resource").some((e) => !e.name.startsWith(location.origin) && /^https?:/.test(e.name))`)), "the browser asked no other host");
+        await shot(admin, "map-source");
+        await click(admin, within("[data-testid=db-basemap]"), "Basemap");
+        await tap(admin, `document.querySelector("[role=dialog] [role=radio]")`);
+        await key(admin, "Escape", "Escape", 27);
       }
       await shot(admin, `map-${table.split(".")[1]!}`);
     }
@@ -764,14 +843,14 @@ async function main(server: string, evidence: string): Promise<number> {
     check(new Set(of("db.export").filter((e) => direct(e) && e.detail?.["sql_sha256"] === sha256(sent.export!) && e.detail["rows"] === "1" && Number(e.detail["bytes"]) > 0).map((e) => e.detail!["format"])).size === 3, "audit: each export with its profile, format, rows, bytes and SHA-256");
     check(["db.query.write", "db.query.destroy"].every((action) => of(action).some((e) => (e.decision as { kind: string }).kind === "Deny" && direct(e) && readers.has(e.principalChain[0]!.id) && !writers.has(e.principalChain[0]!.id))), "audit: the refused write and destroy name the viewer, not the administrator, and the profile");
     check(of("db.query.read").every((e) => e.detail?.["reason"] !== undefined), "audit: no successful read is recorded (the default)");
-    const secrets: [string, string][] = [["SQL", "mc_walk"], ["SQL", "analytics.events"], ["SQL", "no_such_column"], ["a row's value", ROW_VALUE], ["the database password", password], ["the administrator's password", adminPassword], ["the SSH key", sshKey.split("\n")[1]!]];
+    const secrets: [string, string][] = [["SQL", "mc_walk"], ["SQL", "analytics.events"], ["SQL", "no_such_column"], ["a row's value", ROW_VALUE], ["the database password", password], ["the map source's header", TILES_KEY], ["the administrator's password", adminPassword], ["the SSH key", sshKey.split("\n")[1]!]];
     for (const [what, needle] of secrets) {
       check(!raw.includes(needle), `audit: ${what} (${what === "SQL" ? needle : "not shown"}) is not in the log`);
       check(!output.includes(needle), `server output: ${what} (${what === "SQL" ? needle : "not shown"}) is not in it`);
     }
     const stored = files(data, ["audit", "downloads", "browser-admin", "browser-viewer"]).filter((f) => {
       const bytes = readFileSync(f);
-      return [password, adminPassword, sshKey.split("\n")[1]!].some((s) => bytes.includes(s));
+      return [password, TILES_KEY, adminPassword, sshKey.split("\n")[1]!].some((s) => bytes.includes(s));
     });
     check(stored.length === 0, `no password or key in plain text in the data directory${stored.length ? ` (${stored.join(", ")})` : ""}`);
     const verify = spawnSync(server, ["audit", "verify", "--data", data], { encoding: "utf8" });
@@ -785,6 +864,7 @@ async function main(server: string, evidence: string): Promise<number> {
   } finally {
     child?.kill();
     proxy?.close();
+    tiles?.close();
     for (const b of browsers) b.kill();
     await cdp.sleep(500);
     rmSync(data, { recursive: true, force: true });

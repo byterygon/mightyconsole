@@ -294,6 +294,9 @@ export default defineConfig({
       "db:pivot.title",
       "db:compare.index",
       "db:snapshots.of",
+      // Kinds of map tiles.
+      "db:mapSource.vector",
+      "db:mapSource.raster",
       "db:plan.buffers",
       "db:plan.cost",
       "db:plan.label",

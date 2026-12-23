@@ -3,7 +3,7 @@
 // shape is the grid's selected row. MapLibre (map-view.ts) loads when the panel opens.
 import { isRpcError } from "@byterygon/ambidex";
 import type { ArrowField, ArrowStream } from "@byterygon/ambidex/arrow";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -20,12 +20,15 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar";
+import { type MightyClient, ServicesContext } from "@/app/client";
 import { describeError } from "@/app/messages";
-import type { DbBasemapFile, ToolError } from "@/gen/api";
+import type { DbBasemapFile, DbMapProblem, ToolError } from "@/gen/api";
 import { useFormat } from "@/i18n/format";
 import { Add, ChevronDown, Dismiss, Globe, Subtract } from "@/lib/icons";
+import { listProfiles } from "@/profiles/server";
 import { PanelState, SidePanel, useAnalysis, useLoadedNote } from "./analysis";
 import type { Basemap, TileServer } from "./basemap";
+import { isMapSource } from "./map-source";
 import type { MapView } from "./map-view";
 import type { ShapesResult } from "./shapes";
 import { transformSql } from "./sql";
@@ -90,6 +93,9 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
   const [busy, setBusy] = useState(false);
   const [tileErrors, setTileErrors] = useState(0);
   const [file, setFile] = useState(chosen);
+  /** The map source whose style MapLibre did not take. */
+  const [refused, setRefused] = useState<string | null>(null);
+  const client = useContext(ServicesContext)?.client ?? null;
   // Chosen in another tab, maybe: its connection may be closed.
   const basemap = useMemo(() => (server && file?.through ? file.through(server) : file), [server, file]);
   /** The row whose popup was closed. */
@@ -130,7 +136,18 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
             onZoom: setZoom,
             onBusy: setBusy,
             onTileError: () => setTileErrors((n) => n + 1),
-            onStuck: () => stop("stuck"),
+            onStyleRefused: () => {
+              setRefused(chosen?.name ?? "");
+              use(null);
+            },
+            onStuck: () => {
+              // Its style may be what holds the worker: the next try goes without it.
+              if (chosen?.source) {
+                setRefused(chosen.name);
+                use(null);
+              }
+              stop("stuck");
+            },
             onLost: () => stop("lost"),
           });
           setView(made);
@@ -157,7 +174,9 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
   }, [view, result, selected, open]);
 
   const use = (next: Basemap | null) => {
+    if (chosen !== next) chosen?.close?.();
     chosen = next;
+    if (next) setRefused(null);
     setTileErrors(0);
     setFile(next);
   };
@@ -209,6 +228,13 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
             <AlertDescription>{t(($) => $.map.tilesFailedHint)}</AlertDescription>
           </Alert>
         ) : null}
+        {refused !== null ? (
+          <Alert intent="danger">
+            <AlertTitle>{t(($) => $.map.styleRefused, { name: refused })}</AlertTitle>
+            <AlertDescription>{t(($) => $.map.styleRefusedHint)}</AlertDescription>
+          </Alert>
+        ) : null}
+        {basemap?.source && basemap.source.problems.length > 0 ? <LeftOut name={basemap.name} problems={basemap.source.problems} /> : null}
         {notes.map((text) => (
           <p key={text} className="text-caption-1 text-fg-muted">
             {text}
@@ -266,7 +292,7 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
                 {t(($) => $.map.fit)}
               </ToolbarButton>
               <ToolbarSeparator />
-              <BasemapChoice basemap={basemap} server={server} onChange={use} />
+              <BasemapChoice basemap={basemap} server={server} client={client} onChange={use} />
               {shapes.length > 1 ? (
                 <Select size="small" aria-label={t(($) => $.map.column)} items={Object.fromEntries(shapes.map((i) => [String(i), names[i]!]))} value={String(column)} onValueChange={(v) => v !== null && setPicked(Number(v))}>
                   {shapes.map((i) => (
@@ -362,15 +388,80 @@ function ServerFiles({ server, value, onChange }: { server: TileServer; value: s
   );
 }
 
-/** None, a PMTiles file read in this browser, or an MBTiles file of the server (DOC-33 OQ 8). */
-function BasemapChoice({ basemap, server, onChange }: { basemap: Basemap | null; server: TileServer | null; onChange(basemap: Basemap | null): void }) {
+const SHOWN_PROBLEMS = 3;
+
+/** What of a map source is left out, and why. */
+function LeftOut({ name, problems }: { name: string; problems: readonly DbMapProblem[] }) {
   const { t } = useTranslation("db");
-  const [choice, setChoice] = useState<string>(basemap ? (basemap.through ? "server" : "file") : "none");
+  const f = useFormat();
+  const more = problems.length - SHOWN_PROBLEMS;
+  // Written out: the key extractor reads the types of this file only.
+  const partOf = (part: "tiles" | "fonts" | "icons" | "layers") => t(($) => $.map.part[part]);
+  const why = (reason: "origin" | "mapbox" | "unsupported" | "failed", part: string, origin: string) => t(($) => $.map.left[reason], { part, origin });
+  return (
+    <Alert intent="warning" data-testid="db-map-left">
+      <AlertTitle>{t(($) => $.map.notWhole, { name })}</AlertTitle>
+      <AlertDescription>
+        <ul className="flex flex-col gap-stack-xs">
+          {problems.slice(0, SHOWN_PROBLEMS).map((p, i) => (
+            <li key={i} className="wrap-anywhere">
+              {why(p.reason, partOf(p.part), p.origin ?? "")}
+            </li>
+          ))}
+          {more > 0 ? <li>{t(($) => $.map.leftMore, { count: more, n: f.count(more) })}</li> : null}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+type Source = { id: string; name: string };
+
+/** The map sources the person may use (their profiles of the map kind). */
+function MapSources({ client, value, onChange }: { client: MightyClient; value: string | null; onChange(source: Source): void }) {
+  const { t } = useTranslation("db");
+  const [sources, setSources] = useState<Source[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    listProfiles(client).then(
+      (all) => live && setSources(all.filter((p) => p.tool === "db" && isMapSource(p.fields))),
+      (e: unknown) => live && setError(describeError(e).title),
+    );
+    return () => {
+      live = false;
+    };
+  }, [client]);
+  if (error)
+    return (
+      <Alert intent="danger">
+        <AlertTitle>{error}</AlertTitle>
+      </Alert>
+    );
+  if (!sources) return <Spinner size="sm" label={t(($) => $.map.sourcesListing)} />;
+  if (sources.length === 0) return <p className="text-body-1 text-fg-muted">{t(($) => $.map.noSources)}</p>;
+  return (
+    <Select size="small" aria-label={t(($) => $.map.source)} placeholder={t(($) => $.map.chooseSource)} items={Object.fromEntries(sources.map((x) => [x.id, x.name]))} value={value} onValueChange={(v) => v !== null && onChange(sources.find((x) => x.id === v)!)}>
+      {sources.map((x) => (
+        <SelectItem key={x.id} value={x.id}>
+          {x.name}
+        </SelectItem>
+      ))}
+    </Select>
+  );
+}
+
+/** None, a PMTiles file read in this browser, an MBTiles file of the server (DOC-33 OQ 8), or a map source (§8). */
+function BasemapChoice({ basemap, server, client, onChange }: { basemap: Basemap | null; server: TileServer | null; client: MightyClient | null; onChange(basemap: Basemap | null): void }) {
+  const { t } = useTranslation("db");
+  const [choice, setChoice] = useState<string>(basemap ? (basemap.source ? "source" : basemap.through ? "server" : "file") : "none");
+  const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
   const asked = useRef(0);
   const read = async (file: File | string | undefined) => {
     const mine = ++asked.current;
     setError(null);
+    setOpening(false);
     if (!file) return onChange(null);
     const name = typeof file === "string" ? file : file.name;
     const { openPmtiles, openServerFile, BasemapError } = await import("./basemap");
@@ -392,6 +483,20 @@ function BasemapChoice({ basemap, server, onChange }: { basemap: Basemap | null;
               ? t(($) => $.map.otherTiles, { name })
               : t(($) => $.map.damagedFile, { name }),
       );
+    }
+  };
+  const open = async (source: Source) => {
+    const mine = ++asked.current;
+    setError(null);
+    setOpening(true);
+    try {
+      const next = await (await import("./basemap")).openMapSource(client!.db, source);
+      if (mine === asked.current) onChange(next);
+      else next.close?.();
+    } catch (e) {
+      if (mine === asked.current) setError(describeError(e).title);
+    } finally {
+      if (mine === asked.current) setOpening(false);
     }
   };
   return (
@@ -429,10 +534,18 @@ function BasemapChoice({ basemap, server, onChange }: { basemap: Basemap | null;
               </FieldLabel>
               <FieldDescription>{t(($) => $.map.serverHint)}</FieldDescription>
             </FieldItem>
+            <FieldItem>
+              <FieldLabel>
+                <RadioGroupItem value="source" disabled={!client} /> {t(($) => $.map.source)}
+              </FieldLabel>
+              <FieldDescription>{t(($) => $.map.sourceHint)}</FieldDescription>
+            </FieldItem>
           </RadioGroup>
         </Field>
         {choice === "file" ? <FileInput size="small" accept=".pmtiles" aria-label={t(($) => $.map.file)} chooseLabel={t(($) => $.map.choose)} onFilesChange={(files) => void read(files[0])} /> : null}
         {choice === "server" && server ? <ServerFiles server={server} value={basemap?.through ? basemap.name : null} onChange={(name) => void read(name)} /> : null}
+        {choice === "source" && client ? <MapSources client={client} value={basemap?.source?.id ?? null} onChange={(source) => void open(source)} /> : null}
+        {opening ? <Spinner size="sm" label={t(($) => $.map.opening)} /> : null}
         {choice !== "none" && error ? (
           <Alert intent="danger">
             <AlertTitle>{error}</AlertTitle>

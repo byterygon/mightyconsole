@@ -1,5 +1,5 @@
 // The map itself: MapLibre GL JS, its worker from the bundle, and everything it loads through three
-// protocols, so the page connects nowhere (DOC-33 §7): mc-map (a basemap's tiles), mc-shapes and
+// protocols, so the page connects nowhere (DOC-33 §7): mc-map (a basemap's tiles, and a map source's fonts and icons), mc-shapes and
 // mc-rows (the result's shapes, map-worker.ts). MapPanel.tsx loads this module when the map opens.
 import { addProtocol, type GeoJSONSource, Map as MapLibre, Popup, ScaleControl, setWorkerUrl } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
@@ -20,9 +20,13 @@ let nextBasemap = 1;
 
 setWorkerUrl(new URL(workerUrl, document.baseURI).href);
 addProtocol("mc-map", async ({ url }, abort) => {
-  const [id, z, x, y] = url.slice("mc-map://".length).split("/").map(Number) as [number, number, number, number];
-  const entry = basemaps.get(id);
+  const path = url.slice("mc-map://".length);
+  const at = path.indexOf("/");
+  const entry = basemaps.get(Number(path.slice(0, at)));
+  const rest = path.slice(at + 1);
   try {
+    if (entry?.basemap.load) return { data: (await entry.basemap.load(rest, abort.signal)) as ArrayBuffer };
+    const [z, x, y] = rest.split("/").map(Number) as [number, number, number];
     // MapLibre takes `null` for a tile that is not there; its type does not say so.
     return { data: (entry ? await entry.basemap.tile(z, x, y, abort.signal) : null) as ArrayBuffer };
   } catch (e) {
@@ -50,6 +54,8 @@ export interface MapViewOptions {
   onBusy(busy: boolean): void;
   /** A basemap tile did not load. */
   onTileError(): void;
+  /** MapLibre does not accept the basemap's own style: the map goes on without it. */
+  onStyleRefused(): void;
   /** The map can go no further: its worker does not answer. */
   onStuck(): void;
   /** The browser took the map's WebGL context: it keeps few, and drops the oldest. */
@@ -70,7 +76,7 @@ export interface MapView {
 const PADDING = { top: 64, right: 32, bottom: 40, left: 32 };
 
 /** Throws when the browser has no WebGL 2. */
-export function createMapView({ container, label, popup: content, onPick, onZoom, onBusy, onTileError, onStuck, onLost }: MapViewOptions): MapView {
+export function createMapView({ container, label, popup: content, onPick, onZoom, onBusy, onTileError, onStyleRefused, onStuck, onLost }: MapViewOptions): MapView {
   const tokens = tokenReader(container.parentElement!);
   let basemap: (Basemap & { id: number }) | null = null;
   let result: ShapesResult | null = null;
@@ -106,12 +112,21 @@ export function createMapView({ container, label, popup: content, onPick, onZoom
     const b = map.getBounds();
     return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
   };
+  let refused = false;
   const restyle = () => {
     if (!ready) return;
+    refused = false;
+    // It checks a style before it takes it, and tells what is wrong at once, as errors.
     map.setStyle(style(viewOf()), {
       // What the two sources hold stays: the style only says how it looks.
       transformStyle: (before, next) => ({ ...next, sources: { ...next.sources, ...(before ? { shapes: before.sources["shapes"]!, selected: before.sources["selected"]! } : {}) } }),
     });
+    if (refused && basemap?.style !== undefined) {
+      basemaps.delete(basemap.id);
+      basemap = null;
+      restyle();
+      onStyleRefused();
+    }
   };
   const load = (source: "shapes" | "selected", what: string | null) =>
     map.getSource<GeoJSONSource>(source)?.setData(what === null ? { type: "FeatureCollection", features: [] } : `mc-shapes://${resultId}/${what}`);
@@ -144,7 +159,9 @@ export function createMapView({ container, label, popup: content, onPick, onZoom
     onPick(clicked.row);
   });
   // A listener keeps MapLibre from writing them to the console; a tile's failure is told by mc-map.
-  map.on("error", () => undefined);
+  map.on("error", () => {
+    refused = true;
+  });
   // The canvas's own event: the map's comes too when MapLibre restarts its workers and goes on.
   const canvas = map.getCanvas();
   canvas.addEventListener("webglcontextlost", onLost);
@@ -217,6 +234,7 @@ export function createMapView({ container, label, popup: content, onPick, onZoom
       basemap = next && { ...next, id: nextBasemap++ };
       if (basemap) basemaps.set(basemap.id, { basemap, failed: onTileError });
       restyle();
+      if (basemap?.view && !moved && !result?.bounds) map.jumpTo({ center: [basemap.view.lng, basemap.view.lat], zoom: basemap.view.zoom });
     },
     zoomBy(step) {
       moved = true;

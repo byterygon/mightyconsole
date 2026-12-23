@@ -23,7 +23,7 @@ import { Add, ArrowImport, CheckmarkCircle, Circle, Clock, ErrorCircle, Folder a
 import type { Folder } from "@/gen/api";
 import type { RecordState } from "@/profiles/migrate";
 import type { ProfileRecord } from "@/profiles/record";
-import { toolIcon } from "@/tools/registry";
+import { sourcesOf, toolIcon } from "@/tools/registry";
 import type { ResourceAction, ResourceNode, ToolModule } from "@/tools/types";
 import { useAccess } from "@/app/access-ui";
 import { OwnerIcon } from "../workspaces/OwnerChoice";
@@ -129,6 +129,8 @@ export interface ConnectionListProps {
   /** Copies the link of a resource's place. */
   onCopyLink?: (profileId: string, node: ResourceNode) => void;
   onAdd: () => void;
+  /** Adds one of the tool's sources (a map source). */
+  onAddSource?: () => void;
   onImport: () => void;
   /** Why the person cannot create a profile (TSK-173): Add connection, Import and Duplicate stay, off, and say why. */
   addRefusal?: Refusal | null;
@@ -152,6 +154,8 @@ export interface ConnectionListProps {
   onAddTo?: (owner: OwnerKey) => void;
 }
 
+/** The node of the tool's sources (its map sources), the last of the pane. */
+const SOURCES = "sources";
 /** A section's node id: `s:<owner key>`. */
 export const sectionNodeId = (key: OwnerKey) => `s:${key}`;
 /** A folder's node id: `f:<section>|<name>` (names are unique in a tool's section). */
@@ -239,10 +243,15 @@ export function ConnectionList(props: ConnectionListProps) {
     if (me) seedFolders(me.user, me.folders);
   }, [me]);
   const names = useMemo(() => workspaceNames(me), [me]);
-  const visible = useMemo(() => pane(profiles ?? []), [profiles]);
+  const visible = useMemo(() => pane(profiles ?? []).filter((p) => !sourcesOf(tool, p)), [profiles, tool]);
+  const sources = useMemo(() => pane(profiles ?? []).filter((p) => sourcesOf(tool, p)), [profiles, tool]);
   const sections = useMemo(() => paneSections(visible, folders, tool.id, (key) => ownerLabel(key, names)), [visible, folders, tool.id, names]);
   const grouped = sections.length > 1 || sections.some((s) => workspaceOf(s.key) !== null || s.folders.length > 0);
-  const groupIds = useMemo(() => (grouped ? sections.flatMap((s) => [sectionNodeId(s.key), ...s.folders.map((f) => folderNodeId(f.folder))]) : []), [grouped, sections]);
+  const hasSources = sources.length > 0;
+  const groupIds = useMemo(
+    () => [...(grouped ? sections.flatMap((s) => [sectionNodeId(s.key), ...s.folders.map((f) => folderNodeId(f.folder))]) : []), ...(hasSources ? [SOURCES] : [])],
+    [grouped, sections, hasSources],
+  );
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const { t } = useTranslation("workspaces");
   const services = useContext(ServicesContext);
@@ -305,6 +314,8 @@ export function ConnectionList(props: ConnectionListProps) {
   }, [tool, profiles, conns, services]);
   const openRef = useRef(props.onOpenResource);
   openRef.current = props.onOpenResource;
+  const addSource = useRef(props.onAddSource);
+  addSource.current = props.onAddSource;
   const nodes = useMemo<TreeNode[]>(() => {
     const profileNode = (p: ProfileRecord): TreeNode => {
         const conn = conns[p.id] ?? { status: "disconnected" as const, connId: null };
@@ -349,8 +360,55 @@ export function ConnectionList(props: ConnectionListProps) {
         if (conn.status === "failed" && conn.error) node.error = conn.error.title;
         return node;
     };
-    if (!grouped) return visible.map(profileNode);
-    return sections.map((s): TreeNode => {
+    // A source is not a connection: no status, nothing under it, and it opens as its form.
+    const sourceNode = (p: ProfileRecord): TreeNode => ({
+      id: profileNodeId(p.id),
+      label: p.name,
+      icon: <Icon icon={tool.sources!.icon} {...(p.color ? { className: COLOR_CLASS[p.color] } : {})} />,
+      meta: (
+        <span className="flex items-center gap-inline-sm">
+          <span className="text-caption-1 text-fg-muted">{ownerLabel(ownerKey(p.owner), names)}</span>
+          {(tool.profileBadges?.(p) ?? []).map((badge) => (
+            <Badge key={badge.label} appearance="tint" variant={badge.tone} size="sm" {...(badge.hint ? { title: badge.hint } : {})}>
+              {badge.label}
+            </Badge>
+          ))}
+        </span>
+      ),
+    });
+    const last: TreeNode[] = tool.sources && (hasSources || props.onAddSource)
+      ? [
+          {
+            id: SOURCES,
+            label: tool.sources.group,
+            icon: <Icon icon={tool.sources.icon} tone="muted" />,
+            meta: (
+              <span className="flex items-center gap-inline-xs">
+                <span className="text-caption-1 text-fg-muted">{sources.length}</span>
+                {props.addRefusal ? null : (
+                  // Pointer only: the group's context menu has it for the keyboard.
+                  <IconButton
+                    tabIndex={-1}
+                    size="small"
+                    appearance="subtle"
+                    aria-label={tool.sources.add}
+                    title={tool.sources.add}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      addSource.current?.();
+                    }}
+                  >
+                    <Icon icon={Add} />
+                  </IconButton>
+                )}
+              </span>
+            ),
+            ...(hasSources ? { hasChildren: true, children: sources.map(sourceNode) } : {}),
+          },
+        ]
+      : [];
+    if (!grouped) return [...visible.map(profileNode), ...last];
+    return [...sections.map((s): TreeNode => {
       const count = s.loose.length + s.folders.reduce((n, f) => n + f.profiles.length, 0);
       return {
         id: sectionNodeId(s.key),
@@ -377,10 +435,10 @@ export function ConnectionList(props: ConnectionListProps) {
           ...s.loose.map(profileNode),
         ],
       };
-    });
+    }), ...last];
     // dataVersion: the tool's tree data changed; ts: the language (the tree's words and labels).
     // eslint-disable-next-line react-hooks/exhaustive-deps -- askFolder is rebuilt each render and reads only state
-  }, [visible, sections, grouped, collapsed, dropTarget, names, conns, tool, props.recordStates, dataVersion, ts, t]);
+  }, [visible, sources, sections, grouped, collapsed, dropTarget, names, conns, tool, props.recordStates, props.addRefusal, dataVersion, ts, t]);
   // Nodes that open the first time they show (the namespace a Temporal profile names).
   const opened = useRef(new Set<string>());
   useEffect(() => {
@@ -396,6 +454,7 @@ export function ConnectionList(props: ConnectionListProps) {
   }, [nodes, profiles, conns, tool]);
   const selectedProfile = selected ? parseNode(selected) : null;
   const profile = selectedProfile ? profiles?.find((p) => p.id === selectedProfile.profileId) : undefined;
+  const isSource = sourcesOf(tool, profile) !== undefined;
   const status = profile ? (conns[profile.id]?.status ?? "disconnected") : undefined;
   // A section's or a folder's own menu (mockup sb-folder-menu).
   const allFolders = sections.flatMap((s) => s.folders.map((f) => f.folder));
@@ -463,6 +522,7 @@ export function ConnectionList(props: ConnectionListProps) {
     if (!parsed) return;
     const p = profiles?.find((x) => x.id === parsed.profileId);
     if (!p) return;
+    if (sourcesOf(tool, p)) return props.onEdit(p.id);
     if (parsed.resource === null) {
       if ((conns[p.id]?.status ?? "disconnected") === "connected") expandProfile(node.id);
       else {
@@ -634,7 +694,11 @@ export function ConnectionList(props: ConnectionListProps) {
           />
         </ContextMenuTrigger>
         <ContextMenuContent>
-          {selectedSection !== null ? (
+          {selected === SOURCES && tool.sources ? (
+            <ContextMenuItem onClick={() => props.onAddSource?.()} {...deniedItem(props.addRefusal ?? null)}>
+              {tool.sources.add}
+            </ContextMenuItem>
+          ) : selectedSection !== null ? (
             <>
               <ContextMenuItem title={t(($) => $.folders.yoursOnly)} onClick={() => askFolder(selectedSection)}>
                 {t(($) => $.folders.new)}
@@ -690,6 +754,8 @@ export function ConnectionList(props: ConnectionListProps) {
               <ContextMenuSeparator />
             </>
           ) : null}
+          {isSource ? null : (
+          <>
           <ContextMenuItem disabled={!profile || status === "connected" || status === "connecting" || status === "reconnecting"} onClick={() => profile && void props.onConnect(profile.id)}>
             {ts(($) => $.action.connect, { ns: "common" })}
           </ContextMenuItem>
@@ -701,6 +767,8 @@ export function ConnectionList(props: ConnectionListProps) {
               {ts(($) => $.connections.open)}
             </ContextMenuItem>
           )}
+          </>
+          )}
           {resourceActions.length > 0 ? (
             <>
               <ContextMenuSeparator />
@@ -711,7 +779,7 @@ export function ConnectionList(props: ConnectionListProps) {
               ))}
             </>
           ) : null}
-          <ContextMenuSeparator />
+          {isSource ? null : <ContextMenuSeparator />}
           <ContextMenuItem disabled={!profile} onClick={() => profile && props.onEdit(profile.id)}>
             {ts(($) => $.connections.edit)}
           </ContextMenuItem>
@@ -727,6 +795,7 @@ export function ConnectionList(props: ConnectionListProps) {
           {profile && selectedProfile?.resource === null ? (
             <>
               <ContextMenuSeparator />
+              {isSource ? null : (
               <ContextMenuSub>
                 <ContextMenuSubTrigger>{t(($) => $.folders.moveTo)}</ContextMenuSubTrigger>
                 <ContextMenuSubContent>
@@ -740,6 +809,7 @@ export function ConnectionList(props: ConnectionListProps) {
                   <ContextMenuItem onClick={() => askFolder(ownerKey(profile.owner), profile.id)}>{t(($) => $.folders.newMore)}</ContextMenuItem>
                 </ContextMenuSubContent>
               </ContextMenuSub>
+              )}
               {props.onMoveOwner ? (
                 <ContextMenuItem onClick={() => props.onMoveOwner?.(profile.id)}>
                   {t(($) => $.sidebar.moveOwner)} <ContextMenuShortcut>{t(($) => $.sidebar.owner)}</ContextMenuShortcut>

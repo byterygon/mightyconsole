@@ -41,6 +41,7 @@ use super::basemaps::{
     self, DbBasemap, DbBasemapInput, DbBasemapList, DbBasemapTileInput, DbBasemapTileSummary,
 };
 use super::export::IpcDecoder;
+use super::mapsource::{self, DbMapOpenSourceInput, DbMapSource, DbMapSourceFileInput, MapSource};
 use super::schema::{DbColumnInfo, DbTableInfo};
 use super::{DbConnIdInput, DbConnection, TOOL, db_error};
 use crate::core::{Hub, RemoteError, ToolError, ToolErrorKind, ToolResult, random_id};
@@ -786,6 +787,53 @@ impl DbMapApi {
         self.0
             .get::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)?;
         let data = basemaps::tile(&self.0, input).await?.unwrap_or_default();
+        for chunk in data.chunks(sink.max_chunk_bytes().clamp(1, 256 * 1024)) {
+            sink.send(chunk.to_vec()).await?;
+        }
+        Ok(DbBasemapTileSummary {
+            bytes: data.len() as u32,
+        })
+    }
+
+    /// Opens a map source, an internal tile server: what it holds and what of it is left out.
+    #[rpc::mutation(name = "openSource", perm = "db.read", risk = Risk::Read, audit = "always")]
+    async fn open_source(&self, ctx: Ctx, input: DbMapOpenSourceInput) -> ToolResult<DbMapSource> {
+        let id = input.profile_id;
+        let before = self.0.profile_stamp(&ctx, TOOL, id.clone()).await?;
+        let (profile, target, via) = self.0.connect_profile_via(&ctx, TOOL, id.clone()).await?;
+        let (source, info) = mapsource::open(profile, via).await?;
+        let source = Arc::new(source);
+        mapsource::await_reading(&ctx.principal().id, &source);
+        let session = &ctx.session().id;
+        let handle = self.0.insert_for(session, TOOL, source, target);
+        // A change made before now shows in the stamp; one made after finds the handle and ends it.
+        let after = self.0.profile_stamp(&ctx, TOOL, id).await;
+        if after.as_ref() != Ok(&before) {
+            self.0.remove(session, TOOL, &handle.conn_id);
+            return Err(after
+                .err()
+                .unwrap_or_else(mapsource::changed_meanwhile)
+                .into());
+        }
+        Ok(DbMapSource {
+            conn_id: handle.conn_id,
+            ..info
+        })
+    }
+
+    /// The style, a tile, glyphs or a sprite of an open map source, unpacked, at most 4 MiB.
+    #[rpc::stream(name = "sourceFile", perm = "db.read", risk = Risk::Read)]
+    async fn source_file(
+        &self,
+        ctx: Ctx,
+        input: DbMapSourceFileInput,
+        sink: ambidex::BinarySink,
+    ) -> ToolResult<DbBasemapTileSummary> {
+        let source = self
+            .0
+            .get::<MapSource>(&ctx.session().id, TOOL, &input.conn_id)?
+            .value;
+        let data = source.file(input.file).await?;
         for chunk in data.chunks(sink.max_chunk_bytes().clamp(1, 256 * 1024)) {
             sink.send(chunk.to_vec()).await?;
         }

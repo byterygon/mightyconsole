@@ -284,6 +284,21 @@ export interface ToolAction {
  */
 export type ToolCategory = "Messaging" | "Databases" | "Infrastructure" | "Workflows and agents" | "APIs" | "Other";
 
+/** Profiles of a tool that are not connections (a map source): their own form, and a group at the end of the tool's pane. */
+export interface ToolSources {
+  is(fields: Record<string, unknown>): boolean;
+  /** The group's name. */
+  readonly group: string;
+  readonly icon: IconDefinition;
+  /** The action, and the sheet's title. */
+  readonly add: string;
+  /** The sheet's line, and what a test that went well says. */
+  readonly lead: string;
+  readonly works: string;
+  readonly profile: ProfileSchema;
+  readonly ConnectionForm: ComponentType<ConnectionFormProps>;
+}
+
 export interface ToolModule {
   /** The server namespace: `echo`, `nats`, `kafka`, `k8s`, `temporal`, `docker`, `langgraph`. */
   readonly id: string;
@@ -303,6 +318,7 @@ export interface ToolModule {
   readonly description: string;
   readonly profile: ProfileSchema;
   readonly ConnectionForm: ComponentType<ConnectionFormProps>;
+  readonly sources?: ToolSources;
   /** The resource tree under a connected profile. */
   sidebarTree(context: { profile: ProfileRecord; connId: string }): readonly ResourceNode[];
   /** What the tree loads after connecting; none when absent. */

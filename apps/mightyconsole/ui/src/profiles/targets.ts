@@ -38,7 +38,10 @@ export const TARGET_GROUPS: Readonly<Record<string, readonly TargetGroup[]>> = {
     { targets: ["tls.caPem", "tls.serverName", "onServerHost"], secrets: ["spec.secret", "tls.clientKeyPem"] },
   ],
   // Databases (DOC-33): the database and the user are on the same server, so not targets.
-  db: [{ targets: ["host", "port", "tls.enabled", "tls.caPem", "tls.serverName"], secrets: ["password", "tls.clientKeyPem"] }],
+  db: [
+    { targets: ["host", "port", "tls.enabled", "tls.caPem", "tls.serverName"], secrets: ["password", "tls.clientKeyPem"] },
+    { targets: ["kind", "url", "tls.caPem", "tls.serverName"], secrets: ["password", "headerValues", "tls.clientKeyPem"] },
+  ],
 };
 
 function at(value: unknown, path: string): unknown {

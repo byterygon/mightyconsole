@@ -199,6 +199,23 @@ export default {
       ],
     },
     {
+      id: "map-source",
+      text: "A map source (style, TileJSON or XYZ) is a profile: the server fetches its files with GET from the approved origins only, bounded, its header values are secrets, and the browser asks the tile server nothing.",
+      lab: true,
+      checks: [
+        cargo("only_an_approved_origin_is_asked_however_it_is_written"),
+        cargo("a_hostile_style_leaves_only_what_the_server_may_ask_for"),
+        cargo("answers_that_are_not_a_tile_are_refused_and_not_repeated"),
+        cargo("a_map_source_is_bound_to_its_profile"),
+        cargo("a_certificate_that_is_not_trusted_ends_the_request"),
+        cargo("a_change_while_a_source_opens_ends_the_opening"),
+        cargo("a_layer_that_would_stop_the_page_is_left_out"),
+        cargo("what_a_source_keeps_is_bounded"),
+        vitest("test/db-map-source.test.tsx"),
+        walk,
+      ],
+    },
+    {
       id: "persistence",
       text: "Query tabs with their SQL, column widths, the sidebar's width and the theme survive a reload of the page.",
       lab: true,

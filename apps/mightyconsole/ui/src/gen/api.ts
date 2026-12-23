@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:68996b286b40c195f2111621a8a3a3738dbfb331918a7488c3fffc63b8315288";
+export const SCHEMA_HASH = "sha256:b55ecb153bae5b5c214f53097e030158b15ed1b3325701c6a828675ff97f749f";
 
 // ---- Types
 
@@ -2552,6 +2552,103 @@ export type DbMapDetectOutput = {
  * The PostGIS extension's version; absent when the database has no PostGIS.
  */
 postgis?: string, columns: Array<DbMapColumn>, };
+
+/**
+ * One thing of an open map source.
+ */
+export type DbMapFile = { "type": "style" } | { "type": "tile", source: number, z: number, 
+/**
+ * From the west.
+ */
+x: number, 
+/**
+ * From the north.
+ */
+y: number, } | { "type": "glyphs", 
+/**
+ * The fonts' names, as the style has them.
+ */
+fonts: string, 
+/**
+ * The first of 256 characters.
+ */
+start: number, } | { "type": "sprite", sprite: number, 
+/**
+ * For a screen with more pixels.
+ */
+double: boolean, 
+/**
+ * The picture, not its index.
+ */
+image: boolean, };
+
+/**
+ * Where the map opens while nothing on it says where to look.
+ */
+export type DbMapHome = { 
+/**
+ * Degrees east.
+ */
+lng: number, 
+/**
+ * Degrees north.
+ */
+lat: number, zoom: number, };
+
+export type DbMapOpenSourceInput = { 
+/**
+ * A stored profile of the map kind.
+ */
+profileId: string, };
+
+export type DbMapPart = "tiles" | "fonts" | "icons" | "layers";
+
+/**
+ * A part of the source that is left out, and why.
+ */
+export type DbMapProblem = { part: DbMapPart, reason: DbMapReason, 
+/**
+ * The origin that is not allowed or did not answer.
+ */
+origin?: string, };
+
+export type DbMapReason = "origin" | "mapbox" | "unsupported" | "failed";
+
+/**
+ * What an open map source holds.
+ */
+export type DbMapSource = { 
+/**
+ * Closed with `db.disconnect`.
+ */
+connId: string, 
+/**
+ * The kind of its tiles, which are source 0; absent when it has a style of its own, to be
+ * read with `db.map.sourceFile`.
+ */
+kind?: DbBasemapKind, minZoom: number, maxZoom: number, 
+/**
+ * West, south, east, north in degrees.
+ */
+bounds: Array<number>, tileSize: number, 
+/**
+ * The vector layers its TileJSON lists, at most 64.
+ */
+layers: Array<string>, 
+/**
+ * As the profile or the tile server has it: often HTML, not to be shown as such.
+ */
+attribution: string, 
+/**
+ * The profile's default view.
+ */
+view?: DbMapHome, 
+/**
+ * What is left out, at most 20.
+ */
+problems: Array<DbMapProblem>, };
+
+export type DbMapSourceFileInput = { connId: string, file: DbMapFile, };
 
 export type DbObjectKind = "table" | "column" | "constraint" | "index";
 
@@ -8933,6 +9030,8 @@ export interface Procedures {
   readonly "db.map.basemapTile": ProcedureDef<"stream", DbBasemapTileInput, DbBasemapTileSummary, ToolError>;
   readonly "db.map.basemaps": ProcedureDef<"query", DbConnIdInput, DbBasemapList, ToolError>;
   readonly "db.map.detect": ProcedureDef<"query", DbMapDetectInput, DbMapDetectOutput, ToolError>;
+  readonly "db.map.openSource": ProcedureDef<"mutation", DbMapOpenSourceInput, DbMapSource, ToolError>;
+  readonly "db.map.sourceFile": ProcedureDef<"stream", DbMapSourceFileInput, DbBasemapTileSummary, ToolError>;
   readonly "db.perf.activity": ProcedureDef<"query", DbConnIdInput, DbPerfActivity, ToolError>;
   readonly "db.perf.indexes": ProcedureDef<"query", DbConnIdInput, DbPerfIndexes, ToolError>;
   readonly "db.perf.locks": ProcedureDef<"query", DbConnIdInput, DbPerfLocks, ToolError>;
@@ -9412,6 +9511,8 @@ export interface Api {
       readonly basemapTile: Procedures["db.map.basemapTile"];
       readonly basemaps: Procedures["db.map.basemaps"];
       readonly detect: Procedures["db.map.detect"];
+      readonly openSource: Procedures["db.map.openSource"];
+      readonly sourceFile: Procedures["db.map.sourceFile"];
     };
     readonly perf: {
       readonly activity: Procedures["db.perf.activity"];
@@ -10954,6 +11055,26 @@ export const procedures: Api = {
       detect: {
         name: "db.map.detect",
         kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      openSource: {
+        name: "db.map.openSource",
+        kind: "mutation",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      sourceFile: {
+        name: "db.map.sourceFile",
+        kind: "stream",
         perm: "db.read",
         risk: "Read",
         agent: "hidden",

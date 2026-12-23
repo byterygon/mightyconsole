@@ -276,6 +276,9 @@ accept or trust the certificate. To avoid the warning, give your own certificate
   change while the server reads it. A backup does not hold them. **Every reader of the Databases
   tool can see the names and contents of all files in this folder: put nothing confidential
   there.**
+- **Map sources.** A person who may add connections can also add an internal tile server (a
+  MapLibre style, a TileJSON or an XYZ template) under **Map sources** in Databases. The server,
+  not the browser, asks it: only GET, only the origins written in the map source.
 - **Backups.** Online, while the server runs: an administrator opens **Users and roles →
   Backups** and presses **Back up now** (the call behind it is `admin.backup.snapshot`, for a
   script). The server writes `backups/backup-<utc>.tar` (mode 0600) in the data directory, holding

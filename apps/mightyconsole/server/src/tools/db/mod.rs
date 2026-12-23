@@ -31,6 +31,7 @@ mod columnar;
 pub mod compare;
 pub mod export;
 pub mod introspect;
+pub mod mapsource;
 pub mod perf;
 pub mod profile;
 pub mod query;
@@ -272,10 +273,15 @@ impl DbApi {
         })
     }
 
-    /// Test connection of the profile form: the draft's database accepts its login, read only;
-    /// nothing is kept.
+    /// Test connection of the profile form: the draft's database accepts its login, read only, or
+    /// the draft's map source answers; nothing is kept.
     #[rpc::mutation(perm = "db.read", risk = Risk::Read, redact = ["draft.secrets", "draft.line.env.value"], audit = "always")]
     async fn test(&self, ctx: Ctx, input: ToolTestInput) -> ToolResult<Empty> {
+        if mapsource::is_map(&input.draft.fields) {
+            let (profile, _, via) = self.0.test_profile_via(&ctx, TOOL, input).await?;
+            mapsource::test(profile, via).await?;
+            return Ok(Empty {});
+        }
         let (profile, target, via) = self
             .0
             .test_profile_via::<ConnectDbProfile>(&ctx, TOOL, input)

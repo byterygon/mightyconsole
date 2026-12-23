@@ -52,7 +52,7 @@ use crate::authz::{ProfileOwner, ProfileOwners, RoleAuthorizer};
 use crate::core::{AppEvent, Hub};
 use crate::secrets::{Owner as SecretOwner, Secret, SecretStatus, Vault, size_limit};
 use crate::store::Store;
-use crate::tools::nats;
+use crate::tools::{db, nats};
 use spec::ToolSpec;
 use table::{Ownership, StoredProfile, WriteError};
 
@@ -368,6 +368,10 @@ fn check_secrets(
                 format!("larger than {} bytes", size_limit(&field)),
             ));
         }
+        if field == "headerValues" && db::mapsource::is_map(fields) {
+            db::mapsource::check_headers(&value)
+                .map_err(|why| invalid(&format!("secrets.{field}"), why))?;
+        }
         out.push((field, Secret::new(value.into_bytes())));
     }
     Ok(out)
@@ -582,6 +586,16 @@ impl ProfileService {
         };
         self.hub
             .publish_where(&event, |p| self.access(p, profile) > Access::None);
+        // An open map source would go on with the address and the headers it had.
+        if profile.tool == db::TOOL
+            && !self
+                .hub
+                .values_on_profile::<db::mapsource::MapSource>(db::TOOL, &profile.id)
+                .is_empty()
+        {
+            self.hub
+                .release_profile(&profile.id, "the map source was changed");
+        }
         // The Monitor's thresholds take effect at once on every open connection of the profile.
         if profile.tool == nats::TOOL {
             let thresholds =

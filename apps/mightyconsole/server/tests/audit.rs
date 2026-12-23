@@ -257,6 +257,8 @@ fn the_sensitive_reads_are_the_ones_the_spec_names() {
             "db.connect",
             // A download (DOC-33 §6).
             "db.export",
+            // A map source is opened with its stored headers (DOC-33 §8).
+            "db.map.openSource",
             "db.sessions.open",
             "db.test",
             // It runs commands on the host as the login (DOC-21 Open question 116, TSK-246).

@@ -8822,6 +8822,309 @@
       ],
       "type": "object"
     },
+    "DbMapFile": {
+      "description": "One thing of an open map source.",
+      "oneOf": [
+        {
+          "description": "Its style, once: every address in it is `mc-map://source/…`.",
+          "properties": {
+            "type": {
+              "const": "style",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "source": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "tile",
+              "type": "string"
+            },
+            "x": {
+              "description": "From the west.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "y": {
+              "description": "From the north.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "z": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "type",
+            "source",
+            "z",
+            "x",
+            "y"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "fonts": {
+              "description": "The fonts' names, as the style has them.",
+              "type": "string"
+            },
+            "start": {
+              "description": "The first of 256 characters.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "glyphs",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "fonts",
+            "start"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "double": {
+              "description": "For a screen with more pixels.",
+              "type": "boolean"
+            },
+            "image": {
+              "description": "The picture, not its index.",
+              "type": "boolean"
+            },
+            "sprite": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "sprite",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "sprite",
+            "double",
+            "image"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DbMapHome": {
+      "description": "Where the map opens while nothing on it says where to look.",
+      "properties": {
+        "lat": {
+          "description": "Degrees north.",
+          "format": "double",
+          "type": "number"
+        },
+        "lng": {
+          "description": "Degrees east.",
+          "format": "double",
+          "type": "number"
+        },
+        "zoom": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lng",
+        "lat",
+        "zoom"
+      ],
+      "type": "object"
+    },
+    "DbMapOpenSourceInput": {
+      "properties": {
+        "profileId": {
+          "description": "A stored profile of the map kind.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "profileId"
+      ],
+      "type": "object"
+    },
+    "DbMapPart": {
+      "enum": [
+        "tiles",
+        "fonts",
+        "icons",
+        "layers"
+      ],
+      "type": "string"
+    },
+    "DbMapProblem": {
+      "description": "A part of the source that is left out, and why.",
+      "properties": {
+        "origin": {
+          "description": "The origin that is not allowed or did not answer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "part": {
+          "$ref": "#/$defs/DbMapPart"
+        },
+        "reason": {
+          "$ref": "#/$defs/DbMapReason"
+        }
+      },
+      "required": [
+        "part",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "DbMapReason": {
+      "oneOf": [
+        {
+          "const": "origin",
+          "description": "Its host is neither the address' own nor an additional origin.",
+          "type": "string"
+        },
+        {
+          "const": "mapbox",
+          "description": "A `mapbox://` address.",
+          "type": "string"
+        },
+        {
+          "const": "unsupported",
+          "description": "A kind of source, layer or address the map does not take.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "It did not answer, or not with what it should.",
+          "type": "string"
+        }
+      ]
+    },
+    "DbMapSource": {
+      "description": "What an open map source holds.",
+      "properties": {
+        "attribution": {
+          "description": "As the profile or the tile server has it: often HTML, not to be shown as such.",
+          "type": "string"
+        },
+        "bounds": {
+          "description": "West, south, east, north in degrees.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "connId": {
+          "description": "Closed with `db.disconnect`.",
+          "type": "string"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DbBasemapKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The kind of its tiles, which are source 0; absent when it has a style of its own, to be\nread with `db.map.sourceFile`."
+        },
+        "layers": {
+          "description": "The vector layers its TileJSON lists, at most 64.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "maxZoom": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "minZoom": {
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "problems": {
+          "description": "What is left out, at most 20.",
+          "items": {
+            "$ref": "#/$defs/DbMapProblem"
+          },
+          "type": "array"
+        },
+        "tileSize": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DbMapHome"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The profile's default view."
+        }
+      },
+      "required": [
+        "connId",
+        "minZoom",
+        "maxZoom",
+        "bounds",
+        "tileSize",
+        "layers",
+        "attribution",
+        "problems"
+      ],
+      "type": "object"
+    },
+    "DbMapSourceFileInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "file": {
+          "$ref": "#/$defs/DbMapFile"
+        }
+      },
+      "required": [
+        "connId",
+        "file"
+      ],
+      "type": "object"
+    },
     "DbObjectKind": {
       "oneOf": [
         {
@@ -32753,6 +33056,49 @@
     },
     {
       "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbMapOpenSourceInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "db.map.openSource",
+      "output": {
+        "$ref": "#/$defs/DbMapSource"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbMapSourceFileInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "db.map.sourceFile",
+      "output": {
+        "$ref": "#/$defs/DbBasemapTileSummary"
+      },
+      "perm": "db.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
       "deprecated": false,
       "error": {
         "$ref": "#/$defs/ToolError"
@@ -39506,5 +39852,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:68996b286b40c195f2111621a8a3a3738dbfb331918a7488c3fffc63b8315288"
+  "schema_hash": "sha256:b55ecb153bae5b5c214f53097e030158b15ed1b3325701c6a828675ff97f749f"
 }

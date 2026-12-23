@@ -1,9 +1,13 @@
 // The offline basemap (DOC-19 §5.4, DOC-33 OQ 8): a PMTiles file the person picks, read in this
-// browser, or an MBTiles file of the server's basemaps folder, asked a tile at a time. The file is not trusted: how much is read and unpacked at a time is bounded, a
+// browser, or an MBTiles file of the server's basemaps folder, asked a tile at a time; or a map
+// source (DOC-33 §8), a tile server the server asks for this browser. None is trusted: how much is read and unpacked at a time is bounded, a
 // directory's or a tile's counts are checked before a library believes them (one small number in a
 // vector tile can ask MapLibre's worker for gigabytes), and a picture's size is read first.
 import { Compression, PMTiles, SharedPromiseCache, type Source, TileType } from "pmtiles";
+import { isRpcError } from "@byterygon/ambidex";
 import type { MightyClient } from "@/app/client";
+import type { DbMapFile, DbMapHome, DbMapProblem } from "@/gen/api";
+import { KNOWN_LAYERS } from "./map-style";
 
 /** One read of the file, and what it may unpack to. */
 const MAX_READ = 4 * 1024 * 1024;
@@ -15,6 +19,12 @@ const MAX_LAYERS = 64;
 const MAX_FEATURE_VERTICES = 65_536;
 const MAX_TILE_VERTICES = 1_000_000;
 const MAX_PICTURE = 2048;
+/** A range is 256 characters; a stack of fonts may bring each more than once. */
+const MAX_GLYPHS = 2048;
+const MAX_GLYPH = 256;
+/** A sprite's picture: 64 MiB of pixels. */
+const MAX_SPRITE_SIDE = 8192;
+const MAX_SPRITE_AREA = 16 * 1024 * 1024;
 
 /** The server, through a connection that is open: each panel asks with its own. */
 export interface TileServer {
@@ -37,6 +47,18 @@ export interface Basemap {
   tile(z: number, x: number, y: number, signal: AbortSignal): Promise<ArrayBuffer | null>;
   /** The same file of the server, asked through this connection. */
   through?(server: TileServer): Basemap;
+  /** Pixels a picture is drawn at; 256 when absent. */
+  tileSize?: number;
+  /** The map source's profile, and what of it is left out. */
+  source?: { id: string; problems: DbMapProblem[] };
+  /** Where the map opens while no shape says where to look. */
+  view?: DbMapHome;
+  /** Ends what the server keeps open for it; it opens again when asked for more. */
+  close?(): void;
+  /** A style of its own, as the server rewrote it: its addresses are `mc-map://source/…`. */
+  style?: string;
+  /** What the style asks for, by the rest of its address, checked; `null` where there is nothing. */
+  load?(path: string, signal: AbortSignal): Promise<unknown>;
 }
 
 /** Why a file cannot be a basemap: the panel has the words. */
@@ -208,6 +230,38 @@ export function checkTile(kind: Basemap["kind"], data: ArrayBuffer): ArrayBuffer
   return data;
 }
 
+/**
+ * Throws unless a range of glyphs is one MapLibre reads as this does: it makes a picture as large as
+ * a glyph says, so its size and their number are bounded, and each field has the type it expects.
+ */
+export function checkGlyphs(data: ArrayBuffer): ArrayBuffer {
+  let glyphs = 0;
+  /** A message's fields; one of `known` numbers with another wire type is refused. */
+  function* fields(body: Wire, known: number[]) {
+    for (const field of body.fields()) {
+      if (!known.includes(field[0]) && known.some((k) => k >> 3 === field[0] >> 3)) throw new Error("damaged");
+      yield field;
+    }
+  }
+  for (const [stack, body] of fields(new Wire(new Uint8Array(data)), [10])) {
+    if (stack !== 10) continue;
+    for (const [tag, glyph] of fields(body, [26])) {
+      if (tag !== 26) continue;
+      if (++glyphs > MAX_GLYPHS) throw new Error("too large");
+      const size: Record<number, number> = {};
+      let bitmap: number | null = null;
+      for (const [field, , value] of fields(glyph, [8, 18, 24, 32, 40, 48, 56])) {
+        if (field === 18) bitmap = value;
+        else size[field] = value;
+      }
+      const [w, h] = [size[24] ?? 0, size[32] ?? 0];
+      // A glyph's picture has a border of 3 pixels.
+      if (w > MAX_GLYPH || h > MAX_GLYPH || (bitmap !== null && bitmap !== (w + 6) * (h + 6))) throw new Error("damaged");
+    }
+  }
+  return data;
+}
+
 /** Markup's text: an attribution is often a link. The parsed page is never shown and loads nothing. */
 export const plainText = (html: string): string => (new DOMParser().parseFromString(html.slice(0, 2000), "text/html").body.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
 
@@ -257,6 +311,20 @@ export async function openPmtiles(file: File): Promise<Basemap> {
   }
 }
 
+/** A stream's bytes; aborting cancels it. */
+async function bytesOf(call: ReturnType<TileServer["map"]["basemapTile"]>, signal?: AbortSignal): Promise<ArrayBuffer> {
+  const stop = () => call.cancel();
+  signal?.addEventListener("abort", stop, { once: true });
+  try {
+    const parts: BlobPart[] = [];
+    for await (const chunk of call.chunks()) parts.push(chunk as Uint8Array<ArrayBuffer>);
+    await call.result;
+    return await new Blob(parts).arrayBuffer();
+  } finally {
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
 /** An MBTiles file of the server's basemaps folder. */
 export async function openServerFile(server: TileServer, name: string): Promise<Basemap> {
   const info = await server.map.basemap({ connId: server.connId, name });
@@ -269,22 +337,90 @@ export async function openServerFile(server: TileServer, name: string): Promise<
     layers: info.layers,
     attribution: plainText(info.attribution),
     async tile(z, x, y, signal) {
-      const call = map.basemapTile({ connId, name, z, x, y });
-      const stop = () => call.cancel();
-      signal.addEventListener("abort", stop, { once: true });
-      try {
-        const parts: BlobPart[] = [];
-        for await (const chunk of call.chunks()) parts.push(chunk as Uint8Array<ArrayBuffer>);
-        await call.result;
-        const data = await new Blob(parts).arrayBuffer();
-        if (data.byteLength === 0) return null;
-        const packed = data.byteLength > 2 && new DataView(data).getUint16(0) === 0x1f8b;
-        return checkTile(info.kind, await unpack(data, packed ? Compression.Gzip : Compression.None, MAX_TILE));
-      } finally {
-        signal.removeEventListener("abort", stop);
-      }
+      const data = await bytesOf(map.basemapTile({ connId, name, z, x, y }), signal);
+      if (data.byteLength === 0) return null;
+      const packed = data.byteLength > 2 && new DataView(data).getUint16(0) === 0x1f8b;
+      return checkTile(info.kind, await unpack(data, packed ? Compression.Gzip : Compression.None, MAX_TILE));
     },
     through,
   });
   return through(server);
+}
+
+/** A map source of the server. Its handle ends by itself when nobody uses it, and is opened again when asked for more. */
+export async function openMapSource({ map, disconnect }: Pick<MightyClient["db"], "map" | "disconnect">, { id, name }: { id: string; name: string }): Promise<Basemap> {
+  const info = await map.openSource({ profileId: id });
+  let open = Promise.resolve(info.connId);
+  const ask = async (file: DbMapFile, signal?: AbortSignal): Promise<ArrayBuffer> => {
+    const mine = open;
+    const connId = await mine;
+    try {
+      return await bytesOf(map.sourceFile({ connId, file }), signal);
+    } catch (e) {
+      const gone = isRpcError(e) && (e.details as { resource?: string } | undefined)?.resource === "connection";
+      if (!gone || signal?.aborted) throw e;
+      // Many tiles fail together; one of them opens it, once.
+      if (open === mine) {
+        const next = map.openSource({ profileId: id }).then((o) => o.connId);
+        open = next;
+        // The one that ended is asked again, so the next file tries to open it once more.
+        next.catch(() => {
+          if (open === next) open = mine;
+        });
+      }
+      return bytesOf(map.sourceFile({ connId: await open, file }), signal);
+    }
+  };
+  const close = () => void open.then((connId) => disconnect({ connId })).catch(() => undefined);
+  const style = info.kind
+    ? undefined
+    : new TextDecoder().decode(
+        await ask({ type: "style" }).catch((e: unknown) => {
+          close();
+          throw e;
+        }),
+      );
+  const kinds = new Map<number, Basemap["kind"]>();
+  if (style !== undefined) {
+    const { sources } = JSON.parse(style) as { sources: Record<string, { type: Basemap["kind"]; tiles: string[] }> };
+    for (const s of Object.values(sources)) kinds.set(Number(s.tiles[0]!.split("/")[4]), s.type);
+  }
+  const tile = async (source: number, kind: Basemap["kind"], [z, x, y]: number[], signal: AbortSignal) => {
+    const data = await ask({ type: "tile", source, z: z!, x: x!, y: y! }, signal);
+    return data.byteLength === 0 ? null : checkTile(kind, data);
+  };
+  return {
+    name,
+    kind: info.kind ?? "vector",
+    minZoom: info.minZoom,
+    maxZoom: info.maxZoom,
+    bounds: info.bounds as Basemap["bounds"],
+    // An XYZ template does not say which layers its tiles have.
+    layers: info.layers.length > 0 ? info.layers : KNOWN_LAYERS,
+    attribution: plainText(info.attribution),
+    tileSize: info.tileSize,
+    source: { id, problems: info.problems },
+    ...(info.view ? { view: info.view } : {}),
+    close,
+    tile: (z, x, y, signal) => tile(0, info.kind ?? "vector", [z, x, y], signal),
+    ...(style === undefined
+      ? {}
+      : {
+          style,
+          async load(path, signal) {
+            const [what, ...rest] = path.split("/");
+            if (what === "t") return tile(Number(rest[0]), kinds.get(Number(rest[0]))!, rest.slice(1).map(Number), signal);
+            if (what === "g") {
+              const range = rest.pop()!;
+              return checkGlyphs(await ask({ type: "glyphs", fonts: rest.join("/"), start: Number.parseInt(range, 10) }, signal));
+            }
+            const [, sprite, double, end] = /^(\d+)(@2x)?\.(json|png)$/.exec(rest[0]!)!;
+            const data = await ask({ type: "sprite", sprite: Number(sprite), double: double !== undefined, image: end === "png" }, signal);
+            if (end === "json") return data.byteLength === 0 ? {} : JSON.parse(new TextDecoder().decode(data));
+            const size = pictureSize(data);
+            if (!size || Math.max(...size) > MAX_SPRITE_SIDE || size[0] * size[1] > MAX_SPRITE_AREA) throw new Error("not a sprite's picture");
+            return data;
+          },
+        }),
+  };
 }

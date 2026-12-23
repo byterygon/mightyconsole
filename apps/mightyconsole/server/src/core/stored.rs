@@ -54,6 +54,10 @@ pub trait StoredProfiles: Send + Sync {
     /// The connect profile of the stored profile `profile_id` of `tool`, which `p` may use.
     fn connect(&self, p: &Principal, tool: &str, profile_id: &str) -> Result<Resolved, ToolError>;
 
+    /// What [`StoredProfiles::connect`] gives now, as a digest: another one when the profile, its
+    /// secrets or a hop changed.
+    fn stamp(&self, p: &Principal, tool: &str, profile_id: &str) -> Result<String, ToolError>;
+
     /// The connect profile of a draft (Test connection of the profile form), its missing
     /// secrets filled from `based_on` when `p` may edit it and the draft's target fields equal
     /// the stored ones (§3.4.8).
@@ -313,6 +317,18 @@ impl Hub {
         let via = self.via(tool, resolved.route.take())?;
         let (profile, target) = parse(tool, resolved)?;
         Ok((profile, target, via))
+    }
+
+    /// [`StoredProfiles::stamp`] for the caller.
+    pub async fn profile_stamp(
+        &self,
+        ctx: &Ctx,
+        tool: &'static str,
+        profile_id: String,
+    ) -> Result<String, ToolError> {
+        let store = self.stored_profiles(tool)?;
+        let p = ctx.principal().clone();
+        blocking(tool, move || store.stamp(&p, tool, &profile_id)).await
     }
 
     /// [`Hub::test_profile`] for a tool that connects through routes.

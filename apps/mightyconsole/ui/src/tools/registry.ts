@@ -13,7 +13,7 @@ import { k8sTool } from "./k8s";
 import { langgraphTool } from "./langgraph";
 import { natsTool } from "./nats";
 import { temporalTool } from "./temporal";
-import type { ToolCategory, ToolModule } from "./types";
+import type { ToolCategory, ToolModule, ToolSources } from "./types";
 
 export const TOOLS: readonly ToolModule[] = [echoTool, natsTool, kafkaTool, dbTool, dockerTool, k8sTool, langgraphTool, temporalTool, apiTool];
 
@@ -22,6 +22,11 @@ export const TOOL_CATEGORIES: readonly ToolCategory[] = ["Messaging", "Databases
 
 export function toolById(tools: readonly ToolModule[], id: string): ToolModule | undefined {
   return tools.find((t) => t.id === id);
+}
+
+/** The tool's sources, when the record is one and not a connection. */
+export function sourcesOf(tool: ToolModule | undefined, record: { fields: Record<string, unknown> } | undefined): ToolSources | undefined {
+  return record && tool?.sources?.is(record.fields) ? tool.sources : undefined;
 }
 
 /** What to draw for a tool: its own mark, or its Fluent icon when it has none. */
