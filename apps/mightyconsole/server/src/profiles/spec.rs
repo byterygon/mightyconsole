@@ -235,15 +235,22 @@ pub const SPECS: [ToolSpec; 9] = [
     },
     // DOC-33: the password and the client key go to the host and port they were stored for, with
     // TLS as it was: turning TLS off would send the password in the clear. The database and the
-    // user are not targets: they are on the same server.
+    // user are not targets: they are on the same server. A map source (`kind` `map`, DOC-33 §8)
+    // sends its headers and client key to its address: any change of it is another target.
     ToolSpec {
         tool: "db",
         version: 1,
-        secrets: &["password", "tls.clientKeyPem"],
-        groups: &[TargetGroup {
-            targets: &["host", "port", "tls.enabled", "tls.caPem", "tls.serverName"],
-            secrets: &["password", "tls.clientKeyPem"],
-        }],
+        secrets: &["password", "headerValues", "tls.clientKeyPem"],
+        groups: &[
+            TargetGroup {
+                targets: &["host", "port", "tls.enabled", "tls.caPem", "tls.serverName"],
+                secrets: &["password", "tls.clientKeyPem"],
+            },
+            TargetGroup {
+                targets: &["kind", "url", "tls.caPem", "tls.serverName"],
+                secrets: &["password", "headerValues", "tls.clientKeyPem"],
+            },
+        ],
         host_access: &[],
     },
 ];
@@ -469,11 +476,10 @@ mod tests {
             with(&["tls", "serverName"], json!("evil")),
             with(&["routeId"], json!("R1")),
         ] {
-            assert_eq!(
-                db.secrets_to_unbind(&before, &after),
-                ["password", "tls.clientKeyPem"],
-                "{after}"
-            );
+            let unbound = db.secrets_to_unbind(&before, &after);
+            for secret in ["password", "tls.clientKeyPem"] {
+                assert!(unbound.contains(&secret), "{secret}: {after}");
+            }
         }
         for after in [
             with(&["database"], json!("other")),
@@ -481,6 +487,23 @@ mod tests {
             with(&["defaultRowLimit"], json!(10)),
         ] {
             assert!(db.secrets_to_unbind(&before, &after).is_empty(), "{after}");
+        }
+
+        // A map source's headers go to its address, and to no database.
+        let source = json!({ "kind": "map", "address": "xyz", "url": "https://a/{z}/{x}/{y}",
+            "origins": [], "tls": { "caPem": "CA" } });
+        for (key, value, kept) in [
+            ("url", json!("https://evil/{z}/{x}/{y}"), false),
+            ("kind", Value::Null, false),
+            ("tls", json!({}), false),
+            ("routeId", json!("R1"), false),
+            ("origins", json!(["https://fonts"]), true),
+            ("maxZoom", json!(9), true),
+        ] {
+            let mut after = source.clone();
+            after[key] = value;
+            let unbound = db.secrets_to_unbind(&source, &after);
+            assert_eq!(!unbound.contains(&"headerValues"), kept, "{after}");
         }
     }
 

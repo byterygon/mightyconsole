@@ -1,6 +1,6 @@
 // The map's style (DOC-19 §5.4), built from the tokens: MapLibre draws on a canvas, so the colours
-// are read and converted. No glyphs and no sprite: nothing is asked for that the bundle, the
-// picked file or the result does not hold (no place names, DOC-19 OQ 13).
+// are read and converted. No glyphs and no sprite but a map source's own, through the server:
+// nothing is asked for that the bundle, the picked file, the server or the result does not hold.
 import type { LayerSpecification, StyleSpecification } from "maplibre-gl";
 import type { TokenReader } from "@/lib/token-reader";
 import type { Basemap } from "./basemap";
@@ -29,6 +29,8 @@ const ROLES: Record<string, Role> = {
   boundary: "boundary",
   ...Object.fromEntries(["places", "place", "place_labels", "pois", "poi", "housenumber", "addresses", "water_name", "mountain_peak", "aerodrome_label", "transportation_name", "street_labels"].map((n) => [n, "skip" as const])),
 };
+/** To try on tiles that do not say their layers. Without the land: its absence would leave only water. */
+export const KNOWN_LAYERS = Object.keys(ROLES).filter((name) => ROLES[name] !== "land" && ROLES[name] !== "skip");
 /** What is drawn over what. */
 const ORDER: Role[] = ["land", "area", "water", "waterway", "building", "road", "boundary"];
 
@@ -49,6 +51,8 @@ export function graticule([west, south, east, north]: Bounds) {
   return { type: "Feature" as const, properties: {}, geometry: { type: "MultiLineString" as const, coordinates: lines } };
 }
 
+/** The addresses in a style the server rewrote. */
+const SOURCE = "mc-map://source/";
 const NOTHING = { type: "FeatureCollection" as const, features: [] };
 
 export interface StyleInput {
@@ -73,10 +77,13 @@ export function buildStyle({ tokens, basemap, view, many }: StyleInput): StyleSp
     text: tokens.color("--by-color-fg-default"),
   };
   const layers: LayerSpecification[] = [];
-  const roles = (basemap?.layers ?? []).map((name) => [name, Object.hasOwn(ROLES, name) ? ROLES[name]! : null] as const);
+  // The server gave its sources and layers names no source or layer of ours has.
+  const own = basemap?.style === undefined ? null : (JSON.parse(basemap.style, (_, v: unknown) => (typeof v === "string" && v.startsWith(SOURCE) ? `mc-map://${basemap.id}/${v.slice(SOURCE.length)}` : v)) as StyleSpecification);
+  const roles = (own ? [] : (basemap?.layers ?? [])).map((name) => [name, Object.hasOwn(ROLES, name) ? ROLES[name]! : null] as const);
   const has = (role: Role) => roles.some(([, r]) => r === role);
   // A file with its own land is drawn on water; one without has only its water to draw, on land.
   layers.push({ id: "background", type: "background", paint: { "background-color": basemap?.kind === "vector" ? (has("land") ? color.water : color.land) : color.canvas } });
+  if (own) layers.push(...own.layers);
   if (basemap?.kind === "raster") layers.push({ id: "basemap", type: "raster", source: "basemap", paint: { "raster-fade-duration": 0 } });
   if (basemap?.kind === "vector") {
     const at = (r: Role | null) => (r === null ? ORDER.length : ORDER.indexOf(r));
@@ -119,8 +126,13 @@ export function buildStyle({ tokens, basemap, view, many }: StyleInput): StyleSp
   }
   return {
     version: 8,
+    ...(own?.glyphs ? { glyphs: own.glyphs } : {}),
+    ...(own?.sprite ? { sprite: own.sprite } : {}),
     sources: {
-      ...(basemap
+      ...own?.sources,
+      ...(own
+        ? {}
+        : basemap
         ? {
             basemap: {
               type: basemap.kind,
@@ -128,7 +140,7 @@ export function buildStyle({ tokens, basemap, view, many }: StyleInput): StyleSp
               minzoom: basemap.minZoom,
               maxzoom: basemap.maxZoom,
               bounds: basemap.bounds,
-              ...(basemap.kind === "raster" ? { tileSize: 256 } : {}),
+              ...(basemap.kind === "raster" ? { tileSize: basemap.tileSize ?? 256 } : {}),
             } as StyleSpecification["sources"][string],
           }
         : { graticule: { type: "geojson", data: graticule(view) } }),

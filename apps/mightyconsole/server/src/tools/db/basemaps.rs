@@ -296,7 +296,7 @@ fn describe(db: &Connection) -> Result<DbBasemap, ToolError> {
 
 /// Whether bytes start as a vector tile (gzip, or a layer), a PNG, a JPEG or a WebP. The browser
 /// checks the rest, as it does a PMTiles file's.
-fn is_tile(data: &[u8]) -> bool {
+pub(super) fn is_tile(data: &[u8]) -> bool {
     matches!(
         data,
         [0x1f, 0x8b, ..]

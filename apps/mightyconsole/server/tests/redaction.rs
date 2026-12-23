@@ -119,7 +119,10 @@ fn drafts(tool: &str) -> Vec<Value> {
                 json!({ "engine": "postgresql", "host": "127.0.0.1", "port": 1, "database": "d",
                         "user": "u", "tls": { "enabled": tls } })
             })
-            .into(),
+            .into_iter()
+            .chain([json!({ "kind": "map", "address": "tilejson", "url": format!("http://{closed}/t.json"),
+                            "headers": ["X-Seed"] })])
+            .collect(),
         "kafka" => ["SASL_SSL", "SASL_PLAINTEXT"]
             .map(|security| {
                 json!({ "bootstrapServers": [closed], "security": security,

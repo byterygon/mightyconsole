@@ -9,6 +9,7 @@ import { sourceFor } from "@byterygon/data-grid";
 import * as A from "apache-arrow";
 import { useMemo, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { ServicesContext } from "@/app/client";
 import { analyze, type AnalysisInput } from "@/tools/db/analytics-data";
 import { type Basemap, BasemapError, checkTile, checkVectorTile, openPmtiles, pictureSize, plainText, type TileServer, unpack } from "@/tools/db/basemap";
 import { MapPanel, type MapPanelProps } from "@/tools/db/MapPanel";
@@ -488,6 +489,37 @@ describe("the panel", () => {
     await click(document.querySelectorAll("[role=radio]")[0]!);
     await waitFor(() => made[0]!.view.setBasemap.mock.lastCall![0] === null, "no basemap");
     expect(panel().textContent).not.toContain("did not load");
+  });
+
+  test("a map source: chosen by name, what it leaves out is said, and a style MapLibre refuses goes away", async () => {
+    const data = await load(table([hex(point(1, 1, 4326))]));
+    const tiles = { connId: "m1", minZoom: 0, maxZoom: 14, bounds: [-180, -85, 180, 85], tileSize: 512, layers: [], attribution: "", problems: [{ part: "tiles", reason: "origin", origin: "http://evil.test" }] };
+    const style = new TextEncoder().encode(JSON.stringify({ version: 8, sources: {}, layers: [] }));
+    const row = (id: string, fields: object) => ({ id, tool: "db", name: id, version: 1, fields, extras: {}, owner: { type: "shared" }, etag: "1", createdAt: "", updatedAt: "", access: "use", secrets: [] });
+    const client = {
+      profiles: { list: async () => ({ profiles: [row("tiles", { kind: "map" }), row("orders", { engine: "postgres" })] }) },
+      db: { map: { openSource: async ({ profileId }: { profileId: string }) => (profileId === "tiles" ? tiles : Promise.reject(new Error("no"))), sourceFile: () => ({ result: Promise.resolve({ bytes: 1 }), cancel: () => {}, async *chunks() { yield style; } }) } },
+    };
+    render(
+      <ServicesContext.Provider value={{ client } as never}>
+        <MapPanel {...base} {...data} />
+      </ServicesContext.Provider>,
+    );
+    await waitFor(() => made[0]?.view.setShapes.mock.calls.length === 1, "the shapes");
+    await click(document.querySelector("[data-testid=db-basemap]"));
+    await click(document.querySelectorAll("[role=radio]")[3]!);
+    await waitFor(() => document.querySelector("[role=dialog] [role=combobox]") !== null, "the list");
+    await click(document.querySelector("[role=dialog] [role=combobox]"));
+    await waitFor(() => document.querySelector("[role=option]") !== null, "the sources");
+    expect([...document.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual(["tiles"]);
+    await click(document.querySelector("[role=option]"));
+    await waitFor(() => document.querySelector("[data-testid=db-map-left]") !== null, "what is left out");
+    expect(document.querySelector("[data-testid=db-map-left]")!.textContent).toContain("http://evil.test");
+    expect(await axeViolations(panel() as HTMLElement)).toEqual([]);
+    act(() => made[0]!.options.onStyleRefused());
+    await waitFor(() => made[0]!.view.setBasemap.mock.lastCall![0] === null, "no basemap");
+    expect(panel().querySelector("[role=alert]")!.textContent).toContain("tiles");
+    expect(document.querySelector("[data-testid=db-map-left]")).toBeNull();
   });
 
   test("a file of the server: listed, refused in words, asked through this panel's connection", async () => {

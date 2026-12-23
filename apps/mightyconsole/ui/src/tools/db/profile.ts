@@ -5,6 +5,7 @@
 import { badNumber } from "@/profiles/record";
 import type { FieldErrors, ProfileSchema } from "../types";
 import { i18n } from "@/i18n/i18n";
+import { isMapSource } from "./map-source";
 
 export const ENGINE = "postgresql";
 export const DEFAULT_PORT = 5432;
@@ -31,7 +32,7 @@ export function tlsOf(fields: Record<string, unknown>): DbTls {
 }
 
 /** TLS is off: the connection is marked Unencrypted (DOC-33 §3.1, OQ 31). */
-export const unencrypted = (fields: Record<string, unknown>): boolean => !tlsOf(fields).enabled;
+export const unencrypted = (fields: Record<string, unknown>): boolean => (isMapSource(fields) ? /^\s*http:/i.test(text(fields["url"])) : !tlsOf(fields).enabled);
 
 /** The default row limit of the profile, when it sets one. */
 export function rowLimitOf(fields: Record<string, unknown>): number | null {

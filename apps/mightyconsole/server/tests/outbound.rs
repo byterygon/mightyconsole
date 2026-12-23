@@ -61,6 +61,12 @@ fn drafts(host: &str) -> Vec<(&'static str, &'static str, Value, Value)> {
             json!({ "engine": "postgresql", "host": host, "port": 5432, "database": "d", "user": "u" }),
             json!({ "password": "p" }),
         ),
+        (
+            "db.test",
+            "db",
+            json!({ "kind": "map", "address": "style", "url": format!("http://{host}/style.json") }),
+            json!({}),
+        ),
     ]
 }
 

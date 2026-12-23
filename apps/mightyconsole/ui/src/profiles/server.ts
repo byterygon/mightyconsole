@@ -18,7 +18,7 @@ const SERVER_KEYS: Readonly<Record<string, Readonly<Record<string, string>>>> = 
   nats: { clientKeyPem: "tls.clientKeyPem", registryPassword: "schemaRegistry.password", registryToken: "schemaRegistry.token" },
   langgraph: { clientKeyPem: "tls.clientKeyPem", headerLines: "headerValues" },
   docker: { clientKeyPem: "tls.clientKeyPem" },
-  db: { clientKeyPem: "tls.clientKeyPem" },
+  db: { clientKeyPem: "tls.clientKeyPem", headerLines: "headerValues" },
   kafka: { clientKeyPem: "tls.clientKeyPem", registryPassword: "schemaRegistry.password", registryToken: "schemaRegistry.token" },
 };
 
@@ -42,10 +42,10 @@ export function serverSecrets(tool: string, secrets: Record<string, unknown>): R
   return out;
 }
 
-/** The names of LangGraph's extra headers (not secret), kept in `fields.headers` (Open question 23). */
+/** The names of the extra headers of LangGraph and of a map source (not secret), kept in `fields.headers` (Open question 23). */
 function withHeaderNames(tool: string, fields: Record<string, unknown>, secrets: Record<string, unknown>): Record<string, unknown> {
   const lines = secrets["headerLines"];
-  if (tool !== "langgraph" || typeof lines !== "string") return fields;
+  if ((tool !== "langgraph" && tool !== "db") || typeof lines !== "string") return fields;
   const names = lines
     .split("\n")
     .map((l) => l.trim())

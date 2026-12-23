@@ -605,6 +605,15 @@ fn the_procedures_of_the_spec() {
         ),
         ("db.map.basemaps", Query, "db.read", Risk::Read, defaults),
         ("db.map.detect", Query, "db.read", Risk::Read, defaults),
+        // DOC-33 §8: a map source, and what the server fetches of it.
+        (
+            "db.map.openSource",
+            Mutation,
+            "db.read",
+            Risk::Read,
+            defaults,
+        ),
+        ("db.map.sourceFile", Stream, "db.read", Risk::Read, defaults),
         ("db.perf.activity", Query, "db.read", Risk::Read, defaults),
         ("db.perf.indexes", Query, "db.read", Risk::Read, defaults),
         ("db.perf.locks", Query, "db.read", Risk::Read, defaults),
@@ -2650,7 +2659,10 @@ fn every_secret_field_goes_through_the_secret_store() {
                 json!({ "auth": "password" }),
             ],
             "api" => vec![json!({ "spec": { "link": "https://a/docs", "credential": "basic" } })],
-            "db" => vec![json!({ "tls": { "enabled": true } })],
+            "db" => vec![
+                json!({ "tls": { "enabled": true } }),
+                json!({ "kind": "map" }),
+            ],
             _ => vec![json!({})],
         }
     };

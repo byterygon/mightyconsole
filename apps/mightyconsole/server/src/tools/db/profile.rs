@@ -7,6 +7,8 @@
 //!   Off: plaintext, and the connection says it is unencrypted.
 //! - `applicationName` ("Mightyconsole" when absent), `defaultRowLimit` (none when absent).
 //!
+//! A record whose `kind` is `map` is a map source instead ([`super::mapsource`]).
+//!
 //! Secrets: `password`, `tls.clientKeyPem`. Target fields: `host`, `port`, `tls.enabled`,
 //! `tls.caPem`, `tls.serverName` and the line ([`crate::profiles::spec`]).
 
@@ -79,7 +81,7 @@ pub struct FieldError {
     pub message: String,
 }
 
-fn bad(field: &str, message: &str) -> FieldError {
+pub(super) fn bad(field: &str, message: &str) -> FieldError {
     FieldError {
         field: format!("fields.{field}"),
         message: message.to_owned(),
@@ -92,6 +94,13 @@ fn text<'a>(fields: &'a Value, key: &str) -> Option<&'a str> {
 
 /// Checks a record's fields before it is saved or tested (the secrets are checked apart).
 pub fn check_fields(fields: &Value) -> Result<(), FieldError> {
+    match fields.get("kind") {
+        None | Some(Value::Null) => {}
+        Some(_) if super::mapsource::is_map(fields) => {
+            return super::mapsource::check_fields(fields);
+        }
+        Some(_) => return Err(bad("kind", "map, or absent for a database")),
+    }
     if fields.get("engine").and_then(Value::as_str) != Some(ENGINE) {
         return Err(bad("engine", "postgresql is the only engine"));
     }

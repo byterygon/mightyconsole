@@ -599,6 +599,9 @@ fn langgraph(v: &View<'_>) -> Value {
 /// client key goes only with TLS on.
 fn db(v: &View<'_>) -> Value {
     use crate::tools::db::profile::{DEFAULT_APPLICATION_NAME, DEFAULT_PORT};
+    if crate::tools::db::mapsource::is_map(v.fields) {
+        return map_source(v);
+    }
     let enabled = v.field("tls.enabled") == &Value::Bool(true);
     let port = v.field("port");
     let application = match trimmed(v.field("applicationName")) {
@@ -623,6 +626,38 @@ fn db(v: &View<'_>) -> Value {
         },
         "applicationName": application,
         "defaultRowLimit": if limit.is_u64() { limit.clone() } else { Value::Null },
+    })
+}
+
+/// A map source (DOC-33 §8): only its own fields, so `db.connect` cannot open it, nor
+/// `db.map.openSource` a database.
+fn map_source(v: &View<'_>) -> Value {
+    let or = |path: &str, default: Value| match v.field(path) {
+        Value::Null => default,
+        value => value.clone(),
+    };
+    let headers = v
+        .secrets
+        .get("headerValues")
+        .and_then(Secret::as_str)
+        .map(header_lines)
+        .unwrap_or_default();
+    json!({
+        "address": v.field("address"),
+        "url": text(v.field("url")).trim(),
+        "origins": array_or(v.field("origins"), json!([])),
+        "raster": v.field("tiles") == "raster",
+        "tileSize": or("tileSize", json!(512)),
+        "minZoom": or("minZoom", json!(0)),
+        "maxZoom": or("maxZoom", json!(22)),
+        "attribution": text(v.field("attribution")).trim(),
+        "headers": headers,
+        "tls": {
+            "caPem": non_empty(v.field("tls.caPem")),
+            "clientCertPem": non_empty(v.field("tls.clientCertPem")),
+            "clientKeyPem": v.secret("tls.clientKeyPem"),
+            "serverName": trimmed(v.field("tls.serverName")),
+        },
     })
 }
 

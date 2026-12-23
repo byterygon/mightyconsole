@@ -32,7 +32,7 @@ import { testProfile } from "@/profiles/server";
 import { secretsLostByTarget } from "@/profiles/targets";
 import { type ImportChoice, type ImportPlan, ImportError, type SkipReason } from "@/profiles/transfer";
 import type { TFunction } from "i18next";
-import type { DescribedError, FieldErrors, ToolModule } from "@/tools/types";
+import type { DescribedError, FieldErrors, ToolModule, ToolSources } from "@/tools/types";
 import { describeError } from "@/app/messages";
 import { ErrorState } from "@/app/states";
 import { Icon } from "@/components/ui/icon";
@@ -61,6 +61,8 @@ export interface ProfileSheetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   tool: ToolModule;
+  /** The record is one of the tool's sources, not a connection. */
+  source?: ToolSources;
   /** The record being edited or duplicated; a new profile without it. */
   base?: ProfileRecord;
   mode: "add" | "edit" | "duplicate";
@@ -100,15 +102,16 @@ function treeFields(tool: string, fields: Record<string, unknown>): Record<strin
 /** The result of "Test connection". */
 type TestState = { status: "idle" } | { status: "running" } | { status: "ok"; output?: unknown } | { status: "failed"; error: DescribedError };
 
-export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames, recordState, onSave, name = "", self, owners = [PERSONAL], defaultOwner, audience = null }: ProfileSheetProps) {
+export function ProfileSheet({ open, onOpenChange, tool, source, base, mode, takenNames, recordState, onSave, name = "", self, owners = [PERSONAL], defaultOwner, audience = null }: ProfileSheetProps) {
   const services = useContext(ServicesContext);
+  const form = source ?? tool;
   const { me } = useAccess();
   const { t } = useTranslation("dialogs");
   const { locale } = useFormat();
   // "Test connection" runs the tool's connect on the draft and disconnects.
   const client = services?.client;
   const fresh = () => {
-    const defaults = tool.profile.defaults();
+    const defaults = form.profile.defaults();
     if (!base) return { name, color: "", fields: defaults.fields, secrets: {} as Record<string, unknown>, extras: defaults.extras, line: directDraft() };
     return { name: mode === "edit" ? base.name : t(($) => $.profile.copyName, { name: base.name }), color: base.color ?? "", fields: mode === "add" ? withoutOwnerLinks(base.fields) : treeFields(tool.id, base.fields), secrets: {} as Record<string, unknown>, extras: structuredClone(base.extras), line: mode === "add" ? directDraft() : draftOfLine(base.line) };
   };
@@ -141,7 +144,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
       setTrusting(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, base?.id, mode, name, defaultOwner]);
+  }, [open, base?.id, mode, name, defaultOwner, source]);
   const readOnly = recordState?.kind === "newer";
   // The secrets the server holds (never their values), less those the person removes.
   const stored = useMemo(() => new Set(base && mode !== "add" ? (base.storedSecrets ?? []).filter((k) => !removed.has(k)) : []), [base, mode, removed]);
@@ -177,7 +180,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
     return {
       id: mode === "edit" && base ? base.id : ulid(),
       tool: tool.id,
-      version: tool.profile.version,
+      version: form.profile.version,
       name: draft.name.trim(),
       ...(draft.color ? { color: draft.color } : {}),
       createdAt: mode === "edit" && base ? base.createdAt : now,
@@ -193,7 +196,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
 
   /** Every wrong field of the record, with the tool's own messages. */
   const check = (record: ProfileRecord, purpose?: "test"): FieldErrors => {
-    const next: FieldErrors = { ...tool.profile.validate(record, purpose), ...tool.profile.typing?.(record.fields, record.secrets) };
+    const next: FieldErrors = { ...form.profile.validate(record, purpose), ...form.profile.typing?.(record.fields, record.secrets) };
     if (purpose !== "test") {
       if (record.name === "") next["name"] = t(($) => $.profile.nameRequired);
       else if (takenNames.has(record.name)) next["name"] = t(($) => $.profile.nameTaken, { tool: tool.label, name: record.name });
@@ -215,8 +218,8 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
     setErrors((shown) => Object.fromEntries(Object.keys(shown).flatMap((k) => (next[k] ? [[k, next[k]]] : []))));
   };
   // What no more typing can fix, shown while typing (§4.2); a message Save left on such a field goes once it is fixed.
-  const atOpen = tool.profile.typing?.(first.fields, first.secrets) ?? {};
-  const typed = Object.fromEntries(Object.entries(tool.profile.typing?.(draft.fields, draft.secrets) ?? {}).filter(([k, m]) => atOpen[k] !== m));
+  const atOpen = form.profile.typing?.(first.fields, first.secrets) ?? {};
+  const typed = Object.fromEntries(Object.entries(form.profile.typing?.(draft.fields, draft.secrets) ?? {}).filter(([k, m]) => atOpen[k] !== m));
   const lastTyped = useRef<FieldErrors>({});
   useEffect(() => {
     const fixed = Object.keys(lastTyped.current).filter((k) => typed[k] === undefined && errors[k] !== undefined);
@@ -260,7 +263,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
   };
   const failedKey = test.status === "failed" ? test.error.hostKey : undefined;
 
-  const title = mode === "add" ? t(($) => $.profile.addTitle, { tool: tool.label }) : mode === "duplicate" ? t(($) => $.profile.duplicateTitle, { name: base?.name ?? "" }) : t(($) => $.profile.editTitle, { name: base?.name ?? "" });
+  const title = mode === "add" ? (source?.add ?? t(($) => $.profile.addTitle, { tool: tool.label })) : mode === "duplicate" ? t(($) => $.profile.duplicateTitle, { name: base?.name ?? "" }) : t(($) => $.profile.editTitle, { name: base?.name ?? "" });
   const sharedProfile = mode === "edit" && base?.owner?.kind === "shared";
   return (
     <Sheet open={open} onOpenChange={onOpenChange} size="md">
@@ -280,7 +283,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
             ) : null}
           </SheetTitle>
           <SheetDescription>
-            {t(($) => $.profile.lead)}{" "}
+            {source?.lead ?? t(($) => $.profile.lead)}{" "}
             <InfoHint label={t(($) => $.profile.aboutLabel)}>{t(($) => $.profile.about)}</InfoHint>
           </SheetDescription>
         </SheetHeader>
@@ -309,7 +312,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
             </Field>
             <MarkedContext.Provider value={marked}>
             <SecretsProvider value={secretsState}>
-            <tool.ConnectionForm
+            <form.ConnectionForm
               fields={draft.fields}
               secrets={draft.secrets}
               storedSecrets={stored}
@@ -378,7 +381,7 @@ export function ProfileSheet({ open, onOpenChange, tool, base, mode, takenNames,
             {mode === "add" ? <OwnerChoice what="connection" owners={owners.includes(owner) ? owners : [owner, ...owners]} value={owner} onChange={(o) => { setOwner(o); setDraft((d) => ({ ...d, line: directDraft() })); }} disabled={readOnly} describe={(o) => (o === SHARED && audience !== null ? audienceText(audience) : undefined)} /> : null}
             {test.status === "ok" && !tool.formShowsTest ? (
               <Alert intent="success">
-                <AlertTitle>{t(($) => $.profile.test.worksTitle)}</AlertTitle>
+                <AlertTitle>{source?.works ?? t(($) => $.profile.test.worksTitle)}</AlertTitle>
                 <AlertDescription>{draft.name.trim() ? t(($) => $.profile.test.worksNamed, { name: draft.name.trim() }) : t(($) => $.profile.test.works)}</AlertDescription>
               </Alert>
             ) : test.status === "failed" ? (
