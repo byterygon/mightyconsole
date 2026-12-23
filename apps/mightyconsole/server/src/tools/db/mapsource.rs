@@ -872,7 +872,8 @@ fn layer_cost(layer: &Map<String, Value>) -> Option<u32> {
 /// The numbers and lists MapLibre walks, divides or makes room by, with the least and the most each
 /// may be and, for a list, its length (0 for a number alone). The style's own rules hold for a
 /// plain number and not for what an expression gives: a `symbol-spacing` of 0 walks a line without
-/// end, circles are laid along a text by its padding and height, and a dash below 0 runs out of the
+/// end, circles are laid along a text by its padding and height (a tiny text
+/// without padding never ends), and a dash below 0 runs out of the
 /// dashes. The other numbers are compared, clamped or sent to the shaders.
 const BOUNDED: [(&str, f64, f64, usize); 15] = [
     ("symbol-spacing", 1.0, 100_000.0, 0),
@@ -883,7 +884,7 @@ const BOUNDED: [(&str, f64, f64, usize); 15] = [
     ("text-max-width", 0.0, 100_000.0, 0),
     ("text-line-height", 0.1, 100.0, 0),
     ("text-letter-spacing", -10.0, 10.0, 0),
-    ("text-padding", 0.0, 1000.0, 0),
+    ("text-padding", 1.0, 1000.0, 0),
     ("text-offset", -100.0, 100.0, 2),
     ("text-radial-offset", -100.0, 100.0, 0),
     ("text-variable-anchor", 0.0, 0.0, 9),
