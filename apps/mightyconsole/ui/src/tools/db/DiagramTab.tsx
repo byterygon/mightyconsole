@@ -74,8 +74,48 @@ function useLayout(drawing: Drawing | null): Laid | null {
   return laid && laid.drawing.place === drawing?.place ? laid : null;
 }
 
+/** The diagram of `part`, laid out in the Worker: its nodes and edges, or why there are none. `marked`: the changed columns of each table that differs. */
+export function useErDrawing(part: ErPart | null, { place, schema, columns, direction, marked }: { place: string; schema: string; columns: "all" | "keys"; direction: "LR" | "TB"; marked?: ReadonlyMap<string, ReadonlySet<string>> }) {
+  const { t } = useTranslation("db");
+  const drawing = useMemo<Drawing | null>(() => {
+    if (!part || part.tables.length === 0) return null;
+    const cards = new Map(part.tables.map((x) => [x.id, cardOf(x, schema, columns, marked?.get(x.id))]));
+    const input: LayoutInput = {
+      direction,
+      nodes: [...cards].map(([id, c]) => ({ id, width: c.width, height: c.height })),
+      edges: part.relations.map((r) => ({ id: r.id, source: r.source, target: r.target, sourceY: rowY(cards.get(r.source)!, r.columns[0]), targetY: rowY(cards.get(r.target)!, r.toColumns[0]) })),
+    };
+    return { place, part, cards, input };
+  }, [place, part, schema, columns, direction, marked]);
+  const laid = useLayout(drawing);
+
+  const drawn = useMemo(() => {
+    if (!laid || !("result" in laid)) return null;
+    const { cards, part: laidPart, input } = laid.drawing;
+    const nodes = laid.result.nodes.map(({ id, x, y }): ErNode => {
+      const card = cards.get(id)!;
+      return { id, x, y, width: card.width, height: card.height, card, dashed: card.table.outside, label: card.table.outside ? t(($) => $.diagram.outside, { name: card.title }) : t(($) => $.diagram.node, { name: card.title, count: card.table.columns.length }) };
+    });
+    const points = new Map(laid.result.edges.map((e) => [e.id, e.points]));
+    const edges = laidPart.relations.map((r): DiagramCanvasEdge => {
+      const [from, to] = [cards.get(r.source)!, cards.get(r.target)!];
+      return {
+        id: r.id,
+        source: r.source,
+        target: r.target,
+        path: edgePath(points.get(r.id) ?? []),
+        sourceEnd: r.one ? "one" : "many",
+        targetEnd: "one",
+        label: t(($) => $.diagram.relation, { from: `${from.title}.${r.columns.join(", ")}`, to: `${to.title}.${r.toColumns.join(", ")}` }),
+      };
+    });
+    return { nodes, edges, direction: input.direction };
+  }, [laid, t]);
+  return { laid, drawn };
+}
+
 /** A table on the canvas: its name, then a row per column with its key, type and NULL. */
-function ErCardView({ node }: { node: ErNode }) {
+export function ErCardView({ node, mark, columnMark }: { node: ErNode; mark?: ReactNode; columnMark?(column: string): ReactNode }) {
   const { t } = useTranslation("db");
   const { card } = node;
   return (
@@ -85,9 +125,11 @@ function ErCardView({ node }: { node: ErNode }) {
         <span className="min-w-0 truncate text-body-1-strong" title={card.title}>
           {card.title}
         </span>
+        {mark}
       </span>
       {card.rows.map((c) => (
         <span key={c.name} className="flex items-center gap-inline-xs px-inset-sm" style={{ height: 22 }} data-column={c.name} title={c.references.length > 0 ? t(($) => $.diagram.referencesColumn, { column: c.references.join(", ") }) : undefined}>
+          {columnMark?.(c.name)}
           <span className="flex w-icon-xs shrink-0 justify-center" data-key={c.pk ? "pk" : c.references.length > 0 ? "fk" : undefined}>
             {c.pk ? <Icon icon={Key} size="xs" tone="warning" /> : c.references.length > 0 ? <Icon icon={Link} size="xs" tone="muted" /> : null}
           </span>
@@ -331,7 +373,7 @@ function ExportDiagram({ onClose, onExport }: { onClose(): void; onExport(format
 }
 
 /** The skeleton cards, after 300 ms (guidelines §4.10). */
-function Loading() {
+export function Loading() {
   const { t } = useTranslation("db");
   const [shown, setShown] = useState(false);
   useEffect(() => {
@@ -403,40 +445,7 @@ export function DiagramTab({ tab, profile, connId, client, active, note, openTab
   const own = part?.tables.filter((x) => !x.outside) ?? [];
   const tooMany = own.length > MAX_TABLES;
   const place = JSON.stringify([source, table, depth]);
-  const drawing = useMemo<Drawing | null>(() => {
-    if (!part || tooMany || part.tables.length === 0) return null;
-    const cards = new Map(part.tables.map((x) => [x.id, cardOf(x, schema, columns)]));
-    const input: LayoutInput = {
-      direction,
-      nodes: [...cards].map(([id, c]) => ({ id, width: c.width, height: c.height })),
-      edges: part.relations.map((r) => ({ id: r.id, source: r.source, target: r.target, sourceY: rowY(cards.get(r.source)!, r.columns[0]), targetY: rowY(cards.get(r.target)!, r.toColumns[0]) })),
-    };
-    return { place, part, cards, input };
-  }, [place, part, tooMany, schema, columns, direction]);
-  const laid = useLayout(drawing);
-
-  const drawn = useMemo(() => {
-    if (!laid || !("result" in laid)) return null;
-    const { cards, part: laidPart, input } = laid.drawing;
-    const nodes = laid.result.nodes.map(({ id, x, y }): ErNode => {
-      const card = cards.get(id)!;
-      return { id, x, y, width: card.width, height: card.height, card, dashed: card.table.outside, label: card.table.outside ? t(($) => $.diagram.outside, { name: card.title }) : t(($) => $.diagram.node, { name: card.title, count: card.table.columns.length }) };
-    });
-    const points = new Map(laid.result.edges.map((e) => [e.id, e.points]));
-    const edges = laidPart.relations.map((r): DiagramCanvasEdge => {
-      const [from, to] = [cards.get(r.source)!, cards.get(r.target)!];
-      return {
-        id: r.id,
-        source: r.source,
-        target: r.target,
-        path: edgePath(points.get(r.id) ?? []),
-        sourceEnd: r.one ? "one" : "many",
-        targetEnd: "one",
-        label: t(($) => $.diagram.relation, { from: `${from.title}.${r.columns.join(", ")}`, to: `${to.title}.${r.toColumns.join(", ")}` }),
-      };
-    });
-    return { nodes, edges, direction: input.direction };
-  }, [laid, t]);
+  const { laid, drawn } = useErDrawing(tooMany ? null : part, { place, schema, columns, direction });
 
   const [selectedId, setSelected] = useState<string | null>(null);
   const selected = part?.tables.find((x) => x.id === selectedId) ?? null;

@@ -3,10 +3,13 @@
 // statement may do. The rail has a group of its own, Databases, between Messaging and
 // Infrastructure (OQ 14), with Fluent's database icon. Under an open connection, the schema tree
 // (tree.tsx); the tabs are a query tab (QueryTab.tsx), opened from a table (Enter) or the
-// palette, and the ER diagram (DiagramTab.tsx), from the menu of a schema or a table.
+// palette, the ER diagram (DiagramTab.tsx), from the menu of a schema or a table, and the
+// comparison of two schemas (CompareTab.tsx), from the menu of a schema.
 import { i18n } from "@/i18n/i18n";
 import { Database } from "@/lib/icons";
 import type { ToolModule } from "../types";
+import { comparePlace, compareTitle } from "./compare-place";
+import { CompareTab } from "./CompareTab";
 import { ConnectionForm } from "./ConnectionForm";
 import { diagramPlace, diagramTitle } from "./diagram-place";
 import { DiagramTab } from "./DiagramTab";
@@ -14,6 +17,12 @@ import { profile, unencrypted } from "./profile";
 import { QueryTab, queryTitle } from "./QueryTab";
 import { connectOf, connected, dbTreeData, nextQuery, released, serverOf, treeOf } from "./state";
 import { dbTree, lineageOf } from "./tree";
+
+/** The schema an action of the palette starts from. */
+const mainSchema = (connId: string): string => {
+  const schemas = treeOf(connId).schemas ?? [];
+  return schemas.length === 0 || schemas.includes("public") ? "public" : schemas[0]!;
+};
 
 export const dbTool: ToolModule = {
   id: "db",
@@ -34,6 +43,7 @@ export const dbTool: ToolModule = {
   tabKinds: {
     "db.query": { title: queryTitle, renderTitle: queryTitle, Component: QueryTab },
     "db.diagram": { title: diagramTitle, renderTitle: diagramTitle, Component: DiagramTab },
+    "db.compare": { title: compareTitle, renderTitle: compareTitle, Component: CompareTab },
   },
   actions: [
     {
@@ -54,8 +64,18 @@ export const dbTool: ToolModule = {
       },
       keywords: ["er", "relations", "foreign key", "schema"],
       run({ openTab, connId }) {
-        const schemas = treeOf(connId).schemas ?? [];
-        openTab(diagramPlace({ schema: schemas.length === 0 || schemas.includes("public") ? "public" : schemas[0]! }));
+        openTab(diagramPlace({ schema: mainSchema(connId) }));
+      },
+    },
+    {
+      id: "compare-schemas",
+      get label() {
+        return i18n.t(($) => $.action.compareSchemas, { ns: "db" });
+      },
+      keywords: ["diff", "snapshot", "ddl", "schema"],
+      run({ openTab, connId, profile: p }) {
+        const schema = mainSchema(connId);
+        openTab(comparePlace({ schema, to: { kind: "live", profileId: p.id, schema } }));
       },
     },
   ],

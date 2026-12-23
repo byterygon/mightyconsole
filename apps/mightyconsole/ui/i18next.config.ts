@@ -292,6 +292,8 @@ export default defineConfig({
       // Docker's own nouns as its CLI writes them (glossary), and product names.
       // Databases: pivot stays English (glossary, DOC-33 OQ 52).
       "db:pivot.title",
+      "db:compare.index",
+      "db:snapshots.of",
       "docker:form.host",
       "docker:container.id",
       "docker:container.projectService",

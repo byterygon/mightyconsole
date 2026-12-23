@@ -11,14 +11,14 @@
   "props": [
     {
       "name": "nodes",
-      "type": "{ id: string; label: string; x: number; y: number; width: number; height: number; dashed?: boolean }[]",
-      "description": "The placed nodes (px at zoom 1), in Tab order; label is the accessible name, dashed marks one that is not itself part of what is shown."
+      "type": "{ id: string; label: string; x: number; y: number; width: number; height: number; dashed?: boolean; tone?: \"success\" | \"warning\" | \"danger\" }[]",
+      "description": "The placed nodes (px at zoom 1), in Tab order; label is the accessible name, dashed marks one that is not itself part of what is shown, tone colours the border of one that came, differs or goes (say it in label too)."
     },
     {
       "name": "edges",
-      "type": "{ id: string; source: string; target: string; path: string; sourceEnd?: \"one\" | \"many\"; targetEnd?: \"one\" | \"many\"; label?: string }[]",
+      "type": "{ id: string; source: string; target: string; path: string; sourceEnd?: \"one\" | \"many\"; targetEnd?: \"one\" | \"many\"; tone?: \"success\" | \"warning\" | \"danger\"; dashed?: boolean; label?: string }[]",
       "default": "[]",
-      "description": "The edges: path is SVG path data from the source to the target; label is the edge in words for the text list."
+      "description": "The edges: path is SVG path data from the source to the target; label is the edge in words for the text list, tone and dashed as for a node."
     },
     {
       "name": "renderNode",
@@ -104,12 +104,12 @@
     {
       "name": "node",
       "element": "button",
-      "description": "A node around the caller's content; data-slot=\"diagram-canvas-node\", data-node (its id), data-selected, data-dashed."
+      "description": "A node around the caller's content; data-slot=\"diagram-canvas-node\", data-node (its id), data-selected, data-dashed, data-tone."
     },
     {
       "name": "edge",
       "element": "path",
-      "description": "An edge (hidden from assistive technology: the edges are a visually hidden list); data-slot=\"diagram-canvas-edge\", data-active."
+      "description": "An edge (hidden from assistive technology: the edges are a visually hidden list); data-slot=\"diagram-canvas-edge\", data-active, data-tone."
     },
     {
       "name": "map",
@@ -161,6 +161,24 @@
         ]
       },
       "description": "A node that is not itself part of what is shown."
+    },
+    {
+      "name": "tone",
+      "variant": "data-[tone=success]",
+      "props": {
+        "nodes": [
+          {
+            "id": "a",
+            "label": "orders, added",
+            "x": 24,
+            "y": 24,
+            "width": 120,
+            "height": 40,
+            "tone": "success"
+          }
+        ]
+      },
+      "description": "A node or an edge that came, differs or goes: its border or line in the status colour; the caller says it in words too."
     },
     {
       "name": "active",
@@ -217,6 +235,9 @@
     "color.interactive.hover",
     "color.ring",
     "color.ring-inner",
+    "color.status.danger.border",
+    "color.status.success.border",
+    "color.status.warning.border",
     "elevation.flyout.shadow",
     "elevation.layer.shadow",
     "font.sans",

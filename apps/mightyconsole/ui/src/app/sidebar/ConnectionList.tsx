@@ -6,6 +6,8 @@
 import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ServicesContext } from "@/app/client";
 import { Gated, type Refusal, deniedItem } from "@/app/access-ui";
+import { describeError } from "@/app/messages";
+import { NoticeContext } from "@/app/page";
 import { pane } from "@/app/sharing";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -244,6 +246,7 @@ export function ConnectionList(props: ConnectionListProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const { t } = useTranslation("workspaces");
   const services = useContext(ServicesContext);
+  const notify = useContext(NoticeContext);
   // A folder change the server refused, or a drop it would refuse: said under the filter.
   const [notice, setNotice] = useState<string | null>(null);
   const [folderAsk, setFolderAsk] = useState<ResourceAction | null>(null);
@@ -411,11 +414,11 @@ export function ConnectionList(props: ConnectionListProps) {
   const resourceActions =
     profile && selectedProfile?.resource && selectedConn?.status === "connected" && selectedConn.connId ? (findResource(tool.sidebarTree({ profile, connId: selectedConn.connId }), selectedProfile.resource)?.actions ?? []) : [];
   const [asking, setAsking] = useState<{ profileId: string; action: ResourceAction } | null>(null);
-  const runAction = (profileId: string, item: ResourceAction, value: string) => Promise.resolve(item.run({ value, updateProfile: (change) => props.onUpdateProfile(profileId, change), openTab: (open) => props.onOpenResource(profileId, { id: "", label: open.title, open }) }));
+  const runAction = async (profileId: string, item: ResourceAction, value: string) => item.run({ value, updateProfile: (change) => props.onUpdateProfile(profileId, change), openTab: (open) => props.onOpenResource(profileId, { id: "", label: open.title, open }) });
   const pick = (item: ResourceAction) => {
     if (!profile) return;
     if (item.prompt || item.confirm) setAsking({ profileId: profile.id, action: item });
-    else void runAction(profile.id, item, "");
+    else runAction(profile.id, item, "").catch((e: unknown) => notify({ type: "warning", title: item.label, description: describeError(e).title }));
   };
 
   const expandProfile = (id: string) => setExpanded((e) => (e.includes(id) ? e : [...e, id]));
