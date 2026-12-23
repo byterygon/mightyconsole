@@ -466,7 +466,8 @@ async fn an_empty_part_does_not_break_the_server() {
         "MULTIPOLYGON(EMPTY, EMPTY)".to_owned(),
         "MULTILINESTRING(EMPTY, (0 0, 9 9))".to_owned(),
         "MULTIPOINT(EMPTY, 5 5)".to_owned(),
-        format!("MULTISURFACE(CURVEPOLYGON EMPTY, {square})"),
+        "MULTISURFACE(CURVEPOLYGON(CIRCULARSTRING(0 0, 4 4, 8 0, 4 -4, 0 0)), ((20 0, 30 0, 30 9, 20 0)))"
+            .to_owned(),
     ];
     let rows: Vec<String> = shapes
         .iter()
@@ -491,10 +492,26 @@ async fn an_empty_part_does_not_break_the_server() {
     for table in ["degrees", "web"] {
         let map = open_table(&mut me, &conn, "public", table).await;
         for z in [0, 5, 6] {
-            let found = tile(&mut me, &conn, &map["mapId"], at(z, 5.0, 5.0)).await;
-            let mut found = keys(&found);
-            found.sort();
-            assert_eq!(found, ["0", "1", "2", "4", "5", "6", "7"], "{table} {z}");
+            let found = tile(&mut me, &conn, &map["mapId"], at(z, 5.0, 2.0)).await;
+            let mut found: Vec<_> = found
+                .as_ref()
+                .unwrap()
+                .0
+                .iter()
+                .map(|(kind, k)| (*kind, &*k[0]))
+                .collect();
+            found.sort_by_key(|(_, k)| *k);
+            // A curved surface is a surface too.
+            let want = vec![
+                (3, "0"),
+                (3, "1"),
+                (3, "2"),
+                (2, "4"),
+                (1, "5"),
+                (3, "6"),
+                (3, "7"),
+            ];
+            assert_eq!(found, want, "{table} {z}");
         }
     }
     run(&*own, "SELECT 1").await.unwrap();

@@ -387,10 +387,9 @@ impl Layer {
     /// stack of the server's process, which ends every session of the server (PostGIS 3.5.2).
     /// So a collection is made flat here. Of a mixed one each tile draws what it has of the highest
     /// kind: beside a surface neither lines, arcs nor points.
-    ///
-    /// `ST_CurveToLine` fails on an empty curved polygon, so the parts of a multi-surface go one by one.
     /// shortcut: a TIN or triangle in a collection is not drawn, until PostGIS extracts them.
-    /// shortcut: an empty curved polygon in a collection still fails its tiles, until PostGIS takes it.
+    /// shortcut: an empty curved polygon in a multi-surface or a collection fails its tiles, until
+    /// `ST_CurveToLine` takes one. (`ST_Dump` is no way round: it takes curved polygons apart.)
     fn drawable(&self) -> String {
         let (gis, shape, eq) = (&self.gis, self.geometry(), op("="));
         let some = |shape: &str| format!("NOT {gis}.ST_IsEmpty({shape})");
@@ -405,11 +404,8 @@ impl Layer {
                  WHEN {gis}.ST_NPoints(d.geom) {eq} 4 AND {gis}.ST_IsClosed({gis}.ST_ExteriorRing(d.geom)) \
                  THEN {gis}.ST_MakePolygon({gis}.ST_ExteriorRing(d.geom)) END) \
                FROM {gis}.ST_Dump({shape}) d WHERE {}) \
-             WHEN {gis}.ST_GeometryType({shape}) {eq} ANY ('{{ST_MultiSurface,ST_MultiCurve}}'::pg_catalog.text[]) \
-             THEN (SELECT {gis}.ST_Collect({gis}.ST_CurveToLine(d.geom)) FROM {gis}.ST_Dump({shape}) d WHERE {}) \
              ELSE {gis}.ST_CurveToLine({shape}) END",
             some("p.p"),
-            some("d.geom"),
             some("d.geom"),
         )
     }
