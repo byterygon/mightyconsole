@@ -473,7 +473,9 @@ export default {
           const gone = `${lines}.includes("unable to retrieve container logs")`;
           for (let attempt = 1; ; attempt++) {
             await until(`${previous}.querySelector("[role=checkbox]").getAttribute("aria-checked") === "true" && (${lines}.includes("fatal: config missing") || ${gone})`, "Previous ticked, the previous container's stderr", 30_000);
-            if (!(await run(gone)) || attempt === 3) break;
+            if (!(await run(gone)) || attempt === 8) break;
+            // The next dead container is there after the next crash, not at once.
+            await new Promise((r) => setTimeout(r, 3_000));
             await run(`__mc.click(${previous}.querySelector("[role=checkbox]"))`);
             await until(`${previous}.querySelector("[role=checkbox]").getAttribute("aria-checked") === "false"`, "Previous unticked");
             await run(`__mc.click(${previous}.querySelector("[role=checkbox]"))`);
