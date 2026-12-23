@@ -386,6 +386,11 @@ async fn a_map_source_is_bound_to_its_profile() {
         ("origins", with("origins", json!(["https://u@h"]))),
         ("tiles", with("tiles", json!("dem"))),
         ("maxZoom", with("maxZoom", json!(25))),
+        (
+            "view",
+            with("view", json!({ "lng": 0, "lat": 91, "zoom": 1 })),
+        ),
+        ("view", with("view", json!({ "lng": 0, "zoom": 1 }))),
         ("kind", with("kind", json!("other"))),
         ("headerValues", with("headerValues", json!("X: 1"))),
     ] {
@@ -397,6 +402,17 @@ async fn a_map_source_is_bound_to_its_profile() {
             "{field}: {e:?}"
         );
     }
+
+    // A header the server sets itself is refused before it is stored, without its value.
+    let mut bad = create(xyz(url.clone(), "raster"));
+    bad["secrets"] = json!({ "headerValues": format!("Host: {SECRET}") });
+    me.call(150, "profiles.create", bad).await;
+    let e = me.error(150, Code::InvalidArgument).await;
+    let text = format!("{e:?}");
+    assert!(
+        text.contains("headerValues") && !text.contains(SECRET),
+        "{text}"
+    );
 
     let profile = stored(&mut me, xyz(url.clone(), "raster")).await;
     // Neither kind opens as the other.
@@ -453,6 +469,93 @@ async fn a_map_source_is_bound_to_its_profile() {
     .await;
     me.result(10).await;
     assert!(!next.asked("/t/")[0].contains(SECRET));
+}
+
+#[tokio::test]
+async fn a_change_while_a_source_opens_ends_the_opening() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let t = start().await;
+    let mut me = t.tab(&t.browser().await).await;
+    let fields =
+        json!({ "kind": "map", "address": "tilejson", "url": format!("http://{addr}/t.json") });
+    let profile = stored(&mut me, fields.clone()).await;
+    let body = json!({ "tiles": ["{z}/{x}/{y}"] }).to_string();
+    let changes = [
+        json!({ "fields": { "kind": "map", "address": "tilejson", "url": format!("http://{addr}/other.json") } }),
+        Value::Null,
+    ];
+    for (n, change) in changes.into_iter().enumerate() {
+        let id = 10 * (n as u32 + 1);
+        me.call(id, "db.map.openSource", json!({ "profileId": profile }))
+            .await;
+        // The old address and header are on their way: only now the profile changes.
+        let (stream, _) = listener.accept().await.unwrap();
+        if change.is_null() {
+            let value = json!({ "owner": { "kind": "profile", "id": profile }, "field": "headerValues", "value": "X-Tile-Key: new" });
+            me.call(id + 2, "secrets.set", value).await;
+        } else {
+            me.call(id + 1, "profiles.get", json!({ "id": profile }))
+                .await;
+            let mut input = change;
+            input["id"] = json!(profile);
+            input["etag"] = me.result(id + 1).await["etag"].clone();
+            me.call(id + 2, "profiles.update", input).await;
+        }
+        me.result(id + 2).await;
+        let body = body.clone();
+        answer_one(
+            stream,
+            Arc::new(move |_: &str| ok(body.as_bytes())),
+            Arc::default(),
+        )
+        .await;
+        let e = me.error(id, Code::Unavailable).await;
+        assert!(e.message.contains("open it again"), "{e:?}");
+    }
+    // With nothing changed it opens.
+    me.call(40, "db.map.openSource", json!({ "profileId": profile }))
+        .await;
+    let (stream, _) = listener.accept().await.unwrap();
+    answer_one(
+        stream,
+        Arc::new(move |_: &str| ok(body.as_bytes())),
+        Arc::default(),
+    )
+    .await;
+    assert_eq!(me.result(40).await["kind"], "raster");
+}
+
+#[tokio::test]
+async fn styles_nobody_reads_are_dropped_for_their_own_person_only() {
+    let style = json!({ "version": 8, "sources": {}, "layers": [] }).to_string();
+    let main = tiles(move |_| ok(style.as_bytes())).await;
+    let t = start().await;
+    let mut me = t.tab(&t.browser().await).await;
+    let mut other = t.tab(&t.browser_as("human:account:other", &[]).await).await;
+    let fields = json!({ "kind": "map", "address": "style", "url": format!("{}/s", main.origin()), "view": { "lng": 105.8, "lat": 21, "zoom": 9.5 } });
+    let theirs = stored(&mut other, fields.clone()).await;
+    let theirs = opened(&mut other, 1, &theirs).await;
+    let mine = stored(&mut me, fields).await;
+    let mut open = Vec::new();
+    for id in 1..=6 {
+        open.push(opened(&mut me, id, &mine).await);
+    }
+    assert_eq!(
+        open[0]["view"],
+        json!({ "lng": 105.8, "lat": 21.0, "zoom": 9.5 })
+    );
+    for (n, info) in open.iter().enumerate() {
+        let id = 10 + n as u32;
+        ask(&mut me, id, &info["connId"], json!({ "type": "style" })).await;
+        if n < 2 {
+            me.error(id, Code::InvalidArgument).await;
+        } else {
+            me.chunk(id).await;
+            me.stream_end(id).await;
+        }
+    }
+    file(&mut other, 2, &theirs["connId"], json!({ "type": "style" })).await;
 }
 
 #[tokio::test]

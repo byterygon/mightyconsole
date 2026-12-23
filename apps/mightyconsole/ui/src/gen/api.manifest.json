@@ -8931,6 +8931,31 @@
         }
       ]
     },
+    "DbMapHome": {
+      "description": "Where the map opens while nothing on it says where to look.",
+      "properties": {
+        "lat": {
+          "description": "Degrees north.",
+          "format": "double",
+          "type": "number"
+        },
+        "lng": {
+          "description": "Degrees east.",
+          "format": "double",
+          "type": "number"
+        },
+        "zoom": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "lng",
+        "lat",
+        "zoom"
+      ],
+      "type": "object"
+    },
     "DbMapOpenSourceInput": {
       "properties": {
         "profileId": {
@@ -9060,6 +9085,17 @@
           "maximum": 65535,
           "minimum": 0,
           "type": "integer"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DbMapHome"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The profile's default view."
         }
       },
       "required": [
@@ -39816,5 +39852,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:af78725856050084afdd3f89b520760ae69e7d25ba0956464d98c5f73e25e77b"
+  "schema_hash": "sha256:b55ecb153bae5b5c214f53097e030158b15ed1b3325701c6a828675ff97f749f"
 }

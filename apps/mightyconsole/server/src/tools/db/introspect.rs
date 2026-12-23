@@ -798,14 +798,23 @@ impl DbMapApi {
     /// Opens a map source, an internal tile server: what it holds and what of it is left out.
     #[rpc::mutation(name = "openSource", perm = "db.read", risk = Risk::Read, audit = "always")]
     async fn open_source(&self, ctx: Ctx, input: DbMapOpenSourceInput) -> ToolResult<DbMapSource> {
-        let (profile, target, via) = self
-            .0
-            .connect_profile_via(&ctx, TOOL, input.profile_id)
-            .await?;
+        let id = input.profile_id;
+        let before = self.0.profile_stamp(&ctx, TOOL, id.clone()).await?;
+        let (profile, target, via) = self.0.connect_profile_via(&ctx, TOOL, id.clone()).await?;
         let (source, info) = mapsource::open(profile, via).await?;
-        let handle = self
-            .0
-            .insert_for(&ctx.session().id, TOOL, Arc::new(source), target);
+        let source = Arc::new(source);
+        mapsource::await_reading(&ctx.principal().id, &source);
+        let session = &ctx.session().id;
+        let handle = self.0.insert_for(session, TOOL, source, target);
+        // A change made before now shows in the stamp; one made after finds the handle and ends it.
+        let after = self.0.profile_stamp(&ctx, TOOL, id).await;
+        if after.as_ref() != Ok(&before) {
+            self.0.remove(session, TOOL, &handle.conn_id);
+            return Err(after
+                .err()
+                .unwrap_or_else(mapsource::changed_meanwhile)
+                .into());
+        }
         Ok(DbMapSource {
             conn_id: handle.conn_id,
             ..info

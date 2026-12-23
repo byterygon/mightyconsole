@@ -33,6 +33,17 @@ function MapSourceForm({ fields, secrets, storedSecrets, errors, onFields, onSec
   const given = (key: string) => str(secrets[key]) !== "" || storedSecrets.has(key);
   const more = origins.filter((o) => o.trim() !== "");
   const kinds = { vector: t(($) => $.mapSource.vector), raster: t(($) => $.mapSource.raster) };
+  const view = (fields["view"] ?? {}) as Record<string, number | undefined>;
+  const setView = (key: string, value: number | null) => {
+    const next = { ...view, [key]: value ?? undefined };
+    onFields({ view: Object.values(next).some((v) => v !== undefined) ? next : null });
+  };
+  const place = (key: "lng" | "lat" | "zoom", label: string, most: number) => (
+    <Field className="w-field" invalid={errors["view"] !== undefined}>
+      <FieldLabel>{label}</FieldLabel>
+      <NumberInput aria-label={label} value={view[key] ?? null} min={key === "zoom" ? 0 : -most} max={most} step="any" format={{ maximumFractionDigits: 6 }} onValueChange={(v) => setView(key, v)} disabled={disabled} />
+    </Field>
+  );
   const zoom = (key: "minZoom" | "maxZoom", label: string) => (
     <Field className="w-field" invalid={errors[key] !== undefined}>
       <FieldLabel>{label}</FieldLabel>
@@ -141,6 +152,19 @@ function MapSourceForm({ fields, secrets, storedSecrets, errors, onFields, onSec
           </Field>
         </FormSection>
       ) : null}
+      <FormSection title={t(($) => $.mapSource.view)} changed={Object.values(view).some((v) => v !== undefined)} invalid={errors["view"] !== undefined}>
+        <p className="text-body-1 text-fg-muted">{t(($) => $.mapSource.viewHint)}</p>
+        <div className="flex flex-wrap gap-inline-md">
+          {place("lng", t(($) => $.mapSource.lng), 180)}
+          {place("lat", t(($) => $.mapSource.lat), 85)}
+          {place("zoom", t(($) => $.mapSource.zoom), 24)}
+        </div>
+        {errors["view"] ? (
+          <Field invalid>
+            <FieldError match>{errors["view"]}</FieldError>
+          </Field>
+        ) : null}
+      </FormSection>
       <FormSection title={t(($) => $.mapSource.attribution)} changed={str(fields["attribution"]).trim() !== ""} summary={str(fields["attribution"])}>
         <Field>
           <HintLabel hint={t(($) => $.mapSource.attributionHint)}>{t(($) => $.mapSource.attribution)}</HintLabel>

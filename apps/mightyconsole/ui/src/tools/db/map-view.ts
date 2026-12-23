@@ -234,6 +234,7 @@ export function createMapView({ container, label, popup: content, onPick, onZoom
       basemap = next && { ...next, id: nextBasemap++ };
       if (basemap) basemaps.set(basemap.id, { basemap, failed: onTileError });
       restyle();
+      if (basemap?.view && !moved && !result?.bounds) map.jumpTo({ center: [basemap.view.lng, basemap.view.lat], zoom: basemap.view.zoom });
     },
     zoomBy(step) {
       moved = true;

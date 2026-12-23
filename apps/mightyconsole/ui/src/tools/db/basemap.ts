@@ -6,7 +6,7 @@
 import { Compression, PMTiles, SharedPromiseCache, type Source, TileType } from "pmtiles";
 import { isRpcError } from "@byterygon/ambidex";
 import type { MightyClient } from "@/app/client";
-import type { DbMapFile, DbMapProblem } from "@/gen/api";
+import type { DbMapFile, DbMapHome, DbMapProblem } from "@/gen/api";
 import { KNOWN_LAYERS } from "./map-style";
 
 /** One read of the file, and what it may unpack to. */
@@ -51,6 +51,10 @@ export interface Basemap {
   tileSize?: number;
   /** The map source's profile, and what of it is left out. */
   source?: { id: string; problems: DbMapProblem[] };
+  /** Where the map opens while no shape says where to look. */
+  view?: DbMapHome;
+  /** Ends what the server keeps open for it; it opens again when asked for more. */
+  close?(): void;
   /** A style of its own, as the server rewrote it: its addresses are `mc-map://source/…`. */
   style?: string;
   /** What the style asks for, by the rest of its address, checked; `null` where there is nothing. */
@@ -344,7 +348,7 @@ export async function openServerFile(server: TileServer, name: string): Promise<
 }
 
 /** A map source of the server. Its handle ends by itself when nobody uses it, and is opened again when asked for more. */
-export async function openMapSource(map: TileServer["map"], { id, name }: { id: string; name: string }): Promise<Basemap> {
+export async function openMapSource({ map, disconnect }: Pick<MightyClient["db"], "map" | "disconnect">, { id, name }: { id: string; name: string }): Promise<Basemap> {
   const info = await map.openSource({ profileId: id });
   let open = Promise.resolve(info.connId);
   const ask = async (file: DbMapFile, signal?: AbortSignal): Promise<ArrayBuffer> => {
@@ -357,13 +361,25 @@ export async function openMapSource(map: TileServer["map"], { id, name }: { id: 
       if (!gone || signal?.aborted) throw e;
       // Many tiles fail together; one of them opens it, once.
       if (open === mine) {
-        open = map.openSource({ profileId: id }).then((o) => o.connId);
-        open.catch(() => undefined);
+        const next = map.openSource({ profileId: id }).then((o) => o.connId);
+        open = next;
+        // The one that ended is asked again, so the next file tries to open it once more.
+        next.catch(() => {
+          if (open === next) open = mine;
+        });
       }
       return bytesOf(map.sourceFile({ connId: await open, file }), signal);
     }
   };
-  const style = info.kind ? undefined : new TextDecoder().decode(await ask({ type: "style" }));
+  const close = () => void open.then((connId) => disconnect({ connId })).catch(() => undefined);
+  const style = info.kind
+    ? undefined
+    : new TextDecoder().decode(
+        await ask({ type: "style" }).catch((e: unknown) => {
+          close();
+          throw e;
+        }),
+      );
   const kinds = new Map<number, Basemap["kind"]>();
   if (style !== undefined) {
     const { sources } = JSON.parse(style) as { sources: Record<string, { type: Basemap["kind"]; tiles: string[] }> };
@@ -384,6 +400,8 @@ export async function openMapSource(map: TileServer["map"], { id, name }: { id: 
     attribution: plainText(info.attribution),
     tileSize: info.tileSize,
     source: { id, problems: info.problems },
+    ...(info.view ? { view: info.view } : {}),
+    close,
     tile: (z, x, y, signal) => tile(0, info.kind ?? "vector", [z, x, y], signal),
     ...(style === undefined
       ? {}

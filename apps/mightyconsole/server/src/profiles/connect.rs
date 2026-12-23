@@ -651,6 +651,7 @@ fn map_source(v: &View<'_>) -> Value {
         "minZoom": or("minZoom", json!(0)),
         "maxZoom": or("maxZoom", json!(22)),
         "attribution": text(v.field("attribution")).trim(),
+        "view": v.field("view"),
         "headers": headers,
         "tls": {
             "caPem": non_empty(v.field("tls.caPem")),
@@ -1066,6 +1067,12 @@ impl StoredProfiles for ProfileService {
             target,
             route,
         })
+    }
+
+    fn stamp(&self, p: &Principal, tool: &str, profile_id: &str) -> Result<String, ToolError> {
+        self.resolve_connect(p, tool, profile_id)
+            .and_then(|(profile, ..)| self.connection_stamp(profile_id, &profile))
+            .map_err(|e| tool_error(tool, e))
     }
 
     fn registry(&self, p: &Principal, profile_id: &str) -> Result<Option<Resolved>, ToolError> {

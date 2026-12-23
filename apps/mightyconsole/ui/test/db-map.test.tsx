@@ -491,14 +491,15 @@ describe("the panel", () => {
     expect(panel().textContent).not.toContain("did not load");
   });
 
-  test("a map source: chosen by name, what it leaves out is said, and a style MapLibre refuses goes away", async () => {
+  test.each(["onStyleRefused", "onStuck"] as const)("a map source: chosen by name, what it leaves out is said, and it goes away on %s", async (end) => {
     const data = await load(table([hex(point(1, 1, 4326))]));
     const tiles = { connId: "m1", minZoom: 0, maxZoom: 14, bounds: [-180, -85, 180, 85], tileSize: 512, layers: [], attribution: "", problems: [{ part: "tiles", reason: "origin", origin: "http://evil.test" }] };
     const style = new TextEncoder().encode(JSON.stringify({ version: 8, sources: {}, layers: [] }));
     const row = (id: string, fields: object) => ({ id, tool: "db", name: id, version: 1, fields, extras: {}, owner: { type: "shared" }, etag: "1", createdAt: "", updatedAt: "", access: "use", secrets: [] });
+    const disconnect = vi.fn(async () => ({}));
     const client = {
       profiles: { list: async () => ({ profiles: [row("tiles", { kind: "map" }), row("orders", { engine: "postgres" })] }) },
-      db: { map: { openSource: async ({ profileId }: { profileId: string }) => (profileId === "tiles" ? tiles : Promise.reject(new Error("no"))), sourceFile: () => ({ result: Promise.resolve({ bytes: 1 }), cancel: () => {}, async *chunks() { yield style; } }) } },
+      db: { disconnect, map: { openSource: async ({ profileId }: { profileId: string }) => (profileId === "tiles" ? tiles : Promise.reject(new Error("no"))), sourceFile: () => ({ result: Promise.resolve({ bytes: 1 }), cancel: () => {}, async *chunks() { yield style; } }) } },
     };
     render(
       <ServicesContext.Provider value={{ client } as never}>
@@ -516,10 +517,12 @@ describe("the panel", () => {
     await waitFor(() => document.querySelector("[data-testid=db-map-left]") !== null, "what is left out");
     expect(document.querySelector("[data-testid=db-map-left]")!.textContent).toContain("http://evil.test");
     expect(await axeViolations(panel() as HTMLElement)).toEqual([]);
-    act(() => made[0]!.options.onStyleRefused());
-    await waitFor(() => made[0]!.view.setBasemap.mock.lastCall![0] === null, "no basemap");
+    act(() => made[0]!.options[end]());
+    if (end === "onStyleRefused") await waitFor(() => made[0]!.view.setBasemap.mock.lastCall![0] === null, "no basemap");
     expect(panel().querySelector("[role=alert]")!.textContent).toContain("tiles");
     expect(document.querySelector("[data-testid=db-map-left]")).toBeNull();
+    await waitFor(() => disconnect.mock.calls.length === 1, "the source is closed");
+    expect(disconnect).toHaveBeenCalledWith({ connId: "m1" });
   });
 
   test("a file of the server: listed, refused in words, asked through this panel's connection", async () => {

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:af78725856050084afdd3f89b520760ae69e7d25ba0956464d98c5f73e25e77b";
+export const SCHEMA_HASH = "sha256:b55ecb153bae5b5c214f53097e030158b15ed1b3325701c6a828675ff97f749f";
 
 // ---- Types
 
@@ -2582,6 +2582,19 @@ double: boolean,
  */
 image: boolean, };
 
+/**
+ * Where the map opens while nothing on it says where to look.
+ */
+export type DbMapHome = { 
+/**
+ * Degrees east.
+ */
+lng: number, 
+/**
+ * Degrees north.
+ */
+lat: number, zoom: number, };
+
 export type DbMapOpenSourceInput = { 
 /**
  * A stored profile of the map kind.
@@ -2626,6 +2639,10 @@ layers: Array<string>,
  * As the profile or the tile server has it: often HTML, not to be shown as such.
  */
 attribution: string, 
+/**
+ * The profile's default view.
+ */
+view?: DbMapHome, 
 /**
  * What is left out, at most 20.
  */

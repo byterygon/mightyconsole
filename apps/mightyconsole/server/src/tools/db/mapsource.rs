@@ -11,14 +11,15 @@
 //!   `FETCH_TIMEOUT`. JSON is read a few documents at a time (`PARSING`).
 //! - **What leaves.** The style is made again from what is known (`rewrite`): its sources and
 //!   layers get names of ours, so none can draw from (or name in a request) the map's own
-//!   sources, which hold the person's rows; whatever else it had is left out. A tile, glyphs and
+//!   sources, which hold the person's rows; whatever else it had is left out, and so is a layer
+//!   that costs the browser too much (`cost`). A tile, glyphs and
 //!   a sprite must start like one; the browser checks the rest, as it does a basemap file's.
 //! - **What is kept.** A cache in the handle, so in one session and for one profile; the handle
 //!   ends when the profile changes. No error has a header's value, a query or an answer's text.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::Read as _;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -66,9 +67,19 @@ const MAX_ICONS: usize = 5000;
 const MAX_ICON: u64 = 1024;
 const MAX_NAME: usize = 200;
 const MAX_PROBLEMS: usize = 20;
-/// What one open source keeps, and all of them together (in KiB).
-const CACHE_BYTES: usize = 8 * 1024 * 1024;
+/// What one open source keeps, and all of them together, in KiB: a file takes one more than it
+/// fills, so that empty ones count.
+const CACHE_KIB: usize = 8 * 1024;
 const MAX_KEPT_KIB: usize = 64 * 1024;
+/// Styles a person has opened and not read yet.
+const MAX_UNREAD: usize = 4;
+/// What a layer and a whole style may cost ([`cost`]). MapLibre 6.22's own check of a style that
+/// costs 100,000 took at most 0.4 s, measured with the worst shapes known.
+const MAX_LAYER_COST: u32 = 50_000;
+const MAX_STYLE_COST: u32 = 200_000;
+const MAX_DEPTH: usize = 24;
+/// A heatmap has a picture of its own on the graphics card.
+const HEATMAP_COST: u32 = 5_000;
 
 /// Documents read at a time: a small one can take thirty times its size in memory.
 static PARSING: Semaphore = Semaphore::const_new(4);
@@ -97,8 +108,21 @@ pub struct ConnectMapProfile {
     pub min_zoom: u8,
     pub max_zoom: u8,
     pub attribution: String,
+    #[serde(default)]
+    pub view: Option<DbMapHome>,
     pub headers: Vec<Header>,
     pub tls: TlsOptions,
+}
+
+/// Where the map opens while nothing on it says where to look.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DbMapHome {
+    /// Degrees east.
+    pub lng: f64,
+    /// Degrees north.
+    pub lat: f64,
+    pub zoom: f64,
 }
 
 #[derive(Clone, Deserialize)]
@@ -146,6 +170,19 @@ pub fn check_fields(fields: &Value) -> Result<(), FieldError> {
         Some(Value::String(s)) if s.len() <= 1000 => {}
         Some(_) => return Err(bad("attribution", "at most 1000 bytes of text")),
     }
+    match fields.get("view") {
+        None | Some(Value::Null) => {}
+        Some(view) => {
+            serde_json::from_value::<DbMapHome>(view.clone())
+                .ok()
+                .filter(|v| {
+                    v.lng.abs() <= 180.0
+                        && v.lat.abs() <= 85.0
+                        && (0.0..=f64::from(MAX_ZOOM)).contains(&v.zoom)
+                })
+                .ok_or_else(|| bad("view", "a longitude, a latitude up to 85 and a zoom to 24"))?;
+        }
+    }
     if address == Address::Xyz {
         if !matches!(
             fields.get("tiles").and_then(Value::as_str),
@@ -171,6 +208,35 @@ pub fn check_fields(fields: &Value) -> Result<(), FieldError> {
         }
     }
     Ok(())
+}
+
+/// Checks the header lines before they are stored; the reason never has a value.
+pub fn check_headers(lines: &str) -> Result<(), String> {
+    let all: Vec<Header> = crate::profiles::connect::header_lines(lines)
+        .into_iter()
+        .filter_map(|h| serde_json::from_value(h).ok())
+        .collect();
+    if all.len() < lines.lines().filter(|l| !l.trim().is_empty()).count() {
+        return Err(format!("line {} is not `Name: value`", all.len() + 1));
+    }
+    header_map(&all).map(|_| ())
+}
+
+fn header_map(all: &[Header]) -> Result<HeaderMap, String> {
+    let mut headers = HeaderMap::new();
+    for (n, header) in all.iter().enumerate() {
+        let wrong = |why: &str| format!("header {} {why}", n + 1);
+        let name = HeaderName::from_bytes(header.name.as_bytes())
+            .map_err(|_| wrong("has no usable name"))?;
+        if OWN_HEADERS.contains(&name.as_str()) {
+            return Err(wrong("is one the server sets itself"));
+        }
+        let mut value = HeaderValue::from_str(&header.value)
+            .map_err(|_| wrong("has characters a header cannot carry"))?;
+        value.set_sensitive(true);
+        headers.insert(name, value);
+    }
+    Ok(headers)
 }
 
 /// The profile's own address, or why it cannot be one.
@@ -409,20 +475,8 @@ impl Fetcher {
                 origin(text).ok_or_else(|| ToolError::invalid(TOOL, "origins", "not an origin"))?,
             );
         }
-        let mut headers = HeaderMap::new();
-        for (n, header) in profile.headers.iter().enumerate() {
-            let wrong =
-                |why: &str| ToolError::invalid(TOOL, "headers", format!("header {} {why}", n + 1));
-            let name = HeaderName::from_bytes(header.name.as_bytes())
-                .map_err(|_| wrong("has no usable name"))?;
-            if OWN_HEADERS.contains(&name.as_str()) {
-                return Err(wrong("is one the server sets itself"));
-            }
-            let mut value = HeaderValue::from_str(&header.value)
-                .map_err(|_| wrong("has characters a header cannot carry"))?;
-            value.set_sensitive(true);
-            headers.insert(name, value);
-        }
+        let headers =
+            header_map(&profile.headers).map_err(|m| ToolError::invalid(TOOL, "headers", m))?;
         let others_https = origins
             .iter()
             .any(|o| o.ascii_serialization().starts_with("https:"));
@@ -757,6 +811,64 @@ fn glyphs_address(template: &str, fonts: &str, start: u32) -> String {
         .replace("{fontstack}", fonts)
 }
 
+/// What a filter or a property costs the browser's page to read, about in values; `None` when it
+/// may not go there at all. MapLibre reads and works these out where the page is drawn, so one
+/// that multiplies would stop the page: a `var` is worked out again at each place that names it,
+/// and an `all` or `any` of two is read three times when something in it is wrong.
+fn cost(value: &Value, depth: usize) -> Option<u32> {
+    if depth > MAX_DEPTH {
+        return None;
+    }
+    fn all<'a>(mut parts: impl Iterator<Item = &'a Value>, depth: usize) -> Option<u32> {
+        parts.try_fold(1u32, |sum, v| Some(sum.saturating_add(cost(v, depth + 1)?)))
+    }
+    match value {
+        Value::String(s) => Some(1 + (s.len() / 64) as u32),
+        Value::Array(items) => {
+            let own = all(items.iter(), depth)?;
+            match items.first().and_then(Value::as_str) {
+                // The last two compare a feature with every point of a shape in the style.
+                Some("let" | "var" | "within" | "distance") => None,
+                Some("all" | "any") if items.len() == 3 => Some(own.saturating_mul(3)),
+                Some("number-format" | "collator" | "resolved-locale") => {
+                    Some(own.saturating_add(50))
+                }
+                _ => Some(own),
+            }
+        }
+        Value::Object(map) => {
+            let names = map.keys().map(|k| 1 + (k.len() / 64) as u32);
+            Some(all(map.values(), depth)?.saturating_add(names.sum()))
+        }
+        _ => Some(1),
+    }
+}
+
+/// What a layer costs, as it leaves; `None` when it may not.
+fn layer_cost(layer: &Map<String, Value>) -> Option<u32> {
+    let mut sum = if layer["type"] == "heatmap" {
+        HEATMAP_COST
+    } else {
+        10
+    };
+    for (key, value) in layer {
+        sum = match (key.as_str(), value) {
+            ("paint", Value::Object(paint)) => paint.iter().try_fold(sum, |sum, (name, v)| {
+                // Worked out for each colour of its picture. A line's is for a source this server
+                // does not send, and would be made once for each line.
+                let times = match name.as_str() {
+                    "line-gradient" => return None,
+                    "heatmap-color" => 256,
+                    _ => 1,
+                };
+                Some(sum.saturating_add(cost(v, 0)?.saturating_mul(times)))
+            })?,
+            _ => sum.saturating_add(cost(value, 0)?),
+        };
+    }
+    (sum <= MAX_LAYER_COST).then_some(sum)
+}
+
 /// What of a style leaves this server: vector and raster sources at approved origins, the layers
 /// that draw them, glyphs and sprites. Everything is named again, and what is not known is gone.
 fn rewrite(rules: &Rules, base: &Url, style: StyleJson) -> Result<Rewritten, ToolError> {
@@ -828,6 +940,7 @@ fn rewrite(rules: &Rules, base: &Url, style: StyleJson) -> Result<Rewritten, Too
         }
     }
     let mut layers = Vec::new();
+    let mut spent = 0;
     for mut layer in style.layers {
         if layers.len() == MAX_LAYERS {
             problems.add(LAYERS, unsupported());
@@ -882,6 +995,13 @@ fn rewrite(rules: &Rules, base: &Url, style: StyleJson) -> Result<Rewritten, Too
                         && (glyphs.is_some() || !name.starts_with("text-"))
                 });
                 out.insert(key.into(), Value::Object(all));
+            }
+        }
+        match layer_cost(&out).filter(|c| spent + c <= MAX_STYLE_COST) {
+            Some(c) => spent += c,
+            None => {
+                problems.add(LAYERS, unsupported());
+                continue;
             }
         }
         layers.push((source, Value::Object(out).to_string()));
@@ -971,6 +1091,10 @@ pub struct DbMapSource {
     pub layers: Vec<String>,
     /// As the profile or the tile server has it: often HTML, not to be shown as such.
     pub attribution: String,
+    /// The profile's default view.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub view: Option<DbMapHome>,
     /// What is left out, at most 20.
     pub problems: Vec<DbMapProblem>,
 }
@@ -1017,33 +1141,64 @@ type Kept = (Bytes, SemaphorePermit<'static>);
 struct Cache {
     files: HashMap<String, Kept>,
     order: VecDeque<String>,
-    bytes: usize,
-}
-
-/// Room for `data` among what every open source keeps.
-fn keep(data: Bytes) -> Option<Kept> {
-    let kib = (data.len() / 1024 + 1) as u32;
-    KEPT.try_acquire_many(kib).ok().map(|permit| (data, permit))
+    kib: usize,
 }
 
 impl Cache {
-    fn insert(&mut self, name: String, data: Bytes) {
-        while self.bytes + data.len() > CACHE_BYTES
+    /// Keeps `data` in place of the oldest, or not at all while `pool` is full: a source that
+    /// finds no room asks its server again, and never fails for what others keep.
+    fn insert(&mut self, pool: &'static Semaphore, name: String, data: Bytes) {
+        // Two calls may have asked for the same.
+        if self.files.contains_key(&name) {
+            return;
+        }
+        let kib = data.len() / 1024 + 1;
+        while self.kib + kib > CACHE_KIB
             && let Some(oldest) = self.order.pop_front()
         {
-            if let Some((old, _)) = self.files.remove(&oldest) {
-                self.bytes -= old.len();
+            if let Some((_, permit)) = self.files.remove(&oldest) {
+                self.kib -= permit.num_permits();
             }
         }
-        // Two calls may have asked for the same.
-        if !self.files.contains_key(&name)
-            && let Some(kept) = keep(data)
-        {
-            self.bytes += kept.0.len();
+        if let Ok(permit) = pool.try_acquire_many(kib as u32) {
+            self.kib += kib;
             self.order.push_back(name.clone());
-            self.files.insert(name, kept);
+            self.files.insert(name, (data, permit));
         }
     }
+}
+
+/// The sources whose style nobody has read yet, by person.
+static UNREAD: Mutex<BTreeMap<String, VecDeque<Weak<MapSource>>>> = Mutex::new(BTreeMap::new());
+
+/// Counts `source`'s style among those `person` has not read, and drops the oldest past
+/// `MAX_UNREAD`: a style is large, and read once, right after the opening.
+pub fn await_reading(person: &str, source: &Arc<MapSource>) {
+    let mut all = UNREAD.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|_, waiting| {
+        waiting.retain(|w| w.upgrade().is_some_and(|s| s.style().is_some()));
+        !waiting.is_empty()
+    });
+    if source.style().is_none() {
+        return;
+    }
+    let mine = all.entry(person.to_owned()).or_default();
+    mine.push_back(Arc::downgrade(source));
+    if mine.len() > MAX_UNREAD
+        && let Some(oldest) = mine.pop_front().and_then(|w| w.upgrade())
+    {
+        oldest.style().take();
+    }
+}
+
+/// The profile is no longer the one that was opened.
+pub fn changed_meanwhile() -> ToolError {
+    ToolError::new(
+        ToolErrorKind::Connect,
+        TOOL,
+        "the map source was changed while it was opened: open it again",
+    )
+    .retryable(true)
 }
 
 /// An open map source, one session's.
@@ -1054,7 +1209,7 @@ pub struct MapSource {
     tiles: Vec<TileSet>,
     glyphs: Option<String>,
     sprites: Vec<Url>,
-    style: Mutex<Option<Kept>>,
+    style: Mutex<Option<Bytes>>,
     cache: Mutex<Cache>,
 }
 
@@ -1144,6 +1299,7 @@ async fn read(profile: ConnectMapProfile, via: Via) -> Result<(MapSource, DbMapS
         tile_size: first.map_or(512, |t| t.tile_size),
         layers: first.map(|t| t.layers.clone()).unwrap_or_default(),
         attribution,
+        view: profile.view,
         problems: problems.0,
     };
     Ok((source, info))
@@ -1306,18 +1462,19 @@ impl MapSource {
         style.push_str("]}");
         self.glyphs = glyphs;
         self.sprites = sprites.into_iter().map(|(_, url)| url).collect();
-        let kept = keep(style.into())
-            .ok_or_else(|| remote("too many map sources are open".into()).retryable(true))?;
-        *self.style.lock().unwrap_or_else(|e| e.into_inner()) = Some(kept);
+        *self.style() = Some(style.into());
         Ok(problems)
+    }
+
+    fn style(&self) -> MutexGuard<'_, Option<Bytes>> {
+        self.style.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// One file's bytes, unpacked; none where the server has nothing.
     pub async fn file(&self, file: DbMapFile) -> Result<Bytes, ToolError> {
         let missing = || ToolError::invalid(TOOL, "file", "the map source has no such file");
         if matches!(file, DbMapFile::Style) {
-            let style = self.style.lock().unwrap_or_else(|e| e.into_inner()).take();
-            return style.map(|(data, _)| data).ok_or_else(missing);
+            return self.style().take().ok_or_else(missing);
         }
         let name = serde_json::to_string(&file).map_err(|_| missing())?;
         let cached = || self.cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -1402,7 +1559,7 @@ impl MapSource {
             data = parsing(move || sprite_index(&url, &data)).await?;
         }
         let data = Bytes::from(data);
-        cached().insert(name, data.clone());
+        cached().insert(&KEPT, name, data.clone());
         Ok(data)
     }
 }
@@ -1483,12 +1640,179 @@ mod tests {
 
     #[test]
     fn what_a_source_keeps_is_bounded() {
+        static POOL: Semaphore = Semaphore::const_new(CACHE_KIB + 2);
         let mut cache = Cache::default();
         for n in 0..20 {
-            cache.insert(n.to_string(), vec![0; 1024 * 1024].into());
+            cache.insert(&POOL, n.to_string(), vec![0; 1024 * 1024].into());
         }
-        assert!(cache.bytes <= CACHE_BYTES);
-        assert_eq!(cache.files.len(), 8);
+        assert_eq!(cache.files.len(), 7);
         assert!(cache.files.contains_key("19"));
+        // Tiles that are not there count too, and go like the others.
+        for n in 0..3 * CACHE_KIB {
+            cache.insert(&POOL, format!("none {n}"), Bytes::new());
+        }
+        assert_eq!((cache.kib, cache.files.len()), (CACHE_KIB, CACHE_KIB));
+        assert_eq!(POOL.available_permits(), 2);
+        // Another source finds little room: it keeps less, and that is all.
+        let mut other = Cache::default();
+        other.insert(&POOL, "large".into(), vec![0; 4096].into());
+        assert!(other.files.is_empty());
+        other.insert(&POOL, "small".into(), Bytes::from_static(b"x"));
+        assert_eq!(other.files.len(), 1);
+        drop(cache);
+        assert_eq!(POOL.available_permits(), CACHE_KIB + 1);
+    }
+
+    /// The layers of a style that leave, with the problems.
+    fn left(layers: Value) -> (Vec<String>, Vec<DbMapProblem>) {
+        let base = Url::parse("https://tiles.lan/style.json").unwrap();
+        let rules = Rules {
+            home: base.origin(),
+            origins: HashSet::from([base.origin()]),
+        };
+        let style = json!({ "version": 8, "layers": layers, "glyphs": "/{fontstack}/{range}",
+            "sources": { "v": { "type": "vector", "tiles": ["/{z}/{x}/{y}"] } } });
+        let out = rewrite(&rules, &base, serde_json::from_value(style).unwrap())
+            .ok()
+            .unwrap();
+        let layers = out.layers.into_iter().map(|(_, l)| l).collect();
+        (layers, out.problems.0)
+    }
+    fn layer(kind: &str, key: &str, value: Value) -> Value {
+        json!({ "id": "a", "type": kind, "source": "v", "source-layer": "x", key: value })
+    }
+
+    #[test]
+    fn a_layer_that_would_stop_the_page_is_left_out() {
+        let density = json!(["heatmap-density"]);
+        // Each level doubles what the one above costs.
+        let mut lets = json!(["var", "v0"]);
+        for n in (0..22).rev() {
+            let twice = json!(["+", ["var", format!("v{n}")], ["var", format!("v{n}")]]);
+            lets = json!(["let", format!("v{}", n + 1), twice, lets]);
+        }
+        let ramp = |by: Value| json!({ "heatmap-color": ["interpolate", ["linear"], by, 0, "red", 1, "blue"] });
+        // Each level is read three times.
+        let mut wrong = json!(["bad"]);
+        for _ in 0..12 {
+            wrong = json!(["all", wrong, true]);
+        }
+        let mut deep = json!(["get", "a"]);
+        for _ in 0..40 {
+            deep = json!(["to-string", deep]);
+        }
+        let long: Vec<Value> = std::iter::repeat_n(density.clone(), 300).collect();
+        let stops: Vec<Value> = (0..40_000).map(|n| json!([n, "red"])).collect();
+        for (what, bad) in [
+            ("let", layer("heatmap", "paint", ramp(lets.clone()))),
+            ("let in a filter", layer("line", "filter", lets.clone())),
+            (
+                "let in a layout",
+                layer("symbol", "layout", json!({ "text-size": lets })),
+            ),
+            (
+                "a ramp of many",
+                layer("heatmap", "paint", ramp(json!(["max", long]))),
+            ),
+            ("nested all", layer("line", "filter", wrong)),
+            ("deep", layer("line", "filter", json!(["==", deep, "a"]))),
+            (
+                "stops",
+                layer("line", "paint", json!({ "line-color": { "stops": stops } })),
+            ),
+            (
+                "a long text",
+                layer(
+                    "symbol",
+                    "layout",
+                    json!({ "text-field": "x".repeat(3_500_000) }),
+                ),
+            ),
+            (
+                "within",
+                layer(
+                    "line",
+                    "filter",
+                    json!(["within", { "type": "Polygon", "coordinates": [] }]),
+                ),
+            ),
+            (
+                "distance",
+                layer("line", "filter", json!(["<", ["distance", {}], 5])),
+            ),
+            (
+                "a gradient",
+                layer(
+                    "line",
+                    "paint",
+                    json!({ "line-gradient": ["interpolate", ["linear"], ["line-progress"], 0, "red", 1, "blue"] }),
+                ),
+            ),
+        ] {
+            let (layers, problems) = left(json!([bad]));
+            assert!(layers.is_empty(), "{what}");
+            assert_eq!(problems.len(), 1, "{what}");
+            assert_eq!(problems[0].reason, DbMapReason::Unsupported, "{what}");
+        }
+        // What maps really have.
+        let roads: Vec<Value> = (0..500)
+            .flat_map(|n| [json!(format!("class {n}")), json!("#fff")])
+            .collect();
+        let mut classes = vec![json!("match"), json!(["get", "class"])];
+        classes.extend(roads);
+        classes.push(json!("#000"));
+        let good = json!([
+            layer(
+                "heatmap",
+                "paint",
+                json!({ "heatmap-color": ["interpolate", ["linear"], density,
+                0, "rgba(0,0,0,0)", 0.2, ["rgb", 1, 2, 3], 0.4, ["rgb", 1, 2, 3], 0.6, ["rgb", 1, 2, 3], 0.8, ["rgb", 1, 2, 3], 1, "red"] })
+            ),
+            layer("line", "paint", json!({ "line-color": classes })),
+            layer(
+                "symbol",
+                "filter",
+                json!([
+                    "all",
+                    [
+                        "any",
+                        ["all", ["has", "a"], ["==", ["get", "b"], 1]],
+                        ["!", ["has", "c"]]
+                    ],
+                    ["<=", ["zoom"], 9]
+                ])
+            ),
+        ]);
+        let (layers, problems) = left(good);
+        assert_eq!((layers.len(), problems), (3, vec![]));
+
+        // Each is fine; so many are not.
+        let one = layer(
+            "line",
+            "paint",
+            json!({ "line-color": { "stops": vec![json!([0, "red"]); 10_000] } }),
+        );
+        let (layers, problems) = left(json!(vec![one; 20]));
+        assert_eq!((layers.len(), problems.len()), (6, 1));
+        let (layers, _) = left(json!(vec![layer("heatmap", "paint", json!({})); 100]));
+        assert!(layers.len() < 40, "{}", layers.len());
+    }
+
+    #[test]
+    fn a_header_that_cannot_be_sent_is_told_without_its_value() {
+        assert_eq!(
+            check_headers("X-Key: v4lue\n\nAuthorization: Bearer v4lue\n"),
+            Ok(())
+        );
+        for bad in [
+            "Host: v4lue",
+            "X-A: 1\nTransfer-Encoding: v4lue",
+            "X A: v4lue",
+            "X-A: v4lue\u{1}",
+            "X-A: 1\nv4lue",
+        ] {
+            let why = check_headers(bad).unwrap_err();
+            assert!(!why.contains("v4lue"), "{why}");
+        }
     }
 }

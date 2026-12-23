@@ -12,6 +12,9 @@ export const originsOf = (fields: Record<string, unknown>): string[] => (Array.i
 const MAX_ZOOM = 24;
 const MAX_ORIGINS = 20;
 
+/** The headers the server sets itself. */
+const OWN_HEADERS = ["host", "connection", "content-length", "transfer-encoding", "te", "trailer", "upgrade", "expect", "accept-encoding"];
+
 const MESSAGES = {
   mapbox: () => i18n.t(($) => $.invalid.mapbox, { ns: "db" }),
   address: () => i18n.t(($) => $.invalid.mapAddress, { ns: "db" }),
@@ -57,6 +60,11 @@ export const profile: ProfileSchema = {
     if (origins.length > MAX_ORIGINS || !origins.every((o) => isOrigin(o.trim()))) errors["origins"] = i18n.t(($) => $.invalid.mapOrigins, { ns: "db", max: MAX_ORIGINS });
     const line = text(record.secrets["headerLines"]).split("\n").findIndex((l) => l.trim() !== "" && l.trim().indexOf(":") <= 0);
     if (line >= 0) errors["headerLines"] = i18n.t(($) => $.invalid.mapHeader, { ns: "db", line: line + 1 });
+    const own = text(record.secrets["headerLines"]).split("\n").map((l) => l.split(":")[0]!.trim()).find((name) => OWN_HEADERS.includes(name.toLowerCase()));
+    if (line < 0 && own !== undefined) errors["headerLines"] = i18n.t(($) => $.invalid.mapOwnHeader, { ns: "db", name: own });
+    const view = f["view"] as Record<string, unknown> | null | undefined;
+    const within = (key: string, min: number, max: number) => typeof view?.[key] === "number" && view[key] >= min && view[key] <= max;
+    if (view && !(within("lng", -180, 180) && within("lat", -85, 85) && within("zoom", 0, MAX_ZOOM))) errors["view"] = i18n.t(($) => $.invalid.mapView, { ns: "db" });
     if (f["address"] === "xyz") {
       const zoom = (key: string) => typeof f[key] === "number" && Number.isInteger(f[key]) && f[key] >= 0 && f[key] <= MAX_ZOOM;
       if (!zoom("minZoom")) errors["minZoom"] = i18n.t(($) => $.invalid.mapZoom, { ns: "db" });

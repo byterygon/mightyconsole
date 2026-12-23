@@ -69,7 +69,8 @@ function server(info: Partial<DbMapSource>, files: (file: DbMapFile) => Uint8Arr
       return { result, cancel: () => {}, async *chunks() { if (input.connId !== gone) yield files(input.file); } };
     },
   } as unknown as TileServer["map"];
-  return { map, asked, opened: () => opened, end: (connId: string) => { gone = connId; } };
+  const disconnect = vi.fn(async () => ({}));
+  return { map, db: { map, disconnect } as never, disconnect, asked, opened: () => opened, end: (connId: string) => { gone = connId; } };
 }
 
 describe("an open source", () => {
@@ -80,7 +81,7 @@ describe("an open source", () => {
       if (file.type === "sprite") return file.image ? PNG(file.double ? 9000 : 64, 64) : new TextEncoder().encode('{"pin":{"x":0}}');
       return new Uint8Array(glyphs(glyph(2, 3, 72)));
     });
-    const basemap = await openMapSource(s.map, { id: "P1", name: "Tiles" });
+    const basemap = await openMapSource(s.db, { id: "P1", name: "Tiles" });
     expect(basemap.attribution).toBe("OSM");
     const tokens = { color: () => "#000000" };
     const style = buildStyle({ tokens, basemap: { ...basemap, id: 7 }, view: [0, 0, 1, 1], many: false });
@@ -110,7 +111,7 @@ describe("an open source", () => {
 
   test("an XYZ source draws in the theme's colours, and is opened once more when its handle ended", async () => {
     const s = server({ kind: "vector" }, () => new Uint8Array());
-    const basemap = await openMapSource(s.map, { id: "P1", name: "Tiles" });
+    const basemap = await openMapSource(s.db, { id: "P1", name: "Tiles" });
     const style = buildStyle({ tokens: { color: () => "#000000" }, basemap: { ...basemap, id: 3 }, view: [0, 0, 1, 1], many: false });
     expect(style.glyphs).toBeUndefined();
     expect(style.layers.map((l) => l.id)).toEqual(expect.arrayContaining(["basemap-water", "basemap-transportation-line"]));
@@ -119,6 +120,16 @@ describe("an open source", () => {
     expect(await Promise.all([1, 2, 3].map((x) => basemap.tile(2, x, 0, signal)))).toEqual([null, null, null]);
     expect(s.opened()).toBe(2);
     expect(s.asked.at(-1)!.connId).toBe("m2");
+    // The server is away when it is to be opened again: the next tile tries once more.
+    s.end("m2");
+    const away = vi.spyOn(s.map, "openSource").mockRejectedValueOnce(new Error("away"));
+    await expect(basemap.tile(2, 0, 1, signal)).rejects.toThrow("away");
+    expect(await basemap.tile(2, 0, 1, signal)).toBeNull();
+    expect(s.asked.at(-1)!.connId).toBe("m3");
+    expect(away).toHaveBeenCalledTimes(2);
+    basemap.close!();
+    await settle(1);
+    expect(s.disconnect).toHaveBeenCalledWith({ connId: "m3" });
   });
 });
 
@@ -177,6 +188,9 @@ describe("the form", () => {
     expect(errors({ ...xyz, origins: ["https://f/path"] })).toEqual(["origins"]);
     expect(errors({ ...xyz, minZoom: 9, maxZoom: 3 })).toEqual(["maxZoom"]);
     expect(errors(xyz, { headerLines: "X-Key: 1\nnothing" })).toEqual(["headerLines"]);
+    expect(errors(xyz, { headerLines: "X-Key: 1\nHOST : a" })).toEqual(["headerLines"]);
+    expect(errors({ ...xyz, view: { lng: 105.8, lat: 21, zoom: 9.5 } })).toEqual([]);
+    for (const view of [{ lng: 1, lat: 2 }, { lng: 1, lat: 86, zoom: 1 }]) expect(errors({ ...xyz, view })).toEqual(["view"]);
   });
 
   test("the headers' values are a secret of the server, their names a field", () => {

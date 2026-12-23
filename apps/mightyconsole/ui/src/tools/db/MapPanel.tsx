@@ -140,7 +140,14 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
               setRefused(chosen?.name ?? "");
               use(null);
             },
-            onStuck: () => stop("stuck"),
+            onStuck: () => {
+              // Its style may be what holds the worker: the next try goes without it.
+              if (chosen?.source) {
+                setRefused(chosen.name);
+                use(null);
+              }
+              stop("stuck");
+            },
             onLost: () => stop("lost"),
           });
           setView(made);
@@ -167,6 +174,7 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
   }, [view, result, selected, open]);
 
   const use = (next: Basemap | null) => {
+    if (chosen !== next) chosen?.close?.();
     chosen = next;
     if (next) setRefused(null);
     setTileErrors(0);
@@ -482,8 +490,9 @@ function BasemapChoice({ basemap, server, client, onChange }: { basemap: Basemap
     setError(null);
     setOpening(true);
     try {
-      const next = await (await import("./basemap")).openMapSource(client!.db.map, source);
+      const next = await (await import("./basemap")).openMapSource(client!.db, source);
       if (mine === asked.current) onChange(next);
+      else next.close?.();
     } catch (e) {
       if (mine === asked.current) setError(describeError(e).title);
     } finally {

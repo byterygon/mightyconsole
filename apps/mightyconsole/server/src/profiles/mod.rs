@@ -368,6 +368,10 @@ fn check_secrets(
                 format!("larger than {} bytes", size_limit(&field)),
             ));
         }
+        if field == "headerValues" && db::mapsource::is_map(fields) {
+            db::mapsource::check_headers(&value)
+                .map_err(|why| invalid(&format!("secrets.{field}"), why))?;
+        }
         out.push((field, Secret::new(value.into_bytes())));
     }
     Ok(out)
