@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:b55ecb153bae5b5c214f53097e030158b15ed1b3325701c6a828675ff97f749f";
+export const SCHEMA_HASH = "sha256:f43df337b1e9e10274e3ebd9272020ae1669276504da0d6a2de9b8f45cbac4d3";
 
 // ---- Types
 
@@ -2659,6 +2659,15 @@ export type DbPerfActivity = {
  */
 sessions: Array<DbPerfSession>, total: number, active: number, };
 
+/**
+ * The query to cancel, as `db.perf.activity` gave it.
+ */
+export type DbPerfCancelInput = { connId: string, 
+/**
+ * What the person types to confirm.
+ */
+pid: number, startedUs: number, queryStartedUs: number, };
+
 export type DbPerfIndex = { schema: string, table: string, name: string, sizeBytes?: number, scans: number, 
 /**
  * PostgreSQL 16 and later.
@@ -2778,6 +2787,14 @@ everyMs?: number | null, };
  */
 export type DbPerfSession = { pid: number, 
 /**
+ * When the session started, in microseconds since 1970: with the pid it names one session.
+ */
+startedUs?: number, 
+/**
+ * When its query (for an idle session, the last one) started, in microseconds since 1970.
+ */
+queryStartedUs?: number, 
+/**
  * PostgreSQL hides what the session does from the login: only the fields it still gives are
  * here.
  */
@@ -2883,6 +2900,15 @@ object?: string, phase?: string,
  * Of the phase, 0 to 1, when PostgreSQL knows the total.
  */
 done?: number, };
+
+/**
+ * The session to terminate, as `db.perf.activity` gave it.
+ */
+export type DbPerfTerminateInput = { connId: string, 
+/**
+ * What the person types to confirm.
+ */
+pid: number, startedUs: number, };
 
 export type DbPostgisKind = "geometry" | "geography";
 
@@ -9033,6 +9059,7 @@ export interface Procedures {
   readonly "db.map.openSource": ProcedureDef<"mutation", DbMapOpenSourceInput, DbMapSource, ToolError>;
   readonly "db.map.sourceFile": ProcedureDef<"stream", DbMapSourceFileInput, DbBasemapTileSummary, ToolError>;
   readonly "db.perf.activity": ProcedureDef<"query", DbConnIdInput, DbPerfActivity, ToolError>;
+  readonly "db.perf.cancelBackend": ProcedureDef<"mutation", DbPerfCancelInput, Empty, ToolError>;
   readonly "db.perf.indexes": ProcedureDef<"query", DbConnIdInput, DbPerfIndexes, ToolError>;
   readonly "db.perf.locks": ProcedureDef<"query", DbConnIdInput, DbPerfLocks, ToolError>;
   readonly "db.perf.progress": ProcedureDef<"query", DbConnIdInput, DbPerfProgress, ToolError>;
@@ -9040,6 +9067,7 @@ export interface Procedures {
   readonly "db.perf.sample": ProcedureDef<"subscription", DbPerfSampleInput, DbPerfSample, ToolError>;
   readonly "db.perf.statements": ProcedureDef<"query", DbPerfStatementsInput, DbPerfStatements, ToolError>;
   readonly "db.perf.tables": ProcedureDef<"query", DbConnIdInput, DbPerfTables, ToolError>;
+  readonly "db.perf.terminateBackend": ProcedureDef<"mutation", DbPerfTerminateInput, Empty, ToolError>;
   readonly "db.query.classify": ProcedureDef<"query", DbClassifyInput, Classification, ToolError>;
   readonly "db.query.destroy": ProcedureDef<"stream", DbDestroyInput, DbQuerySummary, DbQueryError>;
   readonly "db.query.read": ProcedureDef<"stream", DbQueryInput, DbQuerySummary, DbQueryError>;
@@ -9516,6 +9544,7 @@ export interface Api {
     };
     readonly perf: {
       readonly activity: Procedures["db.perf.activity"];
+      readonly cancelBackend: Procedures["db.perf.cancelBackend"];
       readonly indexes: Procedures["db.perf.indexes"];
       readonly locks: Procedures["db.perf.locks"];
       readonly progress: Procedures["db.perf.progress"];
@@ -9523,6 +9552,7 @@ export interface Api {
       readonly sample: Procedures["db.perf.sample"];
       readonly statements: Procedures["db.perf.statements"];
       readonly tables: Procedures["db.perf.tables"];
+      readonly terminateBackend: Procedures["db.perf.terminateBackend"];
     };
     readonly query: {
       readonly classify: Procedures["db.query.classify"];
@@ -11094,6 +11124,16 @@ export const procedures: Api = {
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
       },
+      cancelBackend: {
+        name: "db.perf.cancelBackend",
+        kind: "mutation",
+        perm: "db.destroy",
+        risk: "Destructive",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       indexes: {
         name: "db.perf.indexes",
         kind: "query",
@@ -11159,6 +11199,16 @@ export const procedures: Api = {
         kind: "query",
         perm: "db.read",
         risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      terminateBackend: {
+        name: "db.perf.terminateBackend",
+        kind: "mutation",
+        perm: "db.destroy",
+        risk: "Destructive",
         agent: "hidden",
         deprecated: false,
         timeoutDefaultMs: 30000,

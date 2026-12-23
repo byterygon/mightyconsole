@@ -348,15 +348,14 @@ describe("the tab", () => {
     expect(perf.subs).toHaveLength(2);
   });
 
-  test("sessions: a hidden one says so with the reason; the PID opens the whole query; nothing acts on it", async () => {
+  test("sessions: a hidden one says so with the reason; the PID opens the whole query", async () => {
     const { perf, container, places } = await setup();
     await click(tab("Activity"));
     await waitFor(() => rows().length === 3, "the sessions");
-    expect(rows()[1]).toEqual(["48302", "app_rw · orders-api", "active", "Lock · tuple", "4 secs", "SELECT 48302"]);
-    expect(rows()[2]).toEqual(["700", "postgres · psql", "hidden", "hidden", "hidden", "<insufficient privilege>"]);
+    expect(rows()[1]).toEqual(["48302", "app_rw · orders-api", "active", "Lock · tuple", "4 secs", "SELECT 48302", ""]);
+    expect(rows()[2]).toEqual(["700", "postgres · psql", "hidden", "hidden", "hidden", "<insufficient privilege>", ""]);
     expect(text()).toContain("The connection's user, app_ro, is not one.");
     expect(text()).toContain("3 sessions · 2 active");
-    expect([...document.querySelectorAll("button")].filter((b) => /cancel|terminate/i.test(b.textContent ?? ""))).toEqual([]);
     expect(await axeViolations(container)).toEqual([]);
     await type(document.querySelector<HTMLInputElement>("input[type=search]")!, "psql");
     expect(rows()).toHaveLength(1);

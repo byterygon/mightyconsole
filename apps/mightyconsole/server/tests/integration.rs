@@ -33,6 +33,7 @@ mod db_catalogue;
 mod db_lab;
 mod db_maps;
 mod db_perf;
+mod db_signal;
 mod default_admin;
 mod docker;
 mod docker_lab;

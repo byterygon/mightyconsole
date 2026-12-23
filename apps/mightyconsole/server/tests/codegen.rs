@@ -615,6 +615,13 @@ fn the_procedures_of_the_spec() {
         ),
         ("db.map.sourceFile", Stream, "db.read", Risk::Read, defaults),
         ("db.perf.activity", Query, "db.read", Risk::Read, defaults),
+        (
+            "db.perf.cancelBackend",
+            Mutation,
+            "db.destroy",
+            Risk::Destructive,
+            defaults,
+        ),
         ("db.perf.indexes", Query, "db.read", Risk::Read, defaults),
         ("db.perf.locks", Query, "db.read", Risk::Read, defaults),
         ("db.perf.progress", Query, "db.read", Risk::Read, defaults),
@@ -635,6 +642,13 @@ fn the_procedures_of_the_spec() {
         ),
         ("db.perf.statements", Query, "db.read", Risk::Read, defaults),
         ("db.perf.tables", Query, "db.read", Risk::Read, defaults),
+        (
+            "db.perf.terminateBackend",
+            Mutation,
+            "db.destroy",
+            Risk::Destructive,
+            defaults,
+        ),
         ("db.query.classify", Query, "db.read", Risk::Read, defaults),
         // DOC-33 §5.2: the statement's risk selects the procedure.
         (

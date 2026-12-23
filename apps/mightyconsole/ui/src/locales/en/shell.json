@@ -148,6 +148,7 @@
     "tool": "Tool",
     "type": "Type <code>{{phrase}}</code> to confirm",
     "verb": {
+      "cancelBackend": "Cancel the query of",
       "cleanup": "Clean up",
       "delete": "Delete",
       "deleteOriginals": "Delete the originals in",
