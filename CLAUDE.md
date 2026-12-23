@@ -41,6 +41,11 @@ summarises what a session needs when Notion is unavailable.
   the queue works for an agent: `docs/agents/ci.md`, "The merge queue". Keep edits to shared files (`Cargo.toml`, lockfiles,
   CI) minimal and list them in the PR description.
 - Put the task link in the PR, the PR link in the task, and add a **Work Log** entry when done.
+- Free disk space regularly (Uy Son, 2026-12-23): a worktree's `target` grows to 40-100 GB. When your PR
+  is merged, remove its worktree with `git worktree remove`, after checking that `git status` is clean
+  and its HEAD is the PR's merged head; keep the branch. Before a new worktree, look at
+  `du -sh .claude/worktrees/*/target target`. Never remove or clean what belongs to an open PR,
+  another session or a running build, or a folder you did not make: list it with its size and ask.
 
 ## Layout (ADR "Repository layout and licensing")
 
