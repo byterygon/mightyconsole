@@ -36,8 +36,8 @@ use crate::core::{RemoteError, ToolError, ToolErrorKind, random_id};
 
 /// Database sessions of one open map: this many tiles are made at a time.
 pub const SESSIONS: usize = 2;
-/// Open maps of one connection.
-pub const MAX_OPEN: usize = 8;
+/// Open maps of one connection, each with [`SESSIONS`] of its own (Uy Son, 2026-12-23).
+pub const MAX_OPEN: usize = 4;
 /// Calls that wait for, or have, a session of one map.
 const MAX_WAITING: usize = 64;
 /// One statement, at most.

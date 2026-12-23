@@ -123,6 +123,11 @@ async fn open_table(tab: &mut Tab, conn: &Value, schema: &str, table: &str) -> V
     ask(tab, "db.map.openTable", input).await
 }
 
+async fn close(tab: &mut Tab, conn: &Value, map: &Value) {
+    let input = json!({ "connId": conn, "mapId": map["mapId"] });
+    done(tab, "db.map.closeTable", input).await;
+}
+
 fn keys(tile: &Tile) -> Vec<String> {
     let (shapes, full) = tile.as_ref().unwrap();
     assert!(!full);
@@ -283,6 +288,10 @@ async fn a_tile_has_the_shapes_of_every_kind_of_column() {
         assert_eq!(keys(&found), ["2"], "{z}");
     }
 
+    for map in [&points, &odd, &utm, &globe] {
+        close(&mut me, &conn, map).await;
+    }
+
     let mixed = open_table(&mut me, &conn, "public", "mixed").await;
     assert_eq!(
         (&mixed["srid"], &mixed["sridFromRows"]),
@@ -330,8 +339,7 @@ async fn a_tile_has_the_shapes_of_every_kind_of_column() {
             assert_eq!(keys(&found), [key], "{table} {z}");
         }
         if table != "hard" {
-            let input = json!({ "connId": conn, "mapId": hard["mapId"] });
-            done(&mut me, "db.map.closeTable", input).await;
+            close(&mut me, &conn, &hard).await;
         }
     }
     let long = open_table(&mut me, &conn, "public", "long").await;
@@ -340,14 +348,8 @@ async fn a_tile_has_the_shapes_of_every_kind_of_column() {
     assert_eq!(e["kind"], "Invalid", "{e}");
     let words = e["message"].as_str().unwrap();
     assert!(words.contains("longer than 16 KiB"), "{words}");
-    let input = json!({ "connId": conn, "mapId": long["mapId"] });
-    done(&mut me, "db.map.closeTable", input).await;
-    done(
-        &mut me,
-        "db.map.closeTable",
-        json!({ "connId": conn, "mapId": hard["mapId"] }),
-    )
-    .await;
+    close(&mut me, &conn, &long).await;
+    close(&mut me, &conn, &hard).await;
     let e = tile(&mut me, &conn, &hard["mapId"], [0, 0, 0])
         .await
         .unwrap_err();
@@ -373,12 +375,11 @@ async fn a_tile_has_the_shapes_of_every_kind_of_column() {
     .await;
     assert_eq!(e["kind"], "Invalid");
 
-    // Eight maps are open and no more; closed ones make room, also when many are asked for at once.
+    // Four maps are open and no more; closed ones make room, also when many are asked for at once.
     let full = open_table(&mut me, &conn, "public", "points").await;
     assert_eq!(full["kind"], "Conflict", "{full}");
     for map in [&hollow, &parts, &seen] {
-        let input = json!({ "connId": conn, "mapId": map["mapId"] });
-        done(&mut me, "db.map.closeTable", input).await;
+        close(&mut me, &conn, map).await;
     }
     let input = json!({ "connId": conn, "schema": "public", "table": "points" });
     for id in 700_001..=700_010 {
