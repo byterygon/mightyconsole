@@ -6,6 +6,9 @@
 import { type Diagnostic, type StudioState, decodeState, encodeState } from "@byterygon/design-tokens";
 import { PRESETS, newTheme } from "./presets.ts";
 import type { ThemeDoc } from "./theme-edit.ts";
+import { type View, viewOf } from "./view.ts";
+
+export { type View, viewOf };
 
 /** The name a new theme is offered. */
 export const NEW_THEME_NAME = "my-theme";
@@ -13,32 +16,23 @@ export const NEW_THEME_NAME = "my-theme";
 /** The browser-storage key. The value is a Studio hash, so it carries its own version. */
 export const STORAGE_KEY = "byterygon.theme-studio.state";
 
-export interface View {
-  readonly mode: "light" | "dark";
-  readonly density: "comfortable" | "compact";
-}
-
 export interface Loaded {
   readonly theme: ThemeDoc;
   readonly view: View;
   /** Where the state came from. */
   readonly source: "hash" | "storage" | "default";
+  /** The hash is the last state of this browser (a reload), not a link from somewhere. */
+  readonly own?: boolean;
   /** Warnings from reading a newer version, and why a hash or a stored state was not used. */
   readonly diagnostics: readonly Diagnostic[];
 }
 
-/** What a first visit opens: a new theme from the first preset (the engine's default, Byterygon). */
+/** The theme behind the start screen of a first visit: a copy of the first preset (the engine's default). */
 export const startingTheme = (): ThemeDoc => newTheme(PRESETS[0]!, NEW_THEME_NAME);
-
-const seedScheme = (theme: ThemeDoc): View["mode"] => ((theme["seeds"] as { colorScheme?: string } | undefined)?.colorScheme === "dark" ? "dark" : "light");
-const seedDensity = (theme: ThemeDoc): View["density"] => ((theme["seeds"] as { density?: string } | undefined)?.density === "compact" ? "compact" : "comfortable");
-
-/** The view a theme opens in: its own default scheme and density. */
-export const viewOf = (theme: ThemeDoc): View => ({ mode: seedScheme(theme), density: seedDensity(theme) });
 
 function fromState(state: StudioState): { theme: ThemeDoc; view: View } {
   const theme = state.theme;
-  return { theme, view: { mode: state.mode ?? seedScheme(theme), density: state.density ?? seedDensity(theme) } };
+  return { theme, view: { mode: state.mode ?? viewOf(theme).mode, density: state.density ?? viewOf(theme).density } };
 }
 
 /** Storage that may be missing or throw (privacy modes, quotas, some file:// setups). */
@@ -61,16 +55,16 @@ export function safeStorage(): StorageLike | undefined {
  */
 export async function loadState(hash: string, storage: StorageLike | undefined = safeStorage()): Promise<Loaded> {
   const diagnostics: Diagnostic[] = [];
-  if (/(^|[#&])by=/.test(hash)) {
-    const decoded = await decodeState(hash);
-    diagnostics.push(...decoded.diagnostics);
-    if (decoded.ok) return { ...fromState(decoded.state!), source: "hash", diagnostics };
-  }
   let stored: string | null = null;
   try {
     stored = storage?.getItem(STORAGE_KEY) ?? null;
   } catch {
     stored = null;
+  }
+  if (/(^|[#&])by=/.test(hash)) {
+    const decoded = await decodeState(hash);
+    diagnostics.push(...decoded.diagnostics);
+    if (decoded.ok) return { ...fromState(decoded.state!), source: "hash", ...(hash === stored ? { own: true } : {}), diagnostics };
   }
   if (stored) {
     const decoded = await decodeState(stored);
@@ -78,7 +72,7 @@ export async function loadState(hash: string, storage: StorageLike | undefined =
     if (decoded.ok) return { ...fromState(decoded.state!), source: "storage", diagnostics };
   }
   const theme = startingTheme();
-  return { theme, view: { mode: seedScheme(theme), density: seedDensity(theme) }, source: "default", diagnostics };
+  return { theme, view: viewOf(theme), source: "default", diagnostics };
 }
 
 /** The hash for a state. */
@@ -95,5 +89,19 @@ export function saveState(hash: string, storage: StorageLike | undefined = safeS
     storage?.setItem(STORAGE_KEY, hash);
   } catch {
     // Storage full or disabled: the hash still holds the state.
+  }
+}
+
+/** Forgets the last state: its theme was deleted. The next visit opens the start screen. */
+export function clearState(storage: StorageLike | undefined = safeStorage()): void {
+  try {
+    globalThis.history?.replaceState(null, "", location.pathname + location.search);
+  } catch {
+    // As in saveState.
+  }
+  try {
+    (storage as Partial<Storage> | undefined)?.removeItem?.(STORAGE_KEY);
+  } catch {
+    // Nothing was kept either.
   }
 }

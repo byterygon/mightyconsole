@@ -2,7 +2,7 @@
 // stage (an example, a block, a drawn rule) and the popups that leave it take the chosen theme.
 import { generateTokens } from "@byterygon/design-tokens";
 import { renderTokensCss } from "@byterygon/design-tokens/build";
-import { PRESETS, type ThemeDoc, presetTheme } from "./studio-adapter.tsx";
+import { PRESETS, type ThemeDoc, presetTheme, themeLabel } from "./studio-adapter.tsx";
 
 export type Mode = "light" | "dark";
 export type Density = "comfortable" | "compact";
@@ -27,9 +27,8 @@ const presetPrints = new Map(PRESETS.map((preset) => [fingerprint(presetTheme(pr
 export function choiceOf(theme: ThemeDoc): ChosenTheme {
   const preset = presetPrints.get(fingerprint(theme));
   if (preset !== undefined) return presetChoice(preset);
-  const name = typeof theme["name"] === "string" && theme["name"].trim() ? theme["name"] : "Unnamed theme";
-  const from = PRESETS.find((item) => item.name === name);
-  return { preset: null, name: from ? `${from.label}, changed` : name, theme };
+  const from = PRESETS.find((item) => item.name === theme["name"]);
+  return { preset: null, name: from ? `${from.label}, changed` : themeLabel(theme), theme };
 }
 
 const seeds = (theme: ThemeDoc) => (theme["seeds"] ?? {}) as { colorScheme?: string; density?: string };

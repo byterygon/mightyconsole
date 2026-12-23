@@ -83,10 +83,9 @@ export function App({ initial }: AppProps) {
   useHeadStyle("stage", useMemo(() => scopedCss(chosen.theme, STAGE_ATTRIBUTE), [chosen.theme]));
   useHeadStyle("frame", useMemo(() => scopedCss(presetChoice("default").theme, FRAME_ATTRIBUTE), []));
   useLayoutEffect(() => {
-    if (studio) return; // today's Studio sets both itself
     document.documentElement.dataset["theme"] = mode;
     document.documentElement.dataset["density"] = density;
-  }, [studio, mode, density]);
+  }, [mode, density]);
 
   useEffect(() => {
     let current = true;
@@ -202,7 +201,7 @@ export function App({ initial }: AppProps) {
         </a>
         <PopupContainer value={layer}>
           <div {...frame} className="flex-none" inert={full}>
-            {/* Light or dark in the header is for the whole site; the Studio has its own switch. */}
+            {/* Light or dark in the header is for the whole site; the Studio's samples have a switch of their own. */}
             <Header onChoose={choose} onEditTheme={editTheme} onChrome={(next: Mode) => set(studio ? { chrome: next } : { chrome: next, mode: next })} />
           </div>
         </PopupContainer>
@@ -217,10 +216,12 @@ export function App({ initial }: AppProps) {
                 <span className="min-w-0 truncate text-caption-1 text-fg-muted">Components and Blocks show this theme while it is changed</span>
               </div>
             ) : null}
-            <div className="s-studio">
-              <Guard what="part">
-                <Studio theme={chosen.theme} view={{ mode, density }} onThemeChange={({ theme, view }) => set({ chosen: choiceOf(theme), ...view })} />
-              </Guard>
+            <div className="s-studio" {...frame}>
+              <PopupContainer value={layer}>
+                <Guard what="part">
+                  <Studio embedded theme={chosen.theme} view={{ mode, density }} onThemeChange={({ theme, view }) => set({ chosen: choiceOf(theme), ...view })} />
+                </Guard>
+              </PopupContainer>
             </div>
           </main>
         ) : (

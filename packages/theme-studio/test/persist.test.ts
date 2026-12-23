@@ -30,6 +30,12 @@ describe("loadState", () => {
     expect((await loadState(hash, undefined)).view).toEqual({ mode: "dark", density: "compact" });
   });
 
+  test("a reload is told from a link: the hash is the last state of this browser", async () => {
+    const hash = await encodeState({ theme: tuned });
+    expect((await loadState(hash, memoryStorage({ [STORAGE_KEY]: hash }))).own).toBe(true);
+    expect((await loadState(hash, memoryStorage())).own).toBeUndefined();
+  });
+
   test("a broken hash is reported and the stored state opens instead", async () => {
     const stored = await encodeState({ theme: tuned });
     const loaded = await loadState("#by=1&theme=garbage", memoryStorage({ [STORAGE_KEY]: stored }));

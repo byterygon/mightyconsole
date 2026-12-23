@@ -27,12 +27,24 @@ export interface Derived {
   readonly contrast: readonly ContrastMeasurement[];
   readonly errors: number;
   readonly warnings: number;
-  /** `tokens.css` of the theme, byte for byte what the export writes. */
-  readonly css: string;
 }
 
-/** Generates, validates and renders the preview CSS (a few milliseconds; runs on every edit). */
+/** What was derived before, by content: one edit asks for the same theme in several places. */
+const known = new Map<string, Derived>();
+
+/** Generates, validates and renders the CSS (a few milliseconds; runs on every edit). */
 export function derive(theme: ThemeDoc): Derived {
+  const key = JSON.stringify(theme);
+  let derived = known.get(key);
+  if (!derived) {
+    if (known.size >= 40) for (const old of [...known.keys()].slice(0, 20)) known.delete(old);
+    derived = work(theme);
+    known.set(key, derived);
+  }
+  return derived;
+}
+
+function work(theme: ThemeDoc): Derived {
   const generated = generateTokens(theme);
   const checked = validate(generated.set);
   const diagnostics = [...generated.diagnostics, ...checked.diagnostics];
@@ -43,7 +55,6 @@ export function derive(theme: ThemeDoc): Derived {
     contrast: checked.contrast,
     errors: diagnostics.filter((d) => d.severity === "error").length,
     warnings: diagnostics.filter((d) => d.severity === "warning").length,
-    css: renderTokensCss(generated.set, "Theme Studio"),
   };
 }
 
@@ -95,10 +106,22 @@ export function diagnosticsOf(diagnostics: readonly Diagnostic[], path: string):
 /** A short label for a mode context (`light`, `dark, compact`). */
 export const modeLabel = (mode: ModeContext) => Object.values(mode).join(", ");
 
+/** The attribute that says which theme an element of the Studio shows: "now", "before", a look's name. */
+export const LOOK_ATTRIBUTE = "data-studio-look";
+
 /**
- * `tokens.css` of a theme declared on the elements `scope` matches instead of `:root` (the
- * engine's `renderTokensCss` with a scope), so a card can show a theme other than the page's.
+ * `tokens.css` of a theme for the elements that carry `data-studio-look="<look>"`, by their own
+ * `data-theme` and `data-density` alone: a light sample inside the dark Studio stays light, so the
+ * selectors that look at an ancestor are left out. The attribute is written twice, to win over the
+ * page's own tokens.css.
  */
-export function scopedThemeCss(theme: ThemeDoc, scope: string): string {
-  return renderTokensCss(generateTokens(theme).set, "Theme Studio", { scope });
+export function lookCss(theme: ThemeDoc, look: string): string {
+  const scope = `[${LOOK_ATTRIBUTE}="${look}"]`;
+  return renderTokensCss(derive(theme).set, "Theme Studio", { scope }).replace(/^[^\s/@}][^{}]*(?=\{)/gm, (selectors) => {
+    const own = selectors
+      .split(",")
+      .map((selector) => selector.trim())
+      .filter((selector) => !selector.endsWith(` ${scope}`));
+    return `${own.map((selector) => scope + selector).join(",\n")} `;
+  });
 }

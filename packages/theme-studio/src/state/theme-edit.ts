@@ -39,6 +39,15 @@ export function setIn<T extends Json>(source: T, path: readonly string[], value:
   return out as T;
 }
 
+const ordered = (value: unknown): unknown =>
+  Array.isArray(value) ? value.map(ordered) : isObject(value) ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, ordered(value[key])])) : value;
+
+/** The same value, whatever the order of the keys (an edit and its undoing by hand may reorder them). */
+export const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(ordered(a)) === JSON.stringify(ordered(b));
+
+/** Two themes that look the same: equal seeds and overrides. Names and descriptions do not count. */
+export const sameContent = (a: ThemeDoc, b: ThemeDoc): boolean => a === b || (sameValue(a["seeds"] ?? {}, b["seeds"] ?? {}) && sameValue(a["overrides"] ?? {}, b["overrides"] ?? {}));
+
 // ---------------------------------------------------------------------------------------------
 // Seeds
 
@@ -80,13 +89,11 @@ export function setOverride(theme: ThemeDoc, token: string, value: unknown, mode
 /** The group of a token path: everything before the last segment (`color.bg.surface` -> `color.bg`). */
 export const groupOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf(".")));
 
-/** Removes the overrides of every token in a group (the group itself and anything under it). */
-export function resetGroup(theme: ThemeDoc, group: string): ThemeDoc {
-  let next = theme;
-  for (const token of overriddenTokens(theme)) {
-    if (token === group || token.startsWith(`${group}.`)) next = setOverride(next, token, undefined);
-  }
-  return next;
+/** Puts every token of a group (and of the groups under it) back to what `base` has. */
+export function resetGroup(theme: ThemeDoc, group: string, base: ThemeDoc = {}): ThemeDoc {
+  const inside = (token: string) => token === group || token.startsWith(`${group}.`);
+  const cleared = overriddenTokens(theme).filter(inside).reduce((next, token) => setOverride(next, token, undefined), theme);
+  return overriddenTokens(base).filter(inside).reduce((next, token) => setOverride(next, token, structuredClone(overrideOf(base, token))), cleared);
 }
 
 /** The text a user edits for an override value: font lists comma-separated, the rest as written. */

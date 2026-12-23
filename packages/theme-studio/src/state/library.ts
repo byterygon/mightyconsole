@@ -1,15 +1,19 @@
-// Themes saved in this browser (the presets gallery's "Saved in this browser"). One storage entry
-// holds them all, as versioned JSON:
+// The themes this browser keeps ("My themes" on the start screen). One storage entry holds them all,
+// as versioned JSON:
 //
 //   localStorage["byterygon.theme-studio.library"] =
-//     {"version":1,"themes":[{"savedAt":"2026-11-16T10:00:00.000Z","theme":{...theme file...}}]}
+//     {"version":1,"themes":[{"savedAt":"2026-11-16T10:00:00.000Z","theme":{...theme file...},
+//       "label":"Shop green","start":{"preset":"default"}}]}
 //
 // Each `theme` is a theme file, read through the engine's `readThemeFile` (a newer schemaVersion
-// keeps what this version knows), so a saved theme is always one `by-tokens` can read. A theme's
-// name is its key: saving a theme under a name that is already saved replaces that entry. Storage
-// may be missing or throw (private windows, some file:// setups); reading then gives an empty list
-// and writing reports failure, and the Studio says so instead of pretending to have saved.
+// keeps what this version knows), so a kept theme is always one `by-tokens` can read. Its name is its
+// key. `label` (the name as typed) and `start` (what Reset goes back to: a look, or the file as it was
+// opened) are optional and came with TSK-340; an entry without them, from an older Studio, still
+// opens, and an older Studio ignores them. Storage may be missing or throw (private windows, some
+// file:// setups); reading then gives an empty list and writing reports failure, and the Studio says
+// so instead of pretending to have kept anything.
 import { type Diagnostic, readThemeFile } from "@byterygon/design-tokens";
+import { labelOf } from "./names.ts";
 import type { StorageLike } from "./persist.ts";
 import type { ThemeDoc } from "./theme-edit.ts";
 
@@ -21,6 +25,10 @@ export interface SavedTheme {
   readonly theme: ThemeDoc;
   /** ISO 8601. */
   readonly savedAt: string;
+  /** The name as typed; without it the theme's own name is shown. */
+  readonly label?: string;
+  /** What Reset goes back to: a built-in look, or a theme with its label. */
+  readonly start?: { readonly preset: string } | { readonly label: string; readonly theme: ThemeDoc };
 }
 
 export interface Library {
@@ -36,7 +44,14 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 export const themeName = (theme: ThemeDoc): string => (typeof theme["name"] === "string" ? theme["name"] : "");
 
 function problem(message: string): Diagnostic {
-  return { severity: "warning", rule: "library-unreadable", message, fix: { summary: "Saving a theme writes a new list; export the themes you need first." } };
+  return { severity: "warning", rule: "library-unreadable", message, fix: { summary: "Changing a theme writes a new list." } };
+}
+
+function readStart(value: unknown): SavedTheme["start"] {
+  if (!isObject(value)) return undefined;
+  if (typeof value["preset"] === "string") return { preset: value["preset"] };
+  if (typeof value["label"] === "string" && isObject(value["theme"])) return { label: value["label"], theme: readThemeFile(value["theme"]).theme as ThemeDoc };
+  return undefined;
 }
 
 export function readLibrary(storage: StorageLike | undefined): Library {
@@ -68,7 +83,8 @@ export function readLibrary(storage: StorageLike | undefined): Library {
     const theme = read.theme as ThemeDoc;
     if (!isObject(theme) || themeName(theme) === "" || themes.some((t) => themeName(t.theme) === themeName(theme))) continue;
     diagnostics.push(...read.diagnostics.map((d) => ({ ...d, message: `saved theme ${themeName(theme)}: ${d.message}` })));
-    themes.push({ theme, savedAt: typeof entry["savedAt"] === "string" ? entry["savedAt"] : "" });
+    const start = readStart(entry["start"]);
+    themes.push({ theme, savedAt: typeof entry["savedAt"] === "string" ? entry["savedAt"] : "", ...(typeof entry["label"] === "string" && entry["label"].trim() ? { label: entry["label"] } : {}), ...(start ? { start } : {}) });
   }
   return { themes, diagnostics, available: true };
 }
@@ -84,10 +100,13 @@ export function writeLibrary(themes: readonly SavedTheme[], storage: StorageLike
   }
 }
 
-/** The list with `theme` saved first, replacing a saved theme of the same name. */
-export function withSaved(themes: readonly SavedTheme[], theme: ThemeDoc, now: Date = new Date()): SavedTheme[] {
-  const name = themeName(theme);
-  return [{ theme: structuredClone(theme), savedAt: now.toISOString() }, ...themes.filter((t) => themeName(t.theme) !== name)];
+/** What a kept theme is called. */
+export const savedLabel = ({ theme, label }: SavedTheme): string => label ?? labelOf(themeName(theme));
+
+/** The list with `entry` first, replacing the one kept under its name, or under `was` before a rename. */
+export function withSaved(themes: readonly SavedTheme[], entry: Omit<SavedTheme, "savedAt">, was: string | null = null, now: Date = new Date()): SavedTheme[] {
+  const name = themeName(entry.theme);
+  return [{ ...structuredClone(entry), savedAt: now.toISOString() }, ...themes.filter((t) => themeName(t.theme) !== name && themeName(t.theme) !== was)];
 }
 
 /** The list without the theme named `name`. */

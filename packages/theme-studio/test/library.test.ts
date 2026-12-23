@@ -1,8 +1,8 @@
 import { PRESET_LABELS } from "@byterygon/design-tokens";
 import { describe, expect, test } from "vitest";
 import { tidy } from "../src/panels/color-picker.tsx";
-import { SHARE_LINK_MAX, SHARE_LINK_WARN, shareLink } from "../src/panels/share-panel.tsx";
-import { LIBRARY_KEY, readLibrary, withSaved, withoutSaved, writeLibrary } from "../src/state/library.ts";
+import { SHARE_LINK_MAX, SHARE_LINK_WARN, shareLink } from "../src/panels/use-dialog.tsx";
+import { type SavedTheme, LIBRARY_KEY, readLibrary, withSaved, savedLabel, withoutSaved, writeLibrary } from "../src/state/library.ts";
 import { PRESETS, presetTheme } from "../src/state/presets.ts";
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -17,9 +17,9 @@ describe("saved themes", () => {
   test("save, replace by name, remove; round-trip through storage as versioned JSON", () => {
     const storage = memoryStorage();
     expect(readLibrary(storage)).toEqual({ themes: [], diagnostics: [], available: true });
-    let themes = withSaved([], ocean, new Date("2026-11-16T10:00:00Z"));
-    themes = withSaved(themes, forest, new Date("2026-11-16T11:00:00Z"));
-    themes = withSaved(themes, { ...ocean, seeds: { radius: 10 } }, new Date("2026-11-16T12:00:00Z"));
+    let themes = withSaved([], { theme: ocean }, null, new Date("2026-11-16T10:00:00Z"));
+    themes = withSaved(themes, { theme: forest }, null, new Date("2026-11-16T11:00:00Z"));
+    themes = withSaved(themes, { theme: { ...ocean, seeds: { radius: 10 } } }, null, new Date("2026-11-16T12:00:00Z"));
     expect(themes.map((t) => [t.theme["name"], t.savedAt])).toEqual([
       ["ocean", "2026-11-16T12:00:00.000Z"],
       ["forest", "2026-11-16T11:00:00.000Z"],
@@ -29,6 +29,24 @@ describe("saved themes", () => {
     const read = readLibrary(storage);
     expect(read.themes).toEqual(themes);
     expect(withoutSaved(read.themes, "ocean").map((t) => t.theme["name"])).toEqual(["forest"]);
+  });
+
+  test("a rename replaces the entry under its old name; the typed name and the start are kept", () => {
+    const storage = memoryStorage();
+    const first = withSaved([], { theme: ocean, label: "Ocean", start: { preset: "default" } });
+    const renamed = withSaved(first, { theme: { ...ocean, name: "bien-xanh" }, label: "Biển xanh", start: { label: "ocean.json", theme: ocean } }, "ocean");
+    writeLibrary(renamed, storage);
+    const [only, ...rest] = readLibrary(storage).themes;
+    expect(rest).toEqual([]);
+    expect(only).toMatchObject({ label: "Biển xanh", theme: { name: "bien-xanh" }, start: { label: "ocean.json", theme: ocean } });
+  });
+
+  test("a list from before TSK-340 still opens: no typed name, no start", () => {
+    const old = { version: 1, themes: [{ savedAt: "2026-11-16T10:00:00.000Z", theme: { ...ocean, name: "shop-green" } }] };
+    const { themes, diagnostics } = readLibrary(memoryStorage({ [LIBRARY_KEY]: JSON.stringify(old) }));
+    expect(diagnostics).toEqual([]);
+    expect(themes).toEqual(old.themes);
+    expect(savedLabel(themes[0] as SavedTheme)).toBe("Shop green");
   });
 
   test("no storage, a throwing storage, broken JSON and a newer version are handled", () => {
