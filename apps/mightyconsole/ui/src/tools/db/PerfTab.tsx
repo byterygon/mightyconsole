@@ -64,7 +64,7 @@ function Cards({ sample, tps }: { sample: DbPerfSample; tps: number | null }) {
   const ended = sample.commits + sample.rollbacks;
   const states = [t(($) => $.perf.activeN, { n: f.count(sample.active) }), t(($) => $.perf.idleInTransactionN, { n: f.count(sample.idleInTransaction) }), ...(sample.hidden > 0 ? [t(($) => $.perf.hiddenN, { n: f.count(sample.hidden) })] : [])];
   const cards: { label: string; value: ReactNode; more: string; warn?: boolean }[] = [
-    { label: t(($) => $.perf.size), value: sample.sizeBytes === undefined ? "—" : sizeText(f, sample.sizeBytes), more: sample.database },
+    { label: t(($) => $.perf.size), value: sample.sizeBytes === undefined ? "—" : sizeText(f, sample.sizeBytes), more: sample.sizeBytes === undefined ? t(($) => $.perf.sizeUnknown, { name: sample.database }) : sample.database },
     { label: t(($) => $.perf.connections), value: t(($) => $.perf.ofMax, { n: f.count(sample.connections), max: f.count(sample.maxConnections) }), more: states.join(" · ") },
     { label: t(($) => $.perf.transactions), value: tps === null ? "—" : f.number(tps, { maximumFractionDigits: 1 }), more: ended > 0 ? t(($) => $.perf.committed, { share: f.percent(sample.commits / ended, 1) }) : since },
     { label: t(($) => $.perf.hitRatio), value: hit === null ? "—" : f.percent(hit, 1), more: since },

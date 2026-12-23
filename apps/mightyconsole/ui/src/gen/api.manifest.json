@@ -6188,6 +6188,23 @@
       ],
       "type": "string"
     },
+    "BiTool": {
+      "description": "A link to the organisation's BI tool: the browser fills `url`'s placeholders and opens it; the\nserver never requests it (DOC-33 §7).",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "description": "`http` or `https`, with `{sql}`, `{database}`, `{schema}`, `{table}` after the host.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "url"
+      ],
+      "type": "object"
+    },
     "CalendarForm": {
       "description": "One calendar: Temporal's calendar strings per field; an absent field takes its default\n(second, minute and hour 0; the others every value).",
       "properties": {
@@ -9177,7 +9194,7 @@
           "type": "integer"
         },
         "sizeBytes": {
-          "description": "The database's size, at most a minute old.",
+          "description": "The database's size, at most a minute old; absent when it could not be read in time.",
           "format": "uint64",
           "minimum": 0,
           "type": [
@@ -11617,7 +11634,9 @@
       "enum": [
         "csv",
         "tsv",
-        "jsonl"
+        "jsonl",
+        "parquet",
+        "arrow"
       ],
       "type": "string"
     },
@@ -16411,6 +16430,16 @@
         "account": {
           "description": "A built-in account (it has a password, and may have TOTP).",
           "type": "boolean"
+        },
+        "biTools": {
+          "description": "The person's BI tool links (`app.preferences.set`); left out when they have none.",
+          "items": {
+            "$ref": "#/$defs/BiTool"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "displayName": {
           "type": [
@@ -22812,6 +22841,17 @@
     "PreferencesSetInput": {
       "description": "Input of `app.preferences.set`: each field changes only when it is sent.",
       "properties": {
+        "biTools": {
+          "default": null,
+          "description": "Replaces every BI tool link of the caller's (`[]` removes them); left out or `null`, they\nstay.",
+          "items": {
+            "$ref": "#/$defs/BiTool"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "folders": {
           "default": null,
           "description": "Replaces every folder of the caller's (`[]` removes them); left out or `null`, they stay.",
@@ -39466,5 +39506,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:868fcf5d6f9b7ce8372accee34bf7f482c2d1274d3c58f87489bae8a290b543a"
+  "schema_hash": "sha256:68996b286b40c195f2111621a8a3a3738dbfb331918a7488c3fffc63b8315288"
 }

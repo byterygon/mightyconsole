@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:868fcf5d6f9b7ce8372accee34bf7f482c2d1274d3c58f87489bae8a290b543a";
+export const SCHEMA_HASH = "sha256:68996b286b40c195f2111621a8a3a3738dbfb331918a7488c3fffc63b8315288";
 
 // ---- Types
 
@@ -1736,6 +1736,16 @@ export type AuthKind = "token" | "clientCert" | "basic" | "exec" | "authProvider
 export type Auto = "auto";
 
 /**
+ * A link to the organisation's BI tool: the browser fills `url`'s placeholders and opens it; the
+ * server never requests it (DOC-33 §7).
+ */
+export type BiTool = { name: string, 
+/**
+ * `http` or `https`, with `{sql}`, `{database}`, `{schema}`, `{table}` after the host.
+ */
+url: string, };
+
+/**
  * One calendar: Temporal's calendar strings per field; an absent field takes its default
  * (second, minute and hour 0; the others every value).
  */
@@ -2644,7 +2654,7 @@ startedMs: number,
  */
 resetMs?: number, database: string, 
 /**
- * The database's size, at most a minute old.
+ * The database's size, at most a minute old; absent when it could not be read in time.
  */
 sizeBytes?: number, 
 /**
@@ -3267,7 +3277,7 @@ namespace?: string | null, uid: string, };
  */
 export type EventsOutput = { events: Array<EventRow>, };
 
-export type ExportFormat = "csv" | "tsv" | "jsonl";
+export type ExportFormat = "csv" | "tsv" | "jsonl" | "parquet" | "arrow";
 
 /**
  * Encoding options as the client sends them (DBee spec §3.8); any left out (or `null`) takes its
@@ -4700,7 +4710,11 @@ workspaces: Array<MyWorkspace>,
  * The person's own sidebar folders (DOC-27 OQ 14, `app.preferences.set`); left out when
  * they have none.
  */
-folders?: Array<Folder>, };
+folders?: Array<Folder>, 
+/**
+ * The person's BI tool links (`app.preferences.set`); left out when they have none.
+ */
+biTools?: Array<BiTool>, };
 
 /**
  * One §5.1 row as JSON.
@@ -6421,7 +6435,12 @@ locale?: string | null,
 /**
  * Replaces every folder of the caller's (`[]` removes them); left out or `null`, they stay.
  */
-folders?: Array<Folder> | null, };
+folders?: Array<Folder> | null, 
+/**
+ * Replaces every BI tool link of the caller's (`[]` removes them); left out or `null`, they
+ * stay.
+ */
+biTools?: Array<BiTool> | null, };
 
 export type ProfileCreateInput = { tool: string, name: string, color?: string | null, owner: OwnerWire, fields: unknown, extras?: unknown, 
 /**

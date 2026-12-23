@@ -35,8 +35,11 @@ const DEADLINE_MS: u64 = 10_000;
 const DEFAULT_EVERY_MS: u32 = 5_000;
 const MIN_EVERY_MS: u32 = 2_000;
 const MAX_EVERY_MS: u32 = 60_000;
-/// The database's size reads every file's length, so a sample repeats it for this long.
+/// The database's size reads every file's length: it has a short limit of its own, a sample repeats
+/// it for a while, and one that could not be read is not asked for again soon.
+const SIZE_DEADLINE_MS: u64 = 2_000;
 const SIZE_KEPT: Duration = Duration::from_secs(60);
+const SIZE_GIVEN_UP: Duration = Duration::from_secs(600);
 /// Rows of one answer.
 const MAX_SESSIONS: usize = 500;
 const MAX_LOCKS: usize = 500;
@@ -72,7 +75,7 @@ pub struct DbPerfSample {
     #[ts(optional)]
     pub reset_ms: Option<i64>,
     pub database: String,
-    /// The database's size, at most a minute old.
+    /// The database's size, at most a minute old; absent when it could not be read in time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub size_bytes: Option<u64>,
@@ -400,7 +403,6 @@ SELECT pg_catalog.json_build_object(
   'startedMs', (extract(epoch FROM pg_catalog.pg_postmaster_start_time()) * 1000)::int8,
   'resetMs', (extract(epoch FROM d.stats_reset) * 1000)::int8,
   'database', d.datname,
-  'sizeBytes', {size},
   'active', a.active, 'idle', a.idle, 'idleInTransaction', a.open, 'hidden', a.hidden,
   'connections', a.n,
   'maxConnections', pg_catalog.current_setting('max_connections')::int4,
@@ -419,6 +421,9 @@ CROSS JOIN (
   WHERE backend_type = 'client backend' OR (backend_type IS NULL AND datid IS NOT NULL)) a
 WHERE d.datname = pg_catalog.current_database()
 "#;
+
+const SIZE: &str = "SELECT pg_catalog.to_json( \
+    pg_catalog.pg_database_size(pg_catalog.current_database()))::text";
 
 /// The server's own processes are left out; a sender of WAL has no database, so it is found by its
 /// replica. `pg_blocking_pids` stops the lock manager for a moment, so it is asked only about those that
@@ -530,6 +535,9 @@ const FREE: &str = r#"
       SELECT oid FROM pg_catalog.pg_database WHERE datname = pg_catalog.current_database()))
 "#;
 
+/// One without a size that nobody holds was dropped while this read ran: it is left out. The size
+/// opens the table, its TOAST table and the indexes of both.
+///
 /// The bloat estimate: the pages the live rows need, by the average width of the columns, with a
 /// row's header and line pointer (28 bytes), a page's header (24) and the table's fill factor.
 const TABLES: &str = r#"
@@ -548,19 +556,20 @@ WITH {free}, t AS MATERIALIZED (
            c.oid
   LIMIT {rows}
 ), m AS MATERIALIZED (
-  SELECT t.*, s.set,
-    CASE WHEN NOT EXISTS (
-      SELECT 1 FROM held WHERE held.relation IN (t.oid, t.reltoastrelid)
-        OR held.relation IN (SELECT i.indexrelid FROM pg_catalog.pg_index i WHERE i.indrelid = t.oid))
-      THEN pg_catalog.pg_total_relation_size(t.oid) END AS size,
-    NOT pg_catalog.has_table_privilege(t.oid, 'SELECT') OR pg_catalog.row_security_active(t.oid) AS shut,
+  SELECT t.*, s.set, h.busy,
+    CASE WHEN NOT h.busy THEN pg_catalog.pg_total_relation_size(t.oid) END AS size,
+    NOT COALESCE(pg_catalog.has_table_privilege(t.oid, 'SELECT'), false) OR pg_catalog.row_security_active(t.oid) AS shut,
     (SELECT CASE WHEN pg_catalog.count(*) = (
         SELECT pg_catalog.count(*) FROM pg_catalog.pg_attribute a
         WHERE a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped)
       THEN pg_catalog.sum((1 - p.null_frac) * p.avg_width) END
      FROM pg_catalog.pg_stats p
      WHERE p.schemaname = t.nspname AND p.tablename = t.relname AND NOT p.inherited) AS width
-  FROM t CROSS JOIN s
+  FROM t CROSS JOIN s CROSS JOIN LATERAL (
+    SELECT EXISTS (
+      SELECT 1 FROM held WHERE held.relation IN (t.oid, t.reltoastrelid) OR held.relation IN (
+        SELECT i.indexrelid FROM pg_catalog.pg_index i WHERE i.indrelid IN (t.oid, t.reltoastrelid))
+    ) AS busy) h
 )
 SELECT pg_catalog.json_build_object(
   'total', (SELECT pg_catalog.count(*) FROM pg_catalog.pg_stat_user_tables u
@@ -575,7 +584,7 @@ SELECT pg_catalog.json_build_object(
     'bloat', CASE WHEN NOT shut AND relpages > 10 AND reltuples > 0 AND width IS NOT NULL THEN
       GREATEST(0, 1 - pg_catalog.ceil(reltuples * (28 + pg_catalog.ceil(width / 8) * 8)
         / ((pg_catalog.current_setting('block_size')::float8 - 24) * fill / 100)) / relpages) END)
-    ORDER BY size DESC NULLS FIRST, nspname, relname) FROM m), '[]'))::text
+    ORDER BY size DESC NULLS FIRST, nspname, relname) FROM m WHERE busy OR size IS NOT NULL), '[]'))::text
 "#;
 
 const INDEXES: &str = r#"
@@ -588,9 +597,10 @@ WITH {free}, x AS MATERIALIZED (
   JOIN pg_catalog.pg_class c ON c.oid = u.indexrelid
   ORDER BY c.relpages DESC, u.indexrelid LIMIT {rows}
 ), m AS MATERIALIZED (
-  SELECT x.*, s.set, CASE WHEN NOT EXISTS (SELECT 1 FROM held WHERE held.relation = x.indexrelid)
-    THEN pg_catalog.pg_relation_size(x.indexrelid) END AS size
-  FROM x CROSS JOIN s
+  SELECT x.*, s.set, h.busy,
+    CASE WHEN NOT h.busy THEN pg_catalog.pg_relation_size(x.indexrelid) END AS size
+  FROM x CROSS JOIN s CROSS JOIN LATERAL (
+    SELECT EXISTS (SELECT 1 FROM held WHERE held.relation = x.indexrelid) AS busy) h
 )
 SELECT pg_catalog.json_build_object(
   'total', (SELECT pg_catalog.count(*) FROM pg_catalog.pg_stat_user_indexes),
@@ -600,7 +610,7 @@ SELECT pg_catalog.json_build_object(
     'schema', schemaname, 'table', relname, 'name', indexrelname, 'sizeBytes', size,
     'scans', idx_scan, 'lastUsedMs', (extract(epoch FROM last_used) * 1000)::int8,
     'unique', keeps, 'valid', indisvalid)
-    ORDER BY size DESC NULLS FIRST, schemaname, indexrelname) FROM m), '[]'))::text
+    ORDER BY size DESC NULLS FIRST, schemaname, indexrelname) FROM m WHERE busy OR size IS NOT NULL), '[]'))::text
 "#;
 
 /// A replica's own end is what it received; on a primary, what was written.
@@ -771,13 +781,23 @@ fn relations_sql(sql: &str) -> String {
         .replace("{rows}", &MAX_RELATIONS.to_string())
 }
 
-fn sample_sql(with_size: bool) -> String {
-    let size = if with_size {
-        "pg_catalog.pg_database_size(d.datid)"
-    } else {
-        "NULL"
-    };
-    SAMPLE.replace("{size}", size)
+/// The statements of `tables` and `indexes`, for a test that drops a table under them.
+#[doc(hidden)]
+#[must_use]
+pub fn relation_statements() -> [String; 2] {
+    [relations_sql(TABLES), relations_sql(INDEXES)]
+}
+
+/// The database's size, or `None` when it takes too long (or may not be read): that ends no sample.
+async fn database_size(c: &DbConnection) -> Option<u64> {
+    let session = Arc::clone(&c.browser).lock_owned().await;
+    let read = rows_on(
+        session,
+        SIZE.into(),
+        "the size is too long",
+        SIZE_DEADLINE_MS,
+    );
+    read.await.ok()?.pop()
 }
 
 /// Where the extension is, and which of its columns it has.
@@ -920,20 +940,33 @@ impl DbPerfApi {
         let (h, _busy) = self
             .0
             .busy::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)?;
+        // Until when the size is not read again, and what it was.
         let mut size: Option<(Instant, Option<u64>)> = None;
         loop {
-            let kept = size.filter(|(at, _)| at.elapsed() < SIZE_KEPT);
-            let read = one::<DbPerfSample>(&h.value, sample_sql(kept.is_none()));
-            let mut sample = tokio::select! {
+            let read = async {
+                let bytes = match size {
+                    Some((until, bytes)) if Instant::now() < until => bytes,
+                    _ => {
+                        let bytes = database_size(&h.value).await;
+                        let keep = if bytes.is_some() {
+                            SIZE_KEPT
+                        } else {
+                            SIZE_GIVEN_UP
+                        };
+                        size = Some((Instant::now() + keep, bytes));
+                        bytes
+                    }
+                };
+                let mut sample = one::<DbPerfSample>(&h.value, SAMPLE.into()).await?;
+                sample.size_bytes = bytes;
+                Ok::<_, ToolError>(sample)
+            };
+            let sample = tokio::select! {
                 biased;
                 () = h.token.cancelled() => return Err(ToolError::connection_gone(TOOL).into()),
                 () = ctx.cancelled() => return Ok(()),
                 sample = read => sample?,
             };
-            match kept {
-                Some((_, bytes)) => sample.size_bytes = bytes,
-                None => size = Some((Instant::now(), sample.size_bytes)),
-            }
             events.send(&sample).await?;
             tokio::select! {
                 biased;
@@ -1014,8 +1047,7 @@ mod tests {
     #[test]
     fn every_place_of_a_statement_is_filled() {
         let mut all = vec![
-            sample_sql(true),
-            sample_sql(false),
+            SAMPLE.to_owned(),
             relations_sql(TABLES),
             relations_sql(INDEXES),
             activity_sql(),

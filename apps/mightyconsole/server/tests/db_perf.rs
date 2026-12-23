@@ -13,7 +13,7 @@ use db_driver::Connection;
 use db_driver_postgres::AccessMode;
 use mightyconsole_server::StartOptions;
 use mightyconsole_server::core::route::Via;
-use mightyconsole_server::tools::db::open;
+use mightyconsole_server::tools::db::{open, perf};
 use security_types::MemoryAuditLog;
 use serde_json::{Value, json};
 
@@ -399,4 +399,88 @@ async fn a_slow_sample_does_not_pile_up() {
     let started = Instant::now();
     me.event(1, |_| true).await;
     assert!(started.elapsed() > Duration::from_millis(1500));
+}
+
+#[tokio::test]
+async fn an_open_reindex_and_a_dropped_table_do_not_fail_the_list() {
+    let Some(c) = cluster() else { return };
+    let own = database(
+        c,
+        "mc_perf_moving",
+        &[
+            // Without an index of its own: only the one of its TOAST table is held below.
+            "CREATE TABLE public.big (v text)",
+            "CREATE TABLE public.gone (id int PRIMARY KEY)",
+            "CREATE TABLE public.stays (id int PRIMARY KEY)",
+        ],
+    )
+    .await;
+    let t = start_with(None, StartOptions::default()).await;
+    let mut me = t.tab(&t.browser().await).await;
+    let profile = my_profile(&mut me, "perf", on(c, "mc_perf_moving")).await;
+    let conn = connected(&mut me, &profile).await;
+
+    run(&*own, "BEGIN").await.unwrap();
+    run(&*own, "REINDEX TABLE public.big").await.unwrap();
+    let started = Instant::now();
+    let answer = done(&mut me, "db.perf.tables", json!({ "connId": conn })).await;
+    assert!(started.elapsed() < Duration::from_millis(1500));
+    let sized: Vec<_> = answer["tables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| (t["name"].as_str().unwrap(), t["sizeBytes"].is_u64()))
+        .collect();
+    assert_eq!(sized, [("big", false), ("gone", true), ("stays", true)]);
+    run(&*own, "ROLLBACK").await.unwrap();
+
+    // The read lists what its snapshot has; the functions it calls see the table gone.
+    let reader = session(c, ("postgres", ""), "mc_perf_moving").await;
+    run(&*reader, "BEGIN ISOLATION LEVEL REPEATABLE READ")
+        .await
+        .unwrap();
+    run(&*reader, "SELECT count(*) FROM public.stays")
+        .await
+        .unwrap();
+    run(&*own, "DROP TABLE public.gone").await.unwrap();
+    for (sql, list, kept) in perf::relation_statements()
+        .iter()
+        .zip(["tables", "indexes"])
+        .zip([2, 1])
+        .map(|((sql, list), kept)| (sql, list, kept))
+    {
+        // Division by zero unless the dropped one is left out and the others are whole.
+        let check = format!(
+            "SELECT 1 / (count(*) = {kept} AND bool_and(x ->> 'sizeBytes' IS NOT NULL \
+               AND COALESCE(x ->> 'bloatHidden', x ->> 'unique') IS NOT NULL))::int \
+             FROM (SELECT json_array_elements(a::json -> '{list}') AS x FROM ({sql}) AS q(a)) l"
+        );
+        run(&*reader, &check).await.unwrap();
+    }
+}
+
+/// The size of a very large database takes longer than its limit; one that may not be read takes
+/// the same way out.
+#[tokio::test]
+async fn a_size_that_cannot_be_read_ends_no_sample() {
+    let Some(c) = cluster() else { return };
+    let own = database(c, "mc_perf_size", &SHOP).await;
+    let t = start_with(None, StartOptions::default()).await;
+    let mut me = t.tab(&t.browser().await).await;
+    let profile = my_profile(&mut me, "perf", on(c, "mc_perf_size")).await;
+    let conn = connected(&mut me, &profile).await;
+    run(&*own, "REVOKE CONNECT ON DATABASE mc_perf_size FROM PUBLIC")
+        .await
+        .unwrap();
+    me.subscribe(
+        1,
+        "db.perf.sample",
+        json!({ "connId": conn, "everyMs": 2000 }),
+    )
+    .await;
+    for _ in 0..2 {
+        let sample = me.event(1, |_| true).await;
+        assert!(sample.get("sizeBytes").is_none(), "{sample}");
+        assert_eq!(sample["database"], "mc_perf_size");
+    }
 }

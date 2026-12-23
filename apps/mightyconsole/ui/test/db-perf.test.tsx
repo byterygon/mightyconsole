@@ -257,6 +257,14 @@ describe("the tab", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  test("a size that could not be read is said to be unknown, and the rest is there", async () => {
+    const { perf } = await setup();
+    const { sizeBytes: _, ...rest } = sample(0);
+    act(() => perf.subs[0]!.push(rest));
+    await waitFor(() => text().includes("8 / 100"), "the cards");
+    expect(text()).toContain("—payments · the size could not be read");
+  });
+
   test("a hidden tab, a hidden page and Pause stop the samples; a tab not shown yet asks for nothing", async () => {
     localStorage.setItem("mightyconsole.refresh.db.perf", "5000");
     const { perf, change } = await setup();
