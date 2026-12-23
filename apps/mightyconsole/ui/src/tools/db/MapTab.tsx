@@ -2,7 +2,7 @@
 // so a table of any size draws what is in view. Only the shapes and the primary key travel; a
 // row's other columns are read when its shape is picked. The map has database sessions of its own
 // on the server (`db.map.openTable`), which end with the tab.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Page, PageHeader } from "@/app/page";
@@ -31,12 +31,14 @@ const VALUE_TEXT = 200;
 
 export function MapTab(props: TabProps) {
   const { connId, profile, tab } = props;
+  // The map before, closed: a connection keeps few open, so the next one waits for its place.
+  const closed = useRef<Promise<unknown>>(Promise.resolve());
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const { schema, table } = readTableMap(tab.params);
-  return <TableMap key={JSON.stringify([connId, schema, table])} {...props} connId={connId} />;
+  return <TableMap key={JSON.stringify([connId, schema, table])} {...props} connId={connId} closed={closed} />;
 }
 
-function TableMap({ tab, profile, connId, client, note, navigate, openTab, go }: TabProps & { connId: string }) {
+function TableMap({ tab, profile, connId, closed, client, note, navigate, openTab, go }: TabProps & { connId: string; closed: RefObject<Promise<unknown>> }) {
   const { t } = useTranslation("db");
   const f = useFormat();
   const toast = useToast();
@@ -54,10 +56,10 @@ function TableMap({ tab, profile, connId, client, note, navigate, openTab, go }:
   noted.current = note;
   useEffect(() => {
     let live = true;
-    const opening = client.db.map.openTable({ connId, schema, table, column: column ?? null });
+    const opening = closed.current.then(() => (live ? client.db.map.openTable({ connId, schema, table, column: column ?? null }) : null));
     opening.then(
       (answer) => {
-        if (!live) return;
+        if (!live || !answer) return;
         setOpened(answer);
         setFailure(null);
       },
@@ -66,9 +68,9 @@ function TableMap({ tab, profile, connId, client, note, navigate, openTab, go }:
     return () => {
       live = false;
       // One that answers after the tab has gone is closed as well; a connection that has ended closed it.
-      opening.then(({ mapId }) => (mapId === undefined ? undefined : client.db.map.closeTable({ connId, mapId }))).catch(() => undefined);
+      closed.current = opening.then((answer) => (answer?.mapId === undefined ? undefined : client.db.map.closeTable({ connId, mapId: answer.mapId }))).catch(() => undefined);
     };
-  }, [client, connId, schema, table, column, attempt]);
+  }, [client, connId, closed, schema, table, column, attempt]);
   const again = () => setAttempt((n) => n + 1);
   const map = opened?.mapId !== undefined && !opened.empty ? (opened as OpenTable) : null;
 

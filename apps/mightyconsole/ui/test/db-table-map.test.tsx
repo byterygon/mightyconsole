@@ -183,7 +183,9 @@ describe("the tab", () => {
   test("a tab that goes away while the map opens closes it as well", async () => {
     let answer: (t: DbMapTable) => void = () => {};
     const { ui, map } = setup(() => new Promise((resolve) => (answer = resolve)));
-    render(ui()).unmount();
+    const { unmount } = render(ui());
+    await waitFor(() => map.openTable.mock.calls.length === 1, "the open");
+    unmount();
     answer(OPEN);
     await waitFor(() => map.closeTable.mock.calls.length === 1, "the close");
   });
@@ -280,12 +282,19 @@ describe("the tab", () => {
 
   test("another column is another map; an undeclared SRID is told", async () => {
     const { ui, map, props } = setup({ columns: ["geom", "centre"], sridFromRows: true, srid: 4326 });
+    let gone: () => void = () => {};
+    map.closeTable.mockImplementation(() => new Promise((resolve) => (gone = () => resolve({}))));
     const { container } = render(ui());
     await drawn();
     expect(container.textContent).toContain("The first rows have EPSG:4326: rows with another one are not drawn.");
     await click(container.querySelector("[aria-label='Geometry column']"));
     await waitFor(() => document.querySelectorAll("[role=option]").length === 2, "the columns");
     await click([...document.querySelectorAll("[role=option]")].find((o) => o.textContent === "centre")!);
+    // A connection keeps few maps open: the old one goes first.
+    await waitFor(() => map.closeTable.mock.calls.length === 1, "the close");
+    await settle(2);
+    expect(map.openTable).toHaveBeenCalledTimes(1);
+    gone();
     await waitFor(() => map.openTable.mock.calls.length === 2, "the other column");
     expect(map.openTable).toHaveBeenLastCalledWith({ connId: "c1", schema: "public", table: "parcels", column: "centre" });
     expect(props.navigate).toHaveBeenCalledWith(tableMapPlace({ schema: "public", table: "parcels", column: "centre" }), { replace: true });
