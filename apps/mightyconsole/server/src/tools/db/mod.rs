@@ -26,6 +26,7 @@
 pub mod basemaps;
 pub mod broker;
 pub mod classify;
+mod columnar;
 pub mod compare;
 pub mod export;
 pub mod introspect;

@@ -1,4 +1,18 @@
 {
+  "bi": {
+    "add": "Add BI tool",
+    "empty": "No BI tools added. Add a link to open a result there.",
+    "generic": "BI tool",
+    "name": "Name",
+    "nameError": "Give the tool a name.",
+    "notSaved": "Unable to save the BI tools",
+    "private": "Private to this account. Open in uses them on every result.",
+    "remove": "Remove",
+    "title": "BI tools",
+    "url": "URL template",
+    "urlError": "Use an http or https address without a user or password; placeholders go after the host.",
+    "urlHint": "{{sql}}, {{database}}, {{schema}} and {{table}} are replaced, URL-encoded. Only http and https."
+  },
   "browser": {
     "forget": "Forget everything in this browser",
     "forgetButton": "Forget everything",
@@ -61,6 +75,7 @@
   "section": {
     "appearance": "Appearance",
     "browser": "This browser",
+    "databases": "Databases",
     "live": "Live views",
     "networkMap": "Network",
     "profiles": "Profiles"

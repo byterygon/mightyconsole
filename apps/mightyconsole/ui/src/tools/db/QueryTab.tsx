@@ -39,7 +39,9 @@ import type { TabProps } from "../types";
 import { type ChartConfig, readChartConfig } from "./chart-data";
 import { ConfirmDialog, type Confirming } from "./ConfirmDialog";
 import { ExportDialog } from "./ExportDialog";
+import { OpenInMenu } from "./OpenInMenu";
 import { DEFAULT_PORT, rowLimitOf } from "./profile";
+import { tableSelect } from "./tree";
 import { ResultsPanel, type RunState } from "./ResultsPanel";
 import { type ExplainInput, type Procedure, type RunInput, approvalIdOf, isCancelled, procedureOf, queryErrorOf, start, startExplain } from "./run";
 import { changesSchema, connectOf, dbTreeData, refresh, nextQuery, serverOf } from "./state";
@@ -60,7 +62,7 @@ interface Classified {
   kind: string;
 }
 
-export function QueryTab({ tab, profile, connId, client, useTabActions, navigate, openTab }: TabProps) {
+export function QueryTab({ tab, profile, connId, client, useTabActions, navigate, openTab, openSettings }: TabProps) {
   const { t } = useTranslation("db");
   const services = useServices();
   const { me } = useAccess();
@@ -164,6 +166,12 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
   const [exporting, setExporting] = useState(false);
   // What Export takes: the statement of the results shown, or the one at the cursor before any run.
   const [lastRun, setLastRun] = useState<Classified | null>(null);
+  // What Open in may put into a link: the statement only when it reads; the schema and table only
+  // while the statement is still the one its table opened with.
+  const fromSchema = str(tab.params["fromSchema"]);
+  const fromTable = str(tab.params["table"]).slice(fromSchema.length + 1);
+  const ofTable = fromSchema !== "" && lastRun?.text.trim().replace(/;$/, "") === tableSelect(fromSchema, fromTable).replace(/;$/, "");
+  const biValues = { database, ...(lastRun?.risk === "Read" ? { sql: lastRun.text } : {}), ...(ofTable ? { schema: fromSchema, table: fromTable } : {}) };
 
   const refusalOf = (e: unknown): Refusal | null => {
     const d = describeError(e).denied;
@@ -412,7 +420,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
         <ResizableHandle withGrip aria-label={t(($) => $.query.resize)} />
         <ResizablePanel minSize={15}>
           <section aria-label={t(($) => $.result.label)} className="flex h-full min-h-0 flex-col border-t border-border-subtle">
-            <ResultsPanel run={run} connection={profile.name} onExport={() => setExporting(true)} onRetry={() => void runNow()} onShowError={showError} chart={chart} onChart={keepChart} onSql={(next) => {
+            <ResultsPanel run={run} connection={profile.name} onExport={() => setExporting(true)} openIn={<OpenInMenu values={biValues} disabled={!lastRun} onSettings={openSettings && (() => openSettings("databases"))} />} onRetry={() => void runNow()} onShowError={showError} chart={chart} onChart={keepChart} onSql={(next) => {
               // A new tab with the statement written, never run.
               const n = nextQuery();
               openTab({ kind: "db.query", params: { n, sql: next }, title: queryTitle({ n }) });

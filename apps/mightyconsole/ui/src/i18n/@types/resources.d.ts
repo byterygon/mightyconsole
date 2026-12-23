@@ -1642,6 +1642,7 @@ export default interface Resources {
       "tryAgain": "Try again"
     },
     "export": {
+      "arrowHint": "Arrow file format · no compression",
       "button": "Export",
       "cancel": "Cancel",
       "capLine": "The result is larger than one download holds. Nothing was saved. Set a row limit and export again.",
@@ -1661,6 +1662,7 @@ export default interface Resources {
       "nullTextHint": "Written for NULL. Empty by default.",
       "options": "Options",
       "optionsSummary": "{{header}} · {{delimiter}} · {{ending}}",
+      "parquetHint": "zstd · one file · column types from PostgreSQL",
       "quote": "Quote",
       "rowLimit": "Row limit",
       "rowLimitHint": "Empty means every row, up to {{mib}} MiB.",
@@ -1768,6 +1770,16 @@ export default interface Resources {
       "zoom": "Zoom {{z}}",
       "zoomIn": "Zoom in",
       "zoomOut": "Zoom out"
+    },
+    "openIn": {
+      "badUrl": "The URL is not allowed",
+      "button": "Open in",
+      "noDatabase": "No database name",
+      "noSql": "Only for a statement that reads",
+      "noTable": "Only for a table opened from the tree",
+      "none": "No BI tools yet. Add one in Settings.",
+      "note": "Opens a new browser tab. A link with the statement leaves it in the BI tool's logs.",
+      "settings": "BI tools in Settings…"
     },
     "pivot": {
       "close": "Close the pivot",
@@ -6712,6 +6724,20 @@ export default interface Resources {
     }
   },
   "settings": {
+    "bi": {
+      "add": "Add BI tool",
+      "empty": "No BI tools added. Add a link to open a result there.",
+      "generic": "BI tool",
+      "name": "Name",
+      "nameError": "Give the tool a name.",
+      "notSaved": "Unable to save the BI tools",
+      "private": "Private to this account. Open in uses them on every result.",
+      "remove": "Remove",
+      "title": "BI tools",
+      "url": "URL template",
+      "urlError": "Use an http or https address without a user or password; placeholders go after the host.",
+      "urlHint": "{{sql}}, {{database}}, {{schema}} and {{table}} are replaced, URL-encoded. Only http and https."
+    },
     "browser": {
       "forget": "Forget everything in this browser",
       "forgetButton": "Forget everything",
@@ -6772,6 +6798,7 @@ export default interface Resources {
     "section": {
       "appearance": "Appearance",
       "browser": "This browser",
+      "databases": "Databases",
       "live": "Live views",
       "networkMap": "Network",
       "profiles": "Profiles"

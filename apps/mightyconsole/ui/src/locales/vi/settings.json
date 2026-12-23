@@ -1,4 +1,18 @@
 {
+  "bi": {
+    "add": "Thêm công cụ BI",
+    "empty": "Chưa thêm công cụ BI. Thêm một liên kết để mở kết quả ở đó.",
+    "generic": "Công cụ BI",
+    "name": "Tên",
+    "nameError": "Đặt tên cho công cụ.",
+    "notSaved": "Không lưu được công cụ BI",
+    "private": "Riêng của tài khoản này. Mở trong dùng chúng cho mọi kết quả.",
+    "remove": "Gỡ",
+    "title": "Công cụ BI",
+    "url": "Mẫu URL",
+    "urlError": "Dùng địa chỉ http hoặc https không có người dùng hay mật khẩu; chỗ thay thế nằm sau tên máy chủ.",
+    "urlHint": "{{sql}}, {{database}}, {{schema}} và {{table}} được thay bằng giá trị đã mã hoá URL. Chỉ http và https."
+  },
   "browser": {
     "forget": "Xoá mọi thứ trong trình duyệt này",
     "forgetButton": "Xoá mọi thứ",
@@ -59,6 +73,7 @@
   "section": {
     "appearance": "Giao diện",
     "browser": "Trình duyệt này",
+    "databases": "Cơ sở dữ liệu",
     "live": "Xem trực tiếp",
     "networkMap": "Mạng",
     "profiles": "Hồ sơ"

@@ -109,12 +109,25 @@ pub struct Preferences {
     /// The person's sidebar folders (DOC-27 OQ 1, OQ 14), checked by `app.preferences.set`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<Folder>,
+    /// The person's BI tool links (DOC-33 §8), checked by `app.preferences.set`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bi_tools: Vec<BiTool>,
+}
+
+/// A link to the organisation's BI tool: the browser fills `url`'s placeholders and opens it; the
+/// server never requests it (DOC-33 §7).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ts_rs::TS, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BiTool {
+    pub name: String,
+    /// `http` or `https`, with `{sql}`, `{database}`, `{schema}`, `{table}` after the host.
+    pub url: String,
 }
 
 impl Preferences {
     /// Nothing is set: the row is removed rather than kept.
     fn is_empty(&self) -> bool {
-        self.locale.is_none() && self.folders.is_empty()
+        self.locale.is_none() && self.folders.is_empty() && self.bi_tools.is_empty()
     }
 }
 
@@ -2328,7 +2341,7 @@ mod tests {
             store.preferences("human:oidc:mia").unwrap(),
             Some(Preferences {
                 locale: Some("vi".into()),
-                folders: Vec::new(),
+                ..Preferences::default()
             })
         );
         assert_eq!(

@@ -1,6 +1,6 @@
 //! `db.export` (DOC-33 §4, §6, §7, Open questions 7 and 13) and its encoders, moved from DBee's
 //! `export.rs` (DBee spec §3.8 and Decision 15): CSV, TSV and JSON Lines from the driver's Arrow
-//! IPC chunks, decoded in Rust. The bytes stream to the browser, which saves them as a download;
+//! IPC chunks, decoded in Rust (Parquet and Arrow IPC files are `columnar.rs`'s). The bytes stream to the browser, which saves them as a download;
 //! DBee's native save path is gone. The procedure itself is [`super::query`]'s.
 //!
 //! Cell text follows the grid's rendering rules (DBee spec §6) where a text form exists: integers
@@ -12,6 +12,7 @@
 //! strings, since JSON has none), everything else as strings.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use arrow_array::cast::AsArray;
 use arrow_array::types::{
@@ -21,11 +22,13 @@ use arrow_array::types::{
 use arrow_array::{Array, ArrayRef, RecordBatch};
 use arrow_buffer::Buffer;
 use arrow_ipc::reader::StreamDecoder;
-use arrow_schema::{DataType, SchemaRef, TimeUnit};
+use arrow_schema::{DataType, Schema, SchemaRef, TimeUnit};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+use super::columnar::Columnar;
 
 /// The largest export: an export that reaches it ends with an error that names it (DOC-18 §11,
 /// DOC-33 Open question 7).
@@ -37,6 +40,8 @@ pub enum ExportFormat {
     Csv,
     Tsv,
     Jsonl,
+    Parquet,
+    Arrow,
 }
 
 impl ExportFormat {
@@ -46,6 +51,8 @@ impl ExportFormat {
             ExportFormat::Csv => "csv",
             ExportFormat::Tsv => "tsv",
             ExportFormat::Jsonl => "jsonl",
+            ExportFormat::Parquet => "parquet",
+            ExportFormat::Arrow => "arrow",
         }
     }
 }
@@ -186,11 +193,20 @@ pub enum EncodeError {
     TooLarge,
     /// A column has a type the encoder does not know.
     UnsupportedType,
+    /// A column (one-based) holds a value its Parquet or Arrow type cannot hold.
+    Unrepresentable(usize),
 }
 
 impl std::fmt::Display for EncodeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
+            EncodeError::Unrepresentable(column) => {
+                return write!(
+                    f,
+                    "column {column} holds a value (NaN, infinity or 24:00:00) that its type \
+                     cannot hold in this format; cast the column to text, or export CSV"
+                );
+            }
             EncodeError::Decode => "the result is not an Arrow stream",
             EncodeError::UnsupportedType => "a column type cannot be exported",
             EncodeError::TooLarge => "the export would pass its size limit",
@@ -199,6 +215,51 @@ impl std::fmt::Display for EncodeError {
 }
 
 impl std::error::Error for EncodeError {}
+
+/// The encoder of one export file, whatever its format.
+pub enum FileEncoder {
+    Text(Encoder),
+    Columnar(Columnar),
+}
+
+impl FileEncoder {
+    /// `options` shape the text formats only.
+    pub fn new(format: ExportFormat, options: ExportOptions) -> Self {
+        match format {
+            ExportFormat::Parquet => FileEncoder::Columnar(Columnar::new(true)),
+            ExportFormat::Arrow => FileEncoder::Columnar(Columnar::new(false)),
+            _ => FileEncoder::Text(Encoder::new(format, options)),
+        }
+    }
+
+    pub fn rows(&self) -> u64 {
+        match self {
+            FileEncoder::Text(e) => e.rows(),
+            FileEncoder::Columnar(e) => e.rows(),
+        }
+    }
+
+    /// The bytes `batch` finished. `budget` stops a text cell before it is built; a binary
+    /// batch is about its own size, and the caller counts what comes out.
+    pub fn encode(&mut self, batch: &RecordBatch, budget: u64) -> Result<Vec<u8>, EncodeError> {
+        match self {
+            FileEncoder::Text(e) => e.encode(batch, budget).map(String::into_bytes),
+            FileEncoder::Columnar(e) => e.encode(batch),
+        }
+    }
+
+    /// What closes the file: a header no row brought, or the footer.
+    pub fn finish(&mut self, schema: Option<SchemaRef>) -> Result<Vec<u8>, EncodeError> {
+        match self {
+            FileEncoder::Text(e) => Ok(schema
+                .map(|s| e.header(&s).into_bytes())
+                .unwrap_or_default()),
+            FileEncoder::Columnar(e) => {
+                e.finish(&schema.unwrap_or_else(|| Arc::new(Schema::empty())))
+            }
+        }
+    }
+}
 
 /// Encodes record batches into one text format.
 pub struct Encoder {
@@ -263,8 +324,8 @@ impl Encoder {
                 out.push_str(self.newline());
                 out
             }
-            // JSON Lines carries the names in every object.
-            ExportFormat::Jsonl => String::new(),
+            // JSON Lines carries the names in every object; the binary formats are `Columnar`'s.
+            ExportFormat::Jsonl | ExportFormat::Parquet | ExportFormat::Arrow => String::new(),
         }
     }
 
@@ -334,6 +395,10 @@ impl Encoder {
                         column.json(row, &mut out);
                     }
                     out.push('}');
+                }
+                // [`FileEncoder`] sends these to `Columnar`.
+                ExportFormat::Parquet | ExportFormat::Arrow => {
+                    return Err(EncodeError::UnsupportedType);
                 }
             }
             out.push_str(newline);

@@ -48,9 +48,12 @@ export const node = {
   table: (p: string, s: string, name: string) => `${p}/t/${s}/${name}`,
 };
 
+/** The statement a table opens with. */
+export const tableSelect = (schema: string, table: string) => `SELECT * FROM ${quoteIdent(schema)}.${quoteIdent(table)} LIMIT 1000;`;
+
 /** A query tab with a SELECT of a table or view (DBee's Enter on a table). */
 export function openTable(schema: string, table: string): NonNullable<ResourceNode["open"]> {
-  return { kind: "db.query", params: { table: `${schema}.${table}`, sql: `SELECT * FROM ${quoteIdent(schema)}.${quoteIdent(table)} LIMIT 1000;` }, title: table };
+  return { kind: "db.query", params: { table: `${schema}.${table}`, fromSchema: schema, sql: tableSelect(schema, table) }, title: table };
 }
 
 const count = (n: number) => <span className="text-caption-1 text-fg-muted">{n}</span>;

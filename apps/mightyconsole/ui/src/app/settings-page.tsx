@@ -23,6 +23,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ArrowExport, ArrowImport, Delete, Filter, Flash, type IconDefinition, List, Server, Star, TextT, Window } from "@/lib/icons";
 import { Gated, type Refusal } from "./access-ui";
 import { PRESETS, type Preset } from "./presets";
+import { BiToolsSettings } from "./bi-tools-settings";
 import type { TFunction } from "i18next";
 import type { MightyClient } from "./client";
 import { ErrorBoundary } from "./error-boundary";
@@ -42,7 +43,7 @@ import { LANGUAGE_NAMES, type LanguagePreference, readPreference, systemLanguage
 import { Globe } from "@/lib/icons";
 
 /** The sections, in the order of the list; each is the last segment of the page's URL. */
-export const SETTINGS_SECTIONS = ["appearance", "live", "profiles", "network", "browser"] as const;
+export const SETTINGS_SECTIONS = ["appearance", "live", "profiles", "network", "databases", "browser"] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export interface SettingsPageProps {
@@ -164,6 +165,8 @@ function sectionLabel(t: TFunction<"settings">, section: SettingsSection): strin
       return t(($) => $.section.profiles);
     case "network":
       return t(($) => $.section.networkMap);
+    case "databases":
+      return t(($) => $.section.databases);
     case "browser":
       return t(($) => $.section.browser);
   }
@@ -193,7 +196,7 @@ export function SettingsPage(props: SettingsPageProps) {
   const [used, setUsed] = useState<number | null>(null);
   const [confirm, setConfirm] = useState("");
   const [forgetting, setForgetting] = useState(false);
-  const sections = SETTINGS_SECTIONS.filter((s) => s !== "network" || props.client);
+  const sections = SETTINGS_SECTIONS.filter((s) => (s !== "network" && s !== "databases") || props.client);
   const [section, setSection] = useTabView(props, sections, "appearance");
   // A Reached from on the network map with changes not saved: another section asks first (TSK-165),
   // and the shell asks before the tab is closed or moved.
@@ -340,6 +343,8 @@ export function SettingsPage(props: SettingsPageProps) {
             <NetworkSection client={props.client} {...(props.tools ? { tools: props.tools } : {})} {...(props.onAddProfile ? { onAddProfile: props.onAddProfile } : {})} profiles={props.profiles ?? []} onUnsavedChange={setMapUnsaved} {...(props.onOpenProfile ? { onOpenProfile: props.onOpenProfile } : {})} {...(props.onProfilesChanged ? { onProfilesChanged: props.onProfilesChanged } : {})} />
           </ErrorBoundary>
         ) : null;
+      case "databases":
+        return props.client ? <BiToolsSettings client={props.client} /> : null;
       case "browser":
         return (
           <SettingsGroup>
