@@ -24,9 +24,10 @@ import type { VolumeRow } from "@/gen/api";
 import { ArrowClockwise, HardDrive } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { LinkEvent, TabProps } from "../types";
-import { formatBytes } from "./format";
-import { type InspectTarget, InspectSheet, RowActions, UsedBy, namesText, removeOutcome, useDockerList } from "./resources";
+import { formatBytes, verbDone } from "./format";
+import { type InspectTarget, InspectSheet, RowMenu, UsedBy, allNames, useDockerList } from "./resources";
 import { useGateFor } from "@/app/access-ui";
+import { FailureAlert, FullText, useDockerAction } from "./parts";
 import { containerPlace } from "./places";
 
 type VolumeFilter = "all" | "unused";
@@ -39,7 +40,7 @@ export function matchesVolume(row: VolumeRow, search: string): boolean {
 
 /** Why a volume cannot be removed, or `null`. */
 export function volumeRefusal(row: VolumeRow): string | null {
-  return row.usedBy.length > 0 ? i18n.t(($) => $.volumes.inUse, { ns: "docker", names: namesText(row.usedBy) }) : null;
+  return row.usedBy.length > 0 ? i18n.t(($) => $.volumes.inUse, { ns: "docker", names: allNames(row.usedBy) }) : null;
 }
 
 export function VolumesTab({ tab, navigate, profile, connId, client, useTabActions, note, openTab, go: goProp, active }: TabProps) {
@@ -60,7 +61,8 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
   const [inspect, setInspect] = useState<InspectTarget | null>(null);
   const [confirm, setConfirm] = useState<VolumeRow | null>(null);
   const [typed, setTyped] = useState("");
-  const [busy, setBusy] = useState(false);
+  const removing = useDockerAction(note);
+  const busy = removing.busy !== null;
   useTabActions({ refresh: list.reload });
 
   const volumes = useMemo(() => [...(list.data?.volumes ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [list.data]);
@@ -72,19 +74,17 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const openContainer = (name: string, event?: LinkEvent) => go(containerPlace(name), event);
 
+  const close = () => {
+    removing.clear();
+    setConfirm(null);
+  };
   const remove = async (row: VolumeRow) => {
-    setBusy(true);
-    try {
-      const [result] = await client.docker.volumes.remove({ connId, names: [row.name] });
-      notify(result?.error !== undefined ? removeOutcome("volume", [], [{ name: row.name, error: result.error }]) : removeOutcome("volume", [row.name], []));
+    const out = await removing.run("remove", [{ id: row.name, name: row.name }], () => client.docker.volumes.remove({ connId, names: [row.name] }));
+    if (out && out.failed.length === 0) {
+      notify({ title: verbDone("remove", row.name), type: "success" });
       setConfirm(null);
-    } catch (e) {
-      const d = note(e);
-      notify({ title: d.title, ...(d.description ? { description: d.description } : {}), type: "warning" });
-    } finally {
-      setBusy(false);
-      list.reload();
     }
+    list.reload();
   };
 
   const clearFilters = () => {
@@ -155,12 +155,12 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
             <TableBody>
               {shown.map((row) => (
                 <TableRow key={row.name}>
-                  <TableCell className="max-w-panel-xs truncate font-mono text-code" title={row.name}>
-                    {row.name}
+                  <TableCell className="max-w-panel-xs font-mono text-code">
+                    <FullText text={row.name} />
                   </TableCell>
                   <TableCell className="text-fg-muted">{row.driver}</TableCell>
-                  <TableCell className="max-w-panel-xs truncate font-mono text-code text-fg-muted" title={row.mountpoint}>
-                    {row.mountpoint}
+                  <TableCell className="max-w-panel-xs font-mono text-code text-fg-muted">
+                    <FullText text={row.mountpoint} />
                   </TableCell>
                   <TableCell align="end" className="whitespace-nowrap tabular-nums">
                     {row.size === undefined ? <span className="text-fg-muted">—</span> : formatBytes(row.size)}
@@ -169,7 +169,7 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
                     <UsedBy list={row.usedBy} onOpen={openContainer} />
                   </TableCell>
                   <TableCell align="end">
-                    <RowActions
+                    <RowMenu
                       denied={removeGate}
                       name={row.name}
                       refusal={volumeRefusal(row)}
@@ -185,14 +185,10 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
             </TableBody>
           </Table>
         ) : null}
-        <PageFooter>
-          <span>{t(($) => $.volumes.footer)}</span>
-          <span className="flex-1" />
-          <span>{list.data?.sizeError ? t(($) => $.volumes.noSizes, { error: list.data.sizeError }) : t(($) => $.volumes.sizeFrom)}</span>
-        </PageFooter>
+        {list.data?.sizeError ? <PageFooter>{t(($) => $.volumes.noSizes, { error: list.data.sizeError })}</PageFooter> : null}
       </PageRegion>
       <InspectSheet target={inspect} host={profile.name} note={note} onClose={() => setInspect(null)} />
-      <AlertDialog open={confirm !== null} onOpenChange={(o) => !o && !busy && setConfirm(null)}>
+      <AlertDialog open={confirm !== null} onOpenChange={(o) => !o && !busy && close()}>
         <AlertDialogContent>
           {confirm ? (
             <>
@@ -223,6 +219,7 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
               </AlertDialogBody>
             </>
           ) : null}
+          <FailureAlert failure={removing.failure} onClose={removing.clear} />
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
             {confirm ? (

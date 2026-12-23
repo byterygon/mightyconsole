@@ -13,7 +13,7 @@ import { dockerTool } from "@/tools/docker";
 import { ImagesTab, imageLines, matchesImage, splitTag, untagsOnly } from "@/tools/docker/ImagesTab";
 import { NetworksTab, networkRefusal } from "@/tools/docker/NetworksTab";
 import { profile as schema } from "@/tools/docker/profile";
-import { changesUsers, namesText, removeOutcome } from "@/tools/docker/resources";
+import { changesUsers, namesText } from "@/tools/docker/resources";
 import { VolumesTab, volumeRefusal } from "@/tools/docker/VolumesTab";
 import type { TabProps, TabView } from "@/tools/types";
 import { createFakeServices, fakeImages, fakeNetworks, fakeVolumes } from "./support/fake-services";
@@ -58,10 +58,12 @@ describe("helpers", () => {
     expect(matchesImage(lines[2]!, "jq")).toBe(false);
   });
 
-  test("the reasons a remove is off, the names, the toast", () => {
+  test("the reasons a remove is off, the names", () => {
     const [pg, backup, old] = fakeVolumes();
-    expect(volumeRefusal(pg!)).toBe("In use by shop-db-1");
-    expect(volumeRefusal(backup!)).toBe("In use by nightly-backup");
+    expect(volumeRefusal(pg!)).toBe("In use by shop-db-1. Remove every container that uses it first, running or stopped.");
+    expect(volumeRefusal(backup!)).toBe("In use by nightly-backup. Remove every container that uses it first, running or stopped.");
+    // Every name: the cell shows two and "+n more".
+    expect(volumeRefusal({ ...pg!, usedBy: ["a", "b", "c", "d"].map((name) => ({ name, state: "running" })) })).toContain("In use by a, b, c and d.");
     expect(volumeRefusal(old!)).toBeNull();
     const networks = fakeNetworks();
     expect(networkRefusal(networks[0]!)).toBe("Every engine has bridge. Docker cannot remove it.");
@@ -71,8 +73,6 @@ describe("helpers", () => {
     const use = (name: string) => ({ name, state: "running" });
     expect(namesText([use("a"), use("b"), use("c")])).toBe("a, b and c");
     expect(namesText([use("a"), use("b"), use("c"), use("d")])).toBe("a, b and 2 more");
-    expect(removeOutcome("volume", ["old-cache"], [])).toEqual({ title: "Removed old-cache", type: "success" });
-    expect(removeOutcome("volume", [], [{ name: "x", error: "in use" }])).toEqual({ title: "Unable to remove x", description: "in use", type: "warning" });
     expect(changesUsers({ kind: "container", action: "destroy", id: "x", attributes: {}, timeMs: 0 })).toBe(true);
     expect(changesUsers({ kind: "container", action: "exec_start: sh", id: "x", attributes: {}, timeMs: 0 })).toBe(false);
   });
@@ -150,15 +150,17 @@ describe("images", () => {
     await click(byRole("menuitem", /Remove/));
     await waitFor(() => byText(/Stopped containers use it: nightly-backup/) !== null, "the warning");
     await click(byRole("button", "Remove image"));
-    await waitFor(() => notices.length === 2, "the refusal");
-    expect(notices[1]).toMatchObject({ title: "Unable to remove alpine:3.21", type: "warning" });
-    await click(byRole("button", "Actions for alpine:3.21"));
-    await click(byRole("menuitem", /Remove/));
-    await waitFor(() => byRole("alertdialog") !== null, "the dialog again");
+    // Refused: the dialog stays, with the reason in it and no toast; the next try clears it.
+    const dialog = byRole("alertdialog")!;
+    await waitFor(() => byText("Unable to remove alpine:3.21", dialog) !== null, "the refusal in the dialog");
+    expect(dialog.querySelector("[role=alert]")!.textContent).toMatch(/conflict/);
+    expect(notices).toHaveLength(1);
+    expect(await axeViolations()).toEqual([]);
     await click(byRole("checkbox", /Force/));
     await click(byRole("button", "Remove image"));
-    await waitFor(() => notices.length === 3, "the removal");
-    expect(notices[2]!.title).toBe("Removed alpine:3.21");
+    await waitFor(() => notices.length === 2, "the removal");
+    expect(byText("Unable to remove alpine:3.21")).toBeNull();
+    expect(notices[1]!.title).toBe("Removed alpine:3.21");
     await waitFor(() => rowOf("Images", "alpine") === null, "the row gone");
   });
 });
@@ -172,14 +174,25 @@ describe("volumes and networks", () => {
     await waitFor(() => rowOf("Volumes", "old-cache") !== null, "the volumes");
     expect(byText(/build-host · 3 volumes · 2.7 GB · 1 unused/)).not.toBeNull();
     expect(rowOf("Volumes", "shop_pgdata")!.textContent).toContain("1.9 GB");
-    expect(byText("Size from /system/df")).not.toBeNull();
-    expect(byRole("button", "Remove shop_pgdata: In use by shop-db-1")!.getAttribute("aria-disabled")).toBe("true");
-    expect(byRole("button", "Remove backup-cache: In use by nightly-backup")).not.toBeNull();
     expect(await axeViolations(container)).toEqual([]);
+    // Remove is off with its reason in the item, which the arrow keys reach.
+    await click(byRole("button", "Actions for shop_pgdata"));
+    const remove = byRole("menuitem", /^Remove….*In use by shop-db-1\. Remove every container/)!;
+    expect(remove.getAttribute("aria-disabled")).toBe("true");
+    expect(remove.hasAttribute("data-danger")).toBe(true);
+    await waitFor(() => document.activeElement?.getAttribute("role") === "menuitem", "the focus in the menu");
+    await key("End");
+    await waitFor(() => document.activeElement === remove, "the keyboard on the disabled Remove");
+    expect(await axeViolations()).toEqual([]);
+    await click(remove);
+    expect(byRole("alertdialog")).toBeNull();
+    await key("Escape");
+    await waitFor(() => byRole("menuitem") === null, "the menu closed");
 
     await click(byRole("button", /^Unused/));
     await waitFor(() => rowOf("Volumes", "shop_pgdata") === null, "only unused");
-    await click(byRole("button", "Remove old-cache"));
+    await click(byRole("button", "Actions for old-cache"));
+    await click(byRole("menuitem", /^Remove/));
     await waitFor(() => byRole("alertdialog") !== null, "the dialog");
     expect(byText(/740 MB of data on build-host is deleted/)).not.toBeNull();
     const confirm = byRole("button", "Remove volume")!;
@@ -201,7 +214,7 @@ describe("volumes and networks", () => {
     const { p } = props(fake, connId, { kind: "docker.volumes", params: {} });
     render(<VolumesTab {...p} />);
     await waitFor(() => rowOf("Volumes", "old-cache") !== null, "the volumes");
-    expect(byText(/No sizes: \/system\/df failed \(Docker did not answer/)).not.toBeNull();
+    expect(byText(/Docker could not measure the volumes: Docker did not answer/)).not.toBeNull();
     expect(byText(/build-host · 3 volumes · 1 unused/)).not.toBeNull();
   });
 
@@ -214,13 +227,19 @@ describe("volumes and networks", () => {
     const names = Array.from(document.querySelectorAll("table[aria-label='Networks'] tbody tr")).map((r) => r.querySelector(".font-mono")?.textContent);
     expect(names).toEqual(["bridge", "host", "none", "batch", "shop_default"]);
     expect(rowOf("Networks", "shop_default")!.textContent).toContain("172.18.0.0/16 · 172.18.0.1");
-    expect(byRole("button", "Remove bridge: Every engine has bridge. Docker cannot remove it.")!.getAttribute("aria-disabled")).toBe("true");
-    expect(byRole("button", /^Remove shop_default: shop-api-1 is attached/)).not.toBeNull();
+    await click(byRole("button", "Actions for bridge"));
+    expect(byRole("menuitem", /^Remove….*Every engine has bridge\. Docker cannot remove it\./)!.getAttribute("aria-disabled")).toBe("true");
+    await key("Escape");
+    await waitFor(() => byRole("menuitem") === null, "the menu closed");
     expect(byText(/build-host · 5 networks · 1 unused/)).toBeNull();
     expect(byText(/build-host · 5 networks · 0 unused/)).not.toBeNull();
     expect(await axeViolations(container)).toEqual([]);
 
-    await click(byRole("button", "Inspect shop_default"));
+    await click(byRole("button", "Actions for shop_default"));
+    expect(byRole("menuitem", /shop-api-1 is attached and running/)).not.toBeNull();
+    // The menu takes focus a moment after it shows; before that it would take it from the sheet.
+    await waitFor(() => document.activeElement?.closest("[role=menu]") !== null, "the focus in the menu");
+    await click(byRole("menuitem", "Inspect"));
     await waitFor(() => byText("docker network inspect shop_default") !== null, "the sheet");
     expect(calls(fake, "docker.networks.inspect")[0]).toMatchObject({ id: "shop_default-id" });
     // The sheet takes focus a moment after it shows; an Escape before that goes unheard (TSK-309).
@@ -228,7 +247,8 @@ describe("volumes and networks", () => {
     await key("Escape");
     await waitFor(() => byText("docker network inspect shop_default") === null, "the sheet closed");
 
-    await click(byRole("button", "Remove batch"));
+    await click(byRole("button", "Actions for batch"));
+    await click(byRole("menuitem", /^Remove/));
     await waitFor(() => byText(/The stopped container nightly-backup is attached/) !== null, "the warning");
     await click(byRole("button", "Remove network"));
     await waitFor(() => notices.length === 1, "the notice");

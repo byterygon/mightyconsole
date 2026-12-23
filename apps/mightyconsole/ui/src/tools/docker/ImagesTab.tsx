@@ -6,29 +6,29 @@
 // container uses the image (Docker refuses even with Force) and says what to do. Removing a tag
 // of an image with other tags only takes the tag off; Force removes an image stopped containers
 // use. Live through `docker.events`. Pull, build and prune are later (DOC-20).
-import { useContext, useMemo, useState } from "react";
+import { useContext, useMemo, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
-import { IconButton } from "@/components/ui/icon-button";
 import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
-import { CopyButton, NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, gutterTable } from "@/app/page";
+import { CopyButton, NoticeContext, Page, PageBar, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { i18n } from "@/i18n/i18n";
 import type { ImageRow } from "@/gen/api";
-import { ArrowClockwise, Code, Copy, Delete, Image, MoreHorizontal } from "@/lib/icons";
+import { ArrowClockwise, Copy, Image } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { LinkEvent, TabProps } from "../types";
-import { formatBytes, formatCreated, shortId, verbDone } from "./format";
-import { type InspectTarget, InspectSheet, UsedBy, namesText, removeOutcome, runningUsers, useDockerList } from "./resources";
-import { deniedItem, useGateFor } from "@/app/access-ui";
+import { formatBytes, shortId, verbDone } from "./format";
+import { type InspectTarget, InspectSheet, RowMenu, UsedBy, allNames, namesText, runningUsers, useDockerList } from "./resources";
+import { useGateFor } from "@/app/access-ui";
+import { FailureAlert, FullText, When, useDockerAction } from "./parts";
 import { containerPlace } from "./places";
 
 /** One row of the table: an image under one of its names. */
@@ -95,7 +95,9 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
   const [inspect, setInspect] = useState<InspectTarget | null>(null);
   const [confirm, setConfirm] = useState<ImageLine | null>(null);
   const [force, setForce] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const removing = useDockerAction(note);
+  const busy = removing.busy !== null;
+  const cancel = useRef<HTMLButtonElement>(null);
   useTabActions({ refresh: list.reload });
 
   const images = useMemo(() => list.data ?? [], [list.data]);
@@ -107,26 +109,20 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
 
   const openContainer = (name: string, event?: LinkEvent) => go(containerPlace(name), event);
   const total = images.reduce((n, i) => n + i.size, 0);
+  const close = () => {
+    removing.clear();
+    setConfirm(null);
+  };
 
   const remove = async (line: ImageLine) => {
-    setBusy(true);
-    try {
-      const [result] = await client.docker.images.remove({ connId, ids: [line.ref], force });
-      if (result?.error !== undefined) {
-        notify(removeOutcome("image", [], [{ name: line.ref === line.image.id ? shortId(line.ref) : line.ref, error: result.error }]));
-      } else {
-        const name = line.ref === line.image.id ? shortId(line.ref) : line.ref;
-        const deleted = result?.deleted.length ?? 0;
-        notify({ title: verbDone("remove", name), description: deleted > 0 ? t(($) => $.images.deleted, { count: deleted }) : t(($) => $.images.onlyTag), type: "success" });
-      }
+    const name = line.ref === line.image.id ? shortId(line.ref) : line.ref;
+    const out = await removing.run("remove", [{ id: line.ref, name }], () => client.docker.images.remove({ connId, ids: [line.ref], force }));
+    if (out && out.failed.length === 0) {
+      const deleted = out.results[0]?.deleted.length ?? 0;
+      notify({ title: verbDone("remove", name), description: deleted > 0 ? t(($) => $.images.deleted, { count: deleted }) : t(($) => $.images.onlyTag), type: "success" });
       setConfirm(null);
-    } catch (e) {
-      const d = note(e);
-      notify({ title: d.title, ...(d.description ? { description: d.description } : {}), type: "warning" });
-    } finally {
-      setBusy(false);
-      list.reload();
     }
+    list.reload();
   };
 
   const clearFilters = () => {
@@ -203,10 +199,12 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
                 const label = line.repository === "<none>" ? shortId(line.image.id) : `${line.repository}:${line.tag}`;
                 return (
                   <TableRow key={line.key}>
-                    <TableCell className={cn("max-w-panel-xs truncate font-mono text-code", line.repository === "<none>" && "text-fg-muted")} title={line.repository}>
-                      {line.repository}
+                    <TableCell className={cn("max-w-panel-xs font-mono text-code", line.repository === "<none>" && "text-fg-muted")}>
+                      <FullText text={line.repository} />
                     </TableCell>
-                    <TableCell className={cn("font-mono text-code", line.tag === "<none>" && "text-fg-muted")}>{line.tag}</TableCell>
+                    <TableCell className={cn("max-w-panel-xs font-mono text-code", line.tag === "<none>" && "text-fg-muted")}>
+                      <FullText text={line.tag} />
+                    </TableCell>
                     <TableCell>
                       <span className="flex items-center gap-inline-xs font-mono text-code text-fg-muted" title={line.image.id}>
                         {shortId(line.image.id)}
@@ -216,44 +214,32 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
                     <TableCell align="end" className="whitespace-nowrap tabular-nums">
                       {formatBytes(line.image.size)}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap text-fg-muted">{formatCreated(line.image.created)}</TableCell>
+                    <TableCell className="whitespace-nowrap text-fg-muted">
+                      <When ms={line.image.created * 1000} />
+                    </TableCell>
                     <TableCell className="max-w-panel-sm overflow-hidden">
                       <UsedBy list={line.image.usedBy} onOpen={openContainer} />
                     </TableCell>
                     <TableCell align="end">
-                      <DropdownMenu>
-                        <DropdownMenuTrigger render={<IconButton size="small" appearance="subtle" aria-label={t(($) => $.images.actionsFor, { name: label })} />}>
-                          <Icon icon={MoreHorizontal} />
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="max-w-panel-xs">
-                          <DropdownMenuItem onClick={() => setInspect({ what: "image", name: line.ref, load: () => client.docker.images.inspect({ connId, id: line.image.id }) })}>
-                            <Icon icon={Code} /> {t(($) => $.action.inspect)}
+                      <RowMenu
+                        name={label}
+                        denied={removeGate}
+                        refusal={running.length > 0 ? t(($) => $.images.runningUse, { count: running.length, names: allNames(running) }) : null}
+                        onInspect={() => setInspect({ what: "image", name: line.ref, load: () => client.docker.images.inspect({ connId, id: line.image.id }) })}
+                        onRemove={() => {
+                          setForce(false);
+                          setConfirm(line);
+                        }}
+                      >
+                        <DropdownMenuItem onClick={() => void copy(notify, line.image.id, t(($) => $.images.imageId))}>
+                          <Icon icon={Copy} /> {t(($) => $.images.copyId)}
+                        </DropdownMenuItem>
+                        {line.pull ? (
+                          <DropdownMenuItem onClick={() => void copy(notify, line.pull!, t(($) => $.images.pullName))}>
+                            <Icon icon={Copy} /> <Trans t={t} i18nKey={($) => $.images.copyPull} components={{ code: <span className="font-mono" /> }} />
                           </DropdownMenuItem>
-                          <DropdownMenuItem onClick={() => void copy(notify, line.image.id, t(($) => $.images.imageId))}>
-                            <Icon icon={Copy} /> {t(($) => $.images.copyId)}
-                          </DropdownMenuItem>
-                          {line.pull ? (
-                            <DropdownMenuItem onClick={() => void copy(notify, line.pull!, t(($) => $.images.pullName))}>
-                              <Icon icon={Copy} /> <Trans t={t} i18nKey={($) => $.images.copyPull} components={{ code: <span className="font-mono" /> }} />
-                            </DropdownMenuItem>
-                          ) : null}
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            {...(removeGate ? deniedItem(removeGate) : { disabled: running.length > 0 })}
-                            onClick={() => {
-                              setForce(false);
-                              setConfirm(line);
-                            }}
-                          >
-                            <Icon icon={Delete} /> {t(($) => $.action.remove)}
-                          </DropdownMenuItem>
-                          {running.length > 0 ? (
-                            <p className="px-inset-sm py-stack-xs text-caption-1 text-fg-muted">
-                              {t(($) => $.images.runningUse, { count: running.length, names: namesText(running) })}
-                            </p>
-                          ) : null}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                        ) : null}
+                      </RowMenu>
                     </TableCell>
                   </TableRow>
                 );
@@ -261,18 +247,14 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
             </TableBody>
           </Table>
         ) : null}
-        <PageFooter>
-          <span>{t(($) => $.images.later)}</span>
-          <span className="flex-1" />
-          <span>{t(($) => $.images.footer)}</span>
-        </PageFooter>
       </PageRegion>
       <InspectSheet target={inspect} host={profile.name} note={note} onClose={() => setInspect(null)} />
-      <AlertDialog open={confirm !== null} onOpenChange={(o) => !o && !busy && setConfirm(null)}>
-        <AlertDialogContent>
+      <AlertDialog open={confirm !== null} onOpenChange={(o) => !o && !busy && close()}>
+        <AlertDialogContent initialFocus={cancel}>
           {confirm ? <RemoveImageBody line={confirm} host={profile.name} force={force} onForce={setForce} /> : null}
+          <FailureAlert failure={removing.failure} onClose={removing.clear} />
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
+            <AlertDialogCancel ref={cancel} disabled={busy}>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
             {confirm ? (
               <AlertDialogAction appearance="danger" loading={busy} onClick={() => void remove(confirm)}>
                 {untagsOnly(confirm) ? t(($) => $.images.removeTag) : t(($) => $.images.removeImage)}

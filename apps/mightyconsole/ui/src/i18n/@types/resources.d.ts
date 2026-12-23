@@ -2682,9 +2682,11 @@ export default interface Resources {
       "workingDir": "Working dir"
     },
     "container": {
+      "back": "Back to Containers",
       "envIncluded": "<code>docker inspect {{name}}</code> · environment values included",
       "exitedAgo": "exited ({{code}}) {{span}} ago",
       "force": "Force: stop it first",
+      "gone": "{{name}} no longer exists",
       "id": "container ID",
       "isNotRunning": "it is not running",
       "isRunning": "it is running",
@@ -2709,6 +2711,7 @@ export default interface Resources {
       "live": "Live",
       "loading": "Loading the containers",
       "loose": "containers without a project",
+      "needsForce": "Docker refuses to remove a running container without Force.",
       "noEvent": "Updated from docker.events · no event yet",
       "noMatch": "No container matches the filter.",
       "noMatchFor": "No containers match “{{filter}}”",
@@ -2757,7 +2760,8 @@ export default interface Resources {
       "n": "{{n}} CPU" | "{{n}} CPUs"
     },
     "event": {
-      "exit": "exit {{code}}"
+      "exit": "exit {{code}}",
+      "none": "No events since this tab opened"
     },
     "files": {
       "binary": "binary",
@@ -3188,11 +3192,11 @@ export default interface Resources {
       "filterLabel": "Filter volumes",
       "filterPlaceholder": "Filter by name or label",
       "footer": "Remove is off while a container, running or stopped, uses the volume. Hover it to see which.",
-      "inUse": "In use by {{names}}",
+      "inUse": "In use by {{names}}. Remove every container that uses it first, running or stopped.",
       "loading": "Loading the volumes",
       "noMatch": "No volume matches the filter.",
       "noMatchFor": "No volumes match “{{filter}}”",
-      "noSizes": "No sizes: /system/df failed ({{error}})",
+      "noSizes": "Docker could not measure the volumes: {{error}}",
       "none": "No volumes on this host.",
       "removeButton": "Remove volume",
       "removeTitle": "Remove volume <code>{{name}}</code>?",
