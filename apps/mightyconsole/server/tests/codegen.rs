@@ -578,6 +578,16 @@ fn the_procedures_of_the_spec() {
         ("db.disconnect", Mutation, "db.read", Risk::Read, defaults),
         // DOC-33 §4: Read statements only, streamed as a download.
         ("db.export", Stream, "db.read", Risk::Read, statements),
+        ("db.map.basemap", Query, "db.read", Risk::Read, defaults),
+        // DOC-33 OQ 8: one tile of a file the operator placed, as bytes.
+        (
+            "db.map.basemapTile",
+            Stream,
+            "db.read",
+            Risk::Read,
+            defaults,
+        ),
+        ("db.map.basemaps", Query, "db.read", Risk::Read, defaults),
         ("db.map.detect", Query, "db.read", Risk::Read, defaults),
         ("db.query.classify", Query, "db.read", Risk::Read, defaults),
         // DOC-33 §5.2: the statement's risk selects the procedure.

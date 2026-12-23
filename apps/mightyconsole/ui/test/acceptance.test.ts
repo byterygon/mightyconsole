@@ -68,7 +68,7 @@ describe("acceptance checklists", () => {
       ["api", "TSK-270", 16],
       // TSK-61: DOC-18 §14 re-worded for Mightyconsole (DOC-33 §9).
       // TSK-66 added catalogue.
-      ["db", "TSK-61", 19],
+      ["db", "TSK-61", 20],
     ]);
   });
 

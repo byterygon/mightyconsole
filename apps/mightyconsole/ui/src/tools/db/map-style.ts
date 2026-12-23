@@ -53,7 +53,8 @@ const NOTHING = { type: "FeatureCollection" as const, features: [] };
 
 export interface StyleInput {
   tokens: Pick<TokenReader, "color">;
-  basemap: Basemap | null;
+  /** With the number its tiles are asked by. */
+  basemap: (Basemap & { id: number }) | null;
   view: Bounds;
   /** Many shapes: smaller points. */
   many: boolean;

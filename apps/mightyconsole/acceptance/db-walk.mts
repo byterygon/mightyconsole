@@ -33,7 +33,9 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { type AddressInfo, connect, createServer } from "node:net";
 import { arch, cpus, platform, release, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 import { field, press, shown } from "./admin-walk.mts";
 import { appearance, editorArea, pasteInEditor } from "./editors.mts";
 
@@ -88,6 +90,26 @@ const quantile = (sorted: number[], p: number) => sorted[Math.min(sorted.length 
 /** The digest of the statement as the server gets it: without the semicolon that ends it. */
 const sha256 = (text: string) => createHash("sha256").update(text.replace(/;$/, "")).digest("hex");
 
+/** A raster basemap of the whole world at zooms 0 to 2: every tile the same blue picture. */
+function worldMbtiles(path: string): void {
+  const chunk = (type: string, body: Buffer) => {
+    const named = Buffer.concat([Buffer.from(type), body]);
+    const out = Buffer.alloc(named.length + 8);
+    out.writeUInt32BE(body.length, 0);
+    named.copy(out, 4);
+    out.writeUInt32BE(crc32(named), named.length + 4);
+    return out;
+  };
+  const header = Buffer.from([0, 0, 1, 0, 0, 0, 1, 0, 8, 2, 0, 0, 0]);
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(256 * 3, Buffer.from([70, 130, 200]))]);
+  const png = Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.concat(Array<Buffer>(256).fill(row)))), chunk("IEND", Buffer.alloc(0))]);
+  const db = new DatabaseSync(path);
+  db.exec("CREATE TABLE metadata (name text, value text); CREATE TABLE tiles (zoom_level int, tile_column int, tile_row int, tile_data blob); INSERT INTO metadata VALUES ('name', 'walk'), ('format', 'png'), ('attribution', '<b>Walk tiles</b>')");
+  const insert = db.prepare("INSERT INTO tiles VALUES (?, ?, ?, ?)");
+  for (let z = 0; z <= 2; z++) for (let x = 0; x < 2 ** z; x++) for (let y = 0; y < 2 ** z; y++) insert.run(z, x, y, png);
+  db.close();
+}
+
 /** Every file under `dir`, skipping the browsers' profiles. */
 function files(dir: string, skip: readonly string[]): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -127,6 +149,8 @@ async function main(server: string, evidence: string): Promise<number> {
   const data = mkdtempSync(join(tmpdir(), "mightyconsole-db-walk-"));
   const downloads = join(data, "downloads");
   mkdirSync(downloads);
+  mkdirSync(join(data, "basemaps"));
+  worldMbtiles(join(data, "basemaps", "walk-world.mbtiles"));
   const shots = join(evidence, "screenshots");
   mkdirSync(shots, { recursive: true });
   const config = join(data, "config.toml");
@@ -506,6 +530,35 @@ async function main(server: string, evidence: string): Promise<number> {
     check(await until(admin, `document.querySelector('[data-testid="db-export-not-read"]')`), "a statement that writes is not exported: the dialog says so");
     await key(admin, "Escape", "Escape", 27);
     await need(admin, `!document.querySelector('[data-testid="db-export"]')`, "Escape closes the dialog");
+
+    // PostGIS's own output on the map, under the server's CSP, and an MBTiles file of the data
+    // directory's basemaps folder (DOC-19 §5, DOC-33 OQ 8).
+    const map = (selector: string) => within(`[data-testid=db-map]${selector}`);
+    for (const [table, shapes] of [["geo.places", 4], ["geo.parcels", 20]] as const) {
+      await execute(admin, `SELECT * FROM ${table};`);
+      if (!(await run<boolean>(admin, `Boolean(${map("")})`))) await click(admin, within("[data-testid=db-map-toggle]"), "Map");
+      await need(admin, map(""), "the map panel");
+      if (await run<boolean>(admin, `document.createElement("canvas").getContext("webgl2") === null`)) {
+        check(await until(admin, `${map("")}?.innerText.includes("WebGL 2")`), "without WebGL 2 the map says so");
+        break;
+      }
+      check(await until(admin, `${map(" canvas")} && !${map(" [data-testid=db-map-busy]")} && ${map("")}.innerText.includes("${shapes} loaded rows")`, 30_000), `${table}: the map draws the ${shapes} loaded rows`);
+      check(!(await run<boolean>(admin, `Boolean(${map(" [role=alert]")})`)) && !/no shape|could not be read|uses EPSG|no SRID/.test(await run<string>(admin, `${map("")}.innerText`)), `${table}: every shape is on it`);
+      if (table === "geo.places") {
+        await click(admin, within("[data-testid=db-basemap]"), "Basemap");
+        await tap(admin, `[...document.querySelectorAll("[role=dialog] label")].find((l) => l.textContent.includes("MBTiles"))?.querySelector("[role=radio]")`);
+        await need(admin, `document.querySelector("[role=dialog] [role=combobox]")`, "the folder's files");
+        await click(admin, `document.querySelector("[role=dialog] [role=combobox]")`, "the files");
+        await need(admin, `[...document.querySelectorAll("[role=option]")].some((o) => o.textContent.includes("walk-world.mbtiles"))`, "the file in the list");
+        await click(admin, `[...document.querySelectorAll("[role=option]")].find((o) => o.textContent.includes("walk-world.mbtiles"))`, "the file");
+        check(await until(admin, `${map(" [data-testid=db-map-source]")}?.textContent === "walk-world.mbtiles · Walk tiles"`), "an MBTiles file of the server's basemaps folder is the basemap, its attribution as text");
+        await key(admin, "Escape", "Escape", 27);
+        await cdp.sleep(2000);
+        check(await until(admin, `!${map(" [data-testid=db-map-busy]")}`) && !(await run<string>(admin, `${map("")}.innerText`)).includes("did not load"), "its tiles load through /rpc/ws");
+      }
+      await shot(admin, `map-${table.split(".")[1]!}`);
+    }
+    await click(admin, within("[data-testid=db-map-toggle]"), "Map");
 
     await destroy(admin, "DROP VIEW public.mc_walk_view;", DIRECT);
     await destroy(admin, "DROP FUNCTION public.mc_walk_put();", DIRECT);

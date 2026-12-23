@@ -16,6 +16,7 @@ const STUCK_MS = 30_000;
 const basemaps = new Map<number, { basemap: Basemap; failed(): void }>();
 const results = new Map<number, ShapesResult>();
 let nextResult = 1;
+let nextBasemap = 1;
 
 setWorkerUrl(new URL(workerUrl, document.baseURI).href);
 addProtocol("mc-map", async ({ url }, abort) => {
@@ -69,7 +70,7 @@ const PADDING = { top: 64, right: 32, bottom: 40, left: 32 };
 /** Throws when the browser has no WebGL 2. */
 export function createMapView({ container, label, popup: content, onPick, onZoom, onBusy, onTileError, onStuck }: MapViewOptions): MapView {
   const tokens = tokenReader(container.parentElement!);
-  let basemap: Basemap | null = null;
+  let basemap: (Basemap & { id: number }) | null = null;
   let result: ShapesResult | null = null;
   let resultId = 0;
   let ready = false;
@@ -207,8 +208,9 @@ export function createMapView({ container, label, popup: content, onPick, onZoom
     },
     setBasemap(next) {
       if (basemap) basemaps.delete(basemap.id);
-      basemap = next;
-      if (next) basemaps.set(next.id, { basemap: next, failed: onTileError });
+      // Two maps may show the same file: the number is this map's.
+      basemap = next && { ...next, id: nextBasemap++ };
+      if (basemap) basemaps.set(basemap.id, { basemap, failed: onTileError });
       restyle();
     },
     zoomBy(step) {

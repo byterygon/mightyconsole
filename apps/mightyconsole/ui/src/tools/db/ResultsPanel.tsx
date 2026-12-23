@@ -37,6 +37,7 @@ import { type ChartConfig } from "./chart-data";
 import { ChartPanel } from "./ChartPanel";
 import { type PivotConfig, PivotPanel } from "./PivotPanel";
 import { ProfilePanel } from "./ProfilePanel";
+import type { TileServer } from "./basemap";
 import { isShape, MapPanel } from "./MapPanel";
 import { CellSheet } from "./CellSheet";
 
@@ -60,6 +61,8 @@ export interface ResultsPanelProps {
   onChart(chart: ChartConfig): void;
   /** Writes SQL into a new query tab; it does not run it. */
   onSql(sql: string): void;
+  /** Where the map's MBTiles files are; `null` while not connected. */
+  tileServer: TileServer | null;
 }
 
 /** Elapsed time while a run goes, ticking. */
@@ -73,7 +76,7 @@ function useElapsed(since: number | null): number {
   return since === null ? 0 : Math.max(0, now - since);
 }
 
-export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, chart, onChart, onSql }: ResultsPanelProps) {
+export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, chart, onChart, onSql, tileServer }: ResultsPanelProps) {
   const { t } = useTranslation("db");
   const f = useFormat();
   const gridWords = useGridWords();
@@ -387,6 +390,7 @@ export function ResultsPanel({ run, connection, onExport, onRetry, onShowError, 
             <MapPanel
               {...analytics}
               statement={statement}
+              server={tileServer}
               selected={selection?.active?.row ?? null}
               onSelect={(row, column) => grid.current?.scrollToCell(row, selection?.active?.column ?? column)}
               cellValue={(row, column) => grid.current?.cellValue(row, column)}

@@ -967,6 +967,9 @@ impl Server {
         let stored: Arc<dyn core::stored::StoredProfiles> = profile_service.clone();
         hub.set_stored_profiles(&stored);
         hub.set_store(Arc::clone(&store));
+        if let Some(data) = &config.data {
+            hub.set_data_dir(data.clone());
+        }
         let sensitive = SensitiveTable::default();
         let state = Arc::new(AppState {
             hub: Arc::clone(&hub),

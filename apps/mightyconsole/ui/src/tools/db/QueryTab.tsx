@@ -131,6 +131,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
   };
 
   // One session per tab, opened on the first run (DOC-33 §3.3).
+  const tileServer = useMemo(() => (connId ? { map: client.db.map, connId } : null), [client, connId]);
   const session = useRef<{ connId: string; id: string } | null>(null);
   const ensureSession = async (): Promise<string> => {
     if (!connId) throw new Error(t(($) => $.query.notConnected));
@@ -386,7 +387,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
               // A new tab with the statement written, never run.
               const n = nextQuery();
               openTab({ kind: "db.query", params: { n, sql: next }, title: queryTitle({ n }) });
-            }} />
+            }} tileServer={tileServer} />
           </section>
         </ResizablePanel>
       </Resizable>

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:bc92ccfd50a18d59c12cb9ffc5aced4da72905771441dd8f6a8e3f5b12ed01fa";
+export const SCHEMA_HASH = "sha256:34972356dc1b822aee111c8147c31942738f4ccd80326138b55a2fc43c11782a";
 
 // ---- Types
 
@@ -2303,6 +2303,56 @@ export type CreateUserInput = { username: string, displayName?: string | null, r
  * Local groups to add the account to (without `local:`).
  */
 groups?: Array<string> | null, };
+
+export type DbBasemap = { kind: DbBasemapKind, minZoom: number, maxZoom: number, 
+/**
+ * West, south, east, north in degrees.
+ */
+bounds: Array<number>, 
+/**
+ * The vector layers the file lists, at most 64.
+ */
+layers: Array<string>, 
+/**
+ * As the file has it: often HTML, not to be shown as such.
+ */
+attribution: string, };
+
+export type DbBasemapFile = { name: string, bytes: number, };
+
+export type DbBasemapInput = { connId: string, 
+/**
+ * One of `db.map.basemaps`' names.
+ */
+name: string, };
+
+export type DbBasemapKind = "vector" | "raster";
+
+export type DbBasemapList = { 
+/**
+ * By name, at most 500.
+ */
+files: Array<DbBasemapFile>, };
+
+export type DbBasemapTileInput = { connId: string, 
+/**
+ * One of `db.map.basemaps`' names.
+ */
+name: string, z: number, 
+/**
+ * From the west.
+ */
+x: number, 
+/**
+ * From the north, as in a web map (the file itself counts from the south).
+ */
+y: number, };
+
+export type DbBasemapTileSummary = { 
+/**
+ * 0: the file has no such tile.
+ */
+bytes: number, };
 
 export type DbChange = "added" | "removed" | "changed";
 
@@ -8603,6 +8653,9 @@ export interface Procedures {
   readonly "db.connect": ProcedureDef<"mutation", DbConnectInput, DbConnectOutput, ToolError>;
   readonly "db.disconnect": ProcedureDef<"mutation", DbConnIdInput, Empty, ToolError>;
   readonly "db.export": ProcedureDef<"stream", DbExportInput, DbExportSummary, DbQueryError>;
+  readonly "db.map.basemap": ProcedureDef<"query", DbBasemapInput, DbBasemap, ToolError>;
+  readonly "db.map.basemapTile": ProcedureDef<"stream", DbBasemapTileInput, DbBasemapTileSummary, ToolError>;
+  readonly "db.map.basemaps": ProcedureDef<"query", DbConnIdInput, DbBasemapList, ToolError>;
   readonly "db.map.detect": ProcedureDef<"query", DbMapDetectInput, DbMapDetectOutput, ToolError>;
   readonly "db.query.classify": ProcedureDef<"query", DbClassifyInput, Classification, ToolError>;
   readonly "db.query.destroy": ProcedureDef<"stream", DbDestroyInput, DbQuerySummary, DbQueryError>;
@@ -9066,6 +9119,9 @@ export interface Api {
     readonly disconnect: Procedures["db.disconnect"];
     readonly export: Procedures["db.export"];
     readonly map: {
+      readonly basemap: Procedures["db.map.basemap"];
+      readonly basemapTile: Procedures["db.map.basemapTile"];
+      readonly basemaps: Procedures["db.map.basemaps"];
       readonly detect: Procedures["db.map.detect"];
     };
     readonly query: {
@@ -10534,6 +10590,36 @@ export const procedures: Api = {
       timeoutMaxMs: 3600000,
     },
     map: {
+      basemap: {
+        name: "db.map.basemap",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      basemapTile: {
+        name: "db.map.basemapTile",
+        kind: "stream",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      basemaps: {
+        name: "db.map.basemaps",
+        kind: "query",
+        perm: "db.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       detect: {
         name: "db.map.detect",
         kind: "query",

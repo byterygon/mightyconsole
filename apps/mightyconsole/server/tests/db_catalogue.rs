@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use crate::db::*;
 use crate::support::*;
+use ambidex::Code;
 use arrow_ipc::reader::StreamReader;
 use db_driver::Connection;
 use db_driver_postgres::AccessMode;
@@ -672,6 +673,66 @@ async fn without_the_extension_nothing_is_a_map_column() {
     let header = header_of(&mut me, &conn, "SELECT g FROM public.places").await;
     assert_eq!(header["pg.type_name"], "geometry");
     assert!(!header.contains_key("pg.postgis"), "{header:?}");
+}
+
+#[tokio::test]
+async fn basemap_tiles_come_through_an_open_connection_only() {
+    let Some(c) = cluster() else { return };
+    let _own = database(c, "mc_basemaps", &[]).await;
+    let t = start_with(None, StartOptions::default()).await;
+    let folder = t._dir.path().join("basemaps");
+    std::fs::create_dir(&folder).unwrap();
+    let file = rusqlite::Connection::open(folder.join("a.mbtiles")).unwrap();
+    // The tile takes several chunks.
+    file.execute_batch(
+        "CREATE TABLE metadata (name text, value text); INSERT INTO metadata VALUES ('format', 'pbf');
+         CREATE TABLE tiles (zoom_level int, tile_column int, tile_row int, tile_data blob);
+         INSERT INTO tiles VALUES (0, 0, 0, CAST(x'1a' || zeroblob(600000) AS blob));",
+    )
+    .unwrap();
+    drop(file);
+    let mut me = t.tab(&t.browser().await).await;
+    let profile = my_profile(&mut me, "maps", on(c, "mc_basemaps")).await;
+    let conn = connected(&mut me, &profile).await;
+    let list = done(&mut me, "db.map.basemaps", json!({ "connId": conn })).await;
+    assert_eq!(names(&list["files"]), ["a.mbtiles"]);
+    let named = |conn: &Value| json!({ "connId": conn, "name": "a.mbtiles" });
+    assert_eq!(
+        done(&mut me, "db.map.basemap", named(&conn)).await["kind"],
+        "vector"
+    );
+
+    let tile = |conn: &Value, name: &str, z: u32| json!({ "connId": conn, "name": name, "z": z, "x": 0, "y": 0 });
+    let id = next_call();
+    me.call(id, "db.map.basemapTile", tile(&conn, "a.mbtiles", 0))
+        .await;
+    me.credit(id, 10).await;
+    let mut got = Vec::new();
+    while got.len() < 600_001 {
+        got.extend(me.chunk(id).await);
+    }
+    assert_eq!((got.len(), got[0]), (600_001, 0x1a));
+    assert_eq!(me.stream_end(id).await, json!({ "bytes": 600_001 }));
+
+    for (name, z, code) in [
+        ("../store.redb", 0, Code::NotFound),
+        ("a.mbtiles", 25, Code::InvalidArgument),
+    ] {
+        let id = next_call();
+        me.call(id, "db.map.basemapTile", tile(&conn, name, z))
+            .await;
+        me.error(id, code).await;
+    }
+    let gone = json!("not-open");
+    for (procedure, input) in [
+        ("db.map.basemaps", json!({ "connId": gone })),
+        ("db.map.basemap", named(&gone)),
+        ("db.map.basemapTile", tile(&gone, "a.mbtiles", 0)),
+    ] {
+        let id = next_call();
+        me.call(id, procedure, input).await;
+        not_found_connection(&me.error(id, Code::NotFound).await);
+    }
 }
 
 #[tokio::test]

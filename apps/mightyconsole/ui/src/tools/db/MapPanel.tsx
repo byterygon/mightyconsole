@@ -1,8 +1,9 @@
 // A result's shapes on a map beside the grid (DOC-19 §5.2, §5.4; mockup databases-v02, m-*): the
 // loaded rows' geometry, decoded in the Worker, over nothing or an offline basemap. The selected
 // shape is the grid's selected row. MapLibre (map-view.ts) loads when the panel opens.
+import { isRpcError } from "@byterygon/ambidex";
 import type { ArrowField, ArrowStream } from "@byterygon/ambidex/arrow";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -19,10 +20,12 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Toolbar, ToolbarButton, ToolbarSeparator } from "@/components/ui/toolbar";
+import { describeError } from "@/app/messages";
+import type { DbBasemapFile, ToolError } from "@/gen/api";
 import { useFormat } from "@/i18n/format";
 import { Add, ChevronDown, Dismiss, Globe, Subtract } from "@/lib/icons";
 import { PanelState, SidePanel, useAnalysis, useLoadedNote } from "./analysis";
-import type { Basemap } from "./basemap";
+import type { Basemap, TileServer } from "./basemap";
 import type { MapView } from "./map-view";
 import type { ShapesResult } from "./shapes";
 import { transformSql } from "./sql";
@@ -61,10 +64,12 @@ export interface MapPanelProps {
   onSelect(row: number, column: number): void;
   cellValue(row: number, column: number): string | null | undefined;
   onSql(sql: string): void;
+  /** Where the MBTiles files are; `null` while not connected. */
+  server: TileServer | null;
   onClose(): void;
 }
 
-export function MapPanel({ stream, fields, rows, streaming, partial, statement, selected, onSelect, cellValue, onSql, onClose }: MapPanelProps) {
+export function MapPanel({ stream, fields, rows, streaming, partial, statement, selected, onSelect, cellValue, onSql, server, onClose }: MapPanelProps) {
   const { t } = useTranslation("db");
   const f = useFormat();
   const shapes = fields.flatMap((x, i) => (isShape(x) ? [i] : []));
@@ -84,7 +89,9 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
   const [zoom, setZoom] = useState(0);
   const [busy, setBusy] = useState(false);
   const [tileErrors, setTileErrors] = useState(0);
-  const [basemap, setBasemap] = useState(chosen);
+  const [file, setFile] = useState(chosen);
+  // Chosen in another tab, maybe: its connection may be closed.
+  const basemap = useMemo(() => (server && file?.through ? file.through(server) : file), [server, file]);
   /** The row whose popup was closed. */
   const [dismissed, setDismissed] = useState<number | null>(null);
   const [shown, setShown] = useState(false);
@@ -151,7 +158,7 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
   const use = (next: Basemap | null) => {
     chosen = next;
     setTileErrors(0);
-    setBasemap(next);
+    setFile(next);
   };
 
   const empty = result?.drawn === 0 || (rows === 0 && !streaming);
@@ -258,7 +265,7 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
                 {t(($) => $.map.fit)}
               </ToolbarButton>
               <ToolbarSeparator />
-              <BasemapChoice basemap={basemap} onChange={use} />
+              <BasemapChoice basemap={basemap} server={server} onChange={use} />
               {shapes.length > 1 ? (
                 <Select size="small" aria-label={t(($) => $.map.column)} items={Object.fromEntries(shapes.map((i) => [String(i), names[i]!]))} value={String(column)} onValueChange={(v) => v !== null && setPicked(Number(v))}>
                   {shapes.map((i) => (
@@ -318,25 +325,72 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
   );
 }
 
-/** None, or a PMTiles file read in this browser (DOC-33 OQ 8). */
-function BasemapChoice({ basemap, onChange }: { basemap: Basemap | null; onChange(basemap: Basemap | null): void }) {
+/** The MBTiles files of the server's basemaps folder. */
+function ServerFiles({ server, value, onChange }: { server: TileServer; value: string | null; onChange(name: string): void }) {
   const { t } = useTranslation("db");
-  const [choice, setChoice] = useState<string>(basemap ? "file" : "none");
+  const f = useFormat();
+  const [files, setFiles] = useState<DbBasemapFile[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    server.map.basemaps({ connId: server.connId }).then(
+      (list) => live && setFiles(list.files),
+      (e: unknown) => live && setError(describeError(e).title),
+    );
+    return () => {
+      live = false;
+    };
+  }, [server]);
+  if (error)
+    return (
+      <Alert intent="danger">
+        <AlertTitle>{error}</AlertTitle>
+      </Alert>
+    );
+  if (!files) return <Spinner size="sm" label={t(($) => $.map.listing)} />;
+  if (files.length === 0) return <p className="text-body-1 text-fg-muted">{t(($) => $.map.noFiles)}</p>;
+  const words = Object.fromEntries(files.map((x) => [x.name, `${x.name} · ${f.bytes(x.bytes)}`]));
+  return (
+    <Select size="small" aria-label={t(($) => $.map.server)} placeholder={t(($) => $.map.choose)} items={words} value={value} onValueChange={(v) => v !== null && onChange(v)}>
+      {files.map((x) => (
+        <SelectItem key={x.name} value={x.name}>
+          {words[x.name]}
+        </SelectItem>
+      ))}
+    </Select>
+  );
+}
+
+/** None, a PMTiles file read in this browser, or an MBTiles file of the server (DOC-33 OQ 8). */
+function BasemapChoice({ basemap, server, onChange }: { basemap: Basemap | null; server: TileServer | null; onChange(basemap: Basemap | null): void }) {
+  const { t } = useTranslation("db");
+  const [choice, setChoice] = useState<string>(basemap ? (basemap.through ? "server" : "file") : "none");
   const [error, setError] = useState<string | null>(null);
   const asked = useRef(0);
-  const read = async (file: File | undefined) => {
+  const read = async (file: File | string | undefined) => {
     const mine = ++asked.current;
     setError(null);
     if (!file) return onChange(null);
-    const { openPmtiles, BasemapError } = await import("./basemap");
+    const name = typeof file === "string" ? file : file.name;
+    const { openPmtiles, openServerFile, BasemapError } = await import("./basemap");
     try {
-      const next = await openPmtiles(file);
+      const next = typeof file !== "string" ? await openPmtiles(file) : server && (await openServerFile(server, file));
       // Another file was picked, or None chosen, meanwhile.
       if (mine === asked.current) onChange(next);
     } catch (e) {
       if (mine !== asked.current) return;
-      const reason = e instanceof BasemapError ? e.reason : "damaged";
-      setError(reason === "notPmtiles" ? t(($) => $.map.notPmtiles, { name: file.name }) : reason === "tiles" ? t(($) => $.map.otherTiles, { name: file.name }) : t(($) => $.map.damagedFile, { name: file.name }));
+      const refused = isRpcError(e) ? (e.details as Partial<ToolError> | undefined) : undefined;
+      if (typeof file === "string" && refused?.kind !== "Invalid") return setError(describeError(e).title);
+      const reason = refused ? (refused.field === "format" ? "tiles" : "notMbtiles") : e instanceof BasemapError ? e.reason : "damaged";
+      setError(
+        reason === "notPmtiles"
+          ? t(($) => $.map.notPmtiles, { name })
+          : reason === "notMbtiles"
+            ? t(($) => $.map.notMbtiles, { name })
+            : reason === "tiles"
+              ? t(($) => $.map.otherTiles, { name })
+              : t(($) => $.map.damagedFile, { name }),
+      );
     }
   };
   return (
@@ -352,6 +406,7 @@ function BasemapChoice({ basemap, onChange }: { basemap: Basemap | null; onChang
             value={choice}
             onValueChange={(next) => {
               setChoice(next as string);
+              setError(null);
               if (next === "none") void read(undefined);
             }}
           >
@@ -367,17 +422,20 @@ function BasemapChoice({ basemap, onChange }: { basemap: Basemap | null; onChang
               </FieldLabel>
               <FieldDescription>{t(($) => $.map.fileHint)}</FieldDescription>
             </FieldItem>
+            <FieldItem>
+              <FieldLabel>
+                <RadioGroupItem value="server" disabled={!server} /> {t(($) => $.map.server)}
+              </FieldLabel>
+              <FieldDescription>{t(($) => $.map.serverHint)}</FieldDescription>
+            </FieldItem>
           </RadioGroup>
         </Field>
-        {choice === "file" ? (
-          <>
-            <FileInput size="small" accept=".pmtiles" aria-label={t(($) => $.map.file)} chooseLabel={t(($) => $.map.choose)} onFilesChange={(files) => void read(files[0])} />
-            {error ? (
-              <Alert intent="danger">
-                <AlertTitle>{error}</AlertTitle>
-              </Alert>
-            ) : null}
-          </>
+        {choice === "file" ? <FileInput size="small" accept=".pmtiles" aria-label={t(($) => $.map.file)} chooseLabel={t(($) => $.map.choose)} onFilesChange={(files) => void read(files[0])} /> : null}
+        {choice === "server" && server ? <ServerFiles server={server} value={basemap?.through ? basemap.name : null} onChange={(name) => void read(name)} /> : null}
+        {choice !== "none" && error ? (
+          <Alert intent="danger">
+            <AlertTitle>{error}</AlertTitle>
+          </Alert>
         ) : null}
         <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted">
           {t(($) => $.map.noNames)} <InfoHint label={t(($) => $.map.noNamesAbout)}>{t(($) => $.map.noNamesHint)}</InfoHint>

@@ -1,15 +1,16 @@
 // The results map (DOC-19 §5): the EWKB decoder against damaged and hostile bytes, the PMTiles
 // reader's limits, the style, the ST_Transform wrapper, and the panel around a stand-in for
 // MapLibre (jsdom has no WebGL).
-import type { StreamCall } from "@byterygon/ambidex";
+import { gzipSync } from "node:zlib";
+import { RpcError, type StreamCall } from "@byterygon/ambidex";
 import { decodeArrow } from "@byterygon/ambidex/arrow";
 import { inThreadArrowDecoder } from "@byterygon/ambidex/arrow-decoder";
 import { sourceFor } from "@byterygon/data-grid";
 import * as A from "apache-arrow";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { analyze, type AnalysisInput } from "@/tools/db/analytics-data";
-import { BasemapError, checkTile, checkVectorTile, openPmtiles, pictureSize, plainText, unpack } from "@/tools/db/basemap";
+import { type Basemap, BasemapError, checkTile, checkVectorTile, openPmtiles, pictureSize, plainText, type TileServer, unpack } from "@/tools/db/basemap";
 import { MapPanel, type MapPanelProps } from "@/tools/db/MapPanel";
 import { buildStyle, graticule } from "@/tools/db/map-style";
 import type { MapView, MapViewOptions } from "@/tools/db/map-view";
@@ -62,6 +63,38 @@ describe("EWKB", () => {
   test("PostGIS's own output: SELECT 'SRID=4326;POINT(13.4 52.5)'::geometry, and big endian", async () => {
     expect(await geometries("0101000020E6100000CDCCCCCCCCCC2A400000000000404A40")).toEqual([{ type: "MultiPoint", coordinates: [[13.4, 52.5]] }]);
     expect(await geometries(wkb(1, [d(1, 2)], { srid: 4326, big: true }))).toEqual([{ type: "MultiPoint", coordinates: [[1, 2]] }]);
+  });
+
+  test("PostGIS 3.5.2's own output, a value of each kind", async () => {
+    // SELECT name, geom::text, from PostgreSQL 17.5.
+    const real = {
+      "point": "0101000020E6100000AF94658863755A402CD49AE61D073540",
+      "multipoint": "0104000020E6100000020000000101000000000000000000F03F0000000000000040010100000000000000000008400000000000001040",
+      "line z": "01020000A0E610000002000000000000000000F03F00000000000000400000000000002240000000000000084000000000000010400000000000002240",
+      "polygon with a hole": "0103000020E61000000200000005000000000000000000000000000000000000000000000000001040000000000000000000000000000010400000000000001040000000000000000000000000000010400000000000000000000000000000000005000000000000000000F03F000000000000F03F000000000000F03F0000000000000040000000000000004000000000000000400000000000000040000000000000F03F000000000000F03F000000000000F03F",
+      "multipolygon zm": "01060000E0E61000000200000001030000C0010000000400000000000000000000000000000000000000000000000000F03F0000000000000040000000000000F03F0000000000000000000000000000F03F0000000000000040000000000000F03F000000000000F03F000000000000F03F000000000000004000000000000000000000000000000000000000000000F03F000000000000004001030000C0010000000400000000000000000014400000000000001440000000000000F03F000000000000004000000000000018400000000000001440000000000000F03F000000000000004000000000000018400000000000001840000000000000F03F000000000000004000000000000014400000000000001440000000000000F03F0000000000000040",
+      "collection": "0107000020E6100000020000000101000000000000000000F03F00000000000000400102000000020000000000000000000840000000000000104000000000000014400000000000001840",
+      "polygon 3857": "0103000020110F00000100000005000000E09A0744C876664162C2414BA33F4241E09A0744C8766641E8B3B182F7414241714A446A53776641E8B3B182F7414241714A446A5377664162C2414BA33F4241E09A0744C876664162C2414BA33F4241",
+      "geography": "0101000020E61000008FC2F5285CCF2A40C3F5285C8F424A40",
+      "no srid": "0101000000000000000000F03F0000000000000040",
+      "utm": "0101000020E86400000000000080841E416BC3F9ACD1205541",
+      "empty": "0101000020E6100000000000000000F87F000000000000F87F",
+      "empty polygon": "0103000020E610000000000000",
+      "curve": "0108000020E61000000300000000000000000000000000000000000000000000000000F03F000000000000F03F00000000000000400000000000000000",
+    };
+    const s = await shapes(...Object.values(real));
+    expect(s).toMatchObject({ rows: 13, drawn: 8, empty: 2, noSrid: 1, curved: 1, outside: 0, damaged: 0, otherSrids: [[25832, 1]] });
+    const names = Object.keys(real);
+    const drawn = new Map<string, ReturnType<typeof toFeatures>>();
+    for (const x of toFeatures(s)) drawn.set(names[Number(x.id)]!, [...(drawn.get(names[Number(x.id)]!) ?? []), x]);
+    expect(drawn.get("point")![0]!.geometry.coordinates).toEqual([[105.8342, 21.0278]]);
+    expect(drawn.get("line z")![0]!.geometry.coordinates).toEqual([[[1, 2], [3, 4]]]);
+    expect(drawn.get("polygon with a hole")![0]!.geometry.coordinates).toEqual([[[[0, 0], [4, 0], [4, 4], [0, 4], [0, 0]], [[1, 1], [1, 2], [2, 2], [2, 1], [1, 1]]]]);
+    expect(drawn.get("multipolygon zm")![0]!.geometry.coordinates).toHaveLength(2);
+    expect(drawn.get("collection")!.map((x) => x.geometry.type)).toEqual(["MultiPoint", "MultiLineString"]);
+    const corner = (drawn.get("polygon 3857")![0]!.geometry.coordinates as number[][][][])[0]![0]![0]!;
+    expect(corner[0]).toBeCloseTo(105.8, 6);
+    expect(corner[1]).toBeCloseTo(21, 6);
   });
 
   test("lines, polygons with holes, Multi types; Z and M are passed over", async () => {
@@ -306,7 +339,7 @@ describe("the panel", () => {
     off();
     return { stream, fields, rows: source.index.rowCount };
   }
-  const base = { streaming: false, partial: false, statement: "SELECT * FROM t", selected: null, onSelect: () => {}, cellValue: (r: number, c: number) => `${r}/${c}`, onSql: () => {}, onClose: () => {} } satisfies Partial<MapPanelProps>;
+  const base = { streaming: false, partial: false, statement: "SELECT * FROM t", selected: null, onSelect: () => {}, cellValue: (r: number, c: number) => `${r}/${c}`, onSql: () => {}, server: null, onClose: () => {} } satisfies Partial<MapPanelProps>;
   const panel = () => document.querySelector("[data-testid=db-map]")!;
   const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.includes(name) || b.getAttribute("aria-label") === name) ?? null;
 
@@ -420,5 +453,55 @@ describe("the panel", () => {
     await click(document.querySelectorAll("[role=radio]")[0]!);
     await waitFor(() => made[0]!.view.setBasemap.mock.lastCall![0] === null, "no basemap");
     expect(panel().textContent).not.toContain("did not load");
+  });
+
+  test("a file of the server: listed, refused in words, asked through this panel's connection", async () => {
+    const data = await load(table([hex(point(1, 1, 4326))]));
+    const asked: unknown[] = [];
+    const refuse = (details: object) => Promise.reject(new RpcError("InvalidArgument", "no", { details }));
+    const map = {
+      basemaps: async () => ({ files: [{ name: "bad.mbtiles", bytes: 3 }, { name: "gif.mbtiles", bytes: 3 }, { name: "osm.mbtiles", bytes: 2048 }] }),
+      basemap: ({ name }: { name: string }) =>
+        name === "osm.mbtiles"
+          ? Promise.resolve({ kind: "vector", minZoom: 0, maxZoom: 3, bounds: [-10, -10, 10, 10], layers: ["earth"], attribution: "<b>OSM</b>" })
+          : refuse({ kind: "Invalid", field: name === "gif.mbtiles" ? "format" : "name" }),
+      basemapTile: (input: { x: number }) => {
+        asked.push(input);
+        const bytes = [gzipSync(land), new Uint8Array(), new Uint8Array([0x1a, 0x05])][input.x]!;
+        return { result: Promise.resolve({ bytes: bytes.length }), cancel: () => {}, async *chunks() { if (bytes.length) yield* [bytes.subarray(0, 3), bytes.subarray(3)]; } };
+      },
+    } as unknown as TileServer["map"];
+    let reconnect: (connId: string) => void = () => {};
+    function Host() {
+      const [connId, setConnId] = useState("c1");
+      reconnect = setConnId;
+      const server = useMemo(() => ({ map, connId }), [connId]);
+      return <MapPanel {...base} {...data} server={server} />;
+    }
+    const { container } = render(<Host />);
+    await waitFor(() => made[0]?.view.setShapes.mock.calls.length === 1, "the shapes");
+    await click(document.querySelector("[data-testid=db-basemap]"));
+    await click(document.querySelectorAll("[role=radio]")[2]!);
+    const pick = async (name: string) => {
+      await waitFor(() => document.querySelector("[role=dialog] [role=combobox]") !== null, "the list");
+      await click(document.querySelector("[role=dialog] [role=combobox]"));
+      await waitFor(() => [...document.querySelectorAll("[role=option]")].some((o) => o.textContent!.includes(name)), "the files");
+      await click([...document.querySelectorAll("[role=option]")].find((o) => o.textContent!.includes(name))!);
+    };
+    await pick("bad.mbtiles");
+    await waitFor(() => document.body.textContent!.includes("bad.mbtiles is not an MBTiles file the server can read."), "the refusal");
+    await pick("gif.mbtiles");
+    await waitFor(() => document.body.textContent!.includes("gif.mbtiles has a kind of tile"), "the other refusal");
+    await pick("osm.mbtiles · 2.0 KiB");
+    await waitFor(() => container.querySelector("[data-testid=db-map-source]")?.textContent === "osm.mbtiles · OSM", "the basemap");
+    act(() => reconnect("c2"));
+    const shown = made[0]!.view.setBasemap.mock.lastCall![0] as Basemap;
+    const signal = new AbortController().signal;
+    expect(new Uint8Array((await shown.tile(2, 0, 1, signal))!)).toEqual(new Uint8Array(land));
+    expect(asked).toEqual([{ connId: "c2", name: "osm.mbtiles", z: 2, x: 0, y: 1 }]);
+    expect(await shown.tile(2, 1, 1, signal)).toBeNull();
+    await expect(shown.tile(2, 2, 1, signal)).rejects.toThrow("damaged");
+    expect(await axeViolations(document.querySelector<HTMLElement>("[role=dialog]")!)).toEqual([]);
+    await click(document.querySelectorAll("[role=radio]")[0]!);
   });
 });

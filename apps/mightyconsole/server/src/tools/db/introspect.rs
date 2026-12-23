@@ -37,9 +37,12 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::basemaps::{
+    self, DbBasemap, DbBasemapInput, DbBasemapList, DbBasemapTileInput, DbBasemapTileSummary,
+};
 use super::export::IpcDecoder;
 use super::schema::{DbColumnInfo, DbTableInfo};
-use super::{DbConnection, TOOL, db_error};
+use super::{DbConnIdInput, DbConnection, TOOL, db_error};
 use crate::core::{Hub, RemoteError, ToolError, ToolErrorKind, ToolResult, random_id};
 
 /// One catalogue answer, at most: two of them and what differs still fit a frame (16 MiB).
@@ -754,6 +757,41 @@ impl DbMapApi {
             .get::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)?
             .value;
         Ok(detect(&c, input.schema.as_deref()).await?)
+    }
+
+    /// The MBTiles files an operator placed in the data directory's `basemaps` folder.
+    #[rpc::query(perm = "db.read", risk = Risk::Read)]
+    async fn basemaps(&self, ctx: Ctx, input: DbConnIdInput) -> ToolResult<DbBasemapList> {
+        self.0
+            .get::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)?;
+        Ok(basemaps::list(&self.0).await?)
+    }
+
+    /// What one of those files holds: its kind of tile, zooms, bounds and layers.
+    #[rpc::query(perm = "db.read", risk = Risk::Read)]
+    async fn basemap(&self, ctx: Ctx, input: DbBasemapInput) -> ToolResult<DbBasemap> {
+        self.0
+            .get::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)?;
+        Ok(basemaps::basemap(&self.0, input.name).await?)
+    }
+
+    /// One tile of such a file, as the file has it (a vector tile is usually gzip), at most 4 MiB.
+    #[rpc::stream(name = "basemapTile", perm = "db.read", risk = Risk::Read)]
+    async fn basemap_tile(
+        &self,
+        ctx: Ctx,
+        input: DbBasemapTileInput,
+        sink: ambidex::BinarySink,
+    ) -> ToolResult<DbBasemapTileSummary> {
+        self.0
+            .get::<DbConnection>(&ctx.session().id, TOOL, &input.conn_id)?;
+        let data = basemaps::tile(&self.0, input).await?.unwrap_or_default();
+        for chunk in data.chunks(sink.max_chunk_bytes().clamp(1, 256 * 1024)) {
+            sink.send(chunk.to_vec()).await?;
+        }
+        Ok(DbBasemapTileSummary {
+            bytes: data.len() as u32,
+        })
     }
 }
 

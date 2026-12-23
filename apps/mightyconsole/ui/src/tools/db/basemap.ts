@@ -1,8 +1,9 @@
 // The offline basemap (DOC-19 §5.4, DOC-33 OQ 8): a PMTiles file the person picks, read in this
-// browser. The file is not trusted: how much is read and unpacked at a time is bounded, a
+// browser, or an MBTiles file of the server's basemaps folder, asked a tile at a time. The file is not trusted: how much is read and unpacked at a time is bounded, a
 // directory's or a tile's counts are checked before a library believes them (one small number in a
 // vector tile can ask MapLibre's worker for gigabytes), and a picture's size is read first.
 import { Compression, PMTiles, SharedPromiseCache, type Source, TileType } from "pmtiles";
+import type { MightyClient } from "@/app/client";
 
 /** One read of the file, and what it may unpack to. */
 const MAX_READ = 4 * 1024 * 1024;
@@ -15,8 +16,13 @@ const MAX_FEATURE_VERTICES = 65_536;
 const MAX_TILE_VERTICES = 1_000_000;
 const MAX_PICTURE = 2048;
 
+/** The server, through a connection that is open: each panel asks with its own. */
+export interface TileServer {
+  map: MightyClient["db"]["map"];
+  connId: string;
+}
+
 export interface Basemap {
-  id: number;
   /** The file's name. */
   name: string;
   kind: "vector" | "raster";
@@ -29,6 +35,8 @@ export interface Basemap {
   attribution: string;
   /** One tile, checked; `null` where the file has none. */
   tile(z: number, x: number, y: number, signal: AbortSignal): Promise<ArrayBuffer | null>;
+  /** The same file of the server, asked through this connection. */
+  through?(server: TileServer): Basemap;
 }
 
 /** Why a file cannot be a basemap: the panel has the words. */
@@ -37,8 +45,6 @@ export class BasemapError extends Error {
     super(reason);
   }
 }
-
-let nextId = 1;
 
 /** Unpacks at most `max` bytes. */
 export async function unpack(data: ArrayBuffer, compression: Compression, max: number): Promise<ArrayBuffer> {
@@ -202,7 +208,6 @@ export async function openPmtiles(file: File): Promise<Basemap> {
     const listed = Array.isArray(metadata?.vector_layers) ? (metadata.vector_layers as ({ id?: unknown } | null)[]) : [];
     const layers = [...new Set(listed.slice(0, MAX_LAYERS).flatMap((l) => (typeof l?.id === "string" && l.id.length <= 200 ? [l.id] : [])))];
     return {
-      id: nextId++,
       name: file.name,
       kind,
       minZoom,
@@ -218,4 +223,36 @@ export async function openPmtiles(file: File): Promise<Basemap> {
   } catch (e) {
     throw e instanceof BasemapError ? e : new BasemapError("damaged");
   }
+}
+
+/** An MBTiles file of the server's basemaps folder. */
+export async function openServerFile(server: TileServer, name: string): Promise<Basemap> {
+  const info = await server.map.basemap({ connId: server.connId, name });
+  const through = ({ map, connId }: TileServer): Basemap => ({
+    name,
+    kind: info.kind,
+    minZoom: info.minZoom,
+    maxZoom: info.maxZoom,
+    bounds: info.bounds as Basemap["bounds"],
+    layers: info.layers,
+    attribution: plainText(info.attribution),
+    async tile(z, x, y, signal) {
+      const call = map.basemapTile({ connId, name, z, x, y });
+      const stop = () => call.cancel();
+      signal.addEventListener("abort", stop, { once: true });
+      try {
+        const parts: BlobPart[] = [];
+        for await (const chunk of call.chunks()) parts.push(chunk as Uint8Array<ArrayBuffer>);
+        await call.result;
+        const data = await new Blob(parts).arrayBuffer();
+        if (data.byteLength === 0) return null;
+        const packed = data.byteLength > 2 && new DataView(data).getUint16(0) === 0x1f8b;
+        return checkTile(info.kind, await unpack(data, packed ? Compression.Gzip : Compression.None, MAX_TILE));
+      } finally {
+        signal.removeEventListener("abort", stop);
+      }
+    },
+    through,
+  });
+  return through(server);
 }
