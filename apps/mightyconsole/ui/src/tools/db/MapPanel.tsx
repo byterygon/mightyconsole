@@ -3,7 +3,7 @@
 // shape is the grid's selected row. MapLibre (map-view.ts) loads when the panel opens.
 import { isRpcError } from "@byterygon/ambidex";
 import type { ArrowField, ArrowStream } from "@byterygon/ambidex/arrow";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -29,7 +29,7 @@ import { listProfiles } from "@/profiles/server";
 import { PanelState, SidePanel, useAnalysis, useLoadedNote } from "./analysis";
 import type { Basemap, TileServer } from "./basemap";
 import { isMapSource } from "./map-source";
-import type { MapView } from "./map-view";
+import type { MapView, MapViewOptions } from "./map-view";
 import type { ShapesResult } from "./shapes";
 import { transformSql } from "./sql";
 
@@ -69,10 +69,12 @@ export interface MapPanelProps {
   onSql(sql: string): void;
   /** Where the MBTiles files are; `null` while not connected. */
   server: TileServer | null;
+  /** The map of the whole table the statement started from (DOC-19 §5.2), offered when the result is over the cap. */
+  tableMap?: { name: string; open(): void } | undefined;
   onClose(): void;
 }
 
-export function MapPanel({ stream, fields, rows, streaming, partial, statement, selected, onSelect, cellValue, onSql, server, onClose }: MapPanelProps) {
+export function MapPanel({ stream, fields, rows, streaming, partial, statement, selected, onSelect, cellValue, onSql, server, tableMap, onClose }: MapPanelProps) {
   const { t } = useTranslation("db");
   const f = useFormat();
   const shapes = fields.flatMap((x, i) => (isShape(x) ? [i] : []));
@@ -84,87 +86,11 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
   const result = answer && "result" in answer ? answer.result : null;
   const { note, short } = useLoadedNote(result?.rows ?? rows, rows, partial);
 
-  const host = useRef<HTMLDivElement | null>(null);
   const [popup] = useState(() => document.createElement("div"));
   const [view, setView] = useState<MapView | null>(null);
-  const [failed, setFailed] = useState<"webgl" | "load" | "stuck" | "lost" | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const [zoom, setZoom] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [tileErrors, setTileErrors] = useState(0);
-  const [file, setFile] = useState(chosen);
-  /** The map source whose style MapLibre did not take. */
-  const [refused, setRefused] = useState<string | null>(null);
-  const client = useContext(ServicesContext)?.client ?? null;
-  // Chosen in another tab, maybe: its connection may be closed.
-  const basemap = useMemo(() => (server && file?.through ? file.through(server) : file), [server, file]);
   /** The row whose popup was closed. */
   const [dismissed, setDismissed] = useState<number | null>(null);
   const [shown, setShown] = useState(false);
-  const onPick = useRef<(row: number) => void>(() => undefined);
-  useEffect(() => {
-    onPick.current = (row) => {
-      setDismissed(null);
-      onSelect(row, column);
-    };
-  });
-
-  const label = t(($) => $.map.label);
-  useEffect(() => {
-    if (!hasWebGl2()) {
-      setFailed("webgl");
-      return undefined;
-    }
-    let live = true;
-    let made: MapView | null = null;
-    const stop = (why: "webgl" | "load" | "stuck" | "lost") => {
-      if (!live) return;
-      made?.dispose();
-      made = null;
-      setView(null);
-      setFailed(why);
-    };
-    import("./map-view").then(
-      ({ createMapView }) => {
-        if (!live) return;
-        try {
-          made = createMapView({
-            container: host.current!,
-            label,
-            popup,
-            onPick: (row) => onPick.current(row),
-            onZoom: setZoom,
-            onBusy: setBusy,
-            onTileError: () => setTileErrors((n) => n + 1),
-            onStyleRefused: () => {
-              setRefused(chosen?.name ?? "");
-              use(null);
-            },
-            onStuck: () => {
-              // Its style may be what holds the worker: the next try goes without it.
-              if (chosen?.source) {
-                setRefused(chosen.name);
-                use(null);
-              }
-              stop("stuck");
-            },
-            onLost: () => stop("lost"),
-          });
-          setView(made);
-        } catch {
-          stop("webgl");
-        }
-      },
-      () => stop("load"),
-    );
-    return () => {
-      live = false;
-      made?.dispose();
-    };
-    // The label's language does not remake the map.
-  }, [attempt, popup]);
-
-  useEffect(() => view?.setBasemap(basemap), [view, basemap]);
   useEffect(() => {
     if (result) view?.setShapes(result);
   }, [view, result]);
@@ -172,14 +98,6 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
   useEffect(() => {
     if (view && result) setShown(view.select(selected, open) && open);
   }, [view, result, selected, open]);
-
-  const use = (next: Basemap | null) => {
-    if (chosen !== next) chosen?.close?.();
-    chosen = next;
-    if (next) setRefused(null);
-    setTileErrors(0);
-    setFile(next);
-  };
 
   const empty = result?.drawn === 0 || (rows === 0 && !streaming);
   const names = fields.map((x) => x.name);
@@ -199,7 +117,38 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
 
   return (
     <SidePanel testId="db-map" title={t(($) => $.map.title)} closeLabel={t(($) => $.map.close)} onClose={onClose} note={note} short={short} flush>
-      <div className="flex shrink-0 flex-col gap-stack-sm px-inset-md py-inset-xs empty:hidden">
+      <MapFrame
+        testId="db-map-canvas"
+        label={t(($) => $.map.label)}
+        rowsStay
+        popup={popup}
+        view={view}
+        onView={setView}
+        onPick={(row) => {
+          setDismissed(null);
+          onSelect(row, column);
+        }}
+        server={server}
+        columns={shapes.map((i) => ({ value: String(i), label: names[i]! }))}
+        column={String(column)}
+        onColumn={(v) => setPicked(Number(v))}
+        drawing={!empty && !(answer && "error" in answer) ? !result : null}
+        cover={
+          answer && "error" in answer ? (
+            <div className="absolute inset-0 flex flex-col justify-center bg-canvas p-inset-md">
+              <Alert intent="danger">
+                <AlertTitle>{t(($) => $.map.failed)}</AlertTitle>
+                <AlertDescription className="font-mono">{answer.error}</AlertDescription>
+              </Alert>
+            </div>
+          ) : empty ? (
+            <div className="absolute inset-0 flex bg-canvas" data-testid="db-map-none">
+              <PanelState icon={<Icon icon={Globe} />} title={t(($) => $.map.nothing)} />
+            </div>
+          ) : null
+        }
+        notes={notes}
+      >
         {other > 0 ? (
           <Alert intent="warning">
             <AlertTitle>{t(($) => $.map.srid, { count: other, n: f.count(other), srids })}</AlertTitle>
@@ -220,8 +169,153 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
           <Alert intent="info">
             <AlertTitle>{t(($) => $.map.capped, { count: result.drawn, n: f.count(result.drawn) })}</AlertTitle>
             <AlertDescription>{t(($) => $.map.cappedHint, { count: result.capped, n: f.count(result.capped) })}</AlertDescription>
+            {tableMap ? (
+              <AlertActions>
+                <Button size="small" appearance="secondary" onClick={tableMap.open}>
+                  {t(($) => $.tableMap.openOf, { name: tableMap.name })}
+                </Button>
+              </AlertActions>
+            ) : null}
           </Alert>
         ) : null}
+      </MapFrame>
+      {createPortal(
+        shown && selected !== null ? (
+          <MapPopup
+            title={t(($) => $.map.row, { n: f.count(selected + 1) })}
+            fields={others.slice(0, POPUP_FIELDS)}
+            more={others.length > POPUP_FIELDS ? t(($) => $.map.moreColumns, { count: others.length - POPUP_FIELDS, n: f.count(others.length - POPUP_FIELDS) }) : null}
+            onClose={() => {
+              setDismissed(selected);
+              // The button goes: the focus must not go with it.
+              view?.focus();
+            }}
+          />
+        ) : null,
+        popup,
+      )}
+    </SidePanel>
+  );
+}
+
+export interface MapFrameProps extends Pick<MapViewOptions, "label" | "popup" | "onPickKey" | "onTiles"> {
+  testId: string;
+  /** The rows are in the grid beside the map, whatever happens to it. */
+  rowsStay?: boolean;
+  view: MapView | null;
+  /** The map was made, or has ended. */
+  onView(view: MapView | null): void;
+  onPick?(row: number): void;
+  /** Where the MBTiles files are; `null` while not connected. */
+  server: TileServer | null;
+  /** The geometry columns to choose from. */
+  columns: readonly { value: string; label: string }[];
+  column: string;
+  onColumn(value: string): void;
+  /** More tools, after the others. */
+  tools?: ReactNode;
+  /** The shapes are not here yet; `null` when there are none to come. */
+  drawing: boolean | null;
+  /** Covers the map: why there is nothing to draw. */
+  cover: ReactNode;
+  /** On the map, under its tools: what depends on the tiles in view must not change the map's size, which would change them. */
+  notices?: ReactNode;
+  notes: readonly string[];
+  /** Alerts above the map. */
+  children?: ReactNode;
+}
+
+/** The map with its tools, basemap and failures: a result's shapes (MapPanel) or a table's (MapTab). */
+export function MapFrame({ testId, label, rowsStay = false, popup, view, onView, onPick, onPickKey, onTiles, server, columns, column, onColumn, tools, drawing, cover, notices, notes, children }: MapFrameProps) {
+  const { t } = useTranslation("db");
+  const f = useFormat();
+  const host = useRef<HTMLDivElement | null>(null);
+  const [failed, setFailed] = useState<"webgl" | "load" | "stuck" | "lost" | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [zoom, setZoom] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [tileErrors, setTileErrors] = useState(0);
+  const [file, setFile] = useState(chosen);
+  /** The map source whose style MapLibre did not take. */
+  const [refused, setRefused] = useState<string | null>(null);
+  const client = useContext(ServicesContext)?.client ?? null;
+  // Chosen in another tab, maybe: its connection may be closed.
+  const basemap = useMemo(() => (server && file?.through ? file.through(server) : file), [server, file]);
+  const calls = useRef({ onPick, onPickKey, onTiles });
+  useEffect(() => {
+    calls.current = { onPick, onPickKey, onTiles };
+  });
+
+  useEffect(() => {
+    if (!hasWebGl2()) {
+      setFailed("webgl");
+      return undefined;
+    }
+    let live = true;
+    let made: MapView | null = null;
+    const stop = (why: "webgl" | "load" | "stuck" | "lost") => {
+      if (!live) return;
+      made?.dispose();
+      made = null;
+      onView(null);
+      setFailed(why);
+    };
+    import("./map-view").then(
+      ({ createMapView }) => {
+        if (!live) return;
+        try {
+          made = createMapView({
+            container: host.current!,
+            label,
+            popup,
+            onPick: (row) => calls.current.onPick?.(row),
+            onPickKey: (key) => calls.current.onPickKey?.(key),
+            onTiles: (state) => calls.current.onTiles?.(state),
+            onZoom: setZoom,
+            onBusy: setBusy,
+            onTileError: () => setTileErrors((n) => n + 1),
+            onStyleRefused: () => {
+              setRefused(chosen?.name ?? "");
+              use(null);
+            },
+            onStuck: () => {
+              // Its style may be what holds the worker: the next try goes without it.
+              if (chosen?.source) {
+                setRefused(chosen.name);
+                use(null);
+              }
+              stop("stuck");
+            },
+            onLost: () => stop("lost"),
+          });
+          onView(made);
+        } catch {
+          stop("webgl");
+        }
+      },
+      () => stop("load"),
+    );
+    return () => {
+      live = false;
+      made?.dispose();
+    };
+    // The label's language does not remake the map.
+  }, [attempt, popup]);
+
+  useEffect(() => view?.setBasemap(basemap), [view, basemap]);
+
+  const use = (next: Basemap | null) => {
+    if (chosen !== next) chosen?.close?.();
+    chosen = next;
+    if (next) setRefused(null);
+    setTileErrors(0);
+    setFile(next);
+  };
+
+  return (
+    <>
+      <div className="flex shrink-0 flex-col gap-stack-sm px-inset-md py-inset-xs empty:hidden">
+        {children}
         {basemap && tileErrors > 0 ? (
           <Alert intent="warning">
             <AlertTitle>{t(($) => $.map.tilesFailed, { name: basemap.name })}</AlertTitle>
@@ -244,14 +338,14 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
       <div className="mc-map relative min-h-0 flex-1 overflow-hidden border-t border-border-subtle">
         {/* MapLibre makes its own element `position: relative`, so the size comes from one around it. */}
         <div className="absolute inset-0">
-          <div ref={host} className="size-full" data-testid="db-map-canvas" />
+          <div ref={host} className="size-full" data-testid={testId} />
         </div>
         {failed ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center gap-stack-md bg-canvas p-inset-lg">
             <PanelState
               icon={<Icon icon={Globe} />}
               title={failed === "webgl" ? t(($) => $.map.noWebGl) : failed === "stuck" ? t(($) => $.map.stuck) : failed === "lost" ? t(($) => $.map.lost) : t(($) => $.map.loadFailed)}
-              text={failed === "webgl" ? t(($) => $.map.noWebGlHint) : failed === "stuck" ? t(($) => $.map.stuckHint) : failed === "lost" ? t(($) => $.map.lostHint) : t(($) => $.map.loadFailedHint)}
+              text={failed === "webgl" ? rowsStay ? t(($) => $.map.noWebGlHint) : t(($) => $.tableMap.noWebGlHint) : failed === "stuck" ? rowsStay ? t(($) => $.map.stuckHint) : t(($) => $.tableMap.stuckHint) : failed === "lost" ? t(($) => $.map.lostHint) : rowsStay ? t(($) => $.map.loadFailedHint) : undefined}
             />
             {failed === "webgl" ? null : (
               <Button
@@ -267,43 +361,36 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
           </div>
         ) : (
           <>
-            {answer && "error" in answer ? (
-              <div className="absolute inset-0 flex flex-col justify-center bg-canvas p-inset-md">
-                <Alert intent="danger">
-                  <AlertTitle>{t(($) => $.map.failed)}</AlertTitle>
-                  <AlertDescription className="font-mono">{answer.error}</AlertDescription>
-                </Alert>
-              </div>
-            ) : empty ? (
-              <div className="absolute inset-0 flex bg-canvas" data-testid="db-map-none">
-                <PanelState icon={<Icon icon={Globe} />} title={t(($) => $.map.nothing)} />
-              </div>
-            ) : null}
+            {cover}
             {/* Stays over an empty map too: it holds the choice of another column. */}
-            <Toolbar aria-label={t(($) => $.map.tools)} className="absolute start-inset-sm top-inset-sm max-w-full bg-(--by-elevation-flyout-bg)">
-              <ToolbarButton render={<IconButton appearance="subtle" size="small" aria-label={t(($) => $.map.zoomOut)} />} disabled={!view} onClick={() => view?.zoomBy(-1)}>
-                <Icon icon={Subtract} />
-              </ToolbarButton>
-              <span className="text-caption-1 text-fg-muted">{t(($) => $.map.zoom, { z: f.count(Math.round(zoom)) })}</span>
-              <ToolbarButton render={<IconButton appearance="subtle" size="small" aria-label={t(($) => $.map.zoomIn)} />} disabled={!view} onClick={() => view?.zoomBy(1)}>
-                <Icon icon={Add} />
-              </ToolbarButton>
-              <ToolbarButton render={<Button appearance="subtle" size="small" />} disabled={!view} onClick={() => view?.fit()}>
-                {t(($) => $.map.fit)}
-              </ToolbarButton>
-              <ToolbarSeparator />
-              <BasemapChoice basemap={basemap} server={server} client={client} onChange={use} />
-              {shapes.length > 1 ? (
-                <Select size="small" aria-label={t(($) => $.map.column)} items={Object.fromEntries(shapes.map((i) => [String(i), names[i]!]))} value={String(column)} onValueChange={(v) => v !== null && setPicked(Number(v))}>
-                  {shapes.map((i) => (
-                    <SelectItem key={i} value={String(i)}>
-                      {names[i]}
-                    </SelectItem>
-                  ))}
-                </Select>
-              ) : null}
-            </Toolbar>
-            {!empty && !(answer && "error" in answer) && (!result || !view || busy) ? (
+            <div className="pointer-events-none absolute inset-x-inset-sm top-inset-sm flex flex-col items-start gap-stack-sm *:pointer-events-auto">
+              <Toolbar aria-label={t(($) => $.map.tools)} className="max-w-full bg-(--by-elevation-flyout-bg)">
+                <ToolbarButton render={<IconButton appearance="subtle" size="small" aria-label={t(($) => $.map.zoomOut)} />} disabled={!view} onClick={() => view?.zoomBy(-1)}>
+                  <Icon icon={Subtract} />
+                </ToolbarButton>
+                <span className="text-caption-1 text-fg-muted">{t(($) => $.map.zoom, { z: f.count(Math.round(zoom)) })}</span>
+                <ToolbarButton render={<IconButton appearance="subtle" size="small" aria-label={t(($) => $.map.zoomIn)} />} disabled={!view} onClick={() => view?.zoomBy(1)}>
+                  <Icon icon={Add} />
+                </ToolbarButton>
+                <ToolbarButton render={<Button appearance="subtle" size="small" />} disabled={!view} onClick={() => view?.fit()}>
+                  {t(($) => $.map.fit)}
+                </ToolbarButton>
+                <ToolbarSeparator />
+                <BasemapChoice basemap={basemap} server={server} client={client} onChange={use} />
+                {columns.length > 1 ? (
+                  <Select size="small" aria-label={t(($) => $.map.column)} items={Object.fromEntries(columns.map((c) => [c.value, c.label]))} value={column} onValueChange={(v) => v !== null && onColumn(v)}>
+                    {columns.map((c) => (
+                      <SelectItem key={c.value} value={c.value}>
+                        {c.label}
+                      </SelectItem>
+                    ))}
+                  </Select>
+                ) : null}
+                {tools}
+              </Toolbar>
+              {notices}
+            </div>
+            {drawing !== null && (drawing || !view || busy) ? (
               <Badge variant="neutral" appearance="tint" className="absolute end-inset-sm bottom-inset-xl" data-testid="db-map-busy">
                 <Spinner size="sm" label={null} /> {t(($) => $.map.drawing)}
               </Badge>
@@ -314,41 +401,50 @@ export function MapPanel({ stream, fields, rows, streaming, partial, statement, 
           </>
         )}
       </div>
-      {createPortal(
-        shown && selected !== null ? (
-          <div role="group" aria-label={t(($) => $.map.row, { n: f.count(selected + 1) })} className="flex max-h-panel-xs w-panel-xs flex-col" data-testid="db-map-popup">
-            <div className="flex shrink-0 items-center gap-inline-sm ps-inset-sm">
-              <span className="min-w-0 flex-1 truncate text-body-1-strong">{t(($) => $.map.row, { n: f.count(selected + 1) })}</span>
-              <IconButton
-                size="small"
-                aria-label={t(($) => $.map.closeRow)}
-                onClick={() => {
-                  setDismissed(selected);
-                  // The button goes: the focus must not go with it.
-                  view?.focus();
-                }}
-              >
-                <Icon icon={Dismiss} />
-              </IconButton>
-            </div>
-            <div tabIndex={0} className="min-h-0 overflow-auto px-inset-sm pb-inset-sm">
-              <DescriptionList>
-                {others.slice(0, POPUP_FIELDS).map(({ name: term, value }, i) => (
-                  <DescriptionListItem key={i}>
-                    <DescriptionListTerm>{term}</DescriptionListTerm>
-                    <DescriptionListDetails className="font-mono wrap-anywhere">
-                      {value === null || value === undefined ? "NULL" : value.length > POPUP_TEXT ? `${value.slice(0, POPUP_TEXT)}…` : value}
-                    </DescriptionListDetails>
-                  </DescriptionListItem>
-                ))}
-              </DescriptionList>
-              {others.length > POPUP_FIELDS ? <p className="text-caption-1 text-fg-muted">{t(($) => $.map.moreColumns, { count: others.length - POPUP_FIELDS, n: f.count(others.length - POPUP_FIELDS) })}</p> : null}
-            </div>
-          </div>
-        ) : null,
-        popup,
-      )}
-    </SidePanel>
+    </>
+  );
+}
+
+export interface MapPopupProps {
+  title: string;
+  fields: readonly { name: string; value?: string | null | undefined }[];
+  /** Columns that are not listed. */
+  more: string | null;
+  /** In place of the columns. */
+  children?: ReactNode;
+  onClose(): void;
+}
+
+/** The row of a shape, in MapLibre's popup. */
+export function MapPopup({ title, fields, more, children, onClose }: MapPopupProps) {
+  const { t } = useTranslation("db");
+  return (
+    <div role="group" aria-label={title} className="flex max-h-panel-xs w-panel-xs flex-col" data-testid="db-map-popup">
+      <div className="flex shrink-0 items-center gap-inline-sm ps-inset-sm">
+        <span className="min-w-0 flex-1 truncate text-body-1-strong">{title}</span>
+        <IconButton
+          size="small"
+          aria-label={t(($) => $.map.closeRow)}
+          onClick={onClose}
+        >
+          <Icon icon={Dismiss} />
+        </IconButton>
+      </div>
+      <div tabIndex={0} className="min-h-0 overflow-auto px-inset-sm pb-inset-sm">
+        <DescriptionList>
+          {fields.map(({ name: term, value }, i) => (
+            <DescriptionListItem key={i}>
+              <DescriptionListTerm>{term}</DescriptionListTerm>
+              <DescriptionListDetails className="font-mono wrap-anywhere">
+                {value === null || value === undefined ? "NULL" : value.length > POPUP_TEXT ? `${value.slice(0, POPUP_TEXT)}…` : value}
+              </DescriptionListDetails>
+            </DescriptionListItem>
+          ))}
+        </DescriptionList>
+        {more !== null ? <p className="text-caption-1 text-fg-muted">{more}</p> : null}
+        {children}
+      </div>
+    </div>
   );
 }
 

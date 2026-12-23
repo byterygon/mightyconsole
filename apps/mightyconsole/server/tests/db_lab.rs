@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use crate::db::answer;
 use crate::db_catalogue::{done, header_of};
+use crate::db_table_map::tile;
 use crate::support::*;
 
 fn generated(name: &str) -> String {
@@ -112,6 +113,34 @@ async fn lab_postgis_columns_and_their_types_are_found() {
     let header = header_of(&mut me, &conn, sql).await;
     assert_eq!(header["pg.type_name"], "geometry[]");
     assert!(!header.contains_key("pg.postgis"));
+}
+
+/// The table map (TSK-74) over the lab's tables, as its read-only login.
+#[tokio::test]
+async fn lab_a_tables_shapes_come_as_tiles() {
+    let t = start().await;
+    let mut me = t.tab(&t.browser().await).await;
+    let conn = connected(&mut me, "lab").await;
+    for (table, srid, kind, count) in [("places", 4326, 1, 4), ("parcels", 3857, 3, 20)] {
+        let input = json!({ "connId": conn, "schema": "geo", "table": table });
+        let open = done(&mut me, "db.map.openTable", input).await;
+        assert_eq!(
+            (&open["column"], &open["srid"]),
+            (&json!("geom"), &json!(srid))
+        );
+        assert!(open["bounds"].is_array(), "{open}");
+        let world = tile(&mut me, &conn, &open["mapId"], [0, 0, 0]).await;
+        let (shapes, full) = world.unwrap();
+        assert_eq!((shapes.len(), full), (count, false));
+        // A parcel is smaller than a pixel of the whole world: a point stands for it.
+        assert!(
+            shapes.iter().all(|(k, _)| *k == kind || *k == 1),
+            "{shapes:?}"
+        );
+        let input = json!({ "connId": conn, "mapId": open["mapId"], "key": shapes[0].1 });
+        let row = done(&mut me, "db.map.row", input).await;
+        assert!(!row["fields"].as_array().unwrap().is_empty(), "{row}");
+    }
 }
 
 /// PostGIS installed in a schema whose name must be quoted (PostgreSQL allows no quote character in

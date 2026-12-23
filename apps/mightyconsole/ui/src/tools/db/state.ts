@@ -23,6 +23,8 @@ export interface SchemaTree {
   tables: Map<string, Loaded<DbTableInfo[]>>;
   /** Columns by `schema.table`, read when the table opens. */
   columns: Map<string, Loaded<DbColumnInfo[]>>;
+  /** The tables and views with a geometry or geography column, as `columns` names them. */
+  shapes?: ReadonlySet<string>;
   /** When the tree was last read whole. */
   readAt?: number;
 }
@@ -162,12 +164,26 @@ export async function refresh(connId: string, quiet = false): Promise<void> {
         }
       }),
     );
-    c.tree = { schemas, tables, columns, readAt: Date.now() };
+    c.tree = { schemas, tables, columns, readAt: Date.now(), ...(c.tree.shapes ? { shapes: c.tree.shapes } : {}) };
+    void readShapes(connId, client);
   } catch (e) {
     if (quiet) throw e;
     c.tree = { ...c.tree, error: describeError(e).title };
   }
   changed();
+}
+
+/** Which tables can open as a map: the tree does not wait for it, and shows no Open map without it. */
+async function readShapes(connId: string, client: MightyClient): Promise<void> {
+  try {
+    const { columns } = await client.db.map.detect({ connId });
+    const c = conns.get(connId);
+    if (!c) return;
+    c.tree = { ...c.tree, shapes: new Set(columns.map((x) => columnsKey(x.schema, x.table))) };
+    changed();
+  } catch {
+    // The last answer stays; the tree's own failures are told by `refresh`.
+  }
 }
 
 /** Reads a table's columns once (the tree calls it when the table opens); after a failure only `again` (Retry) reads them. */

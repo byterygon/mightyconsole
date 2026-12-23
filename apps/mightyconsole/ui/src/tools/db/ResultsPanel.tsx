@@ -67,6 +67,8 @@ export interface ResultsPanelProps {
   onSql(sql: string): void;
   /** Where the map's MBTiles files are; `null` while not connected. */
   tileServer: TileServer | null;
+  /** The map of the table the tab was opened from, when it has shapes. */
+  tableMap?: { name: string; open(): void } | undefined;
 }
 
 /** Elapsed time while a run goes, ticking. */
@@ -80,7 +82,7 @@ function useElapsed(since: number | null): number {
   return since === null ? 0 : Math.max(0, now - since);
 }
 
-export function ResultsPanel({ run, connection, openIn, onExport, onRetry, onShowError, chart, onChart, onSql, tileServer }: ResultsPanelProps) {
+export function ResultsPanel({ run, connection, openIn, onExport, onRetry, onShowError, chart, onChart, onSql, tileServer, tableMap }: ResultsPanelProps) {
   const { t } = useTranslation("db");
   const f = useFormat();
   const gridWords = useGridWords();
@@ -406,6 +408,7 @@ export function ResultsPanel({ run, connection, openIn, onExport, onRetry, onSho
               {...analytics}
               statement={statement}
               server={tileServer}
+              tableMap={tableMap}
               selected={selection?.active?.row ?? null}
               onSelect={(row, column) => grid.current?.scrollToCell(row, selection?.active?.column ?? column)}
               cellValue={(row, column) => grid.current?.cellValue(row, column)}

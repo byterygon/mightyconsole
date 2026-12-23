@@ -14,6 +14,7 @@ import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceAction, ResourceNode } from "../types";
 import { comparePlace, type CompareSide } from "./compare-place";
 import { diagramPlace } from "./diagram-place";
+import { tableMapPlace } from "./map-place";
 import { perfPlace, perfTitle } from "./perf";
 import { quoteIdent } from "./sql";
 import { autoOf, columnsKey, loadColumns, refresh, snapshotOf, treeOf } from "./state";
@@ -130,7 +131,12 @@ function tableNode(p: string, connId: string, info: DbTableInfo, schema: string)
     retry: () => loadColumns(connId, schema, info.name, true),
   };
   // Views have no keys to draw.
-  if (info.kind === "table" || info.kind === "partitioned table") out.actions = [showDiagram(schema, info.name)];
+  const drawn = info.kind === "table" || info.kind === "partitioned table";
+  const actions: ResourceAction[] = [
+    ...(drawn ? [showDiagram(schema, info.name)] : []),
+    ...(treeOf(connId).shapes?.has(key) ? [{ label: t(($) => $.tableMap.open, { ns: "db" }), run: ({ openTab }) => openTab(tableMapPlace({ schema, table: info.name })) } satisfies ResourceAction] : []),
+  ];
+  if (actions.length > 0) out.actions = actions;
   if (info.rows !== undefined) out.meta = estimate(info.rows);
   if (cols?.loading) out.loading = true;
   if (cols?.error) out.error = cols.error;
@@ -200,7 +206,7 @@ export function dbTree(p: ProfileRecord, connId: string): readonly ResourceNode[
   ];
 }
 
-/** The tree node a tab names: a query tab's table, a diagram's schema or table. */
+/** The tree node a tab names: a query tab's table, a map's, a diagram's schema or table. */
 export function lineageOf(p: ProfileRecord, params: Record<string, unknown>): readonly string[] {
   const schema = params["schema"];
   if (typeof schema === "string") return [node.schema(p.id, schema), ...(typeof params["table"] === "string" ? [node.tables(p.id, schema), node.table(p.id, schema, params["table"])] : [])];

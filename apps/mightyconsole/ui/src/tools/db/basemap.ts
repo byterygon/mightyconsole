@@ -312,7 +312,7 @@ export async function openPmtiles(file: File): Promise<Basemap> {
 }
 
 /** A stream's bytes; aborting cancels it. */
-async function bytesOf(call: ReturnType<TileServer["map"]["basemapTile"]>, signal?: AbortSignal): Promise<ArrayBuffer> {
+export async function bytesOf(call: Pick<ReturnType<TileServer["map"]["basemapTile"]>, "cancel" | "chunks"> & { result: Promise<unknown> }, signal?: AbortSignal): Promise<ArrayBuffer> {
   const stop = () => call.cancel();
   signal?.addEventListener("abort", stop, { once: true });
   try {

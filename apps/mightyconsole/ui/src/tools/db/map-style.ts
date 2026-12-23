@@ -62,9 +62,11 @@ export interface StyleInput {
   view: Bounds;
   /** Many shapes: smaller points. */
   many: boolean;
+  /** The shapes are a table's tiles, asked for by this number; `selected` is the key of one. */
+  table?: { id: number; maxZoom: number; selected: readonly string[] | null } | null;
 }
 
-export function buildStyle({ tokens, basemap, view, many }: StyleInput): StyleSpecification {
+export function buildStyle({ tokens, basemap, view, many, table = null }: StyleInput): StyleSpecification {
   const color = {
     canvas: tokens.color("--by-color-bg-canvas"),
     water: tokens.color("--by-color-bg-inset"),
@@ -111,15 +113,20 @@ export function buildStyle({ tokens, basemap, view, many }: StyleInput): StyleSp
     }
   }
   if (!basemap) layers.push({ id: "graticule", type: "line", source: "graticule", paint: { "line-color": color.subtle, "line-width": 1 } });
-  for (const [source, on] of [["shapes", false], ["selected", true]] as const) {
+  for (const [name, on] of [["shapes", false], ["selected", true]] as const) {
+    const key = table?.selected ?? [];
+    // Of a table's tiles, the selected shape is the one with its key; without a key none is.
+    if (table && on && key.length === 0) continue;
+    const source = table ? { source: "shapes", "source-layer": "shapes" } : { source: name };
+    const own = (filter: ReturnType<typeof only>) => (table && on ? (["all", filter, ...key.map((v, i) => ["==", ["get", `k${i}`], v])] as unknown as typeof filter) : filter);
     layers.push(
-      { id: `${source}-fill`, type: "fill", source, filter: only("Polygon"), paint: { "fill-color": color.shape, "fill-opacity": on ? 0.4 : 0.22, "fill-antialias": false } },
-      { id: `${source}-line`, type: "line", source, filter: surfaces, paint: { "line-color": on ? color.text : color.shape, "line-width": on ? 2.5 : 1.25 } },
+      { id: `${name}-fill`, type: "fill", ...source, filter: own(only("Polygon")), paint: { "fill-color": color.shape, "fill-opacity": on ? 0.4 : 0.22, "fill-antialias": false } },
+      { id: `${name}-line`, type: "line", ...source, filter: own(surfaces), paint: { "line-color": on ? color.text : color.shape, "line-width": on ? 2.5 : 1.25 } },
       {
-        id: `${source}-point`,
+        id: `${name}-point`,
         type: "circle",
-        source,
-        filter: only("Point"),
+        ...source,
+        filter: own(only("Point")),
         paint: { "circle-color": on ? color.accent : color.shape, "circle-radius": on ? 7 : many ? 3 : 5, "circle-stroke-width": on ? 2 : many ? 0.5 : 1.5, "circle-stroke-color": on ? color.text : color.canvas },
       },
     );
@@ -144,7 +151,7 @@ export function buildStyle({ tokens, basemap, view, many }: StyleInput): StyleSp
             } as StyleSpecification["sources"][string],
           }
         : { graticule: { type: "geojson", data: graticule(view) } }),
-      shapes: { type: "geojson", data: NOTHING },
+      shapes: table ? { type: "vector", tiles: [`mc-table://${table.id}/{z}/{x}/{y}`], maxzoom: table.maxZoom } : { type: "geojson", data: NOTHING },
       selected: { type: "geojson", data: NOTHING },
     },
     layers,

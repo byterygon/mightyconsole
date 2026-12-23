@@ -39,12 +39,13 @@ import type { TabProps } from "../types";
 import { type ChartConfig, readChartConfig } from "./chart-data";
 import { ConfirmDialog, type Confirming } from "./ConfirmDialog";
 import { ExportDialog } from "./ExportDialog";
+import { tableMapPlace } from "./map-place";
 import { OpenInMenu } from "./OpenInMenu";
 import { DEFAULT_PORT, rowLimitOf } from "./profile";
 import { tableSelect } from "./tree";
 import { ResultsPanel, type RunState } from "./ResultsPanel";
 import { type ExplainInput, type Procedure, type RunInput, approvalIdOf, isCancelled, procedureOf, queryErrorOf, start, startExplain } from "./run";
-import { changesSchema, connectOf, dbTreeData, refresh, nextQuery, serverOf } from "./state";
+import { changesSchema, columnsKey, connectOf, dbTreeData, refresh, nextQuery, serverOf, treeOf } from "./state";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -136,6 +137,8 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
   };
 
   // One session per tab, opened on the first run (DOC-33 §3.3).
+  const from = typeof tab.params["table"] === "string" && typeof tab.params["fromSchema"] === "string" ? { schema: tab.params["fromSchema"], table: tab.params["table"].slice(tab.params["fromSchema"].length + 1) } : null;
+  const tableMap = from && connId && treeOf(connId).shapes?.has(columnsKey(from.schema, from.table)) ? { name: from.table, open: () => openTab(tableMapPlace(from)) } : undefined;
   const tileServer = useMemo(() => (connId ? { map: client.db.map, connId } : null), [client, connId]);
   const session = useRef<{ connId: string; id: string } | null>(null);
   const ensureSession = async (): Promise<string> => {
@@ -424,7 +427,7 @@ export function QueryTab({ tab, profile, connId, client, useTabActions, navigate
               // A new tab with the statement written, never run.
               const n = nextQuery();
               openTab({ kind: "db.query", params: { n, sql: next }, title: queryTitle({ n }) });
-            }} tileServer={tileServer} />
+            }} tileServer={tileServer} tableMap={tableMap} />
           </section>
         </ResizablePanel>
       </Resizable>

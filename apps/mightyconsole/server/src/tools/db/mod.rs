@@ -145,6 +145,9 @@ pub fn connect_error(e: DbError, broker: &ProfileBroker) -> ToolError {
     }
 }
 
+/// What a statement that ran past its deadline fails with.
+const TIMED_OUT: &str = "no answer in time";
+
 /// The tool error of a driver error.
 pub fn db_error(e: DbError) -> ToolError {
     let message = |m: &str| ToolError::new(ToolErrorKind::Connect, TOOL, m).retryable(true);
@@ -160,7 +163,7 @@ pub fn db_error(e: DbError) -> ToolError {
             TOOL,
             "this connection cannot be opened",
         ),
-        DbError::Timeout => message("no answer in time"),
+        DbError::Timeout => message(TIMED_OUT),
         DbError::ConnectionLost => message("the database closed the connection"),
         DbError::InvalidQuery(q) | DbError::DatabaseError(q) => {
             let code = q.sqlstate.clone().unwrap_or_default();

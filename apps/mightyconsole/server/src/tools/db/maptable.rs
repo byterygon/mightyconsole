@@ -29,7 +29,7 @@ use ts_rs::TS;
 use super::introspect::{
     BrowserSession, DbPostgisKind, identifier, literal, rows_wanted, unreadable,
 };
-use super::{DbConnection, TOOL};
+use super::{DbConnection, TIMED_OUT, TOOL};
 use crate::core::{RemoteError, ToolError, ToolErrorKind, random_id};
 
 /// Database sessions of one open map: this many tiles are made at a time.
@@ -206,9 +206,12 @@ pub struct OpenTable {
 /// The error of a statement over the person's table: PostgreSQL's words may have a value of a row
 /// in them, so they stay here.
 fn table_error(e: ToolError) -> ToolError {
-    let Some(code) = e.remote.as_ref().map(|r| r.code.clone()) else {
-        // The driver's own: no answer in time, the session is lost.
-        return e;
+    let code = match &e.remote {
+        Some(remote) => remote.code.clone(),
+        // The deadline is this statement's timeout, whoever counts it.
+        None if e.message == TIMED_OUT => "57014".to_owned(),
+        // The driver's own: the session is lost.
+        None => return e,
     };
     let (kind, message) = match code.as_str() {
         "42501" => (

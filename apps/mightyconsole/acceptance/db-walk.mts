@@ -640,6 +640,23 @@ async function main(server: string, evidence: string): Promise<number> {
     }
     await click(admin, within("[data-testid=db-map-toggle]"), "Map");
 
+    // The map of a table, from its menu: PostGIS's tiles, and a row by its shape (DOC-19 §5.3).
+    await expand(admin, "geo", DIRECT);
+    // Each schema has a Tables of its own, and the tree's rows follow their parent.
+    const under = (label: string) => `(() => { const all = [...document.querySelectorAll("[role=treeitem]")]; const at = all.indexOf(${tree("geo", DIRECT)}); return at < 0 ? undefined : all.slice(at + 1).find((el) => el.textContent.trim().startsWith(${JSON.stringify(label)})); })()`;
+    if (!(await run<boolean>(admin, `${under("Tables")}?.getAttribute("aria-expanded") === "true"`))) await run(admin, `${under("Tables")}.querySelector("svg").dispatchEvent(new MouseEvent("click", { bubbles: true }))`);
+    await need(admin, under("places"), "geo has places");
+    await run(admin, `${under("places")}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }))`);
+    await click(admin, shown("Open map"), "Open map");
+    const table = (selector: string) => `document.querySelector(${JSON.stringify(`[data-testid=db-table-map]${selector}`)})`;
+    await need(admin, table(""), "the table's map opens", 30_000);
+    if (!(await run<boolean>(admin, `document.createElement("canvas").getContext("webgl2") === null`))) {
+      check((await until(admin, `${table(" canvas")} && !${table(" [data-testid=db-map-busy]")}`, 30_000)) && !(await run<boolean>(admin, `Boolean(${table(" [role=alert]")})`)), "geo.places draws from the server's tiles");
+      await shot(admin, "table-map");
+    }
+    await click(admin, shown("Open rows"), "Open rows");
+    await need(admin, QUERY, "Open rows is the way to the table's rows");
+
     await destroy(admin, "DROP VIEW public.mc_walk_view;", DIRECT);
     await destroy(admin, "DROP FUNCTION public.mc_walk_put();", DIRECT);
     await destroy(admin, "DROP TABLE public.mc_walk;", DIRECT);

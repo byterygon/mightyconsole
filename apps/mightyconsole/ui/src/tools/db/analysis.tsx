@@ -106,7 +106,7 @@ export function useLoadedNote(over: number, rows: number, partial: boolean): { n
   return { note: short ? t(($) => $.chart.overPartial, { count: over, n: f.count(over) }) : t(($) => $.chart.over, { count: over, n: f.count(over) }), short };
 }
 
-export function PanelState({ icon, title, text }: { icon: ReactNode; title: string; text?: string }) {
+export function PanelState({ icon, title, text }: { icon: ReactNode; title: string; text?: string | undefined }) {
   return (
     <EmptyState className="flex-1" data-testid="db-panel-state">
       <EmptyStateIcon>{icon}</EmptyStateIcon>
