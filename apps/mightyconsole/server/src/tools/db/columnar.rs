@@ -167,6 +167,9 @@ impl Columnar {
     }
 
     fn open(&mut self, schema: &Schema) -> Result<&mut Open, EncodeError> {
+        if schema.fields().is_empty() {
+            return Err(EncodeError::NoColumns);
+        }
         if self.open.is_none() {
             let fields: Vec<Field> = schema.fields().iter().map(|f| output_field(f)).collect();
             let schema = Arc::new(Schema::new(fields));
@@ -241,6 +244,14 @@ mod tests {
         assert_eq!(unscaled(&max, 38, 0), max.parse().ok());
         for bad in ["NaN", "Infinity", "1.234", "1000.00", ""] {
             assert_eq!(unscaled(bad, 5, 2), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_result_without_columns_is_refused_in_both_formats() {
+        for parquet in [true, false] {
+            let end = Columnar::new(parquet).finish(&Schema::empty());
+            assert_eq!(end, Err(EncodeError::NoColumns));
         }
     }
 

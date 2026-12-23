@@ -1,6 +1,7 @@
 {
   "bi": {
     "add": "Add BI tool",
+    "draft": "Not saved yet. Change the example host to your own.",
     "empty": "No BI tools added. Add a link to open a result there.",
     "generic": "BI tool",
     "name": "Name",

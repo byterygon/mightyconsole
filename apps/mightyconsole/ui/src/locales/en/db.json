@@ -366,6 +366,7 @@
   "openIn": {
     "badUrl": "The URL is not allowed",
     "button": "Open in",
+    "dots": "The value . or .. would change the path",
     "noDatabase": "No database name",
     "none": "No BI tools yet. Add one in Settings.",
     "noSql": "Only for a statement that reads",

@@ -1774,6 +1774,7 @@ export default interface Resources {
     "openIn": {
       "badUrl": "The URL is not allowed",
       "button": "Open in",
+      "dots": "The value . or .. would change the path",
       "noDatabase": "No database name",
       "noSql": "Only for a statement that reads",
       "noTable": "Only for a table opened from the tree",
@@ -6726,6 +6727,7 @@ export default interface Resources {
   "settings": {
     "bi": {
       "add": "Add BI tool",
+      "draft": "Not saved yet. Change the example host to your own.",
       "empty": "No BI tools added. Add a link to open a result there.",
       "generic": "BI tool",
       "name": "Name",

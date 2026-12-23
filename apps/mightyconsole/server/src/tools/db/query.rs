@@ -607,7 +607,7 @@ impl Output {
 fn encode_error(e: EncodeError) -> RpcError<DbQueryError> {
     match e {
         EncodeError::Decode => RpcError::new(Code::Internal, "internal error"),
-        EncodeError::UnsupportedType | EncodeError::Unrepresentable(_) => {
+        EncodeError::UnsupportedType | EncodeError::Unrepresentable(_) | EncodeError::NoColumns => {
             DbQueryError::Unsupported {
                 message: e.to_string(),
             }

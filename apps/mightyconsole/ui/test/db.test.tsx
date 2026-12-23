@@ -651,6 +651,10 @@ describe("exports for BI tools and Open in (TSK-72)", () => {
     }
     expect(fillBiUrl("https://x.example/?q={sql}#{table}", { sql: "a&b=#'?/ \uD800", table: "t t" })).toEqual({ href: "https://x.example/?q=a%26b%3D%23'%3F%2F%20%EF%BF%BD#t%20t" });
     expect(fillBiUrl("https://x.example/{table}", { sql: "1" })).toEqual({ missing: "table" });
+    for (const [template, table] of [["https://x.example/a/{table}/edit", ".."], ["https://x.example/a/{table}", "."], ["https://x.example/a/.{table}?q=1", "."]] as const) {
+      expect(fillBiUrl(template, { table }), template).toEqual({ dots: "table" });
+    }
+    expect(fillBiUrl("https://x.example/a/{table}.csv?q={table}", { table: ".." })).toEqual({ href: "https://x.example/a/...csv?q=.." });
   });
 
   test("Open in: ordinary links in a new tab, the table's names only for its own statement", async () => {
@@ -701,7 +705,7 @@ describe("exports for BI tools and Open in (TSK-72)", () => {
     created.mockRestore();
   });
 
-  test("Settings: a preset is saved at once, a URL that is not allowed is not", async () => {
+  test("Settings: a preset is saved once its host is the person's own, a URL that is not allowed is not", async () => {
     const { client, wrapIn } = setup();
     const set = vi.fn(async (_input: api.PreferencesSetInput) => ({}));
     (client as unknown as { app: { preferences: unknown } }).app.preferences = { set };
@@ -711,15 +715,22 @@ describe("exports for BI tools and Open in (TSK-72)", () => {
     await click(button("body", "Add BI tool"));
     await waitFor(() => items().length === 3, "the presets");
     await click(item("Superset"));
-    await waitFor(() => set.mock.calls.length === 1, "the save");
+    await settle(2);
     const url = "https://superset.example.com/sqllab/?sql={sql}";
-    expect(set.mock.calls[0]![0]).toEqual({ biTools: [{ name: "Superset · SQL Lab", url }] });
-    await settle(2);
     const input = [...document.querySelectorAll<HTMLInputElement>("input")].find((i) => i.value === url)!;
-    await type(input, "javascript:alert(1)");
-    input.focus();
-    input.blur();
-    await settle(2);
+    const leave = async (value: string) => {
+      await type(input, value);
+      input.focus();
+      input.blur();
+      await settle(2);
+    };
+    await leave(`${url}&x=1`);
+    expect(set.mock.calls.length).toBe(0);
+    expect(document.body.textContent).toContain("Not saved yet");
+    const own = "https://bi.corp.example/sqllab/?sql={sql}";
+    await leave(own);
+    expect(set.mock.calls.map((c) => c[0])).toEqual([{ biTools: [{ name: "Superset · SQL Lab", url: own }] }]);
+    await leave("javascript:alert(1)");
     expect(document.body.textContent).toContain("without a user or password");
     expect(set.mock.calls.length).toBe(1);
     expect(await axeViolations(document.body)).toEqual([]);

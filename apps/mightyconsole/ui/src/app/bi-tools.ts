@@ -24,13 +24,23 @@ export function isBiUrl(url: string): boolean {
   return URL.canParse(url.replace(PLACEHOLDER, "x"));
 }
 
-/** The link for these values, each URL-encoded; or the first placeholder without a value; `null` for a template that is not allowed. */
-export function fillBiUrl(template: string, values: BiValues): { href: string } | { missing: Placeholder } | null {
+/**
+ * The link for these values, each URL-encoded; or the first placeholder without a value, or whose
+ * value would be a `.` or `..` path segment and so change the path; `null` for a template that is
+ * not allowed.
+ */
+export function fillBiUrl(template: string, values: BiValues): { href: string } | { missing: Placeholder } | { dots: Placeholder } | null {
   if (!isBiUrl(template)) return null;
   const missing = [...template.matchAll(PLACEHOLDER)].map((m) => m[1] as Placeholder).find((name) => !values[name]);
   if (missing) return { missing };
   // A lone surrogate (possible in an editor) has no encoding: it becomes U+FFFD.
-  return { href: template.replace(PLACEHOLDER, (_, name: Placeholder) => encodeURIComponent(values[name]!.replace(/\p{Surrogate}/gu, "\uFFFD"))) };
+  const fill = (part: string) => part.replace(PLACEHOLDER, (_, name: Placeholder) => encodeURIComponent(values[name]!.replace(/\p{Surrogate}/gu, "\uFFFD")));
+  // Encoding leaves dots as they are, and the browser resolves such a segment away.
+  for (const segment of template.split(/[?#]/)[0]!.split("/").slice(3)) {
+    const name = [...segment.matchAll(PLACEHOLDER)][0]?.[1] as Placeholder | undefined;
+    if (name && /^(\.|%2e){1,2}$/i.test(fill(segment))) return { dots: name };
+  }
+  return { href: fill(template) };
 }
 
 let tools: readonly BiTool[] = [];

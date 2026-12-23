@@ -195,6 +195,8 @@ pub enum EncodeError {
     UnsupportedType,
     /// A column (one-based) holds a value its Parquet or Arrow type cannot hold.
     Unrepresentable(usize),
+    /// A result without columns, which a Parquet or Arrow file cannot count the rows of.
+    NoColumns,
 }
 
 impl std::fmt::Display for EncodeError {
@@ -203,12 +205,16 @@ impl std::fmt::Display for EncodeError {
             EncodeError::Unrepresentable(column) => {
                 return write!(
                     f,
-                    "column {column} holds a value (NaN, infinity or 24:00:00) that its type \
-                     cannot hold in this format; cast the column to text, or export CSV"
+                    "column {column} holds a value (NaN, infinity, 24:00:00 or a date or time out \
+                     of range) that its type cannot hold in this format; cast the column to \
+                     text, or export CSV"
                 );
             }
             EncodeError::Decode => "the result is not an Arrow stream",
             EncodeError::UnsupportedType => "a column type cannot be exported",
+            EncodeError::NoColumns => {
+                "a result without columns cannot be exported as Parquet or Arrow"
+            }
             EncodeError::TooLarge => "the export would pass its size limit",
         })
     }
