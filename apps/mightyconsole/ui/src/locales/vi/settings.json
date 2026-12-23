@@ -17,7 +17,7 @@
   "browser": {
     "forget": "Xoá mọi thứ trong trình duyệt này",
     "forgetButton": "Xoá mọi thứ",
-    "forgetDescription": "Xoá mọi hồ sơ, secret, tab và cài đặt ở đây",
+    "forgetDescription": "Xoá tab, cài đặt của bạn và mọi hồ sơ chưa chuyển ở đây",
     "inIndexedDb": "Chỉ được giữ trong trình duyệt này",
     "inMemory": "Hồ sơ chỉ ở trong bộ nhớ. Trình duyệt từ chối IndexedDB.",
     "server": "Máy chủ",

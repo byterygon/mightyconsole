@@ -4,12 +4,13 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type TableSort, type TableSortValue, sortRows, tableSortProps } from "@/components/ui/table";
 import type { TabProps } from "@/tools/types";
+import { readOwn, writeOwn } from "./browser-data";
 
-const widthsKey = (id: string) => `mightyconsole.columns.${id}`;
+const widthsKey = (id: string) => `columns.${id}`;
 
 function keptWidths(id: string): number[] | undefined {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(widthsKey(id)) ?? "null");
+    const value: unknown = JSON.parse(readOwn(widthsKey(id)) ?? "null");
     return Array.isArray(value) && value.every((w) => typeof w === "number" && w > 0) ? (value as number[]) : undefined;
   } catch {
     return undefined;
@@ -24,13 +25,7 @@ export function columnWidths(id: string) {
   return {
     resizable: true,
     columnWidths: keptWidths(id),
-    onColumnWidthsChange: (widths: readonly number[]) => {
-      try {
-        localStorage.setItem(widthsKey(id), JSON.stringify(widths));
-      } catch {
-        // A private window or blocked storage: the widths last while the table is shown.
-      }
-    },
+    onColumnWidthsChange: (widths: readonly number[]) => writeOwn(widthsKey(id), JSON.stringify(widths)),
   };
 }
 

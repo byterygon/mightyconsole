@@ -266,7 +266,7 @@ describe("the tab", () => {
   });
 
   test("a hidden tab, a hidden page and Pause stop the samples; a tab not shown yet asks for nothing", async () => {
-    localStorage.setItem("mightyconsole.refresh.db.perf", "5000");
+    localStorage.setItem("mightyconsole:@human%3Aaccount%3A01ADMIN:refresh.db.perf", "5000");
     const { perf, change } = await setup();
     const open = () => perf.subs.filter((s) => s.open).length;
     expect(open()).toBe(1);
@@ -291,7 +291,7 @@ describe("the tab", () => {
   });
 
   test("after a reconnect the charts go on with what was there; another database's start again", async () => {
-    localStorage.setItem("mightyconsole.refresh.db.perf", "5000");
+    localStorage.setItem("mightyconsole:@human%3Aaccount%3A01ADMIN:refresh.db.perf", "5000");
     const { perf, change } = await setup();
     act(() => {
       perf.subs[0]!.push(sample(0));
@@ -320,7 +320,7 @@ describe("the tab", () => {
   });
 
   test("a failed sample keeps the cards, says so, and is tried again after the interval", async () => {
-    localStorage.setItem("mightyconsole.refresh.db.perf", "5000");
+    localStorage.setItem("mightyconsole:@human%3Aaccount%3A01ADMIN:refresh.db.perf", "5000");
     const { perf } = await setup();
     act(() => perf.subs[0]!.push(sample(0)));
     await waitFor(() => text().includes("8 / 100"), "the cards");

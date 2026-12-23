@@ -568,7 +568,7 @@ describe("the query tab", () => {
   });
 
   test("a column width stays in this browser for results with the same columns", async () => {
-    const key = `mightyconsole.columns.db.results.${JSON.stringify(["id", "email"])}`;
+    const key = `mightyconsole:@human%3Aaccount%3A01ADMIN:columns.db.results.${JSON.stringify(["id", "email"])}`;
     localStorage.setItem(key, "[222,333]");
     await mount();
     await badge("Read");

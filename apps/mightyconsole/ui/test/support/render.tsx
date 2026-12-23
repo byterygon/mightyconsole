@@ -5,6 +5,7 @@
 import axe from "axe-core";
 import { I18nRoot } from "@/i18n/provider";
 import { i18n, type Language } from "@/i18n/i18n";
+import { setBrowserOwner } from "@/app/browser-data";
 import { LOCALE_KEY, applyLanguage } from "@/i18n/language";
 import type { ReactNode } from "react";
 import { act } from "react";
@@ -13,6 +14,8 @@ import { createRoot, type Root } from "react-dom/client";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // The router scrolls the window to the top after each URL change; jsdom has no layout to scroll.
 window.scrollTo = () => {};
+// The fake server's account (`fake-services.ts`) owns the page, as after a start.
+setBrowserOwner("human:account:01ADMIN");
 
 export interface RenderOptions {
   theme?: "light" | "dark";

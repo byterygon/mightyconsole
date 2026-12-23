@@ -3,7 +3,7 @@
 // views, a table's columns when it opens). Loaded once per connection through the shell's
 // `sidebarData`; `refresh` reads it again (the tree's auto refresh, OQ 18, and once after a
 // statement that changes the schema).
-import { type AutoRefresh, storedInterval } from "@/app/auto-refresh";
+import { type AutoRefresh, keepInterval, storedInterval } from "@/app/auto-refresh";
 import type { MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
 import type { DbColumnInfo, DbConnectOutput, DbSnapshotInfo, DbTableInfo } from "@/gen/api";
@@ -237,11 +237,7 @@ export function autoOf(connId: string): AutoRefresh {
     failure: c.auto.failure,
     setMs(ms) {
       c.auto.ms = ms;
-      try {
-        localStorage.setItem(`mightyconsole.refresh.${AUTO_KIND}`, String(ms));
-      } catch {
-        // Blocked storage: the choice lasts for this page only.
-      }
+      keepInterval(AUTO_KIND, ms);
       schedule(connId);
       changed();
     },

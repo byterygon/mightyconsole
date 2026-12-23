@@ -9,8 +9,8 @@
 import type { AppStorage, WorkspaceKey } from "@/profiles/storage";
 import { NEW_TAB_KIND } from "./tab-history";
 
-/** The sessionStorage key of a window's id. */
-export const WINDOW_ID_KEY = "mightyconsole.window";
+/** The sessionStorage entry of a window's id, one per account (`browser-data.ts`). */
+export const WINDOW_ID_KEY = "window";
 /** `window.name` of a window the app opened (Open in new browser tab): a fresh id, never a copy. */
 export const FRESH_WINDOW_NAME = "mightyconsole-fresh";
 export const SET_PREFIX = "tabs:";

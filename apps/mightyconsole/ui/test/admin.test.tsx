@@ -695,7 +695,7 @@ describe("Backups", () => {
 
   test("the last backup refreshes on its own once an interval is chosen; a failed refresh keeps it and says so", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    localStorage.setItem("mightyconsole.refresh.admin.backups", "5000");
+    localStorage.setItem("mightyconsole:@human%3Aaccount%3A01ADMIN:refresh.admin.backups", "5000");
     try {
       const fake = createFakeServices();
       await openBackups(fake);

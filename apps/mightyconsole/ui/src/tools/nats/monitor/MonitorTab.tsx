@@ -8,6 +8,7 @@
 // and keeps the hour of history. The grid is a Table, not the data-grid package (DOC-28 OQ 26).
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { readOwn, writeOwn } from "@/app/browser-data";
 import { type SortTab, columnWidths, useTableSort } from "@/app/table-prefs";
 import { linkTo } from "@/app/tab-view";
 import { liveTimeout } from "@/app/client";
@@ -54,10 +55,10 @@ export const monitorTitle = () => i18n.t(($) => $.monitor.title, { ns: "nats" })
 
 /** Pinned streams, kept in this browser per profile (§3.2). */
 export function usePinned(profileId: string): [ReadonlySet<string>, (stream: string) => void] {
-  const key = `mightyconsole.natsMonitor.pinned.${profileId}`;
+  const key = `natsMonitor.pinned.${profileId}`;
   const [pinned, setPinned] = useState<ReadonlySet<string>>(() => {
     try {
-      const raw = localStorage.getItem(key);
+      const raw = readOwn(key);
       const list: unknown = raw ? JSON.parse(raw) : [];
       return new Set(Array.isArray(list) ? list.filter((s): s is string => typeof s === "string") : []);
     } catch {
@@ -69,11 +70,7 @@ export function usePinned(profileId: string): [ReadonlySet<string>, (stream: str
       setPinned((prev) => {
         const next = new Set(prev);
         if (!next.delete(stream)) next.add(stream);
-        try {
-          localStorage.setItem(key, JSON.stringify([...next].sort()));
-        } catch {
-          // A private window or blocked storage: the pins last for this tab only.
-        }
+        writeOwn(key, JSON.stringify([...next].sort()));
         return next;
       }),
     [key],

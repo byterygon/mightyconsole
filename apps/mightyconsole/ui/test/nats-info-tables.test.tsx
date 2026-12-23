@@ -262,7 +262,7 @@ const BUCKET = { bucket: "config", values: 2, bytes: 546, history: 5, storage: "
 
 describe("the columns a table keeps", () => {
   test("Streams and buckets have six; a kept sort by a column that is gone and old widths leave them as they are", async () => {
-    localStorage.setItem("mightyconsole.columns.nats.kvBuckets", JSON.stringify([100, 101, 102, 103, 104, 105, 106]));
+    localStorage.setItem("mightyconsole:@human%3Aaccount%3A01ADMIN:columns.nats.kvBuckets", JSON.stringify([100, 101, 102, 103, 104, 105, 106]));
     const client = { nats: { js: { streams: { list: vi.fn(async () => [{ ...SUMMARY, name: "B" }, { ...SUMMARY, name: "A" }]) } }, kv: { buckets: { list: vi.fn(async () => [BUCKET]) } } } };
     render(<StreamsTab {...props(client, "nats.streams", { sort: { streams: { column: "created", direction: "descending" } } })} />);
     await waitFor(() => byRole("button", "A") !== null, "the streams");

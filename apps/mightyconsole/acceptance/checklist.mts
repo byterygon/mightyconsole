@@ -92,13 +92,13 @@ export async function sortAndResize(ctx: Pick<BrowserContext, "run" | "until">, 
   for (let i = 0; i < 4; i++) {
     await ctx.run(`${head}.querySelector("button").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, shiftKey: true, bubbles: true, cancelable: true })) || true`);
   }
-  await ctx.until(`${head}.getBoundingClientRect().width > ${String(width + 40)} && Object.keys(localStorage).some((k) => k.startsWith("mightyconsole.columns."))`, `${column} of ${table} widened and kept`);
+  await ctx.until(`${head}.getBoundingClientRect().width > ${String(width + 40)} && Object.keys(localStorage).some((k) => /^mightyconsole:@[^:]+:columns\\./.test(k))`, `${column} of ${table} widened and kept`);
   return async () => {
     await ctx.run(press);
     await ctx.until(`${head}.getAttribute("aria-sort") === "descending"`, `${table} sorted the other way`);
     await ctx.run(press);
     await ctx.until(`!${head}.hasAttribute("aria-sort")`, `${table} in its own order`);
-    await ctx.run(`Object.keys(localStorage).filter((k) => k.startsWith("mightyconsole.columns.")).forEach((k) => localStorage.removeItem(k)) || true`);
+    await ctx.run(`Object.keys(localStorage).filter((k) => /^mightyconsole:@[^:]+:columns\\./.test(k)).forEach((k) => localStorage.removeItem(k)) || true`);
   };
 }
 

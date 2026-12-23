@@ -23,7 +23,7 @@ const RECORDS = [
 ];
 
 async function seeded() {
-  const browser = await openStorage(new IDBFactory());
+  const browser = await openStorage("a", new IDBFactory());
   expect(browser.kind).toBe("indexeddb");
   for (const r of RECORDS) await browser.putProfile(r);
   return browser;
@@ -101,7 +101,7 @@ describe("Docker profiles of version 1 (TSK-144)", () => {
   test("stay as they are in the browser, move as an SSH host holding the key and a profile naming it", async () => {
     const { loadProfiles } = await import("@/profiles/migrate");
     const { profile: docker } = await import("@/tools/docker/profile");
-    const browser = await openStorage(new IDBFactory());
+    const browser = await openStorage("a", new IDBFactory());
     // idb opens the global factory: start from an empty store.
     for (const r of await browser.listProfiles()) await browser.deleteProfile(r.id);
     const old = rec("01D", "docker", "build", { host: "build.lan", port: 22, username: "deploy", auth: "privateKey", hostKey: null, socketPath: "/var/run/docker.sock" }, { privateKey: "KEY-D" });
