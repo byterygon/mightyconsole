@@ -1,5 +1,5 @@
 //! The durable audit sink (Ambidex spec §8, DBee spec §4 and Decision 21, Mightyconsole spec
-//! DOC-25 §3.5), shared by DBee and Mightyconsole.
+//! DOC-25 §3.5), first written for DBee.
 //!
 //! [`JsonlAuditSink`] appends hash-chained [`AuditRecord`]s as JSON Lines, one `fsync` per entry,
 //! with the `security-types` v1 encoding (so `Started`, `delivery`, `parent_correlation_id` and
