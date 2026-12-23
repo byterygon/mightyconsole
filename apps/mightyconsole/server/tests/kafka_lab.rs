@@ -561,6 +561,12 @@ async fn produce_one(topic: &str, value: &str) {
     send(&cluster, topic, draft).await.unwrap();
 }
 
+/// Whether every partition's leader answers: a new topic is in the metadata a moment before that.
+async fn led(cluster: &Cluster, topic: &str) -> bool {
+    let found = admin::describe_topic(cluster, topic).await;
+    found.is_ok_and(|t| t.partitions.iter().all(|p| p.high.is_some()))
+}
+
 /// The topic is new and empty: whatever the stream reads arrived after its start, however long
 /// planning takes.
 #[tokio::test]
@@ -584,7 +590,7 @@ async fn a_consume_that_follows_reads_what_arrives_after_its_start() {
     // The new topic reaches the metadata a moment later.
     let (probe, _) = Cluster::connect(options("plaintext")).await.unwrap();
     for _ in 0..50 {
-        if admin::describe_topic(&probe, &topic).await.is_ok() {
+        if led(&probe, &topic).await {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -639,7 +645,7 @@ async fn a_record_produced_with_the_registry_reads_back_identical_and_a_null_val
     call(&mut tab, &mut id, "kafka.topics.create", create).await;
     let (probe, _) = Cluster::connect(options("plaintext")).await.unwrap();
     for _ in 0..50 {
-        if admin::describe_topic(&probe, &topic).await.is_ok() {
+        if led(&probe, &topic).await {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -945,7 +951,7 @@ async fn consumer_groups_are_listed_with_lag_and_reset_only_while_nobody_holds_t
     call(&mut tab, &mut id, "kafka.topics.create", create).await;
     let (probe, _) = Cluster::connect(options("plaintext")).await.unwrap();
     for _ in 0..50 {
-        if admin::describe_topic(&probe, &topic).await.is_ok() {
+        if led(&probe, &topic).await {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
