@@ -283,7 +283,9 @@ blue), the engine keeps it on buttons and derives the rest; nothing is written i
 - in light, `color.accent.compound` (with it the ring, focus underline and selection outline that
   alias it), `-hover`, `-active` and `-fg` take steps 11, 12, 11 and 1, as they do in dark;
 - the default's and Aurora's dark `color.accent.bg-active` override (`{color.brand.11}`, chosen for
-  white text) is passed over, because ink never reads on that step. Any other override wins.
+  white text) is passed over, because ink never reads on that step. Any other override wins;
+- a theme with its own light `color.accent.compound` where step 1 misses the text target gets the ordinary
+  text (`{color.brand.contrast}`) and hover (step 10) back when they read better (`src/compound.ts`).
 
 When neither text colour holds on rest, hover and press (#808080), the ramp takes the closest
 lightness that works and `solid-moved` (a warning) names it, with the fix that writes it. A `solid`

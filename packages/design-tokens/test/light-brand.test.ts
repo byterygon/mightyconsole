@@ -136,6 +136,23 @@ test("an explicit override wins over the derived shades", () => {
   assert.equal(colour(set, "color.brand.solid-active", "light").l, 0.88);
 });
 
+test("a theme's own compound fill keeps the text that reads on it", () => {
+  for (const hex of ["#ffeb3b", "#ff9800"]) {
+    const base = withMain(defaultTheme(), hex);
+    const fill = { light: "{color.brand.8}" };
+    const own = { "color.accent.bg-active": { light: "{color.brand.10}" }, "color.accent.compound": fill, "color.accent.compound-hover": fill, "color.accent.compound-active": fill };
+    const { set, failing } = check({ ...base, overrides: { ...base.overrides, ...own } });
+    assert.deepEqual(failing, [], hex);
+    assert.equal(set.tokens.get("color.accent.compound-fg")!.modes!["light"], "{color.brand.contrast}");
+    // A dark fill keeps the engine's text, and the theme's own text always wins.
+    const dark = check({ ...base, overrides: { ...base.overrides, "color.accent.compound": { light: "{color.brand.12}" } } });
+    assert.deepEqual(dark.failing, [], hex);
+    assert.equal(dark.set.tokens.get("color.accent.compound-fg")!.modes!["light"], "{color.brand.1}");
+    const text = check({ ...base, overrides: { ...base.overrides, ...own, "color.accent.compound-fg": { light: "{color.brand.1}" } } });
+    assert.equal(text.set.tokens.get("color.accent.compound-fg")!.modes!["light"], "{color.brand.1}");
+  }
+});
+
 test("a light brand's tokens.css imports as the same theme", () => {
   const { set } = generateTokens(withMain(defaultTheme(), "#ffeb3b"));
   const imported = importTheme(renderTokensCss(set, "test"));

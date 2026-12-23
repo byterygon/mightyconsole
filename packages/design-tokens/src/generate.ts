@@ -9,6 +9,7 @@
 import { DEFAULT_CATALOG } from "./catalog/default.js";
 import { type Catalog, type RoleValue, isModed } from "./catalog/authoring.js";
 import { type Ramp, type Scheme, WCAG_AA, WCAG_AAA, generateRamp } from "./color/index.js";
+import { fitCompoundText } from "./compound.js";
 import {
   type Axis,
   type ContrastTargets,
@@ -230,6 +231,7 @@ export function generateTokens(theme: unknown, catalog: Catalog = DEFAULT_CATALO
     contrast,
     shadcn: catalog.shadcn,
   };
+  if (isPlainObject(overrides) && ramps.get("brand")?.solidActive) fitCompoundText(set, tokens, overrides);
   return { set, seeds, diagnostics };
 }
 
