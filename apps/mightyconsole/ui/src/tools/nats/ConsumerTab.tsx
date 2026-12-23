@@ -229,12 +229,12 @@ export function ConsumerTab({ tab, profile, connId, client, active, useTabAction
           <>
             <CopyButton value={name} what={t(($) => $.copy.consumerName)} />
             {info ? (
-              <Badge appearance="tint" variant="neutral">
+              <Badge className="shrink-0" appearance="tint" variant="neutral">
                 {consumerKind(info)}
               </Badge>
             ) : null}
             {info?.paused ? (
-              <Badge appearance="tint" variant="warning">
+              <Badge className="shrink-0" appearance="tint" variant="warning">
                 {info.pauseRemainingMs !== undefined ? t(($) => $.consumer.pausedLeft, { left: formatDuration(info.pauseRemainingMs) }) : t(($) => $.consumer.pausedOnServer)}
               </Badge>
             ) : null}

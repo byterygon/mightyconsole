@@ -47,8 +47,12 @@ function Locked({ on }: { on: boolean }) {
   return on ? <Icon icon={LockClosed} size="sm" className="text-fg-muted" aria-label={t(($) => $.streamForm.fixed)} /> : null;
 }
 
-export function StreamSheet({ open, onOpenChange, stream, profileName, connId, client, onSaved }: StreamSheetProps) {
+export function StreamSheet({ open, onOpenChange, stream: given, profileName, connId, client, onSaved }: StreamSheetProps) {
   const { t } = useTranslation("nats");
+  // The tab may never refresh, so Save reads the stream again: what it read stands until a refresh.
+  const [read, setRead] = useState<NatsStreamConfig | undefined>(undefined);
+  useEffect(() => setRead(undefined), [given]);
+  const stream = read ?? given;
   const editing = stream !== undefined;
   const [d, setD] = useState<StreamDraft>(EMPTY_STREAM);
   // What was typed as a subject or a tag and not added yet.
@@ -113,7 +117,15 @@ export function StreamSheet({ open, onOpenChange, stream, profileName, connId, c
     setBusy(true);
     setServer(null);
     try {
-      const info = editing ? await client.nats.js.streams.update({ connId, config }) : await client.nats.js.streams.create({ connId, config });
+      let sent = config;
+      if (editing) {
+        // The save sends the whole configuration: it must not undo a change nobody has seen here.
+        const { config: now } = await client.nats.js.streams.info({ connId, stream: stream.name });
+        setRead(now);
+        if (JSON.stringify(configOf(draftOf(now), now)) !== JSON.stringify(configOf(draftOf(stream), stream))) return;
+        sent = configOf(d, now);
+      }
+      const info = editing ? await client.nats.js.streams.update({ connId, config: sent }) : await client.nats.js.streams.create({ connId, config });
       releaseGuard();
       onSaved(info);
       onOpenChange(false);

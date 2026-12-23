@@ -99,11 +99,25 @@ export function useReloadWhenShown(gone: boolean, active: boolean, load: () => P
 /** The object of a tab was deleted, here or elsewhere (guidelines §4.10, "Gone"): its name and the way back. */
 export function Gone({ name, onBack }: { name: string; onBack(): void }) {
   const { t } = useTranslation("nats");
+  const back = useRef<HTMLButtonElement>(null);
+  // Deleted from here: the menu that opened the dialog is off now, so the closed dialog has nothing
+  // to give the focus back to, and it would be lost.
+  useEffect(() => {
+    if (!document.querySelector("[role=alertdialog]")) return undefined;
+    let left = 20;
+    const timer = setInterval(() => {
+      const lost = document.activeElement === null || document.activeElement === document.body;
+      if (lost && !document.querySelector("[role=alertdialog]") && back.current?.checkVisibility?.() !== false) back.current?.focus();
+      else if (left-- > 0) return;
+      clearInterval(timer);
+    }, 100);
+    return () => clearInterval(timer);
+  }, []);
   return (
     <EmptyState className="m-auto" role="status">
       <EmptyStateTitle render={<p />}>{t(($) => $.gone.title, { name })}</EmptyStateTitle>
       <EmptyStateActions>
-        <Button appearance="primary" onClick={onBack}>
+        <Button ref={back} appearance="primary" onClick={onBack}>
           {t(($) => $.gone.back)}
         </Button>
       </EmptyStateActions>

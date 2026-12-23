@@ -197,12 +197,12 @@ export function StreamTab({ tab, profile, connId, client, useTabActions, onLive,
           <>
             <CopyButton value={name} what={t(($) => $.copy.streamName)} />
             {c ? (
-              <Badge appearance="tint" variant="neutral">
+              <Badge className="shrink-0" appearance="tint" variant="neutral">
                 {c.storage} · {retentionName(c.retention)}
               </Badge>
             ) : null}
             {c?.sealed ? (
-              <Badge appearance="tint" variant="warning">
+              <Badge className="shrink-0" appearance="tint" variant="warning">
                 {t(($) => $.value.sealed)}
               </Badge>
             ) : null}

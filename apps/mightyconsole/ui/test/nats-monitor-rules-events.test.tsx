@@ -76,6 +76,7 @@ describe("the Health rules sheet", () => {
     sheet(record(), updateProfile, onOpenChange);
     await waitFor(() => byText("Health rules · ORDERS") !== null, "the sheet");
     expect(byText("billing, fraud-check")).not.toBeNull();
+    expect([...document.querySelectorAll("table")].map((t) => t.getAttribute("aria-label"))).toEqual(["Rules for the stream", "Rules for its consumers"]);
     expect(document.querySelectorAll('[data-slot="badge"]').length).toBeGreaterThanOrEqual(2);
     const warning = byRole("textbox", "Near a limit · Warning at") as HTMLInputElement;
     expect(warning.value).toBe("85");
