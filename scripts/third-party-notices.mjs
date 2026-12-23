@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Third-party notices for a product: the DBee desktop app (TSK-62, the default) or the
-// Mightyconsole server with its built-in UI (TSK-87, `--app mightyconsole`).
+// Third-party notices for a product: the Mightyconsole server with its built-in UI (TSK-87,
+// `--app mightyconsole`, the default).
 //
 // Lists what ships in the installer and the licence text of each part:
 //   - Rust: the normal (runtime) dependency closure of the product's binary crate from `cargo metadata`
@@ -12,8 +12,8 @@
 // offline once `cargo fetch` and `pnpm install` have run. It fails when a component has no
 // licence text, so the notices are complete or the build says why not.
 //
-// Usage: node scripts/third-party-notices.mjs [--app dbee|mightyconsole] [--out <file>]
-//        (defaults: dbee, THIRD-PARTY-NOTICES.txt)
+// Usage: node scripts/third-party-notices.mjs [--app mightyconsole] [--out <file>]
+//        (defaults: mightyconsole, THIRD-PARTY-NOTICES.txt)
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
@@ -22,11 +22,10 @@ import { dirname, join } from "node:path";
 const outIndex = process.argv.indexOf("--out");
 const out = outIndex > 0 ? process.argv[outIndex + 1] : "THIRD-PARTY-NOTICES.txt";
 const PRODUCTS = {
-  dbee: { name: "DBee", crate: "dbee-desktop", ui: "apps/dbee/ui" },
   mightyconsole: { name: "Mightyconsole", crate: "mightyconsole-server", ui: "apps/mightyconsole/ui" },
 };
 const appIndex = process.argv.indexOf("--app");
-const product = PRODUCTS[appIndex > 0 ? process.argv[appIndex + 1] : "dbee"];
+const product = PRODUCTS[appIndex > 0 ? process.argv[appIndex + 1] : "mightyconsole"];
 if (!product) throw new Error(`--app: one of ${Object.keys(PRODUCTS).join(", ")}`);
 const LICENSE_FILE = /^(licen[cs]e|copying|notice|unlicense)([-_.].*)?$/i;
 const problems = [];

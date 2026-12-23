@@ -11,9 +11,9 @@ summarises what a session needs when Notion is unavailable.
 - DBee merges into Mightyconsole: there is no separate DBee app any more. Database work happens
   in Mightyconsole, not in a new DBee release.
 - Mightyconsole has a web build and a desktop build; the web build comes first.
-- The DBee tasks are paused (Dropped) and re-worded for Mightyconsole (TSK-227). Do not start
-  database features in `apps/dbee`.
-- Not decided yet: how long `apps/dbee` stays, and which database features the web build needs
+- The DBee tasks are paused (Dropped) and re-worded for Mightyconsole (TSK-227).
+  `apps/dbee` is removed (TSK-317); its code is in git history.
+- Not decided yet: which database features the web build needs
   first. The merge itself (permissions, audit, secrets, the shell, the order of the move) needs
   its own spec. These are open questions in DOC-20 §11; don't decide them in a task.
 
@@ -48,7 +48,6 @@ summarises what a session needs when Notion is unavailable.
 | --- | --- | --- |
 | `crates/*` | Rust libraries: security-types, Ambidex (engine, macros, axum, tauri, conformance), plugin-host, db-driver(-postgres), message-codecs, audit-jsonl, net-route | MIT OR Apache-2.0 |
 | `packages/*` | TypeScript: ambidex, design-tokens, ui, lint, mcp, data-grid, theme-studio | MIT OR Apache-2.0 |
-| `apps/dbee` | DBee, merging into Mightyconsole and paused: core, rpc-gen, server, desktop, ui | AGPL-3.0-only |
 | `apps/mightyconsole` | Mightyconsole, the one product: server, rpc-gen, ui, lab, release, acceptance | AGPL-3.0-only |
 
 - Every `Cargo.toml` and `package.json` declares `license` explicitly. New crates/packages in
@@ -85,7 +84,7 @@ non-root user; without them they skip, unless `BYTERYGON_REQUIRE_POSTGRES=1` (se
 - Pull requests run only what is affected: `node scripts/affected.mjs --pretty`. A new JS-Rust
   dependency needs a line in `scripts/affected-rules.mjs`.
 - Generated files are committed and drift-checked: read `docs/agents/generated-files.md` before
-  changing a router, the tokens, `packages/ui` or the DBee UI items.
+  changing a router, the tokens or `packages/ui`.
 - What CI runs and where (network namespace, CI image, where protocol tests go): `docs/agents/ci.md`.
 - Offline builds (vendoring, pnpm store): `docs/agents/offline-builds.md`.
 

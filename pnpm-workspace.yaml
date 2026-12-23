@@ -1,7 +1,6 @@
 packages:
   - "packages/*"
   - "apps/*"
-  - "apps/dbee/ui"
   - "apps/mightyconsole/ui"
 
 # @swc/core (i18next-cli, TSK-171): its postinstall only checks the native binding and may fetch a

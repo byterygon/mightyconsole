@@ -41,8 +41,8 @@ Shared by every tool:
   Kafka or NATS connection's Schema Registry goes the same way.
 - English and Vietnamese.
 
-**Planned, not in 0.1.0**: a database client (DBee, the database tool in `apps/dbee`, is moving
-into Mightyconsole), a desktop build, and an API client.
+**Planned, not in 0.1.0**: a database client (DBee is moving into
+Mightyconsole), a desktop build, and an API client.
 
 <table>
   <tr>
@@ -142,7 +142,6 @@ See [`apps/mightyconsole/README.md`](apps/mightyconsole/README.md) for developme
 | Path | What | Licence |
 | --- | --- | --- |
 | `apps/mightyconsole` | Mightyconsole: the server (Rust), the web UI (React), the test lab, the release, the acceptance checks | AGPL-3.0-only |
-| `apps/dbee` | DBee, the database client, moving into Mightyconsole | AGPL-3.0-only |
 | `crates/` | Rust libraries: the Ambidex RPC engine and its transports, security types, the hash-chained audit log, the message codecs, network routes through proxies and SSH, the plugin host and database drivers | MIT OR Apache-2.0 |
 | `packages/` | TypeScript: the Ambidex client, design tokens, the UI components (on Base UI), the Arrow data grid, lint rules, an MCP server for the UI kit, the Theme Studio | MIT OR Apache-2.0 |
 | `docs/` | Design mockups and notes for contributors | |

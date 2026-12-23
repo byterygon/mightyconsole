@@ -23,12 +23,6 @@ rewrites it, so rerun it after changing tokens too). `pnpm ui:new <name>` scaffo
 `pnpm --filter @byterygon/ui verify:install` installs the registry with the real shadcn CLI into a
 blank Vite app, offline (CI runs it in the network namespace).
 
-DBee UI (TSK-38): `apps/dbee/ui` is a nested pnpm workspace package (`pnpm-workspace.yaml` lists it).
-Its Byterygon UI items are copies of registry items (`src/components/ui`, `src/lib`), rewritten by
-`pnpm --filter @byterygon/dbee sync:ui` and checked by its tests; rerun it after changing
-`packages/ui`. The Rust CI job builds the UI first so `dbee-desktop` embeds it; a Rust-only build
-without `apps/dbee/ui/dist` falls back to the placeholder page (build.rs warns).
-
 Mightyconsole UI translations (TSK-171, DOC-26 §3.3, §3.11): the key types
 `apps/mightyconsole/ui/src/i18n/@types/{i18next,resources}.d.ts` are generated from the English
 catalogues (`src/locales/en/*.json`) by `pnpm --filter @byterygon/mightyconsole i18n:types` and
@@ -38,4 +32,4 @@ not in English or one in English is used by no code, when Vietnamese misses, emp
 message, when a placeholder or tag differs, and on hard-coded text in a converted area. Keys are
 selector calls (`t(($) => $.ping.send)`, OQ 21); a value that goes through untranslated in
 Vietnamese goes into `status.ignoreKeys` with the glossary term (`src/i18n/glossary.md`). After
-changing `packages/ui`, also run `pnpm --filter @byterygon/mightyconsole sync:ui`, as for DBee.
+changing `packages/ui`, also run `pnpm --filter @byterygon/mightyconsole sync:ui`.

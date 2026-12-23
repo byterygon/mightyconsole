@@ -55,13 +55,10 @@ export const ALL_RUST = ["Cargo.toml"];
  * or `package` on the left; what it affects on the right.
  */
 export const EDGES = [
-  // dbee-desktop embeds the built UI (apps/dbee/ui/dist, build.rs); the Rust job needs it first.
-  { package: "@byterygon/dbee", affects: { crates: ["dbee-desktop"] } },
   // mightyconsole-server embeds its built UI (build.rs, static_ui.rs) and the Rust job runs the UI
   // against the real server in Chrome.
   { package: "@byterygon/mightyconsole", affects: { crates: ["mightyconsole-server"] } },
   // rpc-gen outputs, committed in the UI packages and drift-checked by the Rust tests.
-  { files: ["apps/dbee/ui/src/gen/**"], affects: { crates: ["dbee-core"] } },
   { files: ["apps/mightyconsole/ui/src/gen/**"], affects: { crates: ["mightyconsole-server"] } },
   { files: ["packages/ambidex/test/conformance/**"], affects: { crates: ["ambidex-conformance"] } },
   { files: ["packages/ambidex/bench/generated/**"], affects: { crates: ["ambidex-bench"] } },
@@ -72,11 +69,10 @@ export const EDGES = [
   { files: ["apps/mightyconsole/lab/**", "apps/mightyconsole/acceptance/**", "apps/mightyconsole/release/**"], affects: { packages: ["@byterygon/mightyconsole"] }, tests: true },
   // TSK-235: test files other projects' tests read by path (scripts/affected.test.mjs finds them):
   // Byterygon UI's stand-ins for Monaco and xterm.js (the vite configs alias them for tests), the
-  // data grid's IPC chunks, the codecs' schema fixtures, DBee core's PostgreSQL cluster.
-  { files: ["packages/ui/test/fakes/**"], affects: { packages: ["@byterygon/mightyconsole", "@byterygon/dbee", "@byterygon/theme-studio"] }, tests: true },
+  // data grid's IPC chunks, the codecs' schema fixtures.
+  { files: ["packages/ui/test/fakes/**"], affects: { packages: ["@byterygon/mightyconsole", "@byterygon/theme-studio"] }, tests: true },
   { files: ["packages/data-grid/test/support.ts"], affects: { packages: ["@byterygon/mightyconsole"] }, tests: true },
   { files: ["crates/message-codecs/tests/fixtures/**"], affects: { crates: ["mightyconsole-server"] }, tests: true },
-  { files: ["apps/dbee/core/tests/support/**"], affects: { crates: ["dbee-server"] }, tests: true },
 ];
 
 /**
@@ -151,8 +147,6 @@ export const NO_TARGETS = [
   "docs/mockups/**",
   // TSK-238: the root README's screenshots; no job reads them.
   "docs/images/**",
-  // TSK-240: DBee's acceptance and budget scripts, run by hand; no job reads them.
-  "apps/dbee/acceptance/**",
   "LICENSE-*",
   "apps/*/LICENSE",
   ".gitignore",

@@ -223,7 +223,7 @@ presets, read from `themes/` by the CLI and bundled by the Studio.
 glows confusing where they overlap components in dark mode, and asked for a calmer blue and a name of
 its own (sources: `docs/design/sources.md`). `@byterygon/design-tokens/default/*`, `theme-default` and `by-tokens` without `--theme` give
 it. Aurora, the default from TSK-57 to TSK-301, is the `aurora` preset, unchanged. The default before
-TSK-57 is `classic`. DBee's appearance list (`apps/dbee/ui/src/app/presets.ts`) is not updated: DBee
+TSK-57 is `classic`. DBee's appearance list (removed with its app, TSK-317) was not updated: DBee
 is paused and merges into Mightyconsole (DOC-33).
 
 | Theme | Label | Look |

@@ -4,8 +4,8 @@ Byterygon's developer console: one offline web app for NATS, Kafka with Schema R
 Kubernetes, Temporal, Docker over SSH and LangGraph. The spec is the Notion page "Mightyconsole
 web v0.1 spec" (DOC-21); the plan is DOC-20. Licence: AGPL-3.0-only (`LICENSE`).
 
-Mightyconsole is Byterygon's one product (Uy Son, 2026-12-08): DBee, the database client in
-`apps/dbee`, merges into it, and Mightyconsole gets a desktop build after the web one. Which
+Mightyconsole is Byterygon's one product (Uy Son, 2026-12-08): DBee, the database client,
+merges into it (its own app is removed, TSK-317), and Mightyconsole gets a desktop build after the web one. Which
 database features come first and how the merge is done are not decided yet (DOC-20 §11).
 
 Everyone signs in (DOC-25, TSK-136 and TSK-142): built-in accounts (sign-up open by default, an
