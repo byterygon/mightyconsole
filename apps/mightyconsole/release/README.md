@@ -457,6 +457,8 @@ new chain that names it). Beyond that:
   as a role with no write grants and without `pg_signal_backend`. Viewers' sessions are read
   only, and statements that write or destroy are refused before they are sent, but the login is
   what the database itself enforces.
+  Cancel query and Terminate session in the performance view need `db.destroy`. For the sessions of
+  other database roles the login also needs `pg_signal_backend` and `pg_read_all_stats`.
   The functions a read may call are checked by name, so the login should not be able to create
   objects that other people's statements would reach: give viewers' logins no `CREATE` on any
   schema in anyone's `search_path` (PostgreSQL 15 and later already deny it on `public`), and

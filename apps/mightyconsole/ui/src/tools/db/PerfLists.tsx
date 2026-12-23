@@ -1,7 +1,7 @@
 // The lists of the performance view (PerfTab.tsx): sessions, who blocks whom and locks, the
 // statements that cost most, tables and indexes, replicas and commands in progress. What PostgreSQL
-// hides from the connection's user is said to be hidden, with its own words. Nothing here acts on
-// the server: Cancel and Terminate are TSK-77.
+// hides from the connection's user is said to be hidden, with its own words. What acts on the server,
+// Cancel query and Terminate session, is in SignalDialog.tsx.
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CopyButton, gutterTable, LinkButton, PageBar, PageFooter, PageRegion } from "@/app/page";
@@ -26,6 +26,7 @@ import { useFormat } from "@/i18n/format";
 import { cn } from "@/lib/cn";
 import { List, Warning } from "@/lib/icons";
 import { type ActivityView, blockingTree, type BlockNode, hitRatio, indexShare, mostlyScanned, type PerfParams, sizeText, STATEMENT_SORTS } from "./perf";
+import { SessionMenu, type Signal, SignalDialog, type SignalTarget } from "./SignalDialog";
 
 /** What PostgreSQL itself writes in place of a query it hides. */
 const HIDDEN = "<insufficient privilege>";
@@ -200,7 +201,23 @@ function StateCell({ session: s }: { session: DbPerfSession }) {
   );
 }
 
-function Sessions({ list, place, user, onOpen }: { list: readonly DbPerfSession[]; place: SortTab; user: string; onOpen(s: DbPerfSession): void }) {
+interface RowActions {
+  onOpen(s: DbPerfSession): void;
+  target: SignalTarget;
+  onSignal(signal: Signal): void;
+}
+
+/** The last column's head. */
+function ActionsHead() {
+  const { t } = useTranslation("db");
+  return (
+    <TableHead align="end" className="w-12" resizable={false}>
+      <span className="sr-only">{t(($) => $.signal.actions)}</span>
+    </TableHead>
+  );
+}
+
+function Sessions({ list, place, user, onOpen, target, onSignal }: { list: readonly DbPerfSession[]; place: SortTab; user: string } & RowActions) {
   const { t } = useTranslation("db");
   const f = useFormat();
   const why = useHiddenWords(user);
@@ -216,6 +233,7 @@ function Sessions({ list, place, user, onOpen }: { list: readonly DbPerfSession[
           <TableHead {...sort.head("wait")}>{t(($) => $.perf.wait)}</TableHead>
           <TableHead align="end" {...sort.head("duration")}>{t(($) => $.perf.duration)}</TableHead>
           <TableHead className="w-1/3">{t(($) => $.perf.query)}</TableHead>
+          <ActionsHead />
         </TableRow>
       </TableHeader>
       <TableVirtualBody
@@ -234,6 +252,9 @@ function Sessions({ list, place, user, onOpen }: { list: readonly DbPerfSession[
               {s.hidden ? <HiddenValue /> : <Text text={waitOf(s)} />}
               {s.hidden ? <HiddenValue align="end" /> : <TableCell align="end">{s.queryAgeMs === undefined || s.state === "idle" ? "—" : f.duration(age(s.queryAgeMs)!)}</TableCell>}
               {s.hidden ? <HiddenCell why={why} /> : <Text text={s.query} mono />}
+              <TableCell align="end">
+                <SessionMenu session={s} target={target} onOpen={onOpen} onSignal={onSignal} />
+              </TableCell>
             </TableRow>
           );
         }}
@@ -242,7 +263,7 @@ function Sessions({ list, place, user, onOpen }: { list: readonly DbPerfSession[
   );
 }
 
-function Blocking({ nodes, user, onOpen }: { nodes: readonly BlockNode[]; user: string; onOpen(s: DbPerfSession): void }) {
+function Blocking({ nodes, user, onOpen, target, onSignal }: { nodes: readonly BlockNode[]; user: string } & RowActions) {
   const { t } = useTranslation("db");
   const f = useFormat();
   const why = useHiddenWords(user);
@@ -263,6 +284,7 @@ function Blocking({ nodes, user, onOpen }: { nodes: readonly BlockNode[]; user: 
           <TableHead>{t(($) => $.perf.wait)}</TableHead>
           <TableHead>{t(($) => $.perf.waiting)}</TableHead>
           <TableHead className="w-1/3">{t(($) => $.perf.query)}</TableHead>
+          <ActionsHead />
         </TableRow>
       </TableHeader>
       <TableVirtualBody
@@ -294,6 +316,7 @@ function Blocking({ nodes, user, onOpen }: { nodes: readonly BlockNode[]; user: 
               {s?.hidden ? <HiddenValue /> : <Text text={s && waitOf(s)} />}
               <Text text={words(n)} narrow />
               {s?.hidden ? <HiddenCell why={why} /> : <Text text={s?.query} mono />}
+              <TableCell align="end">{s ? <SessionMenu session={s} target={target} onOpen={onOpen} onSignal={onSignal} /> : null}</TableCell>
             </TableRow>
           );
         }}
@@ -341,11 +364,14 @@ function Locks({ list, place }: { list: readonly DbPerfLock[]; place: SortTab })
   );
 }
 
-export function Activity({ params, set, place, user, failed, activity, locks }: ListProps & { activity: DbPerfActivity | undefined; locks: DbPerfLocks | undefined }) {
+export function Activity({ params, set, place, user, failed, activity, locks, target, onSignalled }: ListProps & { activity: DbPerfActivity | undefined; locks: DbPerfLocks | undefined; target: SignalTarget; onSignalled(): void }) {
   const { t } = useTranslation("db");
   const f = useFormat();
   const [search, setSearch] = useState("");
   const [opened, setOpened] = useState<DbPerfSession | null>(null);
+  // The session as it was in the list when it was chosen: that one is signalled, or none.
+  const [signal, setSignal] = useState<Signal | null>(null);
+  const actions = { onOpen: setOpened, target, onSignal: setSignal };
   const show = params.activity;
   const tree = useMemo(() => blockingTree(activity?.sessions ?? []), [activity]);
   const ofSession = (s: DbPerfSession | undefined) => s !== undefined && matches(search, s.pid, s.user, s.application, s.database, s.state, s.waitType, s.waitEvent, s.query);
@@ -379,15 +405,16 @@ export function Activity({ params, set, place, user, failed, activity, locks }: 
         ) : show === "locks" ? (
           shownLocks.length > 0 ? <Locks list={shownLocks} place={place} /> : none
         ) : show === "blocking" ? (
-          tree.length > 0 ? <Blocking nodes={tree} user={user} onOpen={setOpened} /> : <EmptyLine>{t(($) => $.perf.noBlocking)}</EmptyLine>
+          tree.length > 0 ? <Blocking nodes={tree} user={user} {...actions} /> : <EmptyLine>{t(($) => $.perf.noBlocking)}</EmptyLine>
         ) : sessions.length > 0 ? (
-          <Sessions list={sessions} place={place} user={user} onOpen={setOpened} />
+          <Sessions list={sessions} place={place} user={user} {...actions} />
         ) : (
           none
         )}
       </PageRegion>
       {data && listed < data.total ? <PageFooter>{t(($) => $.perf.firstOf, { n: f.count(listed), total: f.count(data.total) })}</PageFooter> : show === "blocking" && data ? <PageFooter>{t(($) => $.perf.blockingFrom)}</PageFooter> : null}
       {opened ? <SessionDetails session={opened} user={user} onClose={() => setOpened(null)} /> : null}
+      {signal ? <SignalDialog signal={signal} target={target} user={user} onClose={() => setSignal(null)} onSettled={onSignalled} /> : null}
     </>
   );
 }

@@ -144,7 +144,10 @@ function verbOf(action: string): string {
       return i18n.t(($) => $.confirm.verb.remove, { ns: "shell" });
     case "purge":
       return i18n.t(($) => $.confirm.verb.purge, { ns: "shell" });
+    case "cancelBackend":
+      return i18n.t(($) => $.confirm.verb.cancelBackend, { ns: "shell" });
     case "terminate":
+    case "terminateBackend":
       return i18n.t(($) => $.confirm.verb.terminate, { ns: "shell" });
     case "reset":
       return i18n.t(($) => $.confirm.verb.reset, { ns: "shell" });

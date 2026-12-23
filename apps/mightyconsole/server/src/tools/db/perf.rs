@@ -1,5 +1,6 @@
 //! The performance view (DOC-19 §6, DOC-33 §4 and §6, TSK-76): `db.perf.*`, what PostgreSQL's
-//! statistics say about the server and the connection's database. It only reads.
+//! statistics say about the server and the connection's database. All of it only reads, except
+//! `cancelBackend` and `terminateBackend` (TSK-77).
 //!
 //! - **Fixed statements**, as in [`super::introspect`]: each runs READ ONLY on the connection's
 //!   browser session, one at a time, for at most `DEADLINE_MS`, and answers one JSON text. Rows
@@ -15,6 +16,12 @@
 //!   cannot reach a log line, and the audit log takes nothing from an answer (DOC-33 §6).
 //! - **No wait for a lock.** The size functions lock their table, so a table that somebody holds
 //!   exclusively has no size here (`ACCESS EXCLUSIVE` is when this view is needed most).
+//! - **Signals** (DOC-33 §5.4, §6). Cancel and terminate are Destructive, confirmed by the typed pid.
+//!   A pid is used again, so the statement that sends the signal also compares the session's start,
+//!   and for a cancel its query's, with what the person saw (`SIGNAL`). Only client sessions are
+//!   signalled, never the one this runs on. The database's own privileges have the last word. The
+//!   audit completion has the pid, the database user and the application, left before the signal is
+//!   sent, and a `reason` when nothing was sent; a failure without a `reason` may have signalled.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -27,7 +34,7 @@ use ts_rs::TS;
 
 use super::introspect::{LOCK_WAIT_MS, identifier, rows_on, set_local, unreadable};
 use super::{DbConnIdInput, DbConnection, TOOL};
-use crate::core::{Hub, ToolError, ToolResult};
+use crate::core::{Empty, Hub, ToolError, ToolErrorKind, ToolResult};
 
 /// One read of the statistics, at most.
 const DEADLINE_MS: u64 = 10_000;
@@ -104,6 +111,14 @@ pub struct DbPerfSample {
 #[serde(rename_all = "camelCase")]
 pub struct DbPerfSession {
     pub pid: i32,
+    /// When the session started, in microseconds since 1970: with the pid it names one session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub started_us: Option<i64>,
+    /// When its query (for an idle session, the last one) started, in microseconds since 1970.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub query_started_us: Option<i64>,
     /// PostgreSQL hides what the session does from the login: only the fields it still gives are
     /// here.
     pub hidden: bool,
@@ -160,6 +175,27 @@ pub struct DbPerfActivity {
     pub sessions: Vec<DbPerfSession>,
     pub total: u32,
     pub active: u32,
+}
+
+/// The query to cancel, as `db.perf.activity` gave it.
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DbPerfCancelInput {
+    pub conn_id: String,
+    /// What the person types to confirm.
+    pub pid: i32,
+    pub started_us: i64,
+    pub query_started_us: i64,
+}
+
+/// The session to terminate, as `db.perf.activity` gave it.
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DbPerfTerminateInput {
+    pub conn_id: String,
+    /// What the person types to confirm.
+    pub pid: i32,
+    pub started_us: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
@@ -451,7 +487,9 @@ SELECT pg_catalog.json_build_object(
   'total', (SELECT pg_catalog.count(*) FROM a),
   'active', (SELECT pg_catalog.count(*) FROM a WHERE state = 'active'),
   'sessions', COALESCE((SELECT pg_catalog.json_agg(pg_catalog.json_build_object(
-    'pid', pid, 'hidden', hidden, 'user', {usename}, 'application', COALESCE(application_name, ''),
+    'pid', pid, 'startedUs', (extract(epoch FROM backend_start) * 1000000)::int8,
+    'queryStartedUs', (extract(epoch FROM query_start) * 1000000)::int8,
+    'hidden', hidden, 'user', {usename}, 'application', COALESCE(application_name, ''),
     'database', {datname}, 'client', pg_catalog.host(client_addr), 'kind', backend_type,
     'state', state, 'waitType', wait_event_type, 'waitEvent', wait_event,
     'queryAgeMs', (extract(epoch FROM now - query_start) * 1000)::int8,
@@ -461,6 +499,26 @@ SELECT pg_catalog.json_build_object(
     'query', CASE WHEN pg_catalog.length(shown) > {text} THEN {cut} || '...'
                   ELSE shown END)
     ORDER BY rank, COALESCE(xact_start, query_start, backend_start), pid) FROM top), '[]'))::text
+"#;
+
+/// The session `{pid}`, whether it is still the one the person saw, and only then `{signal}`: `CASE`
+/// stops at the first that holds. A hidden session has no start to compare, so it is never signalled.
+/// Operators and types are named with `pg_catalog`, as in [`readable`]: a database's owner may put a
+/// schema with others before `pg_catalog` in its `search_path`. (`IS DISTINCT FROM` looks its
+/// operator up there too.)
+const SIGNAL: &str = r#"
+WITH s AS MATERIALIZED (SELECT * FROM pg_catalog.pg_stat_activity WHERE pid OPERATOR(pg_catalog.=) {pid})
+SELECT pg_catalog.json_build_object(
+  'user', {usename}, 'application', {application},
+  'found', CASE
+    WHEN s.pid IS NULL THEN 'gone'
+    WHEN s.pid OPERATOR(pg_catalog.=) pg_catalog.pg_backend_pid() THEN 'own'
+    WHEN s.backend_type IS NULL THEN 'hidden'
+    WHEN s.backend_type OPERATOR(pg_catalog.<>) 'client backend' THEN 'notClient'
+    WHEN {started} IS NOT TRUE THEN 'gone'
+    WHEN {same} IS NOT TRUE THEN 'changed'
+    ELSE {signal} END)::pg_catalog.text
+FROM (SELECT 1) one LEFT JOIN s ON true
 "#;
 
 const LOCKS: &str = r#"
@@ -731,6 +789,9 @@ fn progress_sql(have: &[String]) -> Option<String> {
 /// SQLSTATE `object_not_in_prerequisite_state`: the library is not in `shared_preload_libraries`.
 const NOT_LOADED: &str = "55000";
 
+/// SQLSTATE `insufficient_privilege`: the login may not signal that session.
+const NOT_PERMITTED: &str = "42501";
+
 /// SQLSTATE `character_not_in_repertoire`: a text that is not of this database's encoding.
 const NOT_IN_ENCODING: &str = "22021";
 
@@ -742,13 +803,13 @@ const NOT_IN_ENCODING: &str = "22021";
 fn readable(text: &str) -> String {
     // The bytes, without a function that checks them.
     let bytes = format!(
-        "pg_catalog.decode(pg_catalog.replace({text}::text, E'\\\\', E'\\\\\\\\'), 'escape')"
+        "pg_catalog.decode(pg_catalog.replace({text}::pg_catalog.text, E'\\\\', E'\\\\\\\\'), 'escape')"
     );
     format!(
-        "CASE WHEN pg_catalog.getdatabaseencoding() NOT IN ('UTF8', 'SQL_ASCII') \
-           OR pg_catalog.encode({bytes}, 'hex') ~ '^([0-7].|(c[2-9a-f]|d.)[89ab].|e0[ab].[89ab].\
+        "CASE WHEN pg_catalog.getdatabaseencoding() OPERATOR(pg_catalog.<>) ALL (ARRAY['UTF8', 'SQL_ASCII']::pg_catalog.name[]) \
+           OR pg_catalog.encode({bytes}, 'hex') OPERATOR(pg_catalog.~) '^([0-7].|(c[2-9a-f]|d.)[89ab].|e0[ab].[89ab].\
 |e[1-9a-cef][89ab].[89ab].|ed[89].[89ab].|f0[9ab].[89ab].[89ab].|f[1-3][89ab].[89ab].[89ab].\
-|f48.[89ab].[89ab].)*$' THEN {text}::text \
+|f48.[89ab].[89ab].)*$' THEN {text}::pg_catalog.text \
          ELSE pg_catalog.replace(pg_catalog.encode({bytes}, 'escape'), E'\\\\\\\\', E'\\\\') END"
     )
 }
@@ -816,6 +877,111 @@ fn activity_sql() -> String {
         .replace("{rows}", &MAX_SESSIONS.to_string())
         .replace("{cut}", &cut(SESSION_TEXT))
         .replace("{text}", &SESSION_TEXT.to_string())
+}
+
+/// What a signal is for.
+#[derive(Debug, Clone, Copy)]
+enum Signal {
+    /// The query that started then.
+    Cancel {
+        query_started_us: i64,
+    },
+    Terminate,
+}
+
+/// What [`SIGNAL`] found, or did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Found {
+    /// It is the one the person saw; nothing was sent.
+    Ready,
+    Sent,
+    /// No such session any more, or another one has its pid.
+    Gone,
+    /// The session does not run that query any more.
+    Changed,
+    Own,
+    NotClient,
+    Hidden,
+}
+
+#[derive(Deserialize)]
+struct Target {
+    user: Option<String>,
+    application: Option<String>,
+    found: Found,
+}
+
+/// `send`: signal the session when it is the one; otherwise only look.
+fn signal_sql(pid: i32, started_us: i64, signal: Signal, send: bool) -> String {
+    let at = |column: &str, us: i64| {
+        format!(
+            "((extract(epoch FROM s.{column}) OPERATOR(pg_catalog.*) 1000000)::pg_catalog.int8 \
+             OPERATOR(pg_catalog.=) '{us}'::pg_catalog.int8)"
+        )
+    };
+    let (function, same) = match signal {
+        Signal::Cancel { query_started_us } => (
+            "pg_cancel_backend",
+            format!(
+                "(s.state OPERATOR(pg_catalog.=) 'active' AND {})",
+                at("query_start", query_started_us)
+            ),
+        ),
+        Signal::Terminate => ("pg_terminate_backend", "true".to_owned()),
+    };
+    // PostgreSQL answers false for a process that has just ended.
+    let sent = format!("CASE WHEN pg_catalog.{function}(s.pid) THEN 'sent' ELSE 'gone' END");
+    SIGNAL
+        .replace("{pid}", &pid.to_string())
+        .replace("{usename}", &readable("s.usename"))
+        .replace("{application}", &readable("s.application_name"))
+        .replace("{started}", &at("backend_start", started_us))
+        .replace("{same}", &same)
+        .replace("{signal}", if send { &sent } else { "'ready'" })
+}
+
+/// The refusal of what was found, with its audit `reason`; `None` when it is the session.
+fn signal_refusal(pid: i32, found: Found) -> Option<(&'static str, ToolError)> {
+    let invalid = |why: &str| ToolError::invalid(TOOL, "pid", format!("session {pid} {why}"));
+    Some(match found {
+        Found::Ready | Found::Sent => return None,
+        Found::Gone => (
+            "session_gone",
+            ToolError::not_found(
+                TOOL,
+                "session",
+                format!("session {pid} has ended; nothing was sent"),
+            ),
+        ),
+        Found::Changed => (
+            "query_changed",
+            ToolError::new(
+                ToolErrorKind::Conflict,
+                TOOL,
+                format!("session {pid} does not run that query any more; nothing was sent"),
+            ),
+        ),
+        Found::Own => (
+            "own_session",
+            invalid("is the one Mightyconsole reads the statistics on"),
+        ),
+        Found::NotClient => (
+            "not_a_client_session",
+            invalid("is a process of the server, not a client's session"),
+        ),
+        Found::Hidden => (
+            "session_hidden",
+            ToolError::new(
+                ToolErrorKind::Forbidden,
+                TOOL,
+                format!(
+                    "PostgreSQL hides session {pid} from this connection's user, so it cannot be \
+                     checked; nothing was sent"
+                ),
+            ),
+        ),
+    })
 }
 
 fn locks_sql() -> String {
@@ -924,6 +1090,56 @@ impl DbPerfApi {
             .get::<DbConnection>(&ctx.session().id, TOOL, conn_id)?
             .value)
     }
+
+    /// Signals the session `pid` when it is still the one the person saw.
+    async fn signal(
+        &self,
+        ctx: &Ctx,
+        conn_id: &str,
+        pid: i32,
+        started_us: i64,
+        signal: Signal,
+    ) -> Result<Empty, ToolError> {
+        let note = |fields| self.0.audit_notes().add(ctx, fields);
+        let refuse = |(reason, e): (&str, ToolError)| {
+            note(vec![("reason", reason.to_owned())]);
+            Err(e)
+        };
+        note(vec![("pid", pid.to_string())]);
+        let c = match self.connection(ctx, conn_id) {
+            Ok(c) => c,
+            Err(e) => return refuse(("not_sent", e)),
+        };
+        // First who it is, for the audit log: the answer to the signal itself may never come.
+        let target: Target = match one(&c, signal_sql(pid, started_us, signal, false)).await {
+            Ok(target) => target,
+            Err(e) => return refuse(("not_sent", e)),
+        };
+        // The user of another session that has the pid now is not the one the person asked for.
+        if target.found != Found::Gone {
+            note(vec![
+                ("db_user", target.user.unwrap_or_default()),
+                ("application", target.application.unwrap_or_default()),
+            ]);
+        }
+        if let Some(refusal) = signal_refusal(pid, target.found) {
+            return refuse(refusal);
+        }
+        let sent: Result<Target, _> = one(&c, signal_sql(pid, started_us, signal, true)).await;
+        match sent {
+            Ok(target) => signal_refusal(pid, target.found).map_or(Ok(Empty {}), refuse),
+            Err(e) if e.remote.as_ref().is_some_and(|r| r.code == NOT_PERMITTED) => {
+                refuse(("database_refused", e))
+            }
+            Err(e) => {
+                let message = format!(
+                    "{}; the signal to session {pid} may have been sent",
+                    e.message
+                );
+                Err(ToolError { message, ..e }.retryable(false))
+            }
+        }
+    }
 }
 
 #[rpc::router(namespace = "db.perf")]
@@ -1029,6 +1245,26 @@ impl DbPerfApi {
         let c = self.connection(&ctx, &input.conn_id)?;
         Ok(progress(&c).await?)
     }
+
+    /// Asks PostgreSQL to cancel the query a session runs, if it still runs the one named.
+    #[rpc::mutation(name = "cancelBackend", perm = "db.destroy", risk = Risk::Destructive)]
+    async fn cancel_backend(&self, ctx: Ctx, input: DbPerfCancelInput) -> ToolResult<Empty> {
+        let signal = Signal::Cancel {
+            query_started_us: input.query_started_us,
+        };
+        Ok(self
+            .signal(&ctx, &input.conn_id, input.pid, input.started_us, signal)
+            .await?)
+    }
+
+    /// Asks PostgreSQL to end a session, if the pid is still the one named.
+    #[rpc::mutation(name = "terminateBackend", perm = "db.destroy", risk = Risk::Destructive)]
+    async fn terminate_backend(&self, ctx: Ctx, input: DbPerfTerminateInput) -> ToolResult<Empty> {
+        let signal = Signal::Terminate;
+        Ok(self
+            .signal(&ctx, &input.conn_id, input.pid, input.started_us, signal)
+            .await?)
+    }
 }
 
 #[cfg(test)]
@@ -1052,6 +1288,15 @@ mod tests {
             relations_sql(INDEXES),
             activity_sql(),
             locks_sql(),
+            signal_sql(1, 2, Signal::Terminate, true),
+            signal_sql(
+                1,
+                2,
+                Signal::Cancel {
+                    query_started_us: 3,
+                },
+                true,
+            ),
         ];
         for split in [false, true] {
             let e = Extension {

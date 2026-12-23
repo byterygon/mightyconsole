@@ -1,5 +1,5 @@
 // The performance view of a connection (DOC-19 §6, DOC-33 §4; mockup databases-v02, 13-perf.js):
-// what PostgreSQL's statistics say, read only. One auto refresh for the tab (Off at first, DOC-33
+// what PostgreSQL's statistics say; a session can be cancelled or terminated (SignalDialog.tsx). One auto refresh for the tab (Off at first, DOC-33
 // OQ 49) drives the samples behind the overview (perf-samples.ts) and the list on the screen. The
 // SQL text of other sessions is shown and kept in this component's state only: never in the tab's
 // params, the browser's storage or the diagnostics (DOC-33 §6).
@@ -289,7 +289,7 @@ function Performance({ tab, profile, connId, client, active, useTabActions, note
               <Overview history={samples.history} everyMs={auto.ms} paused={auto.paused} />
             ) : null
           ) : params.view === "activity" ? (
-            <Activity {...lists} activity={answers.activity?.data} locks={answers.locks?.data} failed={error !== null} />
+            <Activity {...lists} activity={answers.activity?.data} locks={answers.locks?.data} failed={error !== null} target={{ client, connId, profile }} onSignalled={() => void load("activity")} />
           ) : params.view === "statements" ? (
             <Statements {...lists} data={answers.statements?.data} failed={error !== null} />
           ) : params.view === "tables" ? (

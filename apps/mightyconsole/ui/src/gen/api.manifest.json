@@ -9169,6 +9169,34 @@
       ],
       "type": "object"
     },
+    "DbPerfCancelInput": {
+      "description": "The query to cancel, as `db.perf.activity` gave it.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "pid": {
+          "description": "What the person types to confirm.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "queryStartedUs": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "startedUs": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connId",
+        "pid",
+        "startedUs",
+        "queryStartedUs"
+      ],
+      "type": "object"
+    },
     "DbPerfIndex": {
       "properties": {
         "lastUsedMs": {
@@ -9621,6 +9649,22 @@
             "null"
           ]
         },
+        "queryStartedUs": {
+          "description": "When its query (for an idle session, the last one) started, in microseconds since 1970.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "startedUs": {
+          "description": "When the session started, in microseconds since 1970: with the pid it names one session.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "state": {
           "description": "As PostgreSQL says it: `active`, `idle`, `idle in transaction`, …",
           "type": [
@@ -9958,6 +10002,29 @@
       "required": [
         "pid",
         "hidden"
+      ],
+      "type": "object"
+    },
+    "DbPerfTerminateInput": {
+      "description": "The session to terminate, as `db.perf.activity` gave it.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "pid": {
+          "description": "What the person types to confirm.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "startedUs": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connId",
+        "pid",
+        "startedUs"
       ],
       "type": "object"
     },
@@ -33125,6 +33192,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/DbPerfCancelInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "db.perf.cancelBackend",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "db.destroy",
+      "redact": [],
+      "risk": "Destructive",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/DbConnIdInput"
       },
       "kind": "query",
@@ -33262,6 +33350,27 @@
       "perm": "db.read",
       "redact": [],
       "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/DbPerfTerminateInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "db.perf.terminateBackend",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "db.destroy",
+      "redact": [],
+      "risk": "Destructive",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
@@ -39852,5 +39961,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:b55ecb153bae5b5c214f53097e030158b15ed1b3325701c6a828675ff97f749f"
+  "schema_hash": "sha256:f43df337b1e9e10274e3ebd9272020ae1669276504da0d6a2de9b8f45cbac4d3"
 }
