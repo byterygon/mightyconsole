@@ -10,6 +10,7 @@
 // the person's role does not allow it.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { readOwn, writeOwn } from "@/app/browser-data";
 import { columnWidths } from "@/app/table-prefs";
 import { FormSection, MarkedContext, Required, useFormMarks } from "@/app/form-parts";
 import { useSheetGuard } from "@/app/leave-guard";
@@ -98,10 +99,10 @@ interface Kept {
 
 /** What this browser keeps of a consumer's dead letters: dismissed rows and delivered ones (§3.7). */
 function useKept(profileId: string, stream: string, consumer: string): [Kept, (change: (k: Kept) => Kept) => void] {
-  const key = `mightyconsole.natsDeadLetters.${profileId}.${stream}.${consumer}`;
+  const key = `natsDeadLetters.${profileId}.${stream}.${consumer}`;
   const read = (): Kept => {
     try {
-      const v = JSON.parse(localStorage.getItem(key) ?? "null") as Partial<Kept> | null;
+      const v = JSON.parse(readOwn(key) ?? "null") as Partial<Kept> | null;
       return { dismissed: Array.isArray(v?.dismissed) ? v.dismissed.filter((n) => typeof n === "number") : [], delivered: v?.delivered && typeof v.delivered === "object" ? v.delivered : {} };
     } catch {
       return { dismissed: [], delivered: {} };
@@ -112,11 +113,7 @@ function useKept(profileId: string, stream: string, consumer: string): [Kept, (c
     (change: (k: Kept) => Kept) =>
       setKept((k) => {
         const next = change(k);
-        try {
-          localStorage.setItem(key, JSON.stringify(next));
-        } catch {
-          // A private window or blocked storage: kept for this tab only.
-        }
+        writeOwn(key, JSON.stringify(next));
         return next;
       }),
     [key],

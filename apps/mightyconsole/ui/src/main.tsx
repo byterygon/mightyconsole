@@ -1,5 +1,5 @@
 // Entry: a signed-out page shows the sign-in; a session that must change its password, set up
-// two-step sign-in or has no role yet sees that instead of the app; then the browser storage
+// two-step sign-in or has no role yet sees that instead of the app; then the account's browser storage
 // (IndexedDB, or memory with a warning), the persisted tabs, layout and settings, the router's mode
 // and base path from the page (DOC-21 §3.7), one client over the WebSocket under that base path,
 // the store, the shell. The language comes first (DOC-26 §3.6): this browser's choice, else the
@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import { App } from "./app/App";
 import { Gate, gateApi, gateDecision } from "./app/account-gate";
+import { ownKey, setBrowserOwner } from "./app/browser-data";
 import { ServicesContext, createServices } from "./app/client";
 import { ConfirmationHost } from "./app/confirmations";
 import { ErrorBoundary } from "./app/error-boundary";
@@ -66,16 +67,27 @@ async function boot(): Promise<void> {
     );
     return;
   }
-  const storage = await openStorage();
   const routerConfig = readRouterConfig();
+  const calls = createServices(routerConfig);
+  window.addEventListener("beforeunload", () => calls.close?.());
+  // Who is signed in comes before anything this browser keeps: each account has its own (DOC-25 §3.4.1).
+  const api = gateApi(calls.client);
+  const me = await api.me().catch(() => null);
+  const owner = me?.user ?? null;
+  setBrowserOwner(owner);
+  const storage = await openStorage(owner);
+  const services = { ...calls, storage };
   // Each browser window keeps its own tab set (Open question 68 (h) to (k)) where IndexedDB and Web
   // Locks are there to keep them apart; elsewhere the one shared set, and no new browser tabs.
   let tabsKey: WorkspaceKey = "tabs";
-  if (storage.kind === "indexeddb" && routerConfig.mode === "browser" && typeof navigator !== "undefined" && navigator.locks) {
+  if (owner !== null && storage.kind === "indexeddb" && routerConfig.mode === "browser" && typeof navigator !== "undefined" && navigator.locks) {
     const claimed = await claimWindow({
       storage,
       locks: navigator.locks,
-      session: window.sessionStorage,
+      session: {
+        getItem: (name) => window.sessionStorage.getItem(ownKey(owner, name)),
+        setItem: (name, value) => window.sessionStorage.setItem(ownKey(owner, name), value),
+      },
       path: window.location.pathname.slice(routerConfig.basePath.length) || "/",
       name: { get: () => window.name, clear: () => void (window.name = "") },
       now: () => Date.now(),
@@ -96,11 +108,7 @@ async function boot(): Promise<void> {
   );
   applyAppearance(persisted.settings);
   const history = createAppHistory(routerConfig);
-  const services = createServices(storage, routerConfig);
-  window.addEventListener("beforeunload", () => services.close?.());
   // A session that must change its password, set up TOTP or has no role does that first (DOC-25 §3.2.6).
-  const api = gateApi(services.client);
-  const me = await api.me().catch(() => null);
   // The account's language wins after sign-in, and is mirrored to this browser (DOC-26 §3.6).
   if (me) await applyAccountLanguage(i18n, me.locale).catch(() => undefined);
   if (me !== null && gateDecision(me) !== "ready") {

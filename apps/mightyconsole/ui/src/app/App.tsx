@@ -56,6 +56,7 @@ import { WorkspaceSettingsHost, openWorkspaceSettings } from "./workspaces/Works
 import { creatableOwners, rememberOwners, rememberedWorkspace } from "./workspaces/owners";
 import { describeError, diagnosticLine } from "./messages";
 import { applyAppearance, followSystemScheme } from "./presets";
+import { forgetOwn } from "./browser-data";
 import { ExpiryBar, SessionEndedDialog, useExpiry, useSession, useSignInAgain } from "./session-ui";
 import { IDP_META } from "./sign-in";
 import { mainRole, nameOf, signOut } from "./session";
@@ -1924,6 +1925,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                                 onForgetEverything={async () => {
                                   for (const [id, conn] of Object.entries(stateRef.current.conns)) if (conn.connId) disconnectProfile(id);
                                   await storage.forgetEverything();
+                                  forgetOwn();
                                   location.reload();
                                 }}
                               />
@@ -2123,7 +2125,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       {session.me && holdsAnywhere(session.me, "audit.read") ? <AuditDialog open={auditOpen} onOpenChange={setAuditOpen} client={client} /> : null}
       {session.me ? <MyAccessDialog open={myAccessOpen} onOpenChange={setMyAccessOpen} me={session.me} /> : null}
       {session.me ? <SessionsDialog open={sessionsOpen} onOpenChange={setSessionsOpen} client={client} currentId={session.me.session} /> : null}
-      <SessionEndedDialog open={state.server === "signedOut"} me={session.me} replacedBy={session.replacedBy} waiting={signInAgain.waiting} onSignInAgain={signInAgain.open} />
+      <SessionEndedDialog open={state.server === "signedOut"} me={session.me} replacedBy={session.replacedBy} basePath={routerConfig.basePath} waiting={signInAgain.waiting} onSignInAgain={signInAgain.open} />
       {state.server === "lost" || state.server === "versionMismatch" ? <ServerOverlay status={state.server} onRetry={() => supervisor.current?.retryNow()} /> : null}
       <span className="sr-only" aria-live="polite" data-focus-pane={focusPane} />
     </SidebarProvider>

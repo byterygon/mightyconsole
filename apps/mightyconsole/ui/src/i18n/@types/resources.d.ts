@@ -7021,7 +7021,8 @@ export default interface Resources {
     "browser": {
       "forget": "Forget everything in this browser",
       "forgetButton": "Forget everything",
-      "forgetDescription": "Deletes every profile, secret, tab and setting here",
+      "forgetDescription": "Deletes your tabs, settings and every unmoved profile here",
+      "forgetNobody": "Reload first: the server did not say who is signed in",
       "inIndexedDb": "Kept only in this browser",
       "inMemory": "Profiles live in memory only. The browser refused IndexedDB.",
       "server": "Server",

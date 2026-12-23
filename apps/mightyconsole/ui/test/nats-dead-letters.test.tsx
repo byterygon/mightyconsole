@@ -143,7 +143,7 @@ describe("the Dead letters view", () => {
     await check(101);
     await click(byRole("button", "Dismiss"));
     await waitFor(() => rowOf(101) === null, "dismissed");
-    expect(localStorage.getItem("mightyconsole.natsDeadLetters.01N.ORDERS.fraud-check")).toContain("101");
+    expect(localStorage.getItem("mightyconsole:@human%3Aaccount%3A01ADMIN:natsDeadLetters.01N.ORDERS.fraud-check")).toContain("101");
     expect(await axeViolations()).toEqual([]);
   });
 

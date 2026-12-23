@@ -9,6 +9,7 @@ import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
+import { readOwn, writeOwn } from "@/app/browser-data";
 import { str } from "@/app/router";
 import { useTranslation } from "react-i18next";
 import { i18n } from "@/i18n/i18n";
@@ -90,10 +91,10 @@ export function moveColumn(choice: ColumnChoice, id: WorkflowColumn, by: -1 | 1)
 
 /** The choice kept per tab kind in this browser; the default when storage is empty or refused. */
 export function useColumnChoice(kind: string): [ColumnChoice, (next: ColumnChoice) => void] {
-  const key = `mightyconsole.columns.${kind}`;
+  const key = `columns.${kind}`;
   const [choice, setChoice] = useState<ColumnChoice>(() => {
     try {
-      const raw = localStorage.getItem(key);
+      const raw = readOwn(key);
       return raw ? normalizeChoice(JSON.parse(raw)) : DEFAULT_CHOICE;
     } catch {
       return DEFAULT_CHOICE;
@@ -101,11 +102,7 @@ export function useColumnChoice(kind: string): [ColumnChoice, (next: ColumnChoic
   });
   const update = (next: ColumnChoice) => {
     setChoice(next);
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      // A private window or blocked storage: the choice lasts for this tab only.
-    }
+    writeOwn(key, JSON.stringify(next));
   };
   return [choice, update];
 }

@@ -44,14 +44,13 @@ export function useServices(): Services {
 }
 
 /** The real services: one client over the WebSocket to this page's origin, under its base path. */
-export function createServices(storage: AppStorage, routerConfig: RouterConfig): Services {
+export function createServices(routerConfig: RouterConfig): Omit<Services, "storage"> {
   const raw = createClient(api, autoTransport({ force: "websocket", webSocket: { url: webSocketUrl(routerConfig), auth: () => ({ csrf: readCsrf() ?? "" }) } }));
   const confirmations = new ConfirmationGate();
   const client = withConfirmations(raw, confirmations);
   const decoder = new Worker(new URL("./arrow-worker.ts", import.meta.url), { type: "module" });
   return {
     client,
-    storage,
     decoder,
     progress: new ProgressBus(),
     close: () => raw.$close(),

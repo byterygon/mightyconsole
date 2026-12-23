@@ -69,7 +69,7 @@ describe("useAutoRefresh", () => {
 
   test("never runs twice at once: a tick waits for the answer of the one before", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    localStorage.setItem("mightyconsole.refresh.k", "5000");
+    localStorage.setItem("mightyconsole:@human%3Aaccount%3A01ADMIN:refresh.k", "5000");
     let answer: () => void = () => {};
     const run = vi.fn(() => new Promise<void>((resolve) => (answer = resolve)));
     render(<Probe run={run} />);
@@ -83,7 +83,7 @@ describe("useAutoRefresh", () => {
 
   test("a hidden tab does not run, and the choice is remembered per kind of screen", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    localStorage.setItem("mightyconsole.refresh.a", "10000");
+    localStorage.setItem("mightyconsole:@human%3Aaccount%3A01ADMIN:refresh.a", "10000");
     const run = vi.fn(async () => {});
     render(<Probe run={run} kind="a" active={false} />);
     await vi.advanceTimersByTimeAsync(30_000);
@@ -91,13 +91,13 @@ describe("useAutoRefresh", () => {
     expect(storedInterval("a", 0)).toBe(10_000);
     expect(storedInterval("b", 0)).toBe(0);
     expect(storedInterval("b", 2_000)).toBe(2_000);
-    localStorage.setItem("mightyconsole.refresh.b", "oops");
+    localStorage.setItem("mightyconsole:@human%3Aaccount%3A01ADMIN:refresh.b", "oops");
     expect(storedInterval("b", 2_000)).toBe(2_000);
   });
 
   test("a failed refresh says so and the last update time stays; the next good one clears it", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    localStorage.setItem("mightyconsole.refresh.k", "5000");
+    localStorage.setItem("mightyconsole:@human%3Aaccount%3A01ADMIN:refresh.k", "5000");
     let fail = true;
     const run = vi.fn(async () => {
       if (fail) throw new Error("boom");
@@ -138,7 +138,7 @@ describe("Workflows auto refresh", () => {
 
   test("stays on page 2 without a skeleton, and keeps the rows when the server fails", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    localStorage.setItem("mightyconsole.refresh.temporal.workflows", "5000");
+    localStorage.setItem("mightyconsole:@human%3Aaccount%3A01ADMIN:refresh.temporal.workflows", "5000");
     let fail = false;
     const list = open(async (input) => {
       if (fail) throw new Error("server down");

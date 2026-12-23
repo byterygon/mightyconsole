@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
+import { readOwn, writeOwn } from "@/app/browser-data";
 import type { MightyClient } from "@/app/client";
 import { gutterTable } from "@/app/page";
 import { ErrorState, LoadingRows } from "@/app/states";
@@ -34,15 +35,9 @@ import { validatePattern } from "./profile";
 import { type ScheduleDraft, draftOf, repeatWords } from "./schedule";
 import { ScheduleSheet } from "./ScheduleSheet";
 
-const filterKey = (profileId: string, stream: string) => `mightyconsole.nats.schedules.${profileId}.${stream}`;
+const filterKey = (profileId: string, stream: string) => `nats.schedules.${profileId}.${stream}`;
 
-function keptFilter(key: string): string {
-  try {
-    return localStorage.getItem(key) ?? ">";
-  } catch {
-    return ">";
-  }
-}
+const keptFilter = (key: string): string => readOwn(key) ?? ">";
 
 export interface SchedulesViewProps {
   stream: string;
@@ -107,11 +102,7 @@ export function SchedulesView({ stream, show, ttlAllowed, consumers, active, pro
     const f = filter.trim() || ">";
     if (validatePattern(f)) return;
     setApplied(f);
-    try {
-      localStorage.setItem(key, f);
-    } catch {
-      // Blocked storage: the filter lasts while the tab is open.
-    }
+    writeOwn(key, f);
   };
   const schedules = data?.schedules ?? [];
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;

@@ -16,23 +16,23 @@ import { IconButton } from "@/components/ui/icon-button";
 import { useFormat } from "@/i18n/format";
 import { ChevronDown, Clock, Pause, Play, Warning } from "@/lib/icons";
 import type { DescribedError } from "@/tools/types";
+import { readOwn, writeOwn } from "./browser-data";
 import { useActiveInterval } from "./while-active";
 
 /** The intervals offered; 0 is Off. Never under 5 s. */
 export const REFRESH_INTERVALS = [0, 5_000, 10_000, 30_000, 60_000] as const;
 
-const keyOf = (kind: string) => `mightyconsole.refresh.${kind}`;
+const keyOf = (kind: string) => `refresh.${kind}`;
 
 /** A stored interval if it is a whole number of milliseconds, else the default. */
 export function storedInterval(kind: string, fallback: number): number {
-  try {
-    const raw = localStorage.getItem(keyOf(kind));
-    const n = Number(raw);
-    return raw !== null && Number.isInteger(n) && n >= 0 ? n : fallback;
-  } catch {
-    return fallback;
-  }
+  const raw = readOwn(keyOf(kind));
+  const n = Number(raw);
+  return raw !== null && Number.isInteger(n) && n >= 0 ? n : fallback;
 }
+
+/** Keeps the chosen interval for `kind`. */
+export const keepInterval = (kind: string, ms: number): void => writeOwn(keyOf(kind), String(ms));
 
 export interface AutoRefresh {
   /** The chosen interval in ms; 0 is Off. */
@@ -105,11 +105,7 @@ export function useAutoRefresh(options: {
   const setMs = useCallback(
     (next: number) => {
       set(next);
-      try {
-        localStorage.setItem(keyOf(kind), String(next));
-      } catch {
-        // Blocked storage: the choice lasts for this tab only.
-      }
+      keepInterval(kind, next);
     },
     [kind],
   );

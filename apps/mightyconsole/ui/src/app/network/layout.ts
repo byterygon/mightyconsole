@@ -1,6 +1,7 @@
 // Where the map draws each thing: a column per step from this server, a row per thing in the order
 // of its parent, so lines do not cross more than they must. Positions a person dragged to stay in
 // this browser (DOC-29 "Screens").
+import { readOwn, writeOwn } from "@/app/browser-data";
 import { SERVER_KEY, type Tree, parentKey, pathOf, thingKey } from "@/profiles/tree";
 
 export const NODE_W = 176;
@@ -39,7 +40,7 @@ export function layout(tree: Tree, moved: Readonly<Record<string, Point>> = {}):
   return out;
 }
 
-const KEY = "mightyconsole.network-map.v2";
+const KEY = "network-map.v2";
 
 export interface MapLocal {
   positions: Record<string, Point>;
@@ -52,7 +53,7 @@ const isPoint = (v: unknown): v is Point => typeof v === "object" && v !== null 
 /** A private window or blocked storage leaves the map working with the defaults. */
 export function loadLocal(): MapLocal {
   try {
-    const data = JSON.parse(globalThis.localStorage.getItem(KEY) ?? "{}") as Partial<MapLocal>;
+    const data = JSON.parse(readOwn(KEY) ?? "{}") as Partial<MapLocal>;
     return { positions: Object.fromEntries(Object.entries(data.positions ?? {}).filter(([, p]) => isPoint(p))), noticed: data.noticed === true };
   } catch {
     return { positions: {}, noticed: false };
@@ -60,9 +61,5 @@ export function loadLocal(): MapLocal {
 }
 
 export function saveLocal(local: MapLocal): void {
-  try {
-    globalThis.localStorage.setItem(KEY, JSON.stringify(local));
-  } catch {
-    // Quota or a blocked store: the map keeps working for this visit.
-  }
+  writeOwn(KEY, JSON.stringify(local));
 }

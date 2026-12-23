@@ -230,7 +230,7 @@ export default {
               open.onerror = () => resolve(false);
               open.onsuccess = () => {
                 const db = open.result;
-                const get = db.transaction("workspace").objectStore("workspace").get(("tabs:" + sessionStorage.getItem("mightyconsole.window")));
+                const get = db.transaction("workspace").objectStore("workspace").get((() => { const k = Object.keys(sessionStorage).find((x) => x.startsWith("mightyconsole:@") && x.endsWith(":window")); return k ? k.slice("mightyconsole:".length, -"window".length) + "tabs:" + sessionStorage.getItem(k) : ""; })());
                 get.onsuccess = () => {
                   db.close();
                   const doc = get.result ?? {};

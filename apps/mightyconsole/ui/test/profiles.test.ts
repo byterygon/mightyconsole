@@ -50,7 +50,7 @@ let storage: AppStorage;
 
 beforeEach(async () => {
   globalThis.indexedDB = new IDBFactory();
-  storage = await openStorage();
+  storage = await openStorage("a");
 });
 
 afterEach(() => storage.close());
@@ -72,17 +72,17 @@ describe("storage (spec §4.1)", () => {
     // A second open sees the same data.
     await storage.putProfile(a);
     storage.close();
-    storage = await openStorage();
+    storage = await openStorage("a");
     expect((await storage.listProfiles()).map((p) => p.id)).toEqual([a.id]);
   });
 
   test("without IndexedDB the app runs in memory and says why", async () => {
-    const memory = await openStorage(null);
+    const memory = await openStorage("a", null);
     expect(memory.kind).toBe("memory");
     expect(memory.fallbackReason).toMatch(/no IndexedDB/);
     const broken = { open: () => { throw new Error("quota exceeded"); } } as unknown as IDBFactory;
     globalThis.indexedDB = broken;
-    const refused = await openStorage(broken);
+    const refused = await openStorage("a", broken);
     expect(refused.kind).toBe("memory");
     expect(refused.fallbackReason).toMatch(/quota exceeded/);
     await refused.putProfile(record());

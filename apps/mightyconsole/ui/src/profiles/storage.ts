@@ -1,9 +1,13 @@
 // Browser storage (Mightyconsole spec §4.1): IndexedDB database `mightyconsole` through `idb`,
 // with the object stores `profiles` (index `tool`), `profilesBackup`, `workspace` and `settings`.
-// Every write is one transaction. Other browser tabs hear about profile changes on the
-// `BroadcastChannel("mightyconsole")`. When IndexedDB cannot be opened (a private window, a
-// quota, a browser that blocks it) the app runs on an in-memory store and says so.
+// The profiles are those of the time before the server kept them, waiting to move there. Workspace and
+// settings keys name the account (`browser-data.ts`), so another one in this browser profile has its
+// own; the keys without one, of 0.2.0 and older, are not read. Every write is one transaction. Other
+// browser tabs hear about profile changes on the `BroadcastChannel("mightyconsole")`. When IndexedDB
+// cannot be opened (a private window, a quota, a browser that blocks it) the app runs on an in-memory
+// store and says so.
 import { type IDBPDatabase, openDB } from "idb";
+import { ownerPart } from "@/app/browser-data";
 import type { ProfileRecord } from "./record";
 
 export const DB_NAME = "mightyconsole";
@@ -37,7 +41,10 @@ export interface AppStorage {
   putSettings(value: unknown): Promise<void>;
   /** Bytes used by this origin, when the browser says. */
   estimate(): Promise<number | null>;
-  /** Deletes everything this app stored in the browser. */
+  /**
+   * Deletes what this account stored in the browser, and what older versions stored without one, and
+   * closes the storage in every window of it. Another account's stays.
+   */
   forgetEverything(): Promise<void>;
   /** Called when another tab changed the profiles. */
   onExternalChange(listener: () => void): () => void;
@@ -63,12 +70,23 @@ class IdbStorage implements AppStorage {
   readonly #db: IDBPDatabase<Schema>;
   readonly #channel = channel();
   readonly #listeners = new Set<() => void>();
+  /** What this account's keys begin with. */
+  readonly #mine: string;
 
-  constructor(db: IDBPDatabase<Schema>) {
+  constructor(db: IDBPDatabase<Schema>, principal: string) {
     this.#db = db;
-    this.#channel?.addEventListener("message", () => this.#listeners.forEach((l) => l()));
+    this.#mine = `${ownerPart(principal)}:`;
+    this.#channel?.addEventListener("message", (event) => {
+      // Another window forgot this account's data: this one must not write its own back.
+      if (event.data === this.#forgotten) this.close();
+      else this.#listeners.forEach((l) => l());
+    });
     // A newer version of the app opened the database elsewhere: let it upgrade.
     db.addEventListener("versionchange", () => db.close());
+  }
+
+  get #forgotten() {
+    return `forgotten ${this.#mine}`;
   }
 
   listProfiles() {
@@ -94,22 +112,23 @@ class IdbStorage implements AppStorage {
     await this.#db.delete("profilesBackup", id);
   }
   async getWorkspace<T>(key: WorkspaceKey) {
-    return (await this.#db.get("workspace", key)) as T | undefined;
+    return (await this.#db.get("workspace", this.#mine + key)) as T | undefined;
   }
   async putWorkspace(key: WorkspaceKey, value: unknown) {
-    await this.#commit("workspace", value, key);
+    await this.#commit("workspace", value, this.#mine + key);
   }
   async listWorkspaceKeys() {
-    return (await this.#db.getAllKeys("workspace")).map(String);
+    const keys = (await this.#db.getAllKeys("workspace")).map(String);
+    return keys.filter((k) => k.startsWith(this.#mine)).map((k) => k.slice(this.#mine.length));
   }
   async deleteWorkspace(key: WorkspaceKey) {
-    await this.#db.delete("workspace", key);
+    await this.#db.delete("workspace", this.#mine + key);
   }
   async getSettings<T>() {
-    return (await this.#db.get("settings", "settings")) as T | undefined;
+    return (await this.#db.get("settings", `${this.#mine}settings`)) as T | undefined;
   }
   async putSettings(value: unknown) {
-    await this.#commit("settings", value, "settings");
+    await this.#commit("settings", value, `${this.#mine}settings`);
   }
   /**
    * A put whose commit is asked for at once (TSK-133): the transaction would commit on its own only
@@ -127,13 +146,21 @@ class IdbStorage implements AppStorage {
     return estimate?.usage ?? null;
   }
   async forgetEverything() {
+    // Closed from here: the page's late saves must not bring it back. A connection of its own, so it
+    // also works where another window's forgetting, or a try before, closed this one.
     this.close();
-    await new Promise<void>((resolve, reject) => {
-      const request = indexedDB.deleteDatabase(DB_NAME);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error ?? new Error("deleteDatabase failed"));
-      request.onblocked = () => resolve();
-    });
+    const news = channel();
+    news?.postMessage(this.#forgotten);
+    news?.close();
+    const db = await openDatabase();
+    const tx = db.transaction(["profiles", "profilesBackup", "workspace", "settings"], "readwrite");
+    const forget = async (name: "workspace" | "settings") => {
+      const store = tx.objectStore(name);
+      const keys = (await store.getAllKeys()).map(String);
+      await Promise.all(keys.filter((k) => k.startsWith(this.#mine) || !k.startsWith("@")).map((k) => store.delete(k)));
+    };
+    await Promise.all([tx.objectStore("profiles").clear(), tx.objectStore("profilesBackup").clear(), forget("workspace"), forget("settings"), tx.done]);
+    db.close();
   }
   onExternalChange(listener: () => void) {
     this.#listeners.add(listener);
@@ -220,23 +247,27 @@ export class MemoryStorage implements AppStorage {
 
 const clone = (r: ProfileRecord): ProfileRecord => structuredClone(r);
 
+const openDatabase = () =>
+  openDB<Schema>(DB_NAME, DB_VERSION, {
+    upgrade(db) {
+      const profiles = db.createObjectStore("profiles", { keyPath: "id" });
+      profiles.createIndex("tool", "tool");
+      db.createObjectStore("profilesBackup", { keyPath: "id" });
+      db.createObjectStore("workspace");
+      db.createObjectStore("settings");
+    },
+  });
+
 /**
- * Opens IndexedDB, or the in-memory store with the reason when it cannot be opened. idb opens the
- * global factory; `factory` only says whether there is one (`null`: none).
+ * Opens `principal`'s part of IndexedDB, or the in-memory store with the reason when it cannot be
+ * opened or nobody is known. idb opens the global factory; `factory` only says whether there is one
+ * (`null`: none).
  */
-export async function openStorage(factory: IDBFactory | null = globalThis.indexedDB ?? null): Promise<AppStorage> {
+export async function openStorage(principal: string | null, factory: IDBFactory | null = globalThis.indexedDB ?? null): Promise<AppStorage> {
+  if (principal === null) return new MemoryStorage("the server did not say who is signed in; reload the page");
   if (factory === null) return new MemoryStorage("this browser has no IndexedDB");
   try {
-    const db = await openDB<Schema>(DB_NAME, DB_VERSION, {
-      upgrade(db) {
-        const profiles = db.createObjectStore("profiles", { keyPath: "id" });
-        profiles.createIndex("tool", "tool");
-        db.createObjectStore("profilesBackup", { keyPath: "id" });
-        db.createObjectStore("workspace");
-        db.createObjectStore("settings");
-      },
-    });
-    return new IdbStorage(db);
+    return new IdbStorage(await openDatabase(), principal);
   } catch (e) {
     const reason = e instanceof Error ? e.message : String(e);
     return new MemoryStorage(`the browser refused IndexedDB (${reason})`);

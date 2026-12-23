@@ -25,6 +25,7 @@
 //     Then Alice adds admin.secrets.manage to Carol's role (TSK-320, DOC-25 OQ 40): Carol, without
 //     admin.users.read, reaches Users and roles with the Backups tab and nothing else.
 //  5. Alice takes Carol's role away (Carol's session ends) and turns Bob's account off (his ends).
+//     She then signs in in Bob's browser, the same tab: his tabs are not there and stay his (TSK-341).
 //  6. The Audit log: filtered by who, an entry with its digests, Verify chain, the CSV export.
 //  7. A profile kept in Alice's browser (IndexedDB, seeded here and never read back) moves to the
 //     server with its secret, and connects from there.
@@ -507,6 +508,31 @@ async function main(server: string, evidence: string): Promise<number> {
     await shot(alice, "users-off");
     await escape(alice);
     await cdp.sleep(300);
+
+    // Bob's browser, Alice's account: what the browser kept is per account (TSK-341, DOC-25 §3.4.1).
+    const keptSets = () => bob.evaluate<Record<string, number>>(`new Promise((resolve) => {
+      const open = indexedDB.open("mightyconsole");
+      open.onerror = () => resolve({});
+      open.onsuccess = () => {
+        const db = open.result, out = {}, cursor = db.transaction("workspace").objectStore("workspace").openCursor();
+        cursor.onerror = () => { db.close(); resolve(out); };
+        cursor.onsuccess = () => {
+          const c = cursor.result;
+          if (!c) { db.close(); resolve(out); return; }
+          if (String(c.key).includes(":tabs:")) out[c.key] = c.value.tabs.length;
+          c.continue();
+        };
+      };
+    })`);
+    const bobsSets = await keptSets();
+    check(Object.values(bobsSets).some((n) => n > 0) && new Set(Object.keys(bobsSets).map((k) => k.split(":")[0])).size === 1, "Bob's browser keeps his tabs, under his account only");
+    await signIn(bob, "alice", `document.querySelector('[data-testid="account-button"]') !== null`);
+    check(await until(bob, `document.querySelector("[role=tablist][aria-label=Tabs]") && document.querySelectorAll("[role=tablist][aria-label=Tabs] [data-slot=tabs-item]").length === 0`, 10_000), "Alice in Bob's browser starts without his tabs");
+    await cdp.sleep(500);
+    const bothSets = await keptSets();
+    check(Object.entries(bobsSets).every(([k, n]) => bothSets[k] === n), "Bob's tabs are still his, untouched");
+    check((await run<number>(bob, `Object.keys(sessionStorage).filter((k) => k.startsWith("mightyconsole:@") && k.endsWith(":window")).length`)) === 2, "the window has an id for each account");
+    await shot(bob, "alice-in-bobs-browser");
 
     // --- 6. The audit log --------------------------------------------------------------------
     must(await accountMenu(alice), "Alice's menu for the Audit log");

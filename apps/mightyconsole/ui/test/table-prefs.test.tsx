@@ -78,11 +78,11 @@ describe("columnWidths", () => {
   const cols = () => Array.from(document.querySelectorAll<HTMLElement>("col"), (c) => c.style.width);
 
   test("kept widths pin the columns; anything else in storage is ignored", async () => {
-    localStorage.setItem("mightyconsole.columns.test.list", JSON.stringify([120, 80]));
+    localStorage.setItem("mightyconsole:@human%3Aaccount%3A01ADMIN:columns.test.list", JSON.stringify([120, 80]));
     await render(<List {...base({})} />);
     expect(cols()).toEqual(["120px", "80px"]);
     cleanup();
-    localStorage.setItem("mightyconsole.columns.test.list", "{oops");
+    localStorage.setItem("mightyconsole:@human%3Aaccount%3A01ADMIN:columns.test.list", "{oops");
     await render(<List {...base({})} />);
     expect(cols()).toEqual([]);
   });

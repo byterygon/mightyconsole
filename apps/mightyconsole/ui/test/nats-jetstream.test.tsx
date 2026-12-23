@@ -277,7 +277,7 @@ describe("Streams (spec §6.5 nats.js.streams.list, create)", () => {
 
   test("auto refresh (TSK-224): off at first, then asks again without a skeleton and keeps the rows when it fails", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    localStorage.setItem("mightyconsole.refresh.nats.streams", "5000");
+    localStorage.setItem("mightyconsole:@human%3Aaccount%3A01ADMIN:refresh.nats.streams", "5000");
     let fail = false;
     const streamsList = vi.fn(async () => {
       if (fail) throw new Error("server down");

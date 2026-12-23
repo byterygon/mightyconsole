@@ -98,7 +98,7 @@ describe("Workflows (spec §9.3)", () => {
   });
 
   test("Columns hides a column and Ctrl+C on a row copies its workflow ID", async () => {
-    localStorage.removeItem("mightyconsole.columns.temporal.workflows");
+    localStorage.removeItem("mightyconsole:@human%3Aaccount%3A01ADMIN:columns.temporal.workflows");
     const writeText = vi.fn(async () => undefined);
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
     const { container } = setup();
@@ -110,12 +110,12 @@ describe("Workflows (spec §9.3)", () => {
     const box = Array.from(document.querySelectorAll('[role="checkbox"]')).find((b) => b.closest("li")?.textContent?.includes("Run ID"));
     await click(box as HTMLElement);
     await waitFor(() => !heads().includes("Run ID"), "the column hidden");
-    expect(JSON.parse(localStorage.getItem("mightyconsole.columns.temporal.workflows")!).hidden).toEqual(["runId"]);
+    expect(JSON.parse(localStorage.getItem("mightyconsole:@human%3Aaccount%3A01ADMIN:columns.temporal.workflows")!).hidden).toEqual(["runId"]);
     const first = container.querySelector<HTMLElement>("tbody tr")!;
     await key("c", { ctrlKey: true }, first);
     await waitFor(() => writeText.mock.calls.length === 1, "the copy");
     expect(writeText).toHaveBeenCalledWith("order-1");
-    localStorage.removeItem("mightyconsole.columns.temporal.workflows");
+    localStorage.removeItem("mightyconsole:@human%3Aaccount%3A01ADMIN:columns.temporal.workflows");
   });
 
   test("lists the workflows with status, times, duration and the count", async () => {

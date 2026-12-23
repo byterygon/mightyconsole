@@ -1,6 +1,7 @@
 // What the person may do, as the shell shows it (DOC-25 §3.3, TSK-135 §3, TSK-140 batch 2): the
 // scope rules the server uses, the words of a refusal, a control that is shown but off with its
 // reason, a tool the roles do not cover, a tab the person cannot open, and My access.
+import { setBrowserOwner } from "@/app/browser-data";
 import { RpcError } from "@byterygon/ambidex";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type Refusal, becauseText, covers, denialOf, grantersText, headline, holds, holdsAnywhere, listRoles, mayCall, permOf, placeOf, placeOfProfile, refusalAfter, refusalBefore, requestOf, rolesAt, toolOpen, targetId } from "@/app/access";
@@ -311,6 +312,7 @@ function profile(tool: string, id: string, name: string, owner?: ProfileRecord["
 }
 
 async function mount(fake: Fake) {
+  setBrowserOwner(fake.server.me.user);
   const persisted = await loadPersisted(fake.storage, ["echo"]);
   const view = render(
     <ServicesContext.Provider value={fake.services}>

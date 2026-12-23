@@ -13,6 +13,7 @@ import { Spinner } from "@/components/ui/spinner";
 import type { Me } from "@/gen/api";
 import type { MightyClient } from "./client";
 import { RETURN_CHANNEL } from "./sign-in";
+import { browserOwner } from "./browser-data";
 import { type Expiry, TOUCH_EVERY_MS, clock, endCause, expiryOf, minutesLeft, nameOf, refreshCsrf, signInAgainUrl } from "./session";
 import type { ServerStatus } from "./supervisor";
 import { InfoHint } from "@/components/ui/info-hint";
@@ -49,7 +50,9 @@ export function useSession(client: Pick<MightyClient, "app">, server: ServerStat
       const next = await client.app.me({});
       const before = known.current;
       known.current = next;
-      if (before !== null && before.user !== next.user) setReplacedBy(next);
+      // The page's tabs are its owner's, whoever answered last.
+      const whose = browserOwner() ?? before?.user;
+      if (whose !== undefined && whose !== next.user) setReplacedBy(next);
       else setMe(next);
       if (before === null || before.session !== next.session) {
         // When this session started: the person's own list says (the account menu shows it).
@@ -181,6 +184,7 @@ export interface SessionEndedProps {
   me: Me | null;
   /** Another person signed in at the other tab. */
   replacedBy: Me | null;
+  basePath: string;
   /** A sign-in tab is open and this page waits for it. */
   waiting: boolean;
   onSignInAgain(): void;
@@ -191,7 +195,7 @@ export interface SessionEndedProps {
  * session is gone, so unless a limit has passed the message lists the possible causes. The shell
  * stays under it with its work.
  */
-export function SessionEndedDialog({ open, me, replacedBy, waiting, onSignInAgain }: SessionEndedProps) {
+export function SessionEndedDialog({ open, me, replacedBy, basePath, waiting, onSignInAgain }: SessionEndedProps) {
   const { t } = useTranslation("shell");
   if (replacedBy !== null) {
     return (
@@ -204,7 +208,8 @@ export function SessionEndedDialog({ open, me, replacedBy, waiting, onSignInAgai
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <Button appearance="primary" autoFocus onClick={() => window.location.reload()}>
+            {/* Not this page's address: it names the other person's place. */}
+            <Button appearance="primary" autoFocus onClick={() => window.location.assign(`${basePath}/`)}>
               {t(($) => $.overlay.reload)}
             </Button>
           </AlertDialogFooter>

@@ -321,7 +321,7 @@ describe("the Monitor tab", () => {
   });
 
   test("sorting stays in its tree level: streams under the pinned ones, consumers inside their stream (TSK-218)", async () => {
-    localStorage.setItem("mightyconsole.natsMonitor.pinned.01N", JSON.stringify(["PAYMENTS"]));
+    localStorage.setItem("mightyconsole:@human%3Aaccount%3A01ADMIN:natsMonitor.pinned.01N", JSON.stringify(["PAYMENTS"]));
     const { client } = fakeClient();
     render(<MonitorTab {...props(client)} />);
     await waitFor(() => row("ORDERS") !== null, "rows");
