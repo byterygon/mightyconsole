@@ -18,7 +18,7 @@
 //!   exclusively has no size here (`ACCESS EXCLUSIVE` is when this view is needed most).
 //! - **Signals** (DOC-33 §5.4, §6). Cancel and terminate are Destructive, confirmed by the typed pid.
 //!   A pid is used again, so the statement that sends the signal also compares the session's start,
-//!   and for a cancel its query's, with what the person saw ([`SIGNAL`]). Only client sessions are
+//!   and for a cancel its query's, with what the person saw (`SIGNAL`). Only client sessions are
 //!   signalled, never the one this runs on. The database's own privileges have the last word. The
 //!   audit completion has the pid, the database user and the application, left before the signal is
 //!   sent, and a `reason` when nothing was sent; a failure without a `reason` may have signalled.
@@ -503,8 +503,9 @@ SELECT pg_catalog.json_build_object(
 
 /// The session `{pid}`, whether it is still the one the person saw, and only then `{signal}`: `CASE`
 /// stops at the first that holds. A hidden session has no start to compare, so it is never signalled.
-/// Operators and types are named with `pg_catalog`, as in [`readable`]: a database's owner may put a schema with others
-/// before `pg_catalog` in its `search_path`. (`IS DISTINCT FROM` looks its operator up there too.)
+/// Operators and types are named with `pg_catalog`, as in [`readable`]: a database's owner may put a
+/// schema with others before `pg_catalog` in its `search_path`. (`IS DISTINCT FROM` looks its
+/// operator up there too.)
 const SIGNAL: &str = r#"
 WITH s AS MATERIALIZED (SELECT * FROM pg_catalog.pg_stat_activity WHERE pid OPERATOR(pg_catalog.=) {pid})
 SELECT pg_catalog.json_build_object(
@@ -805,7 +806,7 @@ fn readable(text: &str) -> String {
         "pg_catalog.decode(pg_catalog.replace({text}::pg_catalog.text, E'\\\\', E'\\\\\\\\'), 'escape')"
     );
     format!(
-        "CASE WHEN pg_catalog.getdatabaseencoding() OPERATOR(pg_catalog.<>) ALL ('{{UTF8,SQL_ASCII}}'::pg_catalog.name[]) \
+        "CASE WHEN pg_catalog.getdatabaseencoding() OPERATOR(pg_catalog.<>) ALL (ARRAY['UTF8', 'SQL_ASCII']::pg_catalog.name[]) \
            OR pg_catalog.encode({bytes}, 'hex') OPERATOR(pg_catalog.~) '^([0-7].|(c[2-9a-f]|d.)[89ab].|e0[ab].[89ab].\
 |e[1-9a-cef][89ab].[89ab].|ed[89].[89ab].|f0[9ab].[89ab].[89ab].|f[1-3][89ab].[89ab].[89ab].\
 |f48.[89ab].[89ab].)*$' THEN {text}::pg_catalog.text \
