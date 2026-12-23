@@ -2,8 +2,8 @@
 //! the profile's path ([`Connector`]), TLS by [`crate::core::tls`], HTTP Basic.
 //!
 //! No redirect is followed (it would carry the password to another address), a reply is read up
-//! to 16 MiB, and every name in a path is percent-encoded (`/` is `%2F`). Errors name the
-//! server's address and RabbitMQ's own reason, never a header, and never a text that holds the
+//! to 16 MiB, and every name in a path is percent-encoded (`/` is `%2F`); `.` and `..` are
+//! refused, because RabbitMQ resolves them after decoding. Errors name the server's address and RabbitMQ's own reason, never a header, and never a text that holds the
 //! password.
 
 use std::fmt;
@@ -80,13 +80,11 @@ impl fmt::Debug for HttpApi {
     }
 }
 
-/// A name as one path segment: everything but the unreserved characters is percent-encoded, and
-/// `.` and `..` too, so a name never climbs out of its path.
+/// A name in a path or a query: everything but the unreserved characters is percent-encoded.
 fn encode_segment(name: &str) -> String {
-    let dots = matches!(name, "." | "..");
     let mut out = String::with_capacity(name.len());
     for b in name.bytes() {
-        if b.is_ascii_alphanumeric() || b"-_~".contains(&b) || (b == b'.' && !dots) {
+        if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
             out.push(b as char);
         } else {
             out.push_str(&format!("%{b:02X}"));
@@ -95,9 +93,25 @@ fn encode_segment(name: &str) -> String {
     out
 }
 
-fn api_path(path: &[&str]) -> String {
+/// Whether RabbitMQ would leave this name out of a path, and with `..` the one before it too. It
+/// decodes the path first, so encoding the dots does not help.
+pub fn is_dot_segment(name: &str) -> bool {
+    matches!(name, "." | "..")
+}
+
+/// `/api/<path>`, each part one name. `Invalid` when one is a dot segment: another object, or
+/// another kind of object, would be meant.
+fn api_path(path: &[&str]) -> Result<String, ToolError> {
+    if let Some(at) = path.iter().position(|p| is_dot_segment(p)) {
+        let field = if at == 1 { "vhost" } else { "name" };
+        let message = format!(
+            "RabbitMQ's HTTP API cannot be asked for something named {:?}",
+            path[at]
+        );
+        return Err(ToolError::invalid(TOOL, field, message));
+    }
     let names: Vec<String> = path.iter().map(|p| encode_segment(p)).collect();
-    format!("/api/{}", names.join("/"))
+    Ok(format!("/api/{}", names.join("/")))
 }
 
 impl HttpApi {
@@ -220,7 +234,7 @@ impl HttpApi {
             .exchange(method, path, query, body, resource, limit)
             .await?;
         serde_json::from_slice(&reply).map_err(|_| Failure {
-            error: self.not_rabbitmq(&api_path(path)),
+            error: self.not_rabbitmq(&format!("/api/{}", path.join("/"))),
             unanswered: true,
         })
     }
@@ -234,7 +248,7 @@ impl HttpApi {
         resource: &str,
         limit: Duration,
     ) -> Result<(StatusCode, Bytes), Failure> {
-        let mut url = format!("{}{}", self.base, api_path(path));
+        let mut url = format!("{}{}", self.base, api_path(path)?);
         for (i, (key, value)) in query.iter().enumerate() {
             url.push(if i == 0 { '?' } else { '&' });
             url.push_str(&format!("{key}={}", encode_segment(value)));
@@ -471,7 +485,14 @@ mod tests {
     fn names_are_one_segment_each() {
         assert_eq!(encode_segment("/"), "%2F");
         assert_eq!(encode_segment("orders.new"), "orders.new");
-        assert_eq!(encode_segment(".."), "%2E%2E");
+        assert_eq!(
+            api_path(&["queues", "/", "..."]).unwrap(),
+            "/api/queues/%2F/..."
+        );
+        // RabbitMQ resolves them after it decoded the path.
+        for path in [["queues", "..", "vhosts"], ["queues", "/", "."]] {
+            assert_eq!(api_path(&path).unwrap_err().kind, ToolErrorKind::Invalid);
+        }
         assert_eq!(encode_segment("a b?c#d%é"), "a%20b%3Fc%23d%25%C3%A9");
     }
 

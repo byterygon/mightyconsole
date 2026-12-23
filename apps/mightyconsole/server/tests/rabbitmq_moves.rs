@@ -5,14 +5,17 @@
 
 use std::time::{Duration, Instant};
 
-use crate::rabbitmq::{Amqpd, PASSWORD, connected, profile, start_amqp, start_broker};
+use crate::rabbitmq::{Amqpd, Broker, PASSWORD, connected, profile, start_amqp, start_broker};
 use crate::support::*;
 use ambidex::Code;
 use ambidex::frame::Kind;
+use lapin::message::Delivery;
 use mightyconsole_server::StartOptions;
+use mightyconsole_server::tools::rabbitmq::message::hash;
 use serde_json::{Value, json};
 
 struct Moves {
+    http: Broker,
     server: TestServer,
     tab: Tab,
     amqp: Amqpd,
@@ -21,7 +24,7 @@ struct Moves {
 
 impl Moves {
     async fn start() -> Moves {
-        let (_, http) = start_broker(None).await;
+        let (broker, http) = start_broker(None).await;
         let (addr, amqp) = start_amqp().await;
         let server = start_with_durable_audit(StartOptions::default()).await;
         let browser = server.browser().await;
@@ -32,6 +35,7 @@ impl Moves {
             .await;
         let conn = tab.result(1).await["connId"].clone();
         Moves {
+            http: broker,
             server,
             tab,
             amqp,
@@ -570,4 +574,139 @@ async fn a_viewer_and_an_operator_may_not_lose_messages() {
             assert!(denied, "{role}: {procedure} is not refused in the log");
         }
     }
+}
+
+/// A tab closed while a message is on its way to this server: the message is finished, and the
+/// entry of the audit log, written before that, says that one more may have gone.
+#[tokio::test]
+async fn a_call_cut_off_before_its_message_came_is_recorded_with_one_under_way() {
+    let same = Delivery::mock(1, "".into(), "".into(), false, b"x".to_vec());
+    let selected = json!({ "messages": [hash(&same)], "looked": 1 });
+    let target = json!({ "target": { "kind": "queue", "name": "fine" } });
+    for (procedure, more) in [
+        ("rabbitmq.messages.discard", selected),
+        ("rabbitmq.messages.moveAll", target),
+    ] {
+        let mut m = Moves::start().await;
+        let mut input = json!({ "connId": m.conn, "vhost": "shop", "queue": "slow" });
+        let more = more.as_object().unwrap().clone();
+        input.as_object_mut().unwrap().extend(more);
+        m.tab.confirmed(2, procedure, input).await;
+        m.asked("get 1").await;
+        let amqp = m.amqp.clone();
+        m.tab.disconnect().await;
+        eventually("the ack", || amqp.events().iter().any(|e| e == "ack 1")).await;
+        let data = m.server._dir.path().to_path_buf();
+        m.server.server.shutdown().await.unwrap();
+        let all = entries(&data, procedure);
+        let entry = all.iter().find(|l| l.contains("\"count\"")).unwrap();
+        assert!(entry.contains(r#""count":"0""#), "{entry}");
+        assert!(entry.contains(r#""under_way":"1""#), "{entry}");
+    }
+}
+
+/// An exchange of RabbitMQ's own types that routes a message nowhere has given it to nobody. What
+/// a plugin's exchange did before it said so is not known.
+#[tokio::test]
+async fn unroutable_through_a_plugins_exchange_may_have_left_a_copy() {
+    let mut m = Moves::start().await;
+    for (id, exchange, twice) in [(2, "fanout", 0), (3, "plugin", 1)] {
+        let input = json!({ "connId": m.conn, "vhost": "shop", "queue": "failed",
+            "target": { "kind": "exchange", "name": exchange, "routingKey": "unrouted" } });
+        m.tab
+            .confirmed(id, "rabbitmq.messages.moveAll", input)
+            .await;
+        let out = m.end(id).await;
+        assert_eq!(out["stopped"]["reason"], "unroutable", "{out}");
+        assert_eq!(out["maybeTwice"], twice, "{exchange}: {out}");
+    }
+}
+
+/// A Return goes through the message's own exchange only by bindings read for that message.
+#[tokio::test]
+async fn a_return_reads_the_bindings_for_every_message() {
+    let mut m = Moves::start().await;
+    let input = json!({ "connId": m.conn, "vhost": "shop", "queue": "died" });
+    m.tab.call(2, "rabbitmq.messages.returnAll", input).await;
+    let out = m.end(2).await;
+    assert_eq!(
+        (&out["done"], &out["rekeyed"]),
+        (&json!(3), &json!(0)),
+        "{out}"
+    );
+    let sent = m.amqp.events();
+    assert_eq!(sent.iter().filter(|e| *e == "publish k").count(), 3);
+    let bindings = "/broker/api/exchanges/shop/direct/bindings/source";
+    let read = m.http.paths().iter().filter(|p| *p == bindings).count();
+    assert_eq!(read, 3);
+}
+
+/// RabbitMQ reads `%2E%2E` as `..` and climbs: no request leaves with such a name in its path.
+#[tokio::test]
+async fn a_name_that_is_a_dot_segment_never_leaves() {
+    let mut m = Moves::start().await;
+    let before = m.http.paths();
+    m.amqp.clear();
+    let mut id = 1;
+    for dots in [".", ".."] {
+        let vhost = json!({ "vhost": dots, "name": "vhosts", "queue": "vhosts" });
+        let name = json!({ "vhost": "shop", "name": dots, "queue": dots });
+        for place in [vhost, name] {
+            let mut input = json!({ "connId": m.conn, "messages": ["0".repeat(64)], "looked": 1,
+                "streamId": "s", "source": "x", "destination": dots, "destinationType": "queue",
+                "routingKey": "", "target": { "kind": "queue", "name": "jobs" } });
+            let place = place.as_object().unwrap().clone();
+            input.as_object_mut().unwrap().extend(place);
+            for procedure in [
+                "rabbitmq.queues.get",
+                "rabbitmq.queues.create",
+                "rabbitmq.queues.purge",
+                "rabbitmq.queues.delete",
+                "rabbitmq.exchanges.get",
+                "rabbitmq.exchanges.create",
+                "rabbitmq.exchanges.delete",
+                "rabbitmq.bindings.create",
+                "rabbitmq.bindings.delete",
+                "rabbitmq.messages.get",
+                "rabbitmq.messages.return",
+                "rabbitmq.messages.returnAll",
+                "rabbitmq.messages.move",
+                "rabbitmq.messages.moveAll",
+                "rabbitmq.messages.discard",
+            ] {
+                id += 1;
+                let mut input = input.clone();
+                input["type"] = json!("classic");
+                m.tab.call_answered(id, procedure, input.clone()).await;
+                let error = m.tab.error(id, Code::InvalidArgument).await;
+                assert!(error.message.contains("HTTP API"), "{procedure}: {error:?}");
+            }
+        }
+        // A binding whose own name in the API is such a segment.
+        let input = json!({ "connId": m.conn, "vhost": "shop", "source": "dead",
+            "destination": "dotted", "destinationType": "queue", "routingKey": dots });
+        id += 1;
+        m.tab.confirmed(id, "rabbitmq.bindings.delete", input).await;
+        let error = m.tab.error(id, Code::InvalidArgument).await;
+        assert!(error.message.contains("binding"), "{error:?}");
+        // Where such an exchange leads is not known, so nothing is moved there.
+        let input = json!({ "connId": m.conn, "vhost": "shop", "queue": "failed",
+            "target": { "kind": "exchange", "name": dots, "routingKey": "k" } });
+        id += 1;
+        m.tab
+            .confirmed(id, "rabbitmq.messages.moveAll", input)
+            .await;
+        let out = m.end(id).await;
+        assert_eq!(out["stopped"]["reason"], "routeUnknown", "{out}");
+    }
+    assert!(!m.amqp.events().iter().any(|e| e.starts_with("publish")));
+    let mut after = m.http.paths();
+    after.retain(|p| !before.contains(p));
+    after.dedup();
+    let allowed = [
+        "/broker/api/bindings/shop/e/dead/q/dotted",
+        "/broker/api/queues/shop/failed",
+    ];
+    assert_eq!(after, allowed);
+    assert!(m.http.changed().is_empty());
 }

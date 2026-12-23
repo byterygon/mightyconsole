@@ -24535,7 +24535,7 @@
           ]
         },
         "givenBack": {
-          "description": "What was held and did not go went back with `basic.nack`. When false the connection broke\nfirst: RabbitMQ puts it back by itself, and that counts as a delivery.",
+          "description": "What was held and did not go went back with `basic.nack`: a quorum queue counts that as a\ndelivery before RabbitMQ 4.3. When false the connection broke first: RabbitMQ puts it back\nby itself, and a quorum queue counts that in every version. Past the queue's delivery limit\nRabbitMQ drops the message or makes it a dead letter.",
           "type": "boolean"
         },
         "maybeTwice": {
@@ -26949,7 +26949,7 @@
         },
         {
           "const": "notDeadLetter",
-          "description": "Return: the message has no `x-death`, so it is no dead letter.",
+          "description": "Return: the message has no `x-death`, so it is no dead letter. One that has it need not be a\ndead letter: RabbitMQ takes the header from any publisher, and nothing tells the two apart.",
           "type": "string"
         },
         {

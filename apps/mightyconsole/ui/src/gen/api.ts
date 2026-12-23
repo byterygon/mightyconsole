@@ -6972,8 +6972,10 @@ rekeyed: number, end: RabbitmqBatchEnd, stopped?: RabbitmqStopped,
  */
 notFound: Array<string>, 
 /**
- * What was held and did not go went back with `basic.nack`. When false the connection broke
- * first: RabbitMQ puts it back by itself, and that counts as a delivery.
+ * What was held and did not go went back with `basic.nack`: a quorum queue counts that as a
+ * delivery before RabbitMQ 4.3. When false the connection broke first: RabbitMQ puts it back
+ * by itself, and a quorum queue counts that in every version. Past the queue's delivery limit
+ * RabbitMQ drops the message or makes it a dead letter.
  */
 givenBack: boolean, error?: ToolError, };
 

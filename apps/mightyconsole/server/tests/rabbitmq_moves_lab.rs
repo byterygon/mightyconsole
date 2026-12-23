@@ -90,6 +90,16 @@ impl Lab {
         made.await.unwrap();
     }
 
+    /// A binding with arguments, of a headers exchange.
+    async fn bind_with(&self, source: &str, queue: &str, arguments: Value) {
+        let body = json!({ "routing_key": "", "arguments": arguments });
+        let path = ["bindings", "/", "e", source, "q", queue];
+        let made = self
+            .api
+            .change(Method::POST, &path, &[], Some(&body), "queue");
+        made.await.unwrap();
+    }
+
     async fn send(&self, exchange: &str, key: &str, body: &str, properties: BasicProperties) {
         let (_lease, channel) = self.own.channel().await;
         let confirms = ConfirmSelectOptions::default();
@@ -142,21 +152,17 @@ impl Lab {
             .collect()
     }
 
-    /// Waits until the HTTP API says what policies `queue` has, and that they hold `key`, if any.
-    async fn policies_known(&self, queue: &str, key: Option<&str>) {
+    /// Waits until `queue` has figures, which the HTTP API shows some seconds after it was made.
+    async fn is_old(&self, queue: &str) {
         let until = Instant::now() + Duration::from_secs(30);
         loop {
             let q = self.api.get(&["queues", "/", queue], "queue").await;
             let q = q.unwrap();
-            let policy = &q["effective_policy_definition"];
-            let known = match key {
-                Some(key) => !policy[key].is_null(),
-                None => !policy.is_null() && policy.as_object().is_none_or(|p| p.is_empty()),
-            };
+            let known = !q["effective_policy_definition"].is_null();
             if known {
                 return;
             }
-            assert!(Instant::now() < until, "{queue}: {policy}");
+            assert!(Instant::now() < until, "{queue}: {q}");
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
     }
@@ -295,7 +301,6 @@ async fn refusals(mut lab: Lab) {
             lab.own.declare("ref.origin", kind, &arguments).await,
             origin
         );
-        lab.policies_known(&origin, None).await;
         refused(&mut s, reason, &format!("{kind} {arguments:?}")).await;
         lab.own.delete(&origin).await;
     }
@@ -327,6 +332,8 @@ async fn refusals(mut lab: Lab) {
     lab.own.declare("ref.origin", "classic", &[]).await;
     let policy = format!("mc-labtest.{}.ref", std::process::id());
     let pattern = format!("^{}$", origin.replace('.', "\\."));
+    // An old queue, whose figures RabbitMQ shows: a policy must be seen the moment it is set.
+    lab.is_old(&origin).await;
     for (kind, reason, definition) in [
         (
             "policies",
@@ -368,21 +375,16 @@ async fn refusals(mut lab: Lab) {
             .api
             .change(Method::PUT, &path, &[], Some(&body), "vhost");
         set.await.unwrap();
-        let key = definition.as_object().unwrap().keys().next().unwrap();
-        lab.policies_known(&origin, Some(key)).await;
         refused(&mut s, reason, &format!("{kind} {definition}")).await;
         let unset = lab.api.change(Method::DELETE, &path, &[], None, "policy");
         unset.await.unwrap();
-        lab.policies_known(&origin, None).await;
     }
     lab.own.delete(&origin).await;
 
-    // A queue made a moment ago: RabbitMQ does not say yet which policies it has.
+    // A limit that refuses a message instead of dropping one is no obstacle, and a queue made a
+    // moment ago is as readable as an old one.
     let limited = [("x-max-length", long(10)), reject];
     lab.own.declare("ref.origin", "classic", &limited).await;
-    refused(&mut s, "unreadable", "just made").await;
-    // A limit that refuses a message instead of dropping one is no obstacle.
-    lab.policies_known(&origin, None).await;
     let [(_, hash)] = &looked(&mut s, &dead).await[..] else {
         panic!("one dead letter");
     };
@@ -408,6 +410,49 @@ async fn refusals(mut lab: Lab) {
     assert_eq!(*back.properties.delivery_mode(), Some(2));
     assert_eq!(*back.properties.expiration(), None);
     lab.clean().await;
+}
+
+/// RabbitMQ shows a policy among a queue's figures only seconds later. A Return right after it was
+/// set on an old queue is refused all the same.
+#[tokio::test]
+async fn a_policy_set_a_moment_ago_is_seen() {
+    for mut lab in labs() {
+        let dead = lab.queue("now.dead", "classic", &[]).await;
+        let dlx = [
+            ("x-dead-letter-exchange", string("")),
+            ("x-dead-letter-routing-key", string(&dead)),
+        ];
+        let origin = lab.queue("now.origin", "classic", &dlx).await;
+        lab.send("", &origin, "x", BasicProperties::default()).await;
+        lab.reject(&origin).await;
+        lab.own.ready_is(&dead, 1).await;
+        lab.is_old(&origin).await;
+        let mut s = lab.session().await;
+        let name = format!("mc-labtest.{}.now", std::process::id());
+        let pattern = format!("^{}$", origin.replace('.', "\\."));
+        for (kind, reason, definition) in [
+            ("policies", "messageTtl", json!({ "message-ttl": 60_000 })),
+            (
+                "operator-policies",
+                "lengthLimit",
+                json!({ "max-length": 9 }),
+            ),
+        ] {
+            let path = [kind, "/", &name];
+            lab.made.push(format!("/api/{kind}/%2F/{name}"));
+            let body = json!({ "pattern": pattern, "definition": definition,
+                "apply-to": "queues" });
+            let set = lab
+                .api
+                .change(Method::PUT, &path, &[], Some(&body), "vhost");
+            set.await.unwrap();
+            let out = batch(&mut s, "rabbitmq.messages.returnAll", all(&dead)).await;
+            assert_eq!(out["stopped"]["reason"], reason, "{}: {out}", lab.version);
+            let unset = lab.api.change(Method::DELETE, &path, &[], None, "policy");
+            unset.await.unwrap();
+        }
+        lab.clean().await;
+    }
 }
 
 /// A message that was dead-lettered into the queue it came from, and one that is no dead letter.
@@ -472,7 +517,6 @@ async fn a_dead_letter_goes_back_to_one_queue_only() {
         .await;
         lab.reject(&queues[0]).await;
         lab.own.ready_is(&dead, 2).await;
-        lab.policies_known(&queues[0], None).await;
 
         let mut s = lab.session().await;
         let out = batch(&mut s, "rabbitmq.messages.returnAll", all(&dead)).await;
@@ -502,6 +546,145 @@ async fn a_dead_letter_goes_back_to_one_queue_only() {
         );
         for other in &queues[1..] {
             assert_eq!(lab.bodies(other).await, ["from the fanout"], "one each");
+        }
+        lab.clean().await;
+    }
+}
+
+/// The copy goes without `x-death` and the like, so what a headers exchange does with the original
+/// says nothing of the copy: here it would go to a queue that drops it.
+#[tokio::test]
+async fn a_return_does_not_trust_a_headers_exchange() {
+    for mut lab in labs() {
+        let dead = lab.queue("hdr.dead", "classic", &[]).await;
+        let ttl = [("x-message-ttl", AMQPValue::LongLongInt(500))];
+        let trap = lab.queue("hdr.trap", "classic", &ttl).await;
+        let around = lab.exchange("hdr.around", "fanout", json!({})).await;
+        lab.bind(&around, &trap, "").await;
+        let to_around = json!({ "alternate-exchange": around });
+        let x = lab.exchange("hdr.x", "headers", to_around).await;
+        let first = lab
+            .queue(
+                "hdr.first",
+                "classic",
+                &[("x-dead-letter-exchange", string(&x))],
+            )
+            .await;
+        let dlx = [
+            ("x-dead-letter-exchange", string("")),
+            ("x-dead-letter-routing-key", string(&dead)),
+        ];
+        let origin = lab.queue("hdr.origin", "classic", &dlx).await;
+        let arguments = json!({ "x-match": "all-with-x", "x-first-death-queue": first });
+        lab.bind_with(&x, &origin, arguments).await;
+        lab.send("", &first, "precious", BasicProperties::default())
+            .await;
+        lab.reject(&first).await;
+        lab.own.ready_is(&origin, 1).await;
+        lab.reject(&origin).await;
+        lab.own.ready_is(&dead, 1).await;
+        let mut s = lab.session().await;
+        let out = batch(&mut s, "rabbitmq.messages.returnAll", all(&dead)).await;
+        assert_eq!(
+            (&out["done"], &out["rekeyed"]),
+            (&json!(1), &json!(1)),
+            "{out}"
+        );
+        assert_eq!(lab.bodies(&origin).await, ["precious"], "{}", lab.version);
+        lab.clean().await;
+    }
+}
+
+/// Of a move, the bindings are asked with the headers the copy will have: here only a Live view
+/// would take it, unless it keeps its `x-first-death-*`.
+#[tokio::test]
+async fn a_move_asks_where_the_copy_goes_not_the_original() {
+    for mut lab in labs() {
+        let dead = lab.queue("hdr.from", "classic", &[]).await;
+        let dlx = [
+            ("x-dead-letter-exchange", string("")),
+            ("x-dead-letter-routing-key", string(&dead)),
+        ];
+        let origin = lab.queue("hdr.first2", "classic", &dlx).await;
+        let good = lab.queue("hdr.good", "classic", &[]).await;
+        let live = format!("mightyconsole.live.mc-labtest.{}.h", std::process::id());
+        let classic = json!({ "durable": true, "arguments": { "x-queue-type": "classic" } });
+        let path = ["queues", "/", &live];
+        let made = lab
+            .api
+            .change(Method::PUT, &path, &[], Some(&classic), "vhost");
+        made.await.unwrap();
+        lab.made.push(format!("/api/queues/%2F/{live}"));
+        let x = lab.exchange("hdr.move", "headers", json!({})).await;
+        let arguments = json!({ "x-match": "all-with-x", "x-first-death-reason": "rejected" });
+        lab.bind_with(&x, &good, arguments).await;
+        lab.bind_with(&x, &live, json!({ "x-match": "all" })).await;
+        lab.send("", &origin, "precious", BasicProperties::default())
+            .await;
+        lab.reject(&origin).await;
+        lab.own.ready_is(&dead, 1).await;
+        let mut s = lab.session().await;
+        let mut input = to_exchange(&dead, &x, "");
+        let out = batch(&mut s, "rabbitmq.messages.moveAll", input.clone()).await;
+        assert_eq!(out["stopped"]["reason"], "onlyLive", "{out}");
+        lab.own.ready_is(&dead, 1).await;
+        assert_eq!(lab.own.ready(&live).await, 0);
+        input["copies"] = json!({ "keepDeathHeaders": true });
+        let out = batch(&mut s, "rabbitmq.messages.moveAll", input).await;
+        assert_eq!(out["done"], 1, "{out}");
+        assert_eq!(lab.bodies(&good).await, ["precious"]);
+        lab.clean().await;
+    }
+}
+
+/// How long a Return of 1,000 messages takes when the bindings are read for each, beside one that
+/// needs none.
+#[tokio::test]
+async fn a_thousand_messages_are_returned() {
+    for mut lab in labs() {
+        let dead = lab.queue("many.dead", "quorum", &[]).await;
+        let dlx = [
+            ("x-dead-letter-exchange", string("")),
+            ("x-dead-letter-routing-key", string(&dead)),
+            ("x-message-ttl", AMQPValue::LongLongInt(1)),
+        ];
+        let x = lab.exchange("many.x", "direct", json!({})).await;
+        let expected = numbered(1000);
+        for through in [&x, ""] {
+            let origin = lab.own.declare("many.origin", "classic", &dlx).await;
+            lab.bind(&x, &origin, &origin).await;
+            let (_lease, channel) = lab.own.channel().await;
+            for body in &expected {
+                let options = BasicPublishOptions::default();
+                let p = BasicProperties::default().with_delivery_mode(2);
+                let key = origin.as_str().into();
+                let sent = channel.basic_publish(through.into(), key, options, body.as_bytes(), p);
+                sent.await.unwrap();
+            }
+            lab.own.ready_is(&dead, 1000).await;
+            lab.own.delete(&origin).await;
+            let origin = lab.queue("many.origin", "classic", &[]).await;
+            lab.bind(&x, &origin, &origin).await;
+            let mut s = lab.session().await;
+            let started = Instant::now();
+            let id = s.send("rabbitmq.messages.returnAll", all(&dead)).await;
+            while lab.own.ready(&origin).await < 1000 {
+                assert!(started.elapsed() < Duration::from_secs(120));
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            let took = started.elapsed();
+            let (_, out) = batch_end(&mut s.tab, id).await;
+            assert_eq!(
+                (&out["done"], &out["rekeyed"]),
+                (&json!(1000), &json!(0)),
+                "{out}"
+            );
+            println!(
+                "{} through {through:?}: 1,000 returned in {took:?}",
+                lab.version
+            );
+            assert_eq!(lab.drain(&origin).await.len(), 1000);
+            lab.own.delete(&origin).await;
         }
         lab.clean().await;
     }

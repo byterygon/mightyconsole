@@ -5,10 +5,16 @@
 //! RabbitMQ's confirm, and **only then** acknowledge the original. What this gives:
 //!
 //! - Whatever ends it before the acknowledgement (a refusal, no route, no confirm, a lost
-//!   connection, a killed server), RabbitMQ still has the original: it is given back, or RabbitMQ
-//!   puts it back by itself. The worst is a copy beside its original (`maybeTwice`).
-//! - The batch stops at the first message that is not confirmed or not allowed. Going on would take
-//!   the same message again and again, and before 4.3 each return counts as a delivery.
+//!   connection, a killed server), this server never removes the original: it is given back, or
+//!   RabbitMQ puts it back by itself. The worst this leaves is a copy beside its original
+//!   (`maybeTwice`).
+//! - Giving back is not free on a quorum queue: before 4.3 every message given back counts as a
+//!   delivery, and in every version one that comes back with a lost connection does. Past the
+//!   queue's delivery limit (20 unless it is set) RabbitMQ itself drops the message, or makes it a
+//!   dead letter. So each call that ends at a message, a refused Return too, brings it one closer
+//!   to that, as a look at the queue does (DOC-36 §6.3).
+//! - The batch stops at the first message that is not confirmed or not allowed: going on would take
+//!   the same message again and again.
 //! - The batch runs in a task of its own ([`crate::core::Finishing`]). A Cancel, a closed tab, a
 //!   released profile or a stop only tells it to end: the message under way is finished, what is
 //!   held goes back as [`super::holding`] says. A stop waits for a confirm for `STOP_GRACE` only.
@@ -43,7 +49,7 @@ use super::lists::{self, TAKE_MAX, named};
 use super::message::{Copying, copy_of, hash};
 use super::messages::RabbitmqPublishOutcome;
 use super::publisher::{ALARM, CONFIRM, Publisher};
-use super::routes::{self, RabbitmqStopReason, Routes, Stop, is_live};
+use super::routes::{self, NOW, RabbitmqStopReason, Routes, Stop, is_live};
 use super::{RabbitmqConnection, TOOL};
 use crate::audit::{Note, list_note};
 use crate::core::{Hub, ToolError, ToolErrorKind, ToolResult};
@@ -189,8 +195,10 @@ pub struct RabbitmqBatchSummary {
     /// Hashes of selected messages that are no longer in the queue, or too far back in it; only
     /// when `end` is `done`.
     pub not_found: Vec<String>,
-    /// What was held and did not go went back with `basic.nack`. When false the connection broke
-    /// first: RabbitMQ puts it back by itself, and that counts as a delivery.
+    /// What was held and did not go went back with `basic.nack`: a quorum queue counts that as a
+    /// delivery before RabbitMQ 4.3. When false the connection broke first: RabbitMQ puts it back
+    /// by itself, and a quorum queue counts that in every version. Past the queue's delivery limit
+    /// RabbitMQ drops the message or makes it a dead letter.
     pub given_back: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -273,7 +281,11 @@ impl Pick {
         }
         let mut wanted = HashMap::new();
         for h in &input.messages {
-            if h.len() != 64 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+            if h.len() != 64
+                || !h
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            {
                 return Err(ToolError::invalid(TOOL, "messages", "not a message's hash"));
             }
             *wanted.entry(h.clone()).or_insert(0) += 1;
@@ -319,7 +331,8 @@ impl Pick {
 struct Tally {
     done: u32,
     total: u32,
-    /// A copy is on its way.
+    /// A message may be gone that `done` does not count yet: set before one is asked for, and
+    /// cleared when it stays.
     under_way: bool,
     /// The queues a Return found.
     targets: Vec<String>,
@@ -345,6 +358,8 @@ struct Copy {
     properties: BasicProperties,
     /// Of a Return: the queue, and whether the routing key changed.
     back: Option<(String, bool)>,
+    /// A plugin's exchange has a part in where it goes.
+    plugin: bool,
 }
 
 /// A Return that is refused names the other way (DOC-36 §6.7).
@@ -392,27 +407,10 @@ impl Work {
     ) -> Result<Option<Copy>, Stop> {
         let p = &d.properties;
         let headers = p.headers().as_ref();
-        let (to, options, back) = match self {
+        let options = match self {
             Work::Discard => return Ok(None),
-            Work::Return => {
-                let origin = routes::origin(headers).map_err(or_move)?;
-                let back = routes.back(&origin, source, headers).await;
-                let to = back.map_err(or_move)?;
-                let rekeyed = to.0.is_empty() && !origin.was_through_default();
-                let back = Some((origin.queue, rekeyed));
-                (to, RabbitmqCopyOptions::default(), back)
-            }
-            Work::Move {
-                exchange,
-                key,
-                options,
-            } => {
-                let empty = FieldTable::default();
-                routes
-                    .away((exchange, key), source, Some(headers.unwrap_or(&empty)))
-                    .await?;
-                ((exchange.clone(), key.clone()), *options, None)
-            }
+            Work::Return => RabbitmqCopyOptions::default(),
+            Work::Move { options, .. } => *options,
         };
         let expiration = match self {
             // Returned without a confirmation: nothing may expire it.
@@ -436,6 +434,21 @@ impl Work {
                 expiration,
             },
         );
+        // Where the copy goes: its headers are not the original's.
+        let sent = properties.headers().as_ref();
+        let (to, back, plugin) = match self {
+            Work::Move { exchange, key, .. } => {
+                let plugin = routes.away((exchange, key), source, sent).await?;
+                ((exchange.clone(), key.clone()), None, plugin)
+            }
+            _ => {
+                let origin = routes::origin(headers).map_err(or_move)?;
+                let to = routes.back(&origin, source, sent).await;
+                let to = to.map_err(or_move)?;
+                let rekeyed = to.0.is_empty() && !origin.was_through_default();
+                (to, Some((origin.queue, rekeyed)), false)
+            }
+        };
         // Such a name cannot have come over AMQP.
         let name = |name: &str| {
             short("target", name).map_err(|e| Stop::new(RabbitmqStopReason::Unreadable, e.message))
@@ -444,6 +457,7 @@ impl Work {
             to: (name(&to.0)?, name(&to.1)?),
             properties,
             back,
+            plugin,
         }))
     }
 }
@@ -483,21 +497,28 @@ impl Batch {
             if found || taken >= most {
                 break RabbitmqBatchEnd::Done;
             }
+            // Before the look at the stops: a call that is cut off right after it is recorded with
+            // this message.
+            self.under_way(true);
             if self.stops.iter().any(CancellationToken::is_cancelled) {
+                self.under_way(false);
                 break RabbitmqBatchEnd::Cancelled;
             }
             let all = matches!(self.pick, Pick::All);
             if !all && Instant::now() >= until {
+                self.under_way(false);
                 break RabbitmqBatchEnd::Time;
             }
             let limit = if all { Instant::now() + HOLD } else { until };
             let delivery = match self.holding.take(limit).await {
                 Got::Message(delivery) => delivery,
                 Got::Empty => {
+                    self.under_way(false);
                     ack_open = false;
                     break RabbitmqBatchEnd::Done;
                 }
                 Got::Late if all => {
+                    self.under_way(false);
                     error = Some(ToolError::new(
                         ToolErrorKind::Connect,
                         TOOL,
@@ -505,12 +526,15 @@ impl Batch {
                     ));
                     break RabbitmqBatchEnd::Broken;
                 }
-                Got::Late => break RabbitmqBatchEnd::Time,
+                Got::Late => {
+                    self.under_way(false);
+                    break RabbitmqBatchEnd::Time;
+                }
                 // RabbitMQ's own reason: exclusive, a single active consumer, no right.
                 Got::Failed(e) if taken == 0 => return Err(e),
                 Got::Failed(e) => {
                     maybe_twice += u32::from(ack_open);
-                    self.end_tally();
+                    self.under_way(false);
                     return Ok(RabbitmqBatchSummary {
                         done: self.tally.borrow().done,
                         total,
@@ -527,6 +551,7 @@ impl Batch {
             ack_open = false;
             taken += 1;
             if !self.pick.takes(&delivery) {
+                self.under_way(false);
                 continue;
             }
             routes.next_message();
@@ -542,19 +567,26 @@ impl Batch {
             let copy = match copy {
                 Ok(copy) => copy,
                 Err(stop) => {
+                    self.under_way(false);
                     stopped = Some(stop);
                     break RabbitmqBatchEnd::Stopped;
                 }
             };
             let mut back = None;
             if let (Some(copy), Some(publisher)) = (copy, &publisher) {
-                self.tally.send_modify(|t| t.under_way = true);
                 // Of several queues one may refuse what another has.
                 let one_queue = copy.to.0.as_str().is_empty() || copy.back.is_some();
                 let sent = self.publish(publisher, copy.to, &delivery, copy.properties);
                 if let Err(NotThere { stop, perhaps }) = sent.await {
-                    let refused = stop.reason == RabbitmqStopReason::Refused;
-                    maybe_twice += u32::from(perhaps && !(refused && one_queue));
+                    let there = match stop.reason {
+                        RabbitmqStopReason::Refused => perhaps && !one_queue,
+                        // What a plugin's exchange did with it before is not known.
+                        RabbitmqStopReason::Unroutable => copy.plugin,
+                        _ => perhaps,
+                    };
+                    maybe_twice += u32::from(there);
+                    // The original stays either way.
+                    self.under_way(false);
                     stopped = Some(stop);
                     break RabbitmqBatchEnd::Stopped;
                 }
@@ -609,8 +641,8 @@ impl Batch {
         })
     }
 
-    fn end_tally(&self) {
-        self.tally.send_modify(|t| t.under_way = false);
+    fn under_way(&self, now: bool) {
+        self.tally.send_modify(|t| t.under_way = now);
     }
 
     /// `Ok`: RabbitMQ has the copy, in every queue it routes to.
@@ -686,8 +718,8 @@ fn target_of(target: &RabbitmqMoveTarget) -> Result<(String, String), ToolError>
 }
 
 /// Writes what a batch did into its call's audit entry when the call ends, however it does: a call
-/// that was cut off is recorded with what was done by then (`under_way` when a copy was on its
-/// way). Never a message's content (DOC-36 §8).
+/// that was cut off is recorded with what was done by then (`under_way` when one more message may
+/// have gone). Never a message's content (DOC-36 §8).
 struct Record {
     hub: Arc<Hub>,
     ctx: Ctx,
@@ -874,7 +906,8 @@ fn moving(
 impl RabbitmqMovesApi {
     /// Sends selected dead letters back to the queue each came from, which the server finds in the
     /// message's newest `x-death` entry. Refused when that queue could drop the message: `stopped`
-    /// says why, and a Move is the other way.
+    /// says why, and a Move is the other way. The header is trusted as it is: a publisher can write
+    /// one too, and its message then goes to the queue it names, if that queue keeps it.
     #[rpc::mutation(name = "return", perm = "rabbitmq.write", risk = Risk::Write, timeout_default = "2m")]
     async fn return_selected(
         &self,
@@ -963,7 +996,7 @@ impl RabbitmqMovesApi {
             let q = h
                 .value
                 .http
-                .get(&["queues", &input.vhost, &queue], "queue")
+                .get_with(&["queues", &input.vhost, &queue], &NOW, "queue")
                 .await;
             let temporary = match q {
                 Ok(q) => Some(
@@ -1033,6 +1066,9 @@ mod tests {
         assert_eq!(field(vec![one.clone(); 500], 500), None);
         assert_eq!(field(vec![], 1).as_deref(), Some("messages"));
         assert_eq!(field(vec!["x".into()], 1).as_deref(), Some("messages"));
+        // Not as the server writes it: it would match nothing.
+        let upper = one.to_uppercase();
+        assert_eq!(field(vec![upper], 1).as_deref(), Some("messages"));
         assert_eq!(
             field(vec![one.clone(); 501], 501).as_deref(),
             Some("messages")

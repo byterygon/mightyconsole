@@ -39,7 +39,7 @@ pub(crate) struct Broker {
 }
 
 impl Broker {
-    fn paths(&self) -> Vec<String> {
+    pub(crate) fn paths(&self) -> Vec<String> {
         let mut paths: Vec<String> = self
             .seen
             .lock()
@@ -170,7 +170,30 @@ fn objects(api: &str, query: &str, body: &Value) -> Option<Response> {
         "queues" => answer(200, json!([jobs, failed])),
         "queues/shop/jobs" => answer(200, jobs),
         "queues/shop/failed" => answer(200, failed),
+        "queues/shop/slow" | "queues/shop/died" => {
+            let name = api.rsplit('/').next();
+            answer(200, json!({ "name": name, "type": "classic" }))
+        }
+        "queues/shop/origin" => answer(
+            200,
+            json!({ "name": "origin", "type": "classic", "durable": true, "exclusive": false,
+                "auto_delete": false, "arguments": {}, "effective_policy_definition": {} }),
+        ),
+        "exchanges/shop/direct" => answer(200, json!({ "type": "direct", "internal": false })),
+        "exchanges/shop/fanout" => answer(200, json!({ "type": "fanout", "internal": false })),
+        "exchanges/shop/plugin" => answer(200, json!({ "type": "x-new", "internal": false })),
+        "exchanges/shop/direct/bindings/source"
+        | "exchanges/shop/fanout/bindings/source"
+        | "exchanges/shop/plugin/bindings/source" => answer(
+            200,
+            json!([{ "destination": "origin", "destination_type": "queue", "routing_key": "k" }]),
+        ),
         "queues/shop/flaky" => answer(200, json!({ "name": "flaky", "type": "classic" })),
+        "bindings/shop/e/dead/q/dotted" => answer(
+            200,
+            json!([{ "routing_key": ".", "arguments": {}, "properties_key": "." },
+                { "routing_key": "..", "arguments": {}, "properties_key": ".." }]),
+        ),
         "bindings/shop/e/dead/q/failed" => answer(
             200,
             json!([{ "routing_key": "a.*", "arguments": {}, "properties_key": "a.%2A" }]),
@@ -646,7 +669,8 @@ impl Amqpd {
 /// Enough of an AMQP server to publish to and to take messages from. What becomes of a published
 /// message is its routing key. A queue always has a message ready and says it has 3, but a channel
 /// that asks for the counts of `jobs` gets no answer any more, as when the queue has no leader. The
-/// queue `flaky` ends the connection at the first ack.
+/// queue `flaky` ends the connection at the first ack, `slow` takes 3 s to give a message, and the
+/// messages of `died` came from `origin`, through the exchange `direct` with the key `k`.
 pub(crate) async fn start_amqp() -> (SocketAddr, Amqpd) {
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     fn frame_of(kind: u8, channel: u16, payload: &[u8]) -> Vec<u8> {
@@ -662,15 +686,39 @@ pub(crate) async fn start_amqp() -> (SocketAddr, Amqpd) {
         frame_of(1, channel, &[&name, arguments].concat())
     }
     /// Get-Ok with the message `x`: its tag, not redelivered, no names, none left.
-    fn got(channel: u16, tag: u64) -> Vec<u8> {
+    fn got(channel: u16, tag: u64, headers: &[u8]) -> Vec<u8> {
         let ok = method(channel, 60, 71, &[&tag.to_be_bytes()[..], &[0; 7]].concat());
-        let header = [&[0, 60, 0, 0][..], &1u64.to_be_bytes(), &[0, 0]].concat();
+        let flags = if headers.is_empty() {
+            [0, 0]
+        } else {
+            [0x20, 0]
+        };
+        let header = [&[0, 60, 0, 0][..], &1u64.to_be_bytes(), &flags, headers].concat();
         [
             ok,
             frame_of(2, channel, &header),
             frame_of(3, channel, b"x"),
         ]
         .concat()
+    }
+    /// The headers of a message of `died`, as a table.
+    fn died() -> Vec<u8> {
+        fn long(bytes: &[u8]) -> Vec<u8> {
+            let size = u32::try_from(bytes.len()).unwrap().to_be_bytes();
+            [&size[..], bytes].concat()
+        }
+        fn field(name: &str, kind: u8, value: &[u8]) -> Vec<u8> {
+            let size = u8::try_from(name.len()).unwrap();
+            [&[size][..], name.as_bytes(), &[kind], &long(value)].concat()
+        }
+        let keys = [&b"S"[..], &long(b"k")].concat();
+        let death = [
+            field("queue", b'S', b"origin"),
+            field("exchange", b'S', b"direct"),
+            field("routing-keys", b'A', &keys),
+        ];
+        let deaths = [&b"F"[..], &long(&death.concat())].concat();
+        long(&field("x-death", b'A', &deaths))
     }
     /// The arguments of a close: code, text, and no method to blame.
     fn close(code: u16, text: &str) -> Vec<u8> {
@@ -732,12 +780,23 @@ pub(crate) async fn start_amqp() -> (SocketAddr, Amqpd) {
                 (1, [0, 60, 0, 70]) => {
                     tag += 1;
                     log.did(format!("get {tag}"));
-                    got(channel, tag)
+                    let headers = match &frame[7..7 + usize::from(frame[6])] {
+                        b"slow" => {
+                            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+                            Vec::new()
+                        }
+                        b"died" => died(),
+                        _ => Vec::new(),
+                    };
+                    got(channel, tag, &headers)
                 }
                 // Start-Ok: Tune. Open, Channel.Open, Confirm.Select and Channel.Close: their Ok.
                 (1, [0, 10, 0, 11]) => method(0, 10, 30, &[0, 0, 0, 2, 0, 0, 0, 0]),
                 (1, [0, 10, 0, 40]) => method(0, 10, 41, &[0]),
-                (1, [0, 20, 0, 10]) => method(channel, 20, 11, &[0; 4]),
+                (1, [0, 20, 0, 10]) => {
+                    published = 0;
+                    method(channel, 20, 11, &[0; 4])
+                }
                 (1, [0, 85, 0, 10]) => method(channel, 85, 11, &[]),
                 (1, [0, 20, 0, 40]) => method(channel, 20, 41, &[]),
                 (1, [0, 60, 0, 40]) => {
@@ -764,6 +823,23 @@ pub(crate) async fn start_amqp() -> (SocketAddr, Amqpd) {
                         120,
                         &[&published.to_be_bytes()[..], &[0]].concat(),
                     ),
+                    // Basic.Return, then the confirm.
+                    "unrouted" => {
+                        let why = [&[1, 56, 8][..], b"NO_ROUTE", &[0, 0]].concat();
+                        let header = [&[0, 60, 0, 0][..], &1u64.to_be_bytes(), &[0, 0]].concat();
+                        [
+                            method(channel, 60, 50, &why),
+                            frame_of(2, channel, &header),
+                            frame_of(3, channel, b"x"),
+                            method(
+                                channel,
+                                60,
+                                80,
+                                &[&published.to_be_bytes()[..], &[0]].concat(),
+                            ),
+                        ]
+                        .concat()
+                    }
                     key => {
                         if key == "cut" {
                             // The connection that holds the message is gone before the confirm.

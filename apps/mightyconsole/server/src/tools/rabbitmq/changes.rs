@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use ts_rs::TS;
 
+use super::client::is_dot_segment;
 use super::lists::{RabbitmqDestinationType, RabbitmqNameInput, named, text};
 use super::{RabbitmqConnection, TOOL};
 use crate::audit::Note;
@@ -429,6 +430,17 @@ impl RabbitmqBindingChangesApi {
                 )
             }
         })?;
+        if is_dot_segment(&key) {
+            return Err(ToolError::invalid(
+                TOOL,
+                "routingKey",
+                format!(
+                    "RabbitMQ's HTTP API cannot delete a binding whose routing key is {key:?}: a \
+                     client has to unbind it over AMQP"
+                ),
+            )
+            .into());
+        }
         let path: Vec<&str> = path.into_iter().chain([key.as_str()]).collect();
         change
             .send(Method::DELETE, &path, &[], None, "binding")

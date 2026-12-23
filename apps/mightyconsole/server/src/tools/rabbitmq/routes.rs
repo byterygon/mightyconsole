@@ -5,8 +5,8 @@
 //! never taken for "it is safe": a route that depends on a message's headers or on a plugin's
 //! exchange is only *possible*, and a setting that is not there to read is an obstacle.
 //!
-//! RabbitMQ shows a policy on a queue only with the queue's next figures (up to 4 s in the lab), so
-//! a policy set a moment ago may be missed.
+//! What was read of a queue, and for a Move of the bindings, is used for up to `MESSAGES`
+//! messages or `AGE`: a change within that time is seen late.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -31,6 +31,10 @@ const AGE: Duration = Duration::from_secs(10);
 
 /// Time to read what one message needs: it is held meanwhile.
 const READ: Duration = Duration::from_secs(5);
+
+/// A queue as it is set up now. With its figures RabbitMQ sends what was gathered with them, where
+/// a policy shows only seconds later.
+pub const NOW: [(&str, &str); 1] = [("disable_stats", "true")];
 
 /// Exchanges followed from one.
 const MAX_EXCHANGES: usize = 200;
@@ -58,7 +62,8 @@ pub enum RabbitmqStopReason {
     OnlySource,
     /// Move: a Live view may be the only one to get the copy.
     RouteUnknown,
-    /// Return: the message has no `x-death`, so it is no dead letter.
+    /// Return: the message has no `x-death`, so it is no dead letter. One that has it need not be a
+    /// dead letter: RabbitMQ takes the header from any publisher, and nothing tells the two apart.
     NotDeadLetter,
     /// Return: the queue the message came from no longer exists.
     QueueGone,
@@ -132,6 +137,11 @@ pub struct Reach {
     pub unknown: bool,
     /// The exchange takes messages from other exchanges only.
     pub internal: bool,
+    /// An exchange on the way decides by more than the routing key: by headers, or by a plugin's
+    /// own rules.
+    pub by_more: bool,
+    /// One of them is of a plugin's type, or could not be read.
+    pub plugin: bool,
 }
 
 impl Reach {
@@ -143,6 +153,7 @@ impl Reach {
         };
         !self.unknown
             && !self.internal
+            && !self.by_more
             && self.queues.len() == 1
             && self.queues.get(queue) == Some(&sure)
     }
@@ -299,7 +310,7 @@ pub fn obstacle(q: &Value) -> Option<Stop> {
     };
     // The policy and the operator policy together.
     let Some(policy) = settings(&q["effective_policy_definition"]) else {
-        return unreadable("which policies are in force (a new queue has none for some seconds)");
+        return unreadable("which policies are in force");
     };
     let both = |key: &str| -> Vec<Value> {
         [arguments.get(&format!("x-{key}")), policy.get(key)]
@@ -370,7 +381,9 @@ impl Routes {
     }
 
     /// Whether a dead letter from `origin` that is in `source` now may go back, and through which
-    /// exchange and key: the original ones when they reach that queue and no other.
+    /// exchange and key: the original ones when they reach that queue and no other, by the routing
+    /// key alone. The bindings are read for each message, because this route has no confirmation
+    /// of a person's. `headers` are the copy's.
     pub async fn back(
         &mut self,
         origin: &Origin,
@@ -395,6 +408,7 @@ impl Routes {
             let Some(key) = origin.key.as_ref().filter(|_| !origin.exchange.is_empty()) else {
                 return Ok(direct);
             };
+            self.exchanges.clear();
             match self.reach(&origin.exchange, key, headers).await {
                 Ok(reach) if reach.only(&origin.queue) => {
                     Ok((origin.exchange.clone(), key.clone()))
@@ -417,7 +431,7 @@ impl Routes {
     async fn keeps(&self, queue: &str) -> Option<Stop> {
         match self
             .http()
-            .get(&["queues", &self.vhost, queue], "queue")
+            .get_with(&["queues", &self.vhost, queue], &NOW, "queue")
             .await
         {
             Ok(q) if q["name"] == queue => obstacle(&q),
@@ -436,18 +450,20 @@ impl Routes {
         }
     }
 
-    /// Whether a message of `source` may be moved to `exchange` with `key`.
+    /// Whether a copy with `headers` of a message of `source` may go to `exchange` with `key`. `Ok`
+    /// says whether a plugin's exchange has a part in it.
     pub async fn away(
         &mut self,
         (exchange, key): (&str, &str),
         source: &str,
         headers: Option<&FieldTable>,
-    ) -> Result<(), Stop> {
+    ) -> Result<bool, Stop> {
         let unknown = |why: String| Stop::new(RabbitmqStopReason::RouteUnknown, why);
         match tokio::time::timeout(READ, self.reach(exchange, key, headers)).await {
-            Ok(Ok(reach)) => may_move(&reach, source),
-            // RabbitMQ says so itself when the copy is published.
-            Ok(Err(e)) if e.kind == ToolErrorKind::NotFound => Ok(()),
+            Ok(Ok(reach)) => may_move(&reach, source).map(|()| reach.plugin),
+            // RabbitMQ was asked for this very exchange (a name it would misread is `Invalid`), and
+            // it says so itself when the copy is published.
+            Ok(Err(e)) if e.kind == ToolErrorKind::NotFound => Ok(false),
             Ok(Err(e)) => Err(unknown(format!(
                 "the bindings of {exchange} could not be read: {}",
                 e.message
@@ -501,9 +517,12 @@ impl Routes {
                 Err(e) if first => return Err(e),
                 Err(_) => {
                     out.unknown = true;
+                    out.plugin = true;
                     continue;
                 }
             };
+            out.by_more |= !matches!(x.kind.as_str(), "direct" | "fanout" | "topic");
+            out.plugin |= !matches!(x.kind.as_str(), "direct" | "fanout" | "topic" | "headers");
             out.internal |= first && x.internal;
             let mut best = Match::No;
             for b in &x.bindings {
@@ -769,6 +788,8 @@ mod tests {
                 .collect(),
             unknown,
             internal: false,
+            by_more: false,
+            plugin: false,
         };
         let live = "mightyconsole.live.1";
         let why = |r: Reach| may_move(&r, "source").map_err(|s| s.reason);
