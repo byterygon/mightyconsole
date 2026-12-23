@@ -756,12 +756,12 @@ async fn functions_operators_and_types_of_the_database_are_not_used() {
     )
     .await
     .unwrap();
-    // The trap works: the schema tree's own statement falls into it on a new connection.
-    let profile = my_profile(&mut me, "trapped", on(c, "mc_tiles_trap")).await;
-    let trapped = connected(&mut me, &profile).await;
-    let input = json!({ "connId": trapped, "schema": "public" });
-    let e = ask(&mut me, "db.schema.tables", input).await;
-    assert!(e.to_string().contains("trap"), "{e}");
+    // The trap works: a bare operator falls into it.
+    run(&*own, "SET search_path = trap, pg_catalog, gis")
+        .await
+        .unwrap();
+    let e = run(&*own, "SELECT 1::pg_catalog.int8 = 1::pg_catalog.int8").await;
+    assert!(format!("{e:?}").contains("trap"), "{e:?}");
 
     for (column, srid) in [("g", 4326), ("u", 25832), ("w", 4326), ("m", 3857)] {
         let input =
