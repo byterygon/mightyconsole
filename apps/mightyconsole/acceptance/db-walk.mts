@@ -519,7 +519,8 @@ async function main(server: string, evidence: string): Promise<number> {
     for (const [label, file, expected] of formats) {
       await click(admin, `__mc.button("Export…")`, "Export");
       await need(admin, `document.querySelector('[data-testid="db-export"]')`, "the export dialog");
-      await tap(admin, `[...document.querySelectorAll('[data-testid="db-export"] label')].find((l) => l.textContent.trim() === ${JSON.stringify(label)})?.querySelector('[role=radio]')`);
+      await tap(admin, `document.querySelector('[data-testid="db-export"] [role=combobox]')`);
+      await tap(admin, `[...document.querySelectorAll("[role=option]")].find((o) => o.checkVisibility() && o.textContent.trim() === ${JSON.stringify(label)})`);
       await click(admin, `[...document.querySelectorAll('[data-testid="db-export"] button')].find((b) => b.textContent.trim() === "Export")`, "Export");
       const got = await download(file);
       check(got === expected, `Export ${label}: ${file} holds the result${got === expected ? "" : ` (${JSON.stringify(got)})`}`);
