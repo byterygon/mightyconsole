@@ -541,6 +541,11 @@ impl Default for StartOptions {
 /// How long a stop waits for the last users of the store; they normally end within milliseconds.
 const STORE_CLOSE_WAIT: Duration = Duration::from_secs(1);
 
+/// How long a stop waits for what must be put right first ([`core::Finishing`]): messages given
+/// back to a queue. It runs beside the wait for the connections, and is no longer than that one
+/// ([`WsConfig::stop_timeout`]), for the same 10 s as [`LOG_CLOSE_WAIT`].
+const FINISH_WAIT: Duration = Duration::from_millis(6500);
+
 /// How long a stop waits for its last audit entries and the checkpoint, after the connections
 /// ([`WsConfig::stop_timeout`]). With [`STORE_CLOSE_WAIT`] a stop stays under the 10 s a container
 /// gets between SIGTERM and SIGKILL, also when the log's disk hangs.
@@ -1229,10 +1234,8 @@ impl Server {
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
         }
-        let served = self
-            .task
-            .await
-            .map_err(|e| io::Error::other(format!("accept loop panicked: {e}")));
+        let (served, ()) = tokio::join!(self.task, self.hub.finishing().finish(FINISH_WAIT));
+        let served = served.map_err(|e| io::Error::other(format!("accept loop panicked: {e}")));
         self.events.record(&Event::ServerStop);
         let log = self.durable_log.take();
         let _ = tokio::time::timeout(LOG_CLOSE_WAIT, async {

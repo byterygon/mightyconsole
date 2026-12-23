@@ -37,10 +37,21 @@ export function whereLabel(kind: MappingTarget["kind"]): string {
       return i18n.t(($) => $.where.kvBucket, { ns: "schemas" });
     case "topic":
       return i18n.t(($) => $.where.topic, { ns: "schemas" });
+    case "queue":
+      return i18n.t(($) => $.where.queue, { ns: "schemas" });
+    case "exchange":
+      return i18n.t(($) => $.where.exchange, { ns: "schemas" });
   }
 }
 
-const PLACEHOLDER: Record<MappingTarget["kind"], string> = { subject: "orders.>", stream: "ORDERS", kvBucket: "sessions", topic: "orders" };
+const PLACEHOLDER: Record<MappingTarget["kind"], string> = {
+  subject: "orders.>",
+  stream: "ORDERS",
+  kvBucket: "sessions",
+  topic: "orders",
+  queue: "orders.new",
+  exchange: "orders",
+};
 
 /** The tool's test of a mapping that may not be saved yet. */
 export type MappingTest = (mapping: SchemaMapping, schemas: LocalSchema[]) => Promise<MappingTestOutput>;
@@ -83,7 +94,13 @@ export function MappingSheet({ open, onOpenChange, mapping, isNew, schemas, targ
   const { t: tc } = useTranslation("common");
   const fmt = useFormat();
   const sourceLabels: Record<SchemaSource, string> = { local: t(($) => $.mapping.fromLocal), subject: t(($) => $.mapping.fromSubject), message: t(($) => $.mapping.fromMessage) };
-  const nameLabels = { stream: t(($) => $.mapping.theStream), kvBucket: t(($) => $.mapping.theBucket), topic: t(($) => $.mapping.theTopic) };
+  const nameLabels = {
+    stream: t(($) => $.mapping.theStream),
+    kvBucket: t(($) => $.mapping.theBucket),
+    topic: t(($) => $.mapping.theTopic),
+    queue: t(($) => $.mapping.theQueue),
+    exchange: t(($) => $.mapping.theExchange),
+  };
   const [kind, setKind] = useState<MappingTarget["kind"]>(mapping.target.kind);
   const [text, setText] = useState(targetText(mapping.target));
   const [part, setPart] = useState<Part>(mapping.part);

@@ -156,6 +156,14 @@ pub enum Target {
     KvBucket {
         bucket: String,
     },
+    /// A RabbitMQ queue or stream.
+    Queue {
+        name: String,
+    },
+    /// A RabbitMQ exchange.
+    Exchange {
+        name: String,
+    },
 }
 
 impl Target {
@@ -408,6 +416,14 @@ pub enum MappingTarget {
     },
     KvBucket {
         bucket: String,
+    },
+    /// The messages read from, or published straight to, a RabbitMQ queue or stream.
+    Queue {
+        name: String,
+    },
+    /// The messages seen on, or published to, a RabbitMQ exchange.
+    Exchange {
+        name: String,
     },
 }
 

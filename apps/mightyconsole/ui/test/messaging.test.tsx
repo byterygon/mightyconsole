@@ -200,7 +200,7 @@ describe("MessageViewer (spec §5.6)", () => {
     const m = {
       rowId: "0", source: "echo", subject: null, partition: 1, offset: "7", sequence: null, timestampUs: "1794960000000000", timestampKind: "create", operation: null, replyTo: null,
       headers: [["a", "1", "text"], ["b", "/w==", "base64"]] as [string, string, "text" | "base64"][],
-      keyRaw: new Uint8Array([0xff]), keyText: null, keyCodec: "hex", payloadRaw: new TextEncoder().encode('{"x":1}'), payloadSize: 7, payloadTruncated: false, payloadText: '{"x":1}', payloadCodec: "json", schemaRef: null, decodeError: null,
+      keyRaw: new Uint8Array([0xff]), keyText: null, keyCodec: "hex", payloadRaw: new TextEncoder().encode('{"x":1}'), payloadSize: 7, payloadTruncated: false, payloadText: '{"x":1}', payloadCodec: "json", schemaRef: null, decodeError: null, properties: null,
     };
     expect(exportObject(m)).toEqual({
       source: "echo", subject: null, partition: 1, offset: "7", sequence: null, timestamp: "2026-11-18T00:00:00.000000Z",

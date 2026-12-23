@@ -37,6 +37,7 @@ use std::time::Duration;
 use security_types::{Clock, TargetRef};
 use tokio::sync::{broadcast, mpsc};
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 pub use error::{
     ErrorHop, ErrorPosition, HostKeyDetails, HostKeyFingerprint, HostKeyState, RemoteError,
@@ -165,6 +166,7 @@ pub struct Hub {
     /// SSH sessions of routes, shared by every profile and tool going through the same jump
     /// hosts (DOC-23 (e)).
     sessions: net_route::SessionPool,
+    finishing: Finishing,
     /// Where handlers leave their call's audit detail (the router's sink reads it).
     notes: crate::audit::AuditNotes,
     /// The audit log's events that are not a call's entries (`terminal.start`); set at start.
@@ -301,7 +303,42 @@ impl Drop for EventsGuard {
     }
 }
 
+/// Tasks that outlive the call that began them because something has to be put right first, such as
+/// messages given back to a queue. A stop tells them, and waits for them ([`Finishing::finish`]).
+#[derive(Default)]
+pub struct Finishing {
+    stopping: CancellationToken,
+    tasks: TaskTracker,
+}
+
+impl Finishing {
+    pub fn spawn(&self, task: impl Future<Output = ()> + Send + 'static) {
+        self.tasks.spawn(task);
+    }
+
+    /// Fires when the server stops: nothing new is begun then.
+    pub fn stopping(&self) -> &CancellationToken {
+        &self.stopping
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.tasks.is_empty()
+    }
+
+    /// Tells the tasks to end and waits for them, at most `limit`.
+    pub async fn finish(&self, limit: Duration) {
+        self.stopping.cancel();
+        self.tasks.close();
+        let _ = tokio::time::timeout(limit, self.tasks.wait()).await;
+    }
+}
+
 impl Hub {
+    /// The tasks a stop waits for.
+    pub fn finishing(&self) -> &Finishing {
+        &self.finishing
+    }
+
     pub fn new(clock: Arc<dyn Clock>, idle: Duration) -> Hub {
         Hub {
             clock,
@@ -309,6 +346,7 @@ impl Hub {
             state: Mutex::default(),
             profiles: OnceLock::new(),
             sessions: net_route::SessionPool::new(),
+            finishing: Finishing::default(),
             notes: crate::audit::AuditNotes::default(),
             events: OnceLock::new(),
             store: OnceLock::new(),

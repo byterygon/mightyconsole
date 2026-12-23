@@ -2134,7 +2134,15 @@ fn the_procedures_of_the_spec() {
             Risk::Write,
             defaults,
         ),
-        // RabbitMQ (DOC-36 §9, TSK-347): connect and test are audited reads.
+        // RabbitMQ (DOC-36 §9, TSK-347, TSK-348): connect and test are audited reads; a look at
+        // messages takes them for a moment, so it is a write.
+        (
+            "rabbitmq.bindings.list",
+            Query,
+            "rabbitmq.read",
+            Risk::Read,
+            defaults,
+        ),
         (
             "rabbitmq.connect",
             Mutation,
@@ -2143,8 +2151,60 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "rabbitmq.deadLetters.queues",
+            Query,
+            "rabbitmq.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
             "rabbitmq.disconnect",
             Mutation,
+            "rabbitmq.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "rabbitmq.exchanges.get",
+            Query,
+            "rabbitmq.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "rabbitmq.exchanges.list",
+            Query,
+            "rabbitmq.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "rabbitmq.messages.get",
+            Stream,
+            "rabbitmq.write",
+            Risk::Write,
+            statements,
+        ),
+        (
+            "rabbitmq.messages.publish",
+            Mutation,
+            "rabbitmq.write",
+            Risk::Write,
+            (
+                Some(Duration::from_secs(60)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
+        (
+            "rabbitmq.queues.get",
+            Query,
+            "rabbitmq.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "rabbitmq.queues.list",
+            Query,
             "rabbitmq.read",
             Risk::Read,
             defaults,

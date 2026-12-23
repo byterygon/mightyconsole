@@ -12583,6 +12583,14 @@
           ],
           "default": null
         },
+        "routingKey": {
+          "default": null,
+          "description": "RabbitMQ: `*` is one word, `#` zero or more.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "subject": {
           "default": null,
           "type": [
@@ -16930,6 +16938,40 @@
             "bucket"
           ],
           "type": "object"
+        },
+        {
+          "description": "The messages read from, or published straight to, a RabbitMQ queue or stream.",
+          "properties": {
+            "kind": {
+              "const": "queue",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The messages seen on, or published to, a RabbitMQ exchange.",
+          "properties": {
+            "kind": {
+              "const": "exchange",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -17293,6 +17335,13 @@
         },
         "payloadTruncated": {
           "type": "boolean"
+        },
+        "properties": {
+          "description": "What the system keeps beside headers and payload, a JSON object as text (RabbitMQ).",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "replyTo": {
           "type": [
@@ -24412,6 +24461,220 @@
       ],
       "type": "object"
     },
+    "RabbitmqBinding": {
+      "properties": {
+        "arguments": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "destination": {
+          "type": "string"
+        },
+        "destinationType": {
+          "$ref": "#/$defs/RabbitmqDestinationType"
+        },
+        "routingKey": {
+          "type": "string"
+        },
+        "source": {
+          "description": "The exchange; empty is the default one, which is bound to every queue by its name.",
+          "type": "string"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "vhost",
+        "source",
+        "destination",
+        "destinationType",
+        "routingKey",
+        "arguments"
+      ],
+      "type": "object"
+    },
+    "RabbitmqBindingSort": {
+      "description": "A column the binding list sorts by.",
+      "enum": [
+        "source",
+        "destination",
+        "routingKey"
+      ],
+      "type": "string"
+    },
+    "RabbitmqBindings": {
+      "properties": {
+        "bindings": {
+          "items": {
+            "$ref": "#/$defs/RabbitmqBinding"
+          },
+          "type": "array"
+        },
+        "matched": {
+          "description": "Bindings that match the search, and all of them.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "page": {
+          "description": "The page these are, which is not the one asked for when that is past the end.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "size": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "bindings",
+        "page",
+        "size",
+        "matched",
+        "total"
+      ],
+      "type": "object"
+    },
+    "RabbitmqBindingsInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "descending": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "of": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RabbitmqBindingsOf"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The bindings of one queue or exchange; all when absent."
+        },
+        "page": {
+          "default": null,
+          "description": "From 1; past the end is the last page.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "search": {
+          "default": null,
+          "description": "A part of the source, the destination or the routing key, in any case.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "default": null,
+          "description": "Rows per page, 100 when absent, at most 500.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sort": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RabbitmqBindingSort"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "By source when absent."
+        },
+        "vhost": {
+          "default": null,
+          "description": "One virtual host; all when absent. `of` needs it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "RabbitmqBindingsOf": {
+      "description": "Whose bindings.",
+      "oneOf": [
+        {
+          "description": "Into a queue.",
+          "properties": {
+            "kind": {
+              "const": "queue",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Out of an exchange.",
+          "properties": {
+            "kind": {
+              "const": "from",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Into an exchange, from other exchanges.",
+          "properties": {
+            "kind": {
+              "const": "to",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "RabbitmqCheck": {
       "properties": {
         "error": {
@@ -24444,11 +24707,6 @@
         {
           "const": "missing",
           "description": "The profile has no such address (administration only).",
-          "type": "string"
-        },
-        {
-          "const": "notChecked",
-          "description": "The profile has an address, and nobody tried it.",
           "type": "string"
         },
         {
@@ -24488,6 +24746,13 @@
         "connId": {
           "type": "string"
         },
+        "schemaIssues": {
+          "description": "What is wrong with the profile's local schemas and mappings (they are left out).",
+          "items": {
+            "$ref": "#/$defs/SchemaIssue"
+          },
+          "type": "array"
+        },
         "server": {
           "$ref": "#/$defs/RabbitmqServer"
         }
@@ -24495,7 +24760,1458 @@
       "required": [
         "connId",
         "server",
-        "amqp"
+        "amqp",
+        "schemaIssues"
+      ],
+      "type": "object"
+    },
+    "RabbitmqConsumer": {
+      "properties": {
+        "acks": {
+          "description": "The consumer acknowledges what it gets.",
+          "type": "boolean"
+        },
+        "active": {
+          "description": "Of a queue with a single active consumer: whether this is the one.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "channel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "connection": {
+          "description": "The connection's name in RabbitMQ (`10.0.0.7:50432 -> 10.0.0.2:5672`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exclusive": {
+          "type": "boolean"
+        },
+        "prefetch": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tag": {
+          "type": "string"
+        },
+        "user": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "tag",
+        "acks",
+        "prefetch",
+        "exclusive"
+      ],
+      "type": "object"
+    },
+    "RabbitmqDeadLetterQueue": {
+      "description": "A queue that receives dead letters.",
+      "properties": {
+        "ackRate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "consumers": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "deliverRate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "The queues whose dead letters it gets, by name, at most 50.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "fromCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "inRate": {
+          "description": "Messages per second in, delivered (consumed or got) and acknowledged.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "operatorPolicy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "policy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ready": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "signals": {
+          "items": {
+            "$ref": "#/$defs/RabbitmqSignal"
+          },
+          "type": "array"
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "description": "`classic`, `quorum`, `stream`, or another type's name.",
+          "type": "string"
+        },
+        "unacked": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "vhost",
+        "type",
+        "signals",
+        "from",
+        "fromCount"
+      ],
+      "type": "object"
+    },
+    "RabbitmqDeadLetterQueues": {
+      "properties": {
+        "matched": {
+          "description": "Queues that match the search, and all that receive dead letters.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "page": {
+          "description": "The page these are, which is not the one asked for when that is past the end.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queues": {
+          "items": {
+            "$ref": "#/$defs/RabbitmqDeadLetterQueue"
+          },
+          "type": "array"
+        },
+        "size": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "queues",
+        "page",
+        "size",
+        "matched",
+        "total"
+      ],
+      "type": "object"
+    },
+    "RabbitmqDeadLetterSort": {
+      "description": "A column the dead-letter list sorts by.",
+      "enum": [
+        "name",
+        "vhost",
+        "ready"
+      ],
+      "type": "string"
+    },
+    "RabbitmqDeadLetterTarget": {
+      "description": "Where a queue's dead letters go.",
+      "properties": {
+        "exchange": {
+          "description": "Empty is the default exchange.",
+          "type": "string"
+        },
+        "routingKey": {
+          "description": "The message's own key when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "exchange"
+      ],
+      "type": "object"
+    },
+    "RabbitmqDeadLettersInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "descending": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "page": {
+          "default": null,
+          "description": "From 1; past the end is the last page.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "search": {
+          "default": null,
+          "description": "A part of the queue's name, or of one it gets dead letters from, in any case.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "default": null,
+          "description": "Rows per page, 100 when absent, at most 500.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sort": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RabbitmqDeadLetterSort"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "By name when absent."
+        },
+        "vhost": {
+          "default": null,
+          "description": "One virtual host; all when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "RabbitmqDestinationType": {
+      "enum": [
+        "queue",
+        "exchange"
+      ],
+      "type": "string"
+    },
+    "RabbitmqExchange": {
+      "description": "An exchange in a list.",
+      "properties": {
+        "arguments": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "autoDelete": {
+          "type": "boolean"
+        },
+        "durable": {
+          "type": "boolean"
+        },
+        "inRate": {
+          "description": "Messages per second in and out; absent when the server has none.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "internal": {
+          "description": "Takes messages from other exchanges only.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Empty for the default exchange.",
+          "type": "string"
+        },
+        "outRate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "policy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "description": "`direct`, `fanout`, `topic`, `headers`, or a plugin's.",
+          "type": "string"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "vhost",
+        "type",
+        "durable",
+        "autoDelete",
+        "internal",
+        "arguments"
+      ],
+      "type": "object"
+    },
+    "RabbitmqExchangeRow": {
+      "description": "An exchange in a list.",
+      "properties": {
+        "autoDelete": {
+          "type": "boolean"
+        },
+        "durable": {
+          "type": "boolean"
+        },
+        "inRate": {
+          "description": "Messages per second in and out; absent when the server has none.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "internal": {
+          "description": "Takes messages from other exchanges only.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Empty for the default exchange.",
+          "type": "string"
+        },
+        "outRate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "policy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "description": "`direct`, `fanout`, `topic`, `headers`, or a plugin's.",
+          "type": "string"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "vhost",
+        "type",
+        "durable",
+        "autoDelete",
+        "internal"
+      ],
+      "type": "object"
+    },
+    "RabbitmqExchangeSort": {
+      "description": "A column the exchange list sorts by.",
+      "enum": [
+        "name",
+        "vhost",
+        "type",
+        "durable",
+        "inRate",
+        "outRate",
+        "policy"
+      ],
+      "type": "string"
+    },
+    "RabbitmqExchanges": {
+      "properties": {
+        "exchanges": {
+          "items": {
+            "$ref": "#/$defs/RabbitmqExchangeRow"
+          },
+          "type": "array"
+        },
+        "matched": {
+          "description": "Exchanges that match the search, and all of them.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "page": {
+          "description": "The page these are, which is not the one asked for when that is past the end.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "size": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "exchanges",
+        "page",
+        "size",
+        "matched",
+        "total"
+      ],
+      "type": "object"
+    },
+    "RabbitmqExchangesInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "descending": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "page": {
+          "default": null,
+          "description": "From 1; past the end is the last page.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "search": {
+          "default": null,
+          "description": "A part of the name, in any case.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "default": null,
+          "description": "Rows per page, 100 when absent, at most 500.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sort": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RabbitmqExchangeSort"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "By name when absent."
+        },
+        "vhost": {
+          "default": null,
+          "description": "One virtual host; all when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "RabbitmqGetEnd": {
+      "description": "Why no more messages were taken.",
+      "oneOf": [
+        {
+          "enum": [
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "count",
+          "description": "The number asked for.",
+          "type": "string"
+        },
+        {
+          "const": "empty",
+          "description": "No more were ready.",
+          "type": "string"
+        },
+        {
+          "const": "bytes",
+          "description": "16 MiB.",
+          "type": "string"
+        },
+        {
+          "const": "time",
+          "description": "Messages are held for 10 seconds at most.",
+          "type": "string"
+        },
+        {
+          "const": "broken",
+          "description": "The connection or the channel broke; `error` says why.",
+          "type": "string"
+        }
+      ]
+    },
+    "RabbitmqGetInput": {
+      "description": "Looks at a queue's messages: takes them, gives all of them back, and streams the copies.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "count": {
+          "default": null,
+          "description": "Messages to take: 50 when absent, 10 when the queue has consumers; at most 500.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "decode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DecodeOptions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`maxPayloadBytes` counts up to 16 MiB, but a row must fit an answer of 16 MiB with its text\nand its bytes: about 8 MiB of a text show. Over the HTTP API at most 9 MiB are asked for.\nWhat was cut says so."
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Filter"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Applied to the copies: every message taken counts, not only the ones that match."
+        },
+        "jqTimeoutMs": {
+          "default": null,
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "queue": {
+          "type": "string"
+        },
+        "streamId": {
+          "type": "string"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "streamId",
+        "vhost",
+        "queue"
+      ],
+      "type": "object"
+    },
+    "RabbitmqGetSummary": {
+      "description": "The summary of a message stream (spec §5.5, `TailSummary`).",
+      "properties": {
+        "amqpError": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why AMQP was not used although the profile has it."
+        },
+        "decodeErrors": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "dropped": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "end": {
+          "$ref": "#/$defs/RabbitmqGetEnd"
+        },
+        "endReason": {
+          "$ref": "#/$defs/EndReason"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "filterError": {
+          "description": "Why the filter's jq last failed on a message (its error, or the limit that stopped it);\nsuch a message counts in `decodeErrors`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "givenBack": {
+          "description": "All messages went back with `basic.nack`. When false the connection broke first: RabbitMQ\nputs the rest back by itself, and that counts as a delivery. (Those of a queue deleted\nmeanwhile are gone with it; `error` says so.)",
+          "type": "boolean"
+        },
+        "lastPositions": {
+          "items": {
+            "$ref": "#/$defs/LastPosition"
+          },
+          "type": "array"
+        },
+        "matched": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "scanned": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "taken": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "way": {
+          "$ref": "#/$defs/RabbitmqWay"
+        }
+      },
+      "required": [
+        "scanned",
+        "matched",
+        "dropped",
+        "decodeErrors",
+        "endReason",
+        "lastPositions",
+        "way",
+        "taken",
+        "end",
+        "givenBack"
+      ],
+      "type": "object"
+    },
+    "RabbitmqLooking": {
+      "description": "What taking messages to look at them does to this queue (DOC-36 §6.3): the words beside the\nbutton.",
+      "properties": {
+        "consumers": {
+          "description": "The queue has consumers, or may have: they get the messages behind the held ones.",
+          "type": "boolean"
+        },
+        "countsDeliveries": {
+          "description": "Each look counts as a delivery (a quorum queue before RabbitMQ 4.3): a message over\n`deliveryLimit` is deleted or dead-lettered.",
+          "type": "boolean"
+        },
+        "defaultCount": {
+          "description": "How many to take when the person says nothing, and at most.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "delaysReturned": {
+          "description": "The queue holds returned messages back before it delivers them again (from 4.3).",
+          "type": "boolean"
+        },
+        "deliveryLimit": {
+          "description": "The deliveries a message may have; absent where there is no such limit.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "maxCount": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "defaultCount",
+        "maxCount",
+        "consumers",
+        "countsDeliveries",
+        "delaysReturned"
+      ],
+      "type": "object"
+    },
+    "RabbitmqMember": {
+      "properties": {
+        "leader": {
+          "type": "boolean"
+        },
+        "node": {
+          "type": "string"
+        },
+        "online": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "node",
+        "online",
+        "leader"
+      ],
+      "type": "object"
+    },
+    "RabbitmqNameInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "name": {
+          "description": "The queue's or the exchange's; empty is the default exchange.",
+          "type": "string"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "vhost",
+        "name"
+      ],
+      "type": "object"
+    },
+    "RabbitmqPublishInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "exchange": {
+          "description": "Empty is the default exchange, which takes the message to the queue `routingKey` names.",
+          "type": "string"
+        },
+        "headers": {
+          "default": null,
+          "description": "Text, or bytes that are no text (over AMQP only).",
+          "items": {
+            "$ref": "#/$defs/HeaderInput"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "payload": {
+          "$ref": "#/$defs/ComposePayload"
+        },
+        "properties": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RabbitmqPublishProperties"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "routingKey": {
+          "type": "string"
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "vhost",
+        "exchange",
+        "routingKey",
+        "payload"
+      ],
+      "type": "object"
+    },
+    "RabbitmqPublishOutcome": {
+      "description": "What became of a published message.",
+      "oneOf": [
+        {
+          "const": "confirmed",
+          "description": "RabbitMQ has it, in at least one queue.",
+          "type": "string"
+        },
+        {
+          "const": "unroutable",
+          "description": "It reached no queue, and is gone.",
+          "type": "string"
+        },
+        {
+          "const": "refused",
+          "description": "RabbitMQ did not take it (a full queue that rejects).",
+          "type": "string"
+        },
+        {
+          "const": "notConfirmed",
+          "description": "No answer in time: the message may still arrive.",
+          "type": "string"
+        }
+      ]
+    },
+    "RabbitmqPublishOutput": {
+      "properties": {
+        "amqpError": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why AMQP was not used although the profile has it."
+        },
+        "outcome": {
+          "$ref": "#/$defs/RabbitmqPublishOutcome"
+        },
+        "reason": {
+          "description": "Why, for the outcomes that are not `confirmed`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schemaRef": {
+          "description": "The schema that encoded the body.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "description": "Bytes of the body.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "way": {
+          "$ref": "#/$defs/RabbitmqWay"
+        }
+      },
+      "required": [
+        "outcome",
+        "way",
+        "size"
+      ],
+      "type": "object"
+    },
+    "RabbitmqPublishProperties": {
+      "description": "The properties of a message to publish (DOC-36 §6.7).",
+      "properties": {
+        "contentType": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "correlationId": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expiration": {
+          "default": null,
+          "description": "Milliseconds the message lives in a queue.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "messageId": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "persistent": {
+          "default": null,
+          "description": "Kept on disk by a durable queue; on when absent.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "priority": {
+          "default": null,
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "replyTo": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RabbitmqQueue": {
+      "description": "A queue in a list. A figure the server does not collect is absent.",
+      "properties": {
+        "ackRate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "arguments": {
+          "additionalProperties": true,
+          "description": "The queue's own arguments, and what its policies set: an argument wins, and of two limits\nthe lower one.",
+          "type": "object"
+        },
+        "autoDelete": {
+          "type": "boolean"
+        },
+        "consumerDetails": {
+          "items": {
+            "$ref": "#/$defs/RabbitmqConsumer"
+          },
+          "type": "array"
+        },
+        "consumers": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "deadLetters": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RabbitmqDeadLetterTarget"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deliverRate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "durable": {
+          "type": "boolean"
+        },
+        "exclusive": {
+          "type": "boolean"
+        },
+        "history": {
+          "$ref": "#/$defs/RabbitmqQueueHistory"
+        },
+        "inRate": {
+          "description": "Messages per second in, delivered (consumed or got) and acknowledged.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "looking": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RabbitmqLooking"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent for a stream, which is read without taking anything."
+        },
+        "members": {
+          "description": "Of a quorum queue or stream.",
+          "items": {
+            "$ref": "#/$defs/RabbitmqMember"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "node": {
+          "description": "The node a classic queue is on, or the leader's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "operatorPolicy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "policy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "policyDefinition": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "ready": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "readyBytes": {
+          "description": "Bytes of the ready messages' bodies.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "signals": {
+          "items": {
+            "$ref": "#/$defs/RabbitmqSignal"
+          },
+          "type": "array"
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "description": "`classic`, `quorum`, `stream`, or another type's name.",
+          "type": "string"
+        },
+        "unacked": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "vhost",
+        "type",
+        "signals",
+        "durable",
+        "autoDelete",
+        "exclusive",
+        "arguments",
+        "policyDefinition",
+        "members",
+        "consumerDetails",
+        "history"
+      ],
+      "type": "object"
+    },
+    "RabbitmqQueueHistory": {
+      "description": "The last hour from RabbitMQ's own samples, oldest first; empty where it keeps none.",
+      "properties": {
+        "ackRate": {
+          "items": {
+            "$ref": "#/$defs/RabbitmqSample"
+          },
+          "type": "array"
+        },
+        "deliverRate": {
+          "items": {
+            "$ref": "#/$defs/RabbitmqSample"
+          },
+          "type": "array"
+        },
+        "inRate": {
+          "description": "Messages per second between two samples.",
+          "items": {
+            "$ref": "#/$defs/RabbitmqSample"
+          },
+          "type": "array"
+        },
+        "ready": {
+          "items": {
+            "$ref": "#/$defs/RabbitmqSample"
+          },
+          "type": "array"
+        },
+        "unacked": {
+          "items": {
+            "$ref": "#/$defs/RabbitmqSample"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "ready",
+        "unacked",
+        "inRate",
+        "deliverRate",
+        "ackRate"
+      ],
+      "type": "object"
+    },
+    "RabbitmqQueueRow": {
+      "description": "A queue in a list. A figure the server does not collect is absent.",
+      "properties": {
+        "ackRate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "consumers": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "deliverRate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "inRate": {
+          "description": "Messages per second in, delivered (consumed or got) and acknowledged.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "operatorPolicy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "policy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ready": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "signals": {
+          "items": {
+            "$ref": "#/$defs/RabbitmqSignal"
+          },
+          "type": "array"
+        },
+        "state": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "description": "`classic`, `quorum`, `stream`, or another type's name.",
+          "type": "string"
+        },
+        "unacked": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "vhost": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "vhost",
+        "type",
+        "signals"
+      ],
+      "type": "object"
+    },
+    "RabbitmqQueueSort": {
+      "description": "A column the queue list sorts by.",
+      "enum": [
+        "name",
+        "vhost",
+        "type",
+        "state",
+        "ready",
+        "unacked",
+        "inRate",
+        "deliverRate",
+        "ackRate",
+        "consumers",
+        "policy"
+      ],
+      "type": "string"
+    },
+    "RabbitmqQueues": {
+      "properties": {
+        "matched": {
+          "description": "Queues that match the search, and all of them.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "page": {
+          "description": "The page these are, which is not the one asked for when that is past the end.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "queues": {
+          "items": {
+            "$ref": "#/$defs/RabbitmqQueueRow"
+          },
+          "type": "array"
+        },
+        "size": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "queues",
+        "page",
+        "size",
+        "matched",
+        "total"
+      ],
+      "type": "object"
+    },
+    "RabbitmqQueuesInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "descending": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "page": {
+          "default": null,
+          "description": "From 1; past the end is the last page.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "search": {
+          "default": null,
+          "description": "A part of the name, in any case.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "size": {
+          "default": null,
+          "description": "Rows per page, 100 when absent, at most 500.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sort": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RabbitmqQueueSort"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "By name when absent."
+        },
+        "vhost": {
+          "default": null,
+          "description": "One virtual host; all when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "RabbitmqSample": {
+      "description": "One point of a history.",
+      "properties": {
+        "at": {
+          "description": "Milliseconds since the epoch.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "value": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "at",
+        "value"
       ],
       "type": "object"
     },
@@ -24558,6 +26274,31 @@
       ],
       "type": "object"
     },
+    "RabbitmqSignal": {
+      "description": "What a row calls out (DOC-36 §6.2). None shows when the server does not collect its figures.",
+      "oneOf": [
+        {
+          "const": "noConsumers",
+          "description": "Messages are ready and nobody consumes.",
+          "type": "string"
+        },
+        {
+          "const": "growing",
+          "description": "The ready count rose in each of the last 6 samples (30 s).",
+          "type": "string"
+        },
+        {
+          "const": "nearLimit",
+          "description": "80% of the most messages or bytes it may hold.",
+          "type": "string"
+        },
+        {
+          "const": "membersDown",
+          "description": "A member of a quorum queue or stream is offline.",
+          "type": "string"
+        }
+      ]
+    },
     "RabbitmqTestOutput": {
       "description": "Test connection's two lines (DOC-36 §5.1), each with its own result.",
       "properties": {
@@ -24584,6 +26325,14 @@
         "amqp"
       ],
       "type": "object"
+    },
+    "RabbitmqWay": {
+      "description": "Which way a message went.",
+      "enum": [
+        "amqp",
+        "httpApi"
+      ],
+      "type": "string"
     },
     "ReadValueInput": {
       "description": "What `langgraph.threads.readValue` reads: one value of a checkpoint or of a run, whole.",
@@ -28471,6 +30220,40 @@
           "required": [
             "kind",
             "bucket"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A RabbitMQ queue or stream.",
+          "properties": {
+            "kind": {
+              "const": "queue",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A RabbitMQ exchange.",
+          "properties": {
+            "kind": {
+              "const": "exchange",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
           ],
           "type": "object"
         }
@@ -39116,6 +40899,27 @@
     },
     {
       "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqBindingsInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "rabbitmq.bindings.list",
+      "output": {
+        "$ref": "#/$defs/RabbitmqBindings"
+      },
+      "perm": "rabbitmq.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
       "audit": "always",
       "deprecated": false,
       "error": {
@@ -39143,6 +40947,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/RabbitmqDeadLettersInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "rabbitmq.deadLetters.queues",
+      "output": {
+        "$ref": "#/$defs/RabbitmqDeadLetterQueues"
+      },
+      "perm": "rabbitmq.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/RabbitmqConnIdInput"
       },
       "kind": "mutation",
@@ -39150,6 +40975,132 @@
       "name": "rabbitmq.disconnect",
       "output": {
         "$ref": "#/$defs/Empty"
+      },
+      "perm": "rabbitmq.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqNameInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "rabbitmq.exchanges.get",
+      "output": {
+        "$ref": "#/$defs/RabbitmqExchange"
+      },
+      "perm": "rabbitmq.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqExchangesInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "rabbitmq.exchanges.list",
+      "output": {
+        "$ref": "#/$defs/RabbitmqExchanges"
+      },
+      "perm": "rabbitmq.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqGetInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "rabbitmq.messages.get",
+      "output": {
+        "$ref": "#/$defs/RabbitmqGetSummary"
+      },
+      "perm": "rabbitmq.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 300000,
+      "timeout_max_ms": 3600000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqPublishInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "rabbitmq.messages.publish",
+      "output": {
+        "$ref": "#/$defs/RabbitmqPublishOutput"
+      },
+      "perm": "rabbitmq.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 60000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqNameInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "rabbitmq.queues.get",
+      "output": {
+        "$ref": "#/$defs/RabbitmqQueue"
+      },
+      "perm": "rabbitmq.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/RabbitmqQueuesInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "rabbitmq.queues.list",
+      "output": {
+        "$ref": "#/$defs/RabbitmqQueues"
       },
       "perm": "rabbitmq.read",
       "redact": [],
@@ -40564,5 +42515,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:64b5931755d3846d0de0ed7c8eb796f531801219a8406f317ab8d18d26976cd0"
+  "schema_hash": "sha256:1226477acd353db8c52806fcfaff5d130336719d4fb32fb39fb0cb40fd0115bc"
 }

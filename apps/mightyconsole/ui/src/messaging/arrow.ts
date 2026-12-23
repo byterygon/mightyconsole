@@ -58,6 +58,8 @@ export interface MessageRow {
   payloadCodec: string;
   schemaRef: string | null;
   decodeError: string | null;
+  /** What the system keeps beside headers and payload, a JSON object as text (RabbitMQ). */
+  properties: string | null;
 }
 
 /** Column indexes of the §5.1 schema by name. */
@@ -91,6 +93,8 @@ export function readMessage(batch: ArrowBatch, fields: Record<string, number>, r
     payloadCodec: textAt(col("payloadCodec"), row) ?? "hex",
     schemaRef: textAt(col("schemaRef"), row),
     decodeError: textAt(col("decodeError"), row),
+    // Batches recorded before the column existed do not have it.
+    properties: fields["properties"] === undefined ? null : textAt(col("properties"), row),
   };
 }
 

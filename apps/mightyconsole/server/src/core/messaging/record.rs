@@ -88,6 +88,10 @@ pub struct MessageRecord {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub decode_error: Option<String>,
+    /// What the system keeps beside headers and payload, a JSON object as text (RabbitMQ).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub properties: Option<String>,
 }
 
 impl MessageRecord {
@@ -125,12 +129,13 @@ impl MessageRecord {
             key_text: row.key.as_ref().and_then(|k| k.text.clone()),
             key_codec: row.key.as_ref().map(|k| k.codec),
             payload_raw: BASE64.encode(&m.payload[..row.inline_len.min(m.payload.len())]),
-            payload_size: m.payload.len() as u64,
-            payload_truncated: row.inline_len < m.payload.len(),
+            payload_size: m.payload_size(),
+            payload_truncated: (row.inline_len as u64) < m.payload_size(),
             payload_text: row.value.text.clone(),
             payload_codec: row.value.codec,
             schema_ref: row.value.schema_ref.clone(),
             decode_error: row.decode_error(),
+            properties: m.properties.clone(),
         }
     }
 }

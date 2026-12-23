@@ -689,6 +689,8 @@ fn rabbitmq(v: &View<'_>) -> Value {
             "clientKeyPem": if tls { v.secret("clientKeyPem") } else { Value::Null },
             "serverName": trimmed(v.field("tls.serverName")),
         },
+        "schemas": array_or(v.extra("schemas"), json!([])),
+        "mappings": array_or(v.extra("mappings"), json!([])),
     })
 }
 

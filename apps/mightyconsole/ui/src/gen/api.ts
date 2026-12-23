@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:64b5931755d3846d0de0ed7c8eb796f531801219a8406f317ab8d18d26976cd0";
+export const SCHEMA_HASH = "sha256:1226477acd353db8c52806fcfaff5d130336719d4fb32fb39fb0cb40fd0115bc";
 
 // ---- Types
 
@@ -3602,7 +3602,11 @@ path: string, };
 /**
  * The filter (spec §5.4).
  */
-export type Filter = { key?: TextMatch | null, subject?: string | null, headers?: Array<HeaderFilter> | null, text?: string | null, time?: TimeRange | null, position?: PositionRange | null, jq?: string | null, };
+export type Filter = { key?: TextMatch | null, subject?: string | null, 
+/**
+ * RabbitMQ: `*` is one word, `#` zero or more.
+ */
+routingKey?: string | null, headers?: Array<HeaderFilter> | null, text?: string | null, time?: TimeRange | null, position?: PositionRange | null, jq?: string | null, };
 
 export type FilterCheckInput = { filter: Filter, };
 
@@ -4787,7 +4791,7 @@ export type MappingStatus = { id: string, count: MappingCount, };
 /**
  * What a mapping applies to (spec §4.2).
  */
-export type MappingTarget = { "kind": "subject", pattern: string, } | { "kind": "stream", name: string, } | { "kind": "topic", name: string, } | { "kind": "kvBucket", bucket: string, };
+export type MappingTarget = { "kind": "subject", pattern: string, } | { "kind": "stream", name: string, } | { "kind": "topic", name: string, } | { "kind": "kvBucket", bucket: string, } | { "kind": "queue", name: string, } | { "kind": "exchange", name: string, };
 
 /**
  * A tool's `<tool>.schemas.test` input: a mapping, maybe not saved, tried on the last messages
@@ -4964,7 +4968,11 @@ payloadRaw: string, payloadSize: number, payloadTruncated: boolean,
 /**
  * The decoded value: canonical JSON text, or text.
  */
-payloadText?: string, payloadCodec: CodecId, schemaRef?: string, decodeError?: string, };
+payloadText?: string, payloadCodec: CodecId, schemaRef?: string, decodeError?: string, 
+/**
+ * What the system keeps beside headers and payload, a JSON object as text (RabbitMQ).
+ */
+properties?: string, };
 
 export type MineOutput = { workspaces: Array<MineRow>, };
 
@@ -6926,18 +6934,454 @@ bytes: number,
  */
 stopped?: Stopped, ms: number, };
 
+export type RabbitmqBinding = { vhost: string, 
+/**
+ * The exchange; empty is the default one, which is bound to every queue by its name.
+ */
+source: string, destination: string, destinationType: RabbitmqDestinationType, routingKey: string, arguments: Record<string, unknown>, };
+
+/**
+ * A column the binding list sorts by.
+ */
+export type RabbitmqBindingSort = "source" | "destination" | "routingKey";
+
+export type RabbitmqBindings = { bindings: Array<RabbitmqBinding>, 
+/**
+ * The page these are, which is not the one asked for when that is past the end.
+ */
+page: number, size: number, 
+/**
+ * Bindings that match the search, and all of them.
+ */
+matched: number, total: number, };
+
+export type RabbitmqBindingsInput = { connId: string, 
+/**
+ * One virtual host; all when absent. `of` needs it.
+ */
+vhost?: string | null, 
+/**
+ * The bindings of one queue or exchange; all when absent.
+ */
+of?: RabbitmqBindingsOf | null, 
+/**
+ * From 1; past the end is the last page.
+ */
+page?: number | null, 
+/**
+ * Rows per page, 100 when absent, at most 500.
+ */
+size?: number | null, 
+/**
+ * A part of the source, the destination or the routing key, in any case.
+ */
+search?: string | null, 
+/**
+ * By source when absent.
+ */
+sort?: RabbitmqBindingSort | null, descending?: boolean | null, };
+
+/**
+ * Whose bindings.
+ */
+export type RabbitmqBindingsOf = { "kind": "queue", name: string, } | { "kind": "from", name: string, } | { "kind": "to", name: string, };
+
 export type RabbitmqCheck = { state: RabbitmqCheckState, error?: ToolError, };
 
 /**
  * How one of the two ways to the server is.
  */
-export type RabbitmqCheckState = "ok" | "missing" | "notChecked" | "error";
+export type RabbitmqCheckState = "ok" | "missing" | "error";
 
 export type RabbitmqConnIdInput = { connId: string, };
 
 export type RabbitmqConnectInput = { profileId: string, };
 
-export type RabbitmqConnectOutput = { connId: string, server: RabbitmqServer, amqp: RabbitmqCheck, };
+export type RabbitmqConnectOutput = { connId: string, server: RabbitmqServer, amqp: RabbitmqCheck, 
+/**
+ * What is wrong with the profile's local schemas and mappings (they are left out).
+ */
+schemaIssues: Array<SchemaIssue>, };
+
+export type RabbitmqConsumer = { tag: string, 
+/**
+ * The consumer acknowledges what it gets.
+ */
+acks: boolean, prefetch: number, exclusive: boolean, 
+/**
+ * Of a queue with a single active consumer: whether this is the one.
+ */
+active?: boolean, user?: string, 
+/**
+ * The connection's name in RabbitMQ (`10.0.0.7:50432 -> 10.0.0.2:5672`).
+ */
+connection?: string, channel?: string, };
+
+/**
+ * A queue that receives dead letters.
+ */
+export type RabbitmqDeadLetterQueue = { 
+/**
+ * The queues whose dead letters it gets, by name, at most 50.
+ */
+from: Array<string>, fromCount: number, name: string, vhost: string, 
+/**
+ * `classic`, `quorum`, `stream`, or another type's name.
+ */
+type: string, state?: string, ready?: number, unacked?: number, 
+/**
+ * Messages per second in, delivered (consumed or got) and acknowledged.
+ */
+inRate?: number, deliverRate?: number, ackRate?: number, consumers?: number, policy?: string, operatorPolicy?: string, signals: Array<RabbitmqSignal>, };
+
+export type RabbitmqDeadLetterQueues = { queues: Array<RabbitmqDeadLetterQueue>, 
+/**
+ * The page these are, which is not the one asked for when that is past the end.
+ */
+page: number, size: number, 
+/**
+ * Queues that match the search, and all that receive dead letters.
+ */
+matched: number, total: number, };
+
+/**
+ * A column the dead-letter list sorts by.
+ */
+export type RabbitmqDeadLetterSort = "name" | "vhost" | "ready";
+
+/**
+ * Where a queue's dead letters go.
+ */
+export type RabbitmqDeadLetterTarget = { 
+/**
+ * Empty is the default exchange.
+ */
+exchange: string, 
+/**
+ * The message's own key when absent.
+ */
+routingKey?: string, };
+
+export type RabbitmqDeadLettersInput = { connId: string, 
+/**
+ * One virtual host; all when absent.
+ */
+vhost?: string | null, 
+/**
+ * From 1; past the end is the last page.
+ */
+page?: number | null, 
+/**
+ * Rows per page, 100 when absent, at most 500.
+ */
+size?: number | null, 
+/**
+ * A part of the queue's name, or of one it gets dead letters from, in any case.
+ */
+search?: string | null, 
+/**
+ * By name when absent.
+ */
+sort?: RabbitmqDeadLetterSort | null, descending?: boolean | null, };
+
+export type RabbitmqDestinationType = "queue" | "exchange";
+
+export type RabbitmqExchange = { arguments: Record<string, unknown>, 
+/**
+ * Empty for the default exchange.
+ */
+name: string, vhost: string, 
+/**
+ * `direct`, `fanout`, `topic`, `headers`, or a plugin's.
+ */
+type: string, durable: boolean, autoDelete: boolean, 
+/**
+ * Takes messages from other exchanges only.
+ */
+internal: boolean, 
+/**
+ * Messages per second in and out; absent when the server has none.
+ */
+inRate?: number, outRate?: number, policy?: string, };
+
+/**
+ * An exchange in a list.
+ */
+export type RabbitmqExchangeRow = { 
+/**
+ * Empty for the default exchange.
+ */
+name: string, vhost: string, 
+/**
+ * `direct`, `fanout`, `topic`, `headers`, or a plugin's.
+ */
+type: string, durable: boolean, autoDelete: boolean, 
+/**
+ * Takes messages from other exchanges only.
+ */
+internal: boolean, 
+/**
+ * Messages per second in and out; absent when the server has none.
+ */
+inRate?: number, outRate?: number, policy?: string, };
+
+/**
+ * A column the exchange list sorts by.
+ */
+export type RabbitmqExchangeSort = "name" | "vhost" | "type" | "durable" | "inRate" | "outRate" | "policy";
+
+export type RabbitmqExchanges = { exchanges: Array<RabbitmqExchangeRow>, 
+/**
+ * The page these are, which is not the one asked for when that is past the end.
+ */
+page: number, size: number, 
+/**
+ * Exchanges that match the search, and all of them.
+ */
+matched: number, total: number, };
+
+export type RabbitmqExchangesInput = { connId: string, 
+/**
+ * One virtual host; all when absent.
+ */
+vhost?: string | null, 
+/**
+ * From 1; past the end is the last page.
+ */
+page?: number | null, 
+/**
+ * Rows per page, 100 when absent, at most 500.
+ */
+size?: number | null, 
+/**
+ * A part of the name, in any case.
+ */
+search?: string | null, 
+/**
+ * By name when absent.
+ */
+sort?: RabbitmqExchangeSort | null, descending?: boolean | null, };
+
+/**
+ * Why no more messages were taken.
+ */
+export type RabbitmqGetEnd = "count" | "empty" | "bytes" | "time" | "broken" | "cancelled";
+
+/**
+ * Looks at a queue's messages: takes them, gives all of them back, and streams the copies.
+ */
+export type RabbitmqGetInput = { connId: string, streamId: string, vhost: string, queue: string, 
+/**
+ * Messages to take: 50 when absent, 10 when the queue has consumers; at most 500.
+ */
+count?: number | null, 
+/**
+ * `maxPayloadBytes` counts up to 16 MiB, but a row must fit an answer of 16 MiB with its text
+ * and its bytes: about 8 MiB of a text show. Over the HTTP API at most 9 MiB are asked for.
+ * What was cut says so.
+ */
+decode?: DecodeOptions | null, 
+/**
+ * Applied to the copies: every message taken counts, not only the ones that match.
+ */
+filter?: Filter | null, jqTimeoutMs?: number | null, };
+
+export type RabbitmqGetSummary = { way: RabbitmqWay, 
+/**
+ * Why AMQP was not used although the profile has it.
+ */
+amqpError?: ToolError, taken: number, end: RabbitmqGetEnd, 
+/**
+ * All messages went back with `basic.nack`. When false the connection broke first: RabbitMQ
+ * puts the rest back by itself, and that counts as a delivery. (Those of a queue deleted
+ * meanwhile are gone with it; `error` says so.)
+ */
+givenBack: boolean, error?: ToolError, scanned: number, matched: number, dropped: number, decodeErrors: number, endReason: EndReason, lastPositions: Array<LastPosition>, 
+/**
+ * Why the filter's jq last failed on a message (its error, or the limit that stopped it);
+ * such a message counts in `decodeErrors`.
+ */
+filterError?: string, };
+
+/**
+ * What taking messages to look at them does to this queue (DOC-36 §6.3): the words beside the
+ * button.
+ */
+export type RabbitmqLooking = { 
+/**
+ * How many to take when the person says nothing, and at most.
+ */
+defaultCount: number, maxCount: number, 
+/**
+ * The queue has consumers, or may have: they get the messages behind the held ones.
+ */
+consumers: boolean, 
+/**
+ * Each look counts as a delivery (a quorum queue before RabbitMQ 4.3): a message over
+ * `deliveryLimit` is deleted or dead-lettered.
+ */
+countsDeliveries: boolean, 
+/**
+ * The deliveries a message may have; absent where there is no such limit.
+ */
+deliveryLimit?: number, 
+/**
+ * The queue holds returned messages back before it delivers them again (from 4.3).
+ */
+delaysReturned: boolean, };
+
+export type RabbitmqMember = { node: string, online: boolean, leader: boolean, };
+
+export type RabbitmqNameInput = { connId: string, vhost: string, 
+/**
+ * The queue's or the exchange's; empty is the default exchange.
+ */
+name: string, };
+
+export type RabbitmqPublishInput = { connId: string, vhost: string, 
+/**
+ * Empty is the default exchange, which takes the message to the queue `routingKey` names.
+ */
+exchange: string, routingKey: string, payload: ComposePayload, properties?: RabbitmqPublishProperties | null, 
+/**
+ * Text, or bytes that are no text (over AMQP only).
+ */
+headers?: Array<HeaderInput> | null, };
+
+/**
+ * What became of a published message.
+ */
+export type RabbitmqPublishOutcome = "confirmed" | "unroutable" | "refused" | "notConfirmed";
+
+export type RabbitmqPublishOutput = { outcome: RabbitmqPublishOutcome, 
+/**
+ * Why, for the outcomes that are not `confirmed`.
+ */
+reason?: string, way: RabbitmqWay, 
+/**
+ * Why AMQP was not used although the profile has it.
+ */
+amqpError?: ToolError, 
+/**
+ * Bytes of the body.
+ */
+size: number, 
+/**
+ * The schema that encoded the body.
+ */
+schemaRef?: string, };
+
+/**
+ * The properties of a message to publish (DOC-36 §6.7).
+ */
+export type RabbitmqPublishProperties = { contentType?: string | null, 
+/**
+ * Kept on disk by a durable queue; on when absent.
+ */
+persistent?: boolean | null, 
+/**
+ * Milliseconds the message lives in a queue.
+ */
+expiration?: number | null, priority?: number | null, correlationId?: string | null, replyTo?: string | null, messageId?: string | null, type?: string | null, };
+
+export type RabbitmqQueue = { durable: boolean, autoDelete: boolean, exclusive: boolean, 
+/**
+ * The queue's own arguments, and what its policies set: an argument wins, and of two limits
+ * the lower one.
+ */
+arguments: Record<string, unknown>, policyDefinition: Record<string, unknown>, 
+/**
+ * Bytes of the ready messages' bodies.
+ */
+readyBytes?: number, 
+/**
+ * The node a classic queue is on, or the leader's.
+ */
+node?: string, 
+/**
+ * Of a quorum queue or stream.
+ */
+members: Array<RabbitmqMember>, deadLetters?: RabbitmqDeadLetterTarget, consumerDetails: Array<RabbitmqConsumer>, history: RabbitmqQueueHistory, 
+/**
+ * Absent for a stream, which is read without taking anything.
+ */
+looking?: RabbitmqLooking, name: string, vhost: string, 
+/**
+ * `classic`, `quorum`, `stream`, or another type's name.
+ */
+type: string, state?: string, ready?: number, unacked?: number, 
+/**
+ * Messages per second in, delivered (consumed or got) and acknowledged.
+ */
+inRate?: number, deliverRate?: number, ackRate?: number, consumers?: number, policy?: string, operatorPolicy?: string, signals: Array<RabbitmqSignal>, };
+
+/**
+ * The last hour from RabbitMQ's own samples, oldest first; empty where it keeps none.
+ */
+export type RabbitmqQueueHistory = { ready: Array<RabbitmqSample>, unacked: Array<RabbitmqSample>, 
+/**
+ * Messages per second between two samples.
+ */
+inRate: Array<RabbitmqSample>, deliverRate: Array<RabbitmqSample>, ackRate: Array<RabbitmqSample>, };
+
+/**
+ * A queue in a list. A figure the server does not collect is absent.
+ */
+export type RabbitmqQueueRow = { name: string, vhost: string, 
+/**
+ * `classic`, `quorum`, `stream`, or another type's name.
+ */
+type: string, state?: string, ready?: number, unacked?: number, 
+/**
+ * Messages per second in, delivered (consumed or got) and acknowledged.
+ */
+inRate?: number, deliverRate?: number, ackRate?: number, consumers?: number, policy?: string, operatorPolicy?: string, signals: Array<RabbitmqSignal>, };
+
+/**
+ * A column the queue list sorts by.
+ */
+export type RabbitmqQueueSort = "name" | "vhost" | "type" | "state" | "ready" | "unacked" | "inRate" | "deliverRate" | "ackRate" | "consumers" | "policy";
+
+export type RabbitmqQueues = { queues: Array<RabbitmqQueueRow>, 
+/**
+ * The page these are, which is not the one asked for when that is past the end.
+ */
+page: number, size: number, 
+/**
+ * Queues that match the search, and all of them.
+ */
+matched: number, total: number, };
+
+export type RabbitmqQueuesInput = { connId: string, 
+/**
+ * One virtual host; all when absent.
+ */
+vhost?: string | null, 
+/**
+ * From 1; past the end is the last page.
+ */
+page?: number | null, 
+/**
+ * Rows per page, 100 when absent, at most 500.
+ */
+size?: number | null, 
+/**
+ * A part of the name, in any case.
+ */
+search?: string | null, 
+/**
+ * By name when absent.
+ */
+sort?: RabbitmqQueueSort | null, descending?: boolean | null, };
+
+/**
+ * One point of a history.
+ */
+export type RabbitmqSample = { 
+/**
+ * Milliseconds since the epoch.
+ */
+at: number, value: number, };
 
 /**
  * What the HTTP API says of the server and of the profile's user.
@@ -6974,6 +7418,11 @@ statistics: boolean,
 queueTotals: boolean, };
 
 /**
+ * What a row calls out (DOC-36 §6.2). None shows when the server does not collect its figures.
+ */
+export type RabbitmqSignal = "noConsumers" | "growing" | "nearLimit" | "membersDown";
+
+/**
  * Test connection's two lines (DOC-36 §5.1), each with its own result.
  */
 export type RabbitmqTestOutput = { httpApi: RabbitmqCheck, amqp: RabbitmqCheck, 
@@ -6981,6 +7430,11 @@ export type RabbitmqTestOutput = { httpApi: RabbitmqCheck, amqp: RabbitmqCheck,
  * When the HTTP API answered.
  */
 server?: RabbitmqServer, };
+
+/**
+ * Which way a message went.
+ */
+export type RabbitmqWay = "amqp" | "httpApi";
 
 /**
  * What `langgraph.threads.readValue` reads: one value of a checkpoint or of a run, whole.
@@ -8190,7 +8644,7 @@ filterError?: string, };
  * Where a message lives, for mappings and subject naming: a Kafka topic, a NATS subject (core
  * or JetStream) or a KV bucket.
  */
-export type Target = { "kind": "topic", name: string, } | { "kind": "subject", subject: string, stream?: string | null, } | { "kind": "kvBucket", bucket: string, };
+export type Target = { "kind": "topic", name: string, } | { "kind": "subject", subject: string, stream?: string | null, } | { "kind": "kvBucket", bucket: string, } | { "kind": "queue", name: string, } | { "kind": "exchange", name: string, };
 
 export type TaskQueueDescribeInput = { connId: string, namespace?: string | null, taskQueue: string, };
 
@@ -9453,8 +9907,16 @@ export interface Procedures {
   readonly "proxies.import": ProcedureDef<"mutation", ProxyImportInput, ProxyImportOutput, ToolError>;
   readonly "proxies.list": ProcedureDef<"query", Empty, ProxiesOutput, ToolError>;
   readonly "proxies.update": ProcedureDef<"mutation", ProxyUpdateInput, ProxyUpdateOutput, ToolError>;
+  readonly "rabbitmq.bindings.list": ProcedureDef<"query", RabbitmqBindingsInput, RabbitmqBindings, ToolError>;
   readonly "rabbitmq.connect": ProcedureDef<"mutation", RabbitmqConnectInput, RabbitmqConnectOutput, ToolError>;
+  readonly "rabbitmq.deadLetters.queues": ProcedureDef<"query", RabbitmqDeadLettersInput, RabbitmqDeadLetterQueues, ToolError>;
   readonly "rabbitmq.disconnect": ProcedureDef<"mutation", RabbitmqConnIdInput, Empty, ToolError>;
+  readonly "rabbitmq.exchanges.get": ProcedureDef<"query", RabbitmqNameInput, RabbitmqExchange, ToolError>;
+  readonly "rabbitmq.exchanges.list": ProcedureDef<"query", RabbitmqExchangesInput, RabbitmqExchanges, ToolError>;
+  readonly "rabbitmq.messages.get": ProcedureDef<"stream", RabbitmqGetInput, RabbitmqGetSummary, ToolError>;
+  readonly "rabbitmq.messages.publish": ProcedureDef<"mutation", RabbitmqPublishInput, RabbitmqPublishOutput, ToolError>;
+  readonly "rabbitmq.queues.get": ProcedureDef<"query", RabbitmqNameInput, RabbitmqQueue, ToolError>;
+  readonly "rabbitmq.queues.list": ProcedureDef<"query", RabbitmqQueuesInput, RabbitmqQueues, ToolError>;
   readonly "rabbitmq.test": ProcedureDef<"mutation", ToolTestInput, RabbitmqTestOutput, ToolError>;
   readonly "secrets.remove": ProcedureDef<"mutation", SecretFieldInput, SecretRemoveOutput, ToolError>;
   readonly "secrets.set": ProcedureDef<"mutation", SecretSetInput, SecretRow, ToolError>;
@@ -10070,8 +10532,26 @@ export interface Api {
     readonly update: Procedures["proxies.update"];
   };
   readonly rabbitmq: {
+    readonly bindings: {
+      readonly list: Procedures["rabbitmq.bindings.list"];
+    };
     readonly connect: Procedures["rabbitmq.connect"];
+    readonly deadLetters: {
+      readonly queues: Procedures["rabbitmq.deadLetters.queues"];
+    };
     readonly disconnect: Procedures["rabbitmq.disconnect"];
+    readonly exchanges: {
+      readonly get: Procedures["rabbitmq.exchanges.get"];
+      readonly list: Procedures["rabbitmq.exchanges.list"];
+    };
+    readonly messages: {
+      readonly get: Procedures["rabbitmq.messages.get"];
+      readonly publish: Procedures["rabbitmq.messages.publish"];
+    };
+    readonly queues: {
+      readonly get: Procedures["rabbitmq.queues.get"];
+      readonly list: Procedures["rabbitmq.queues.list"];
+    };
     readonly test: Procedures["rabbitmq.test"];
   };
   readonly secrets: {
@@ -13927,6 +14407,18 @@ export const procedures: Api = {
     },
   },
   rabbitmq: {
+    bindings: {
+      list: {
+        name: "rabbitmq.bindings.list",
+        kind: "query",
+        perm: "rabbitmq.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
     connect: {
       name: "rabbitmq.connect",
       kind: "mutation",
@@ -13937,6 +14429,18 @@ export const procedures: Api = {
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
     },
+    deadLetters: {
+      queues: {
+        name: "rabbitmq.deadLetters.queues",
+        kind: "query",
+        perm: "rabbitmq.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
     disconnect: {
       name: "rabbitmq.disconnect",
       kind: "mutation",
@@ -13946,6 +14450,72 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+    exchanges: {
+      get: {
+        name: "rabbitmq.exchanges.get",
+        kind: "query",
+        perm: "rabbitmq.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "rabbitmq.exchanges.list",
+        kind: "query",
+        perm: "rabbitmq.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    messages: {
+      get: {
+        name: "rabbitmq.messages.get",
+        kind: "stream",
+        perm: "rabbitmq.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 300000,
+        timeoutMaxMs: 3600000,
+      },
+      publish: {
+        name: "rabbitmq.messages.publish",
+        kind: "mutation",
+        perm: "rabbitmq.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 60000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    queues: {
+      get: {
+        name: "rabbitmq.queues.get",
+        kind: "query",
+        perm: "rabbitmq.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "rabbitmq.queues.list",
+        kind: "query",
+        perm: "rabbitmq.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
     test: {
       name: "rabbitmq.test",

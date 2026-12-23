@@ -37,14 +37,16 @@ use tokio_util::sync::CancellationToken;
 use ts_rs::TS;
 
 use super::arrow::{BatchBuilder, MESSAGE_SCHEMA, Row};
-use super::decode_row;
 use super::jq_filter::{Answer, JqFilter};
+use super::{decode_row, fit_row};
 use crate::core::{Progress, ToolError};
 
 /// Rows per chunk, at most (spec §2.5).
 pub const BATCH_ROWS: usize = 500;
 /// Bytes per chunk, roughly, at most.
 pub const BATCH_BYTES: usize = 1 << 20;
+/// What a chunk holds beside its rows: the framing of 22 columns and the padding of each.
+const ROW_OVERHEAD: usize = 64 << 10;
 /// Longest a matching message waits for its chunk.
 pub const BATCH_INTERVAL: Duration = Duration::from_millis(100);
 /// Messages read before a filtered scan stops (spec §5.4).
@@ -335,6 +337,7 @@ async fn stream(
         None if filter.is_some() => Some(DEFAULT_MAX_SCAN),
         None => None,
     };
+    let max_row = sink.max_chunk_bytes().saturating_sub(ROW_OVERHEAD);
     let mut out = ArrowSink::new(sink);
     out.start(&MESSAGE_SCHEMA).await.map_err(sink_error)?;
     let mut builder = BatchBuilder::new();
@@ -443,6 +446,7 @@ async fn stream(
             };
             if matched {
                 c.matched += 1;
+                let row = fit_row(row, max_row);
                 builder.push(&row);
                 progress.matched(1, row.weight() as u64);
                 deadline.get_or_insert_with(|| Instant::now() + BATCH_INTERVAL);

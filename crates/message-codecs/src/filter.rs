@@ -4,6 +4,7 @@
 //! - `key`, header values: a [`TextMatch`] (equals, contains, prefix, regex; regexes use the
 //!   `regex` crate, linear time).
 //! - `subject`: a NATS wildcard pattern (`*`, `>`).
+//! - `routingKey`: a RabbitMQ topic pattern (`*` one word, `#` zero or more), on the same column.
 //! - `headers`: each named header must exist, and match when a match is given.
 //! - `text`: a case-insensitive substring of the decoded payload.
 //! - `time`, `position`: inclusive ranges (RFC 3339; offset or sequence as decimal strings).
@@ -29,7 +30,7 @@ use time::format_description::well_known::Rfc3339;
 
 use crate::jq::JqProgram;
 use crate::message::Header;
-use crate::schema::subject_matches;
+use crate::schema::{routing_key_matches, subject_matches};
 
 /// How a text is matched.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,6 +103,10 @@ pub struct Filter {
     #[serde(default)]
     #[cfg_attr(feature = "codegen", ts(optional = nullable))]
     pub subject: Option<String>,
+    /// RabbitMQ: `*` is one word, `#` zero or more.
+    #[serde(default)]
+    #[cfg_attr(feature = "codegen", ts(optional = nullable))]
+    pub routing_key: Option<String>,
     #[serde(default)]
     #[cfg_attr(feature = "codegen", ts(optional = nullable))]
     pub headers: Option<Vec<HeaderFilter>>,
@@ -124,6 +129,7 @@ impl Filter {
     pub fn is_empty(&self) -> bool {
         self.key.is_none()
             && self.subject.as_deref().is_none_or(str::is_empty)
+            && self.routing_key.as_deref().is_none_or(str::is_empty)
             && self.headers.as_ref().is_none_or(Vec::is_empty)
             && self.text.as_deref().is_none_or(str::is_empty)
             && self
@@ -245,6 +251,7 @@ impl Text {
 pub struct CompiledFilter {
     key: Option<Text>,
     subject: Option<String>,
+    routing_key: Option<String>,
     headers: Vec<(String, Option<Text>)>,
     text: Option<String>,
     time: (Option<i64>, Option<i64>),
@@ -312,6 +319,7 @@ impl CompiledFilter {
             Ok(Self {
                 key,
                 subject,
+                routing_key: filter.routing_key.clone().filter(|k| !k.is_empty()),
                 headers,
                 text: filter
                     .text
@@ -360,6 +368,11 @@ impl CompiledFilter {
         }
         if let Some(p) = &self.subject
             && !m.subject.is_some_and(|s| subject_matches(p, s))
+        {
+            return false;
+        }
+        if let Some(p) = &self.routing_key
+            && !m.subject.is_some_and(|s| routing_key_matches(p, s))
         {
             return false;
         }
@@ -677,6 +690,36 @@ mod tests {
             }),
             Outcome::NoMatch
         );
+    }
+
+    #[test]
+    fn a_routing_key_pattern_reads_the_subject_column() {
+        let matches = |pattern: &str, key: Option<&str>| {
+            let filter = Filter {
+                routing_key: Some(pattern.into()),
+                ..Filter::default()
+            };
+            assert_eq!(filter.is_empty(), pattern.is_empty());
+            CompiledFilter::compile(&filter)
+                .unwrap()
+                .evaluate_without_jq(&FilterInput {
+                    source: "q",
+                    subject: key,
+                    partition: None,
+                    offset: None,
+                    sequence: None,
+                    timestamp_us: 0,
+                    headers: None,
+                    key: None,
+                    text: None,
+                    value: &serde_json::Value::Null,
+                })
+        };
+        assert!(matches("orders.#", Some("orders")));
+        assert!(matches("orders.*", Some("orders.new")));
+        assert!(!matches("orders.*", Some("orders.new.eu")));
+        assert!(!matches("#", None));
+        assert!(matches("", None));
     }
 
     #[test]

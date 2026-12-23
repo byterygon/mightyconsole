@@ -114,6 +114,8 @@
     "testTitle": "Chạy thử trên 20 message gần nhất",
     "testTitleOf": "Chạy thử trên 20 message gần nhất của {{target}}",
     "theBucket": "Tên KV bucket",
+    "theExchange": "Tên exchange",
+    "theQueue": "Tên queue",
     "theStream": "Tên stream",
     "theTopic": "Tên topic",
     "titleEdit": "Sửa mapping",
@@ -158,10 +160,12 @@
     "cannotChange": "Tab này không thể sửa hồ sơ của nó.",
     "caRequired": "Registry https cần chứng chỉ CA của nó vì không tin cậy CA gốc của hệ thống.",
     "emptyToken": "Không có token rỗng (..).",
+    "exchangeRequired": "Cần có tên exchange.",
     "noSpaces": "Không có khoảng trắng.",
     "notPattern": "{{pattern}}: không phải mẫu subject.",
     "passwordRequired": "Cần có mật khẩu.",
     "plainName": "Tên không có dấu chấm hay ký tự đại diện.",
+    "queueRequired": "Cần có tên queue.",
     "streamRequired": "Cần có tên stream.",
     "subjectRequired": "Cần có mẫu subject.",
     "tokenRequired": "Cần có token.",
@@ -282,13 +286,17 @@
     "notConnected": "chưa kết nối"
   },
   "target": {
+    "exchange": "exchange",
     "kvBucket": "KV bucket",
+    "queue": "queue",
     "stream": "stream",
     "subject": "subject",
     "topic": "topic"
   },
   "where": {
+    "exchange": "Exchange RabbitMQ",
     "kvBucket": "KV bucket",
+    "queue": "Queue RabbitMQ",
     "stream": "Stream JetStream",
     "subject": "Subject NATS (core và JetStream)",
     "topic": "Topic Kafka"
