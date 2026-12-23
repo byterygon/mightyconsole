@@ -1,59 +1,31 @@
-// The contrast report (spec section 5, "Check"; TSK-49): every role pair the engine measured, per
-// mode combination (colour mode x density), failing pairs first, each with the engine's fix applied
-// in one click. Nothing here measures or solves anything: the pairs, ratios and fixes are
-// `validate`'s (a failing ContrastMeasurement carries the fix its diagnostic has), and applying one
-// is the engine's `applyFix`, the edit `by-tokens fix` makes. Gamut warnings are listed with theirs.
-import { type ContrastMeasurement, type Diagnostic, type Fix, type ModeContext, allContexts, applyFix, fixAll, isApplicable, overStack } from "@byterygon/design-tokens";
-import { Alert, AlertDescription, AlertTitle } from "@/components/alert/alert";
+// Checks (Advanced): every role pair the engine measured, in light or in dark, failing pairs first,
+// each with the engine's fix applied in one press; then the rules that are not about contrast.
+// Nothing here measures or solves anything: the pairs, ratios and fixes are `validate`'s (a failing
+// ContrastMeasurement carries the fix its diagnostic has), and applying one is the engine's
+// `applyFix`, the edit `by-tokens fix` makes. Spacing never changes a colour, so it is not a choice.
+import { type ContrastMeasurement, type Diagnostic, type Fix, type ModeContext, applyFix, fixAll, isApplicable } from "@byterygon/design-tokens";
 import { Badge } from "@/components/badge/badge";
 import { Button } from "@/components/button/button";
+import { Icon } from "@/components/icon/icon";
 import { Switch } from "@/components/switch/switch";
-import { ToggleGroup, ToggleGroupItem } from "@/components/toggle-group/toggle-group";
-import { type CSSProperties, type ReactNode, useState } from "react";
+import { CheckmarkCircle } from "@/lib/icons";
+import { useState } from "react";
 import type { Derived } from "../engine.ts";
-import type { View } from "../state/persist.ts";
-import type { ThemeDoc } from "../state/theme-edit.ts";
+import { Choice } from "../parts.tsx";
+import type { EditProps } from "./edit-props.ts";
+import { PairSample } from "./pair-sample.tsx";
 
-const cssVar = (path: string) => `var(--by-${path.replace(/\./g, "-")})`;
-const comboKey = (context: ModeContext) => Object.values(context).join(" · ");
+type Scheme = "light" | "dark";
+/** True when a measurement holds in light or dark: one without a scheme holds in both. */
+const inScheme = (m: ContrastMeasurement, scheme: Scheme) => (m.mode["theme"] ?? scheme) === scheme;
 
-/** True when a measurement holds in `combo`: every mode it was measured in is the combo's. */
-const inCombo = (m: ContrastMeasurement, combo: ModeContext) => Object.entries(m.mode).every(([axis, mode]) => combo[axis] === mode);
-
-/** The pair painted as the user sees it: the stack under it, its background, its foreground. */
-function Sample({ m, combo, gradientAt }: { m: ContrastMeasurement; combo: ModeContext; gradientAt: (path: string) => boolean }) {
-  const layers = [...overStack(m), m.bg];
-  const paint = (path: string): CSSProperties => (gradientAt(path) ? { backgroundImage: cssVar(path), backgroundColor: cssVar("color.bg.canvas") } : { background: cssVar(path) });
-  const inner =
-    m.kind === "text" ? (
-      <span className="px-inline-sm font-sans text-body-1-strong" style={{ color: cssVar(m.fg) }}>
-        Aa
-      </span>
-    ) : (
-      <span className="block size-icon-md rounded-sm border-2" style={{ borderColor: cssVar(m.fg) }} />
-    );
-  const nested = layers.reduceRight<ReactNode>(
-    (child, path) => (
-      <span className="flex size-full items-center justify-center" style={paint(path)}>
-        {child}
-      </span>
-    ),
-    inner,
-  );
-  return (
-    <span aria-hidden="true" {...Object.fromEntries(Object.entries(combo).map(([axis, mode]) => [`data-${axis}`, mode]))} className="flex h-control-lg w-16 shrink-0 overflow-hidden rounded-md border border-border-subtle">
-      {nested}
-    </span>
-  );
-}
-
-function FixActions({ fix, onApply }: { fix: Fix; onApply: (fix: Pick<Fix, "overrides" | "seeds">, summary: string) => void }) {
+function FixActions({ fix, onApply }: { fix: Fix; onApply: (fix: Pick<Fix, "overrides" | "seeds">) => void }) {
   return (
     <div className="flex flex-col gap-stack-xs">
       <div className="flex flex-wrap items-start gap-inline-sm">
         <span className="min-w-0 flex-1 text-caption-1 text-fg">{fix.summary}</span>
         {isApplicable(fix) && (
-          <Button size="small" appearance="primary" onClick={() => onApply(fix, fix.summary)}>
+          <Button size="small" appearance="secondary" onClick={() => onApply(fix)}>
             Apply fix
           </Button>
         )}
@@ -62,7 +34,7 @@ function FixActions({ fix, onApply }: { fix: Fix; onApply: (fix: Pick<Fix, "over
         <div key={alternative.summary} className="flex flex-wrap items-start gap-inline-sm">
           <span className="min-w-0 flex-1 text-caption-1 text-fg-muted">Or: {alternative.summary}</span>
           {alternative.overrides && (
-            <Button size="small" appearance="secondary" onClick={() => onApply(alternative, alternative.summary)}>
+            <Button size="small" appearance="subtle" onClick={() => onApply(alternative)}>
               Apply
             </Button>
           )}
@@ -99,16 +71,16 @@ function groupByRole(measurements: readonly ContrastMeasurement[]): Group[] {
     .sort((a, b) => score(a.pairs[0]!) - score(b.pairs[0]!));
 }
 
-const SHOWN = 4;
+const SHOWN = 2;
 
-function RoleGroup({ group, combo, gradientAt, onSelect, onApply }: { group: Group; combo: ModeContext; gradientAt: (path: string) => boolean; onSelect: (path: string) => void; onApply: (fix: Pick<Fix, "overrides" | "seeds">, summary: string) => void }) {
+function RoleGroup({ group, derived, onSelect, onApply }: { group: Group; derived: Derived; onSelect: (path: string) => void; onApply: (fix: Pick<Fix, "overrides" | "seeds">) => void }) {
   const [all, setAll] = useState(false);
   const worst = group.pairs[0]!;
   const shown = all ? group.pairs : group.pairs.slice(0, SHOWN);
   return (
-    <li aria-label={group.fg} className="flex flex-col gap-stack-sm rounded-md border border-border-muted bg-surface p-inset-md">
+    <li aria-label={group.fg} className="flex flex-col gap-stack-sm rounded-md border border-border-subtle p-inset-sm">
       <span className="flex flex-wrap items-center gap-inline-xs">
-        <Button appearance="subtle" size="small" className="font-mono" onClick={() => onSelect(group.fg)}>
+        <Button appearance="subtle" size="small" className="h-auto min-w-0 font-mono whitespace-normal wrap-anywhere" onClick={() => onSelect(group.fg)}>
           {group.fg}
         </Button>
         <Badge appearance="outline">{worst.kind === "text" ? "text" : "UI"}</Badge>
@@ -120,17 +92,19 @@ function RoleGroup({ group, combo, gradientAt, onSelect, onApply }: { group: Gro
       {group.fix && <FixActions fix={group.fix} onApply={onApply} />}
       <ul aria-label={`${group.fg} pairs`} className="flex flex-col gap-stack-xs">
         {shown.map((m, index) => (
-          <li key={`${m.bg} ${JSON.stringify(m.over)} ${index}`} className="flex flex-wrap items-center gap-inline-sm">
-            <Sample m={m} combo={combo} gradientAt={gradientAt} />
+          <li key={`${m.bg} ${JSON.stringify(m.over)} ${index}`} className="flex items-center gap-inline-sm">
+            <PairSample m={m} look="now" derived={derived} />
             <Badge variant={m.pass ? "success" : "danger"}>
               {m.ratio.toFixed(2)} / {m.required}
             </Badge>
-            <span className="text-caption-1 text-fg-muted">on</span>
-            <Button appearance="subtle" size="small" className="font-mono" onClick={() => onSelect(m.bg)}>
-              {m.bg}
-            </Button>
-            {m.over !== undefined && <span className="font-mono text-caption-1 text-fg-muted">over {(typeof m.over === "string" ? [m.over] : [...m.over].reverse()).join(" over ")}</span>}
-            <span className="text-caption-1 text-fg-muted">APCA Lc {Math.abs(m.apca).toFixed(1)}</span>
+            <span className="flex min-w-0 flex-1 flex-col items-start">
+              <Button appearance="subtle" size="small" className="h-auto min-w-0 px-0 font-mono text-start whitespace-normal wrap-anywhere" aria-label={`on ${m.bg}`} onClick={() => onSelect(m.bg)}>
+                {m.bg}
+              </Button>
+              <span className="text-caption-1 wrap-anywhere text-fg-muted">
+                {m.over === undefined ? "" : `over ${(typeof m.over === "string" ? [m.over] : [...m.over].reverse()).join(" over ")}, `}APCA Lc {Math.abs(m.apca).toFixed(1)}
+              </span>
+            </span>
           </li>
         ))}
       </ul>
@@ -143,129 +117,81 @@ function RoleGroup({ group, combo, gradientAt, onSelect, onApply }: { group: Gro
   );
 }
 
-export interface ContrastReportProps {
-  readonly theme: ThemeDoc;
-  readonly derived: Derived;
-  readonly view: View;
-  readonly onChange: (theme: ThemeDoc) => void;
-  readonly onSelect: (path: string) => void;
-}
-
-export function ContrastReport({ theme, derived, view, onChange, onSelect }: ContrastReportProps) {
-  const combos = allContexts(derived.set);
-  const failingIn = (c: ModeContext) => derived.contrast.filter((m) => !m.pass && inCombo(m, c));
-  // The view's own combination, unless it has no failure and another has.
-  const viewCombo = combos.find((c) => c["theme"] === view.mode && c["density"] === view.density) ?? combos[0]!;
-  const current = failingIn(viewCombo).length > 0 ? viewCombo : (combos.find((c) => failingIn(c).length > 0) ?? viewCombo);
-  const [chosen, setChosen] = useState<string>();
-  const combo = combos.find((c) => comboKey(c) === chosen) ?? current;
+export function ContrastReport({ session, derived, onEdit, onToken }: EditProps & { onToken: (path: string) => void }) {
+  const { theme } = session.now;
+  const failing = (scheme: Scheme) => derived.contrast.filter((m) => !m.pass && inScheme(m, scheme)).length;
+  const [chosen, setChosen] = useState<Scheme>();
+  // The preview's own, unless nothing fails there and something does in the other.
+  const { mode } = session.view;
+  const other = mode === "light" ? "dark" : "light";
+  const scheme = chosen ?? (failing(mode) === 0 && failing(other) > 0 ? other : mode);
   const [showPassing, setShowPassing] = useState(false);
-  const [done, setDone] = useState<{ text: string; before: ThemeDoc }>();
-
-  const gradientAt = (path: string) => derived.set.tokens.get(path)?.type === "gradient";
   // A group holds all of the role's pairs (the fix holds on every one); groups that pass are hidden unless asked.
-  const groups = groupByRole(derived.contrast.filter((m) => inCombo(m, combo))).filter((group) => showPassing || group.failing > 0);
-  const failing = derived.contrast.filter((m) => !m.pass);
-  const gamut = derived.diagnostics.filter((d) => d.rule === "gamut");
-
-  const apply = (next: ThemeDoc, text: string) => {
-    setDone({ text, before: theme });
-    onChange(next);
-  };
-  const applyOne = (fix: Pick<Fix, "overrides" | "seeds">, summary: string) => apply(applyFix(theme, fix, derived.set), `Applied: ${summary}`);
+  const groups = groupByRole(derived.contrast.filter((m) => inScheme(m, scheme))).filter((group) => showPassing || group.failing > 0);
+  const others = derived.diagnostics.filter((d) => d.rule !== "contrast");
+  const apply = (fix: Pick<Fix, "overrides" | "seeds">) => onEdit(applyFix(theme, fix, derived.set), "Fix");
+  const count = (value: Scheme, name: string) => `${name}, ${failing(value)} fail`;
 
   return (
-    <div className="flex flex-col gap-stack-lg">
-      <div className="flex flex-wrap items-center gap-inline-md">
-        <p className="text-body-1 text-fg">
-          {derived.contrast.length} pairs measured in {combos.length} mode combinations (WCAG 2.2 {derived.set.contrast.level}: text {derived.set.contrast.text}:1, UI {derived.set.contrast.ui}:1).{" "}
-          {failing.length === 0 ? "Every pair passes." : `${failing.length} ${failing.length === 1 ? "measurement fails" : "measurements fail"}.`}
-        </p>
-        {failing.length > 0 && (
-          <Button
-            size="small"
-            appearance="primary"
-            className="ms-auto"
-            onClick={() => {
-              const result = fixAll(theme);
-              const left = result.diagnostics.filter((d) => d.severity === "error").length;
-              apply(result.theme, `Applied ${result.applied.length} ${result.applied.length === 1 ? "fix" : "fixes"}${left > 0 ? `; ${left} ${left === 1 ? "problem has" : "problems have"} no automatic fix` : ""}.`);
-            }}
-          >
+    <>
+      <div className="flex items-center gap-inline-sm">
+        <span className="min-w-0 flex-1 text-body-1 text-fg">
+          {derived.contrast.length} pairs measured, WCAG 2.2 {derived.set.contrast.level}
+        </span>
+        {derived.errors > 0 && (
+          <Button size="small" appearance="secondary" onClick={() => onEdit(fixAll(theme).theme, "Fix all")}>
             Fix all
           </Button>
         )}
       </div>
-
-      {done && (
-        <Alert intent="success" onDismiss={() => setDone(undefined)}>
-          <AlertDescription>
-            <span className="flex flex-wrap items-center gap-inline-sm" aria-live="polite">
-              <span className="min-w-0 flex-1">{done.text}</span>
-              <Button
-                size="small"
-                appearance="secondary"
-                onClick={() => {
-                  onChange(done.before);
-                  setDone(undefined);
-                }}
-              >
-                Undo
-              </Button>
-            </span>
-          </AlertDescription>
-        </Alert>
-      )}
-
-      <div className="flex flex-wrap items-center gap-inline-md">
-        <ToggleGroup aria-label="Mode combination" size="small" value={[comboKey(combo)]} onValueChange={(next: unknown[]) => next[0] !== undefined && setChosen(String(next[0]))}>
-          {combos.map((c) => {
-            const count = failingIn(c).length;
-            return (
-              <ToggleGroupItem key={comboKey(c)} value={comboKey(c)}>
-                {comboKey(c)}
-                {count > 0 && (
-                  <Badge variant="danger" appearance="solid" size="sm" className="ms-inline-xs">
-                    {count}
-                  </Badge>
-                )}
-              </ToggleGroupItem>
-            );
-          })}
-        </ToggleGroup>
-        <label className="flex items-center gap-inline-sm text-body-1 text-fg">
-          <Switch checked={showPassing} onCheckedChange={setShowPassing} />
-          Show passing pairs
-        </label>
-      </div>
-
+      <Choice
+        full
+        label="Colour scheme"
+        value={scheme}
+        options={[
+          ["light", count("light", "Light")],
+          ["dark", count("dark", "Dark")],
+        ]}
+        onChange={setChosen}
+      />
+      <label className="flex items-center gap-inline-sm text-body-1 text-fg">
+        <Switch checked={showPassing} onCheckedChange={setShowPassing} />
+        Show passing pairs
+      </label>
       {groups.length === 0 ? (
-        <p className="text-body-1 text-fg-muted">No pair fails in {comboKey(combo)}.</p>
+        <p className="flex items-center gap-inline-sm text-body-1 text-fg-muted">
+          <Icon icon={CheckmarkCircle} filled tone="success" />
+          No pair fails in {scheme}
+        </p>
       ) : (
-        <ul aria-label={`Contrast pairs, ${comboKey(combo)}`} className="flex flex-col gap-stack-sm">
+        <ul aria-label={`Contrast pairs, ${scheme}`} className="flex flex-col gap-stack-sm">
           {groups.map((group) => (
-            <RoleGroup key={`${group.fg} ${JSON.stringify(group.mode)}`} group={group} combo={combo} gradientAt={gradientAt} onSelect={onSelect} onApply={applyOne} />
+            <RoleGroup key={`${group.fg} ${JSON.stringify(group.mode)}`} group={group} derived={derived} onSelect={onToken} onApply={apply} />
           ))}
         </ul>
       )}
-
-      {gamut.length > 0 && (
-        <section aria-label="Gamut warnings" className="flex flex-col gap-stack-sm">
-          <h3 className="text-subtitle-2 text-fg">Colours sRGB cannot show</h3>
-          <p className="text-caption-1 text-fg-muted">The engine lowered these chromas to fit sRGB, keeping hue and lightness. Lower the seed to match, or keep the reduced colour: both pass every rule.</p>
-          {gamut.map((d: Diagnostic, index) => (
-            <Alert key={`${d.token} ${index}`} intent="warning">
-              <AlertTitle>{d.token}</AlertTitle>
-              <AlertDescription>
-                <span className="flex flex-col gap-stack-xs">
-                  <span>{d.message}</span>
-                  {d.fix && <FixActions fix={d.fix} onApply={applyOne} />}
-                </span>
-              </AlertDescription>
-            </Alert>
+      <section aria-label="Other rules" className="flex flex-col gap-stack-sm">
+        <h3 className="text-body-1-strong text-fg">Other rules</h3>
+        {others.length === 0 ? <p className="text-body-1 text-fg-muted">Every token resolves</p> : null}
+        <ul className="flex flex-col gap-stack-sm">
+          {others.map((d: Diagnostic, index) => (
+            <li key={index} className="flex flex-col items-start gap-stack-xs rounded-md border border-border-subtle p-inset-sm">
+              <span className="flex max-w-full flex-wrap items-center gap-inline-sm">
+                <Badge variant={d.severity === "error" ? "danger" : "warning"}>{d.rule}</Badge>
+                {d.token && derived.set.tokens.has(d.token) ? (
+                  <Button appearance="subtle" size="small" className="h-auto min-w-0 font-mono whitespace-normal wrap-anywhere" onClick={() => onToken(d.token!)}>
+                    {d.token}
+                  </Button>
+                ) : (
+                  d.token && <code className="font-mono text-caption-1 wrap-anywhere">{d.token}</code>
+                )}
+              </span>
+              <span className="text-caption-1 wrap-anywhere text-fg">{d.message}</span>
+              {d.fix && <FixActions fix={d.fix} onApply={apply} />}
+            </li>
           ))}
-        </section>
-      )}
-    </div>
+        </ul>
+      </section>
+    </>
   );
 }

@@ -13,6 +13,7 @@
 /* The Byterygon UI sources the Studio renders, and the Studio's own. */
 @source "../../ui/src/components";
 @source "../../ui/src/lib";
+@source "../../ui/src/blocks";
 @source "./";
 
 body {

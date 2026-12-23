@@ -23,6 +23,10 @@ rewrites it, so rerun it after changing tokens too). `pnpm ui:new <name>` scaffo
 `pnpm --filter @byterygon/ui verify:install` installs the registry with the real shadcn CLI into a
 blank Vite app, offline (CI runs it in the network namespace).
 
+Theme Studio rules (TSK-340): `packages/theme-studio/src/rules.generated.ts` is written from the table
+"Short rules" (§10) of `docs/design/guidelines.md` by `pnpm --filter @byterygon/theme-studio rules` and
+committed. The package's `test` runs `rules --check` first and fails when the two differ.
+
 Mightyconsole UI translations (TSK-171, DOC-26 §3.3, §3.11): the key types
 `apps/mightyconsole/ui/src/i18n/@types/{i18next,resources}.d.ts` are generated from the English
 catalogues (`src/locales/en/*.json`) by `pnpm --filter @byterygon/mightyconsole i18n:types` and

@@ -196,10 +196,16 @@ describe("the chosen theme", () => {
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(name, "Shop green");
       name.dispatchEvent(new Event("input", { bubbles: true }));
+      await sleep(0);
+      name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
     });
     await until(() => expect($("header button[title]")?.textContent).toBe("Shop green"));
     // The Studio goes on with the edit: it does not start again.
     expect($('input[aria-label="Theme name"]')).toBe(name);
+    // The page stays the site's: its look, its title, its address.
+    expect($(".s-studio")?.dataset).toMatchObject({ theme: "light" });
+    expect($(".s-studio [data-theme-studio]")?.dataset["themeStudio"]).toBe("embedded");
+    expect([document.title, location.hash]).toEqual(["Themes · Byterygon UI", "#/themes"]);
     await go("/components/button");
     expect($("header button[title]")?.textContent).toBe("Shop green");
     expect(location.hash).toBe("#/components/button");

@@ -1,6 +1,6 @@
 // Spec section 9a.1 and the TSK-48 definition of done: every export the Studio offers is what
 // `by-tokens export` prints for the same theme file, byte for byte, for every built-in preset and
-// every format. The Studio side is `studioExport`, the function its Export panel calls; the CLI side
+// every format. The Studio side is `studioExport`, the function its Use dialog calls; the CLI side
 // is `by-tokens` itself (its `run`, and for one preset the installed binary in a child process).
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -8,8 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EXPORT_FORMATS } from "@byterygon/design-tokens/build";
 import { afterAll, describe, expect, test } from "vitest";
-import { studioExport } from "../src/panels/export-panel.tsx";
-import { studioImport } from "../src/panels/import-panel.tsx";
+import { studioExport } from "../src/panels/use-dialog.tsx";
+import { studioImport } from "../src/panels/open-dialog.tsx";
 import { PRESETS as STUDIO_PRESETS, newTheme } from "../src/state/presets.ts";
 import { setOverride, setSeed } from "../src/state/theme-edit.ts";
 

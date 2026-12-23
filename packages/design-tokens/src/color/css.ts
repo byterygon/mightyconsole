@@ -74,3 +74,22 @@ export function parseColor(text: string): Oklch | undefined {
   const out: Oklch = { l, c, h: ((h % 360) + 360) % 360 };
   return alpha === undefined || alpha >= 1 ? out : { ...out, alpha };
 }
+
+/**
+ * A colour as a person pastes it into a colour field: everything `parseColor` reads, a hex code
+ * without its `#`, and `rgb()` in both CSS spellings (`rgb(14, 116, 144)`, `rgb(14 116 144)`,
+ * percentages, `rgba()`). A main colour is opaque, so an alpha is dropped. Theme files stay with
+ * the two notations of `parseColor`: a value from here is written as seeds, never as its text.
+ */
+export function parseColorInput(text: string): Oklch | undefined {
+  const input = text.trim().toLowerCase();
+  const direct = parseColor(/^([0-9a-f]{3}|[0-9a-f]{6})$/.test(input) ? `#${input}` : input);
+  if (direct) return { l: direct.l, c: direct.c, h: direct.h };
+  const body = /^rgba?\(\s*([^()]+?)\s*\)$/.exec(input)?.[1];
+  if (body === undefined) return undefined;
+  const parts = body.includes(",") ? body.split(",").map((part) => part.trim()) : body.replace(/\s*\/\s*/, " ").split(/\s+/);
+  if (parts.length !== 3 && parts.length !== 4) return undefined;
+  if (!parts.every((part) => /^(\d+\.?\d*|\.\d+)%?$/.test(part))) return undefined;
+  const [r, g, b] = parts.slice(0, 3).map((part) => (part.endsWith("%") ? Number(part.slice(0, -1)) / 100 : Number(part) / 255));
+  return r! <= 1 && g! <= 1 && b! <= 1 ? srgbToOklch({ r: r!, g: g!, b: b! }) : undefined;
+}

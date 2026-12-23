@@ -42,8 +42,10 @@ Nothing is written here a second time. To change a page, change its source:
   chosen theme too, because the popups of an example are drawn at the end of `<body>`.
 - The site's own popups stay in `.s-layer` (`PopupContainer`), inside the frame's look.
 - The chosen theme is kept in browser storage. `#by=` links of the Studio open it here.
-- `studio-adapter.tsx` shows today's Studio. Its header says which props the new one (TSK-340) should
-  take: `embedded`, `theme`, `onThemeChange`. Only that file changes then.
+- The Studio is `<Studio embedded theme view onThemeChange>` inside the frame's look: it fills its
+  parent, leaves `<html>`, the address and the title alone, and only its samples take the edited
+  theme. Its themes are kept by itself, in the storage key both share. Import from the Studio only
+  through `studio-adapter.tsx`.
 
 ## Commands
 

@@ -5,12 +5,15 @@
 //   - from a folder (file://) and from a loopback static server, the Studio renders with no
 //     script error, and every request it makes is to its own files (file:, or the loopback server)
 //     or a data:/blob: URL: nothing else, ever;
-//   - for every built-in preset, opened from its URL hash, the page's token variables are the
-//     preset's, and every export, clicked through the Export dialog and saved by the browser's own
-//     download, is byte for byte what `by-tokens export <format> --theme <name>.theme.json` prints;
-//   - a seed edit by keyboard changes the page at once, lands in the URL hash, and survives a reload
-//     from browser storage; the Light/Dark switch changes the page;
-//   - Monaco (the SqlEditor in the preview) starts, with its worker, from file://.
+//   - a first visit shows a card for every built-in look, drawn by its own tokens, and keeps nothing;
+//   - each look, chosen there, is the copy `by-tokens preset create` makes: every export, clicked
+//     through Use this theme and saved by the browser's own download, is byte for byte what
+//     `by-tokens export <format> --theme <name>.theme.json` prints for it;
+//   - an edit by keyboard changes the samples at once, is undone and redone by keyboard, lands in the
+//     address and in this browser with no Save, and survives a reload;
+//   - a share link opens the same theme and view; a theme that is hard to read is fixed in one press;
+//     a pasted shadcn globals.css opens;
+//   - Monaco (the SQL editor screen) starts, with its worker, from file://.
 //
 // It reports the bundle size and the time until the Studio is interactive.
 //
@@ -29,7 +32,7 @@ import { extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { gzipSync } from "node:zlib";
 import { EXPORT_FORMATS } from "@byterygon/design-tokens/build";
-import { encodeState } from "@byterygon/design-tokens";
+import { encodeState, presetLabel } from "@byterygon/design-tokens";
 import { findBrowser } from "../../ui/scripts/browser-check.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -154,9 +157,10 @@ async function launch(binary: string, profile: string): Promise<{ child: ChildPr
 interface Page {
   evaluate: <T>(expression: string) => Promise<T>;
   navigate: (url: string) => Promise<void>;
-  key: (key: string, code: string, keyCode: number) => Promise<void>;
-  /** A real mouse click (pointer events included) at page coordinates. */
-  click: (x: number, y: number) => Promise<void>;
+  /** `modifiers`: 2 is Ctrl, 8 is Shift. */
+  key: (key: string, code: string, keyCode: number, modifiers?: number) => Promise<void>;
+  /** Types text into the field that has the keyboard. */
+  type: (text: string) => Promise<void>;
   screenshot: (path: string) => Promise<void>;
   requests: string[];
   errors: string[];
@@ -199,12 +203,11 @@ async function openPage(cdp: Cdp): Promise<Page> {
         await Promise.race([done, sleep(30_000).then(() => Promise.reject(new Error(`loading ${target.slice(0, 80)} timed out`)))]);
       }
     },
-    async key(key, code, keyCode) {
-      for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
+    async key(key, code, keyCode, modifiers = 0) {
+      for (const type of ["rawKeyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code, modifiers, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
     },
-    async click(x, y) {
-      await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
-      for (const type of ["mousePressed", "mouseReleased"]) await send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+    async type(text) {
+      await send("Input.insertText", { text });
     },
     async screenshot(path) {
       const { data } = (await send("Page.captureScreenshot", { format: "png" })) as { data: string };
@@ -227,27 +230,28 @@ async function until<T>(page: Page, expression: string, what: string, timeout = 
   }
 }
 
-// In-page helpers: find a button by its text and click it (React and Base UI handle the event).
-const CLICK = (selector: string, text: string) =>
-  `(() => { const el = [...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.textContent.trim() === ${JSON.stringify(text)}); if (!el) return false; el.click(); return true; })()`;
-// A tab by its title, and the count in its badge after the title (TSK-110): "" when it has none (a
-// count of 0 is hidden), null when there is no such tab.
-const TAB = (title: string) => `[...document.querySelectorAll('[role="tab"]')].find((e) => e.querySelector('[data-slot="tabs-label"]')?.textContent === ${JSON.stringify(title)})`;
-const TAB_COUNT = (title: string) => `(() => { const t = ${TAB(title)}; return t ? (t.querySelector('[data-slot="tabs-count"]')?.textContent ?? "") : null; })()`;
-const CLICK_TAB = (title: string) => `(() => { const t = ${TAB(title)}; if (!t) return false; t.click(); return true; })()`;
-const READY = `document.querySelector('[role="status"]') !== null && document.documentElement.dataset.theme !== undefined`;
-const VAR = (name: string) => `getComputedStyle(document.documentElement).getPropertyValue(${JSON.stringify(name)}).trim()`;
-const EXPORT_DIALOG = `[...document.querySelectorAll('[role="dialog"]')].find((d) => d.textContent.includes("Copy or download the theme"))`;
+// In-page helpers: find a button by its name and click it (React and Base UI handle the event).
+const CLICK = (name: string, within = "") =>
+  `(() => { const el = [...document.querySelectorAll(${JSON.stringify(`${within} button, ${within} [role="tab"]`)})].find((e) => (e.getAttribute("aria-label") ?? e.textContent).trim() === ${JSON.stringify(name)}); if (!el || el.disabled) return false; el.click(); return true; })()`;
+const FOCUS = (selector: string) => `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; el.focus(); el.select?.(); return true; })()`;
+const READY = `document.querySelector("[data-theme-studio]") !== null && document.documentElement.dataset.theme !== undefined`;
+const EDITING = `${READY} && document.querySelector('[data-studio-sample][data-studio-look="now"]') !== null`;
+/** A variable of the theme under edit, where the samples read it. */
+const VAR = (name: string, element = '[data-studio-look="now"]') => `getComputedStyle(document.querySelector(${JSON.stringify(element)})).getPropertyValue(${JSON.stringify(name)}).trim()`;
+const NAME = `document.querySelector('input[aria-label="Theme name"]')?.value`;
+const CHECK = `document.querySelector("[data-check]")?.dataset.check`;
+const KEPT = `JSON.parse(localStorage.getItem("byterygon.theme-studio.library") ?? '{"themes":[]}').themes`;
+const STORED = `localStorage.getItem("byterygon.theme-studio.state")`;
 
 // ---------------------------------------------------------------------------------------------
 // The CLI side of the comparison: by-tokens itself, in this process.
 
 type Run = (argv: string[], io: { stdout: (t: string) => void; stderr: (t: string) => void; cwd: string }) => Promise<number>;
-async function cliExport(run: Run, cwd: string, file: string, format: string): Promise<string> {
+async function cli(run: Run, cwd: string, argv: string[]): Promise<string> {
   let out = "";
   let err = "";
-  const code = await run(["export", format, "--theme", file], { stdout: (t) => (out += t), stderr: (t) => (err += t), cwd });
-  if (code !== 0) throw new Error(`by-tokens export ${format} failed: ${err}`);
+  const code = await run(argv, { stdout: (t) => (out += t), stderr: (t) => (err += t), cwd });
+  if (code !== 0) throw new Error(`by-tokens ${argv.join(" ")} failed: ${err}`);
   return out;
 }
 
@@ -332,171 +336,126 @@ async function main(argv: string[]): Promise<number> {
     const page = await openPage(cdp);
     const studio = pathToFileURL(join(DIST, "index.html")).href;
 
-    // 1. A fresh profile from file://: a full copy of the default preset, interactive.
+    const press = async (name: string, within = "") => check(await page.evaluate<boolean>(CLICK(name, within)), `the ${name} button exists and can be pressed`);
+    const shot = async (name: string) => {
+      if (!shots) return;
+      await sleep(600);
+      await page.screenshot(join(shots, `${name}.png`));
+    };
+    const presetTheme = (name: string) => JSON.parse(readFileSync(join(TOKENS, "themes", `${name}.theme.json`), "utf8")) as { seeds?: { radius?: number } } & Record<string, unknown>;
+    const radiusOf = (name: string) => `${presetTheme(name).seeds?.radius ?? 4}px`;
+    /** The Studio as on a first visit. */
+    const fresh = async () => {
+      await page.navigate(studio);
+      await page.evaluate(`localStorage.clear()`);
+      await page.navigate(studio);
+      await until(page, READY, "the Studio to render");
+    };
+
+    // 1. A first visit from file://: every look in its own theme, nothing kept.
     const start = Date.now();
     await page.navigate(studio);
     await until(page, READY, "the Studio to render");
     report["interactiveMs"] = Date.now() - start;
-    // Byterygon's seeds (radius 4) and its overrides (radius.lg 8); the backdrop is flat (its glow is the canvas).
-    const first = await page.evaluate<string[]>(`["--by-radius-md", "--by-radius-lg", "--by-color-backdrop-glow-1"].map((name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim())`);
-    const glow = await page.evaluate<string>(VAR("--by-color-bg-canvas"));
-    check(JSON.stringify(first) === JSON.stringify(["4px", "8px", glow]), `file://: a first visit opens the full Byterygon look (${first.join(", ")})`);
-    await until(page, `document.querySelector('[data-slot="sql-editor"] .monaco-editor') !== null`, "Monaco to start from file://", 30_000);
-    if (shots) await page.screenshot(join(shots, "default-file.png"));
-
-    // 2. A seed edit with the mouse (the radius field's Increase button), the hash, and a reload
-    //    from storage.
-    const [x, y] = await page.evaluate<[number, number]>(
-      `(() => { const input = document.querySelector('input[aria-label="Radius (px)"]'); const button = input.closest('[data-slot="number-input"]').querySelector('[data-slot="number-input-increment"]'); button.scrollIntoView({ block: "center" }); const r = button.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`,
-    );
-    const before = await page.evaluate<string>(`location.hash`);
-    for (let i = 0; i < 4; i += 1) await page.click(x, y);
-    await until(page, `${VAR("--by-radius-md")} === "8px"`, "the radius edit to apply");
-    // The Studio saves 150 ms after the last change: wait for the edited state in both places.
-    await until(page, `location.hash.startsWith("#by=1&theme=") && location.hash !== ${JSON.stringify(before)} && localStorage.getItem("byterygon.theme-studio.state") === location.hash`, "the edited state to reach the URL hash and storage");
-    await page.navigate(studio);
-    await until(page, READY, "the Studio to render again");
-    check((await page.evaluate<string>(VAR("--by-radius-md"))) === "8px", "a reload without the hash restores the edited theme from browser storage");
-    check(await page.evaluate<boolean>(CLICK("button", "Dark")), "the Dark switch exists");
-    await until(page, `document.documentElement.dataset.theme === "dark"`, "the Dark switch");
-    check((await page.evaluate<string>(`getComputedStyle(document.querySelector("main")).colorScheme`)) === "dark", "Dark mode sets color-scheme: dark");
-
-    // 2b. The presets gallery: a card per preset drawn by its own scoped tokens.css, Duplicate
-    //     (opens and saves a copy), then the share link, opened in a fresh load.
-    const presetRadius = (name: string) => (JSON.parse(readFileSync(join(TOKENS, "themes", `${name}.theme.json`), "utf8")) as { seeds?: { radius?: number } }).seeds?.radius ?? 4;
-    check(await page.evaluate<boolean>(CLICK("button", "Themes")), "the Themes button exists");
-    await until(page, `document.querySelectorAll('section[aria-label="Presets"] li').length === ${allPresets.length}`, "a card for every preset");
+    await until(page, `document.querySelectorAll("[data-look-card] [data-studio-look]").length === ${allPresets.length}`, "a card for every look");
     for (const name of allPresets) {
-      const own = await page.evaluate<string>(`getComputedStyle(document.querySelector('[data-studio-preview="preset-${name}"]')).getPropertyValue("--by-radius-md").trim()`);
-      check(own === `${presetRadius(name)}px`, `gallery: the ${name} card shows its own radius.md (${own})`);
+      const own = await page.evaluate<string>(VAR("--by-radius-md", `[data-look-card="${name}"] [data-studio-look]`));
+      check(own === radiusOf(name), `start: the ${name} card shows its own radius.md (${own})`);
     }
-    if (shots) {
-      // After the dialog's entry transition; then the same in Light, for the PR.
-      await sleep(600);
-      await page.screenshot(join(shots, "gallery-dark.png"));
-      await page.key("Escape", "Escape", 27);
-      await sleep(400);
-      await page.evaluate(CLICK("button", "Light"));
-      await page.evaluate(CLICK("button", "Themes"));
-      await sleep(800);
-      await page.screenshot(join(shots, "gallery-light.png"));
-    }
-    check(await page.evaluate<boolean>(`(() => { const b = document.querySelector('button[aria-label="Duplicate Terminal"]'); if (!b) return false; b.click(); return true; })()`), "gallery: Duplicate Terminal");
-    await until(page, `${VAR("--by-radius-md")} === "${presetRadius("terminal")}px" && document.querySelector('input[aria-label="Theme name"]').value === "terminal-copy"`, "the terminal copy to open");
-    check(await page.evaluate<boolean>(`JSON.parse(localStorage.getItem("byterygon.theme-studio.library")).themes[0].theme.name === "terminal-copy"`), "gallery: the copy is saved in the browser");
-    check(await page.evaluate<boolean>(CLICK("button", "Share")), "the Share button exists");
-    const link = await until<string>(page, `document.querySelector('input[aria-label="Share link"]')?.value`, "the share link");
+    await sleep(400);
+    check(await page.evaluate<boolean>(`location.hash === "" && ${STORED} === null && ${KEPT}.length === 0`), "start: a first visit keeps nothing");
+    await shot("start");
+
+    // 2. A look, an edit by keyboard, undo and redo, the address, this browser, a reload.
+    await press("Use this one: Byterygon");
+    await until(page, EDITING, "the copy of Byterygon to open");
+    check((await page.evaluate<string>(NAME)) === "Byterygon copy", "the copy is called Byterygon copy");
+    check((await page.evaluate<string>(VAR("--by-radius-md"))) === "4px", "the samples have the look's corners");
+    await until(page, `${STORED} !== null`, "the opened look to be stored");
+    const before = await page.evaluate<string>(`location.hash`);
+    check(await page.evaluate<boolean>(FOCUS('input[type="range"]')), "the Corners slider exists");
+    for (let i = 0; i < 4; i += 1) await page.key("ArrowRight", "ArrowRight", 39);
+    await until(page, `${VAR("--by-radius-md")} === "8px"`, "the corners edit to apply");
+    await page.key("z", "KeyZ", 90, 2);
+    await until(page, `${VAR("--by-radius-md")} === "4px"`, "Ctrl+Z to undo the whole move");
+    await page.key("Z", "KeyZ", 90, 2 + 8);
+    await until(page, `${VAR("--by-radius-md")} === "8px"`, "Shift+Ctrl+Z to redo it");
+    // The Studio keeps the theme 150 ms after the last change: wait for the edited state in every place.
+    await until(page, `location.hash.startsWith("#by=1&theme=") && location.hash !== ${JSON.stringify(before)} && ${STORED} === location.hash && ${KEPT}[0]?.theme.name === "byterygon-copy"`, "the edited theme to reach the address and this browser");
+    await page.navigate(studio);
+    await until(page, EDITING, "the Studio to open the last theme again");
+    check((await page.evaluate<string>(VAR("--by-radius-md"))) === "8px", "a reload without the hash restores the edited theme from browser storage");
+    await press("Dark");
+    await until(page, `document.querySelector("[data-studio-sample]").dataset.theme === "dark"`, "the Dark switch");
+    check((await page.evaluate<string>(`getComputedStyle(document.querySelector("[data-studio-sample]")).colorScheme`)) === "dark", "Dark sets color-scheme: dark on the sample");
+    await shot("edit-dark");
+    await press("SQL editor");
+    await until(page, `document.querySelector('[data-studio-sample] .monaco-editor') !== null`, "Monaco to start from file://", 30_000);
+    await shot("sql");
+
+    // 2b. The share link, opened in a fresh load; and the field for a pasted rgb().
+    await press("Themes");
+    await press("Use this one: Terminal");
+    await until(page, `${NAME} === "Terminal copy"`, "the copy of Terminal to open");
+    check(await page.evaluate<boolean>(FOCUS('input[aria-labelledby="studio-main"]')), "the Main colour field exists");
+    await page.type("rgb(14, 124, 134)");
+    await page.key("Enter", "Enter", 13);
+    await until(page, `document.querySelector('input[aria-labelledby="studio-main"]').value === "#0e7c86"`, "a pasted rgb() to be the main colour");
+    await press("Use this theme…");
+    await until(page, CLICK("Share a link", '[role="dialog"]'), "Share a link");
+    const link = await until<string>(page, `document.querySelector("#studio-share-link")?.value`, "the share link");
     check(link.startsWith(`${studio}#by=1&theme=`), `share link: the Studio's address with the state hash (${link.slice(0, 80)})`);
-    await page.key("Escape", "Escape", 27);
+    await page.navigate("about:blank");
     await page.navigate(link);
-    await until(page, READY, "the Studio from the share link");
-    check(
-      (await page.evaluate<string>(`document.querySelector('input[aria-label="Theme name"]').value`)) === "terminal-copy" && (await page.evaluate<string>(VAR("--by-radius-md"))) === `${presetRadius("terminal")}px`,
-      "share link: opens the shared theme",
-    );
-    check((await page.evaluate<string>(`document.documentElement.dataset.theme`)) === "dark", "share link: opens the shared view (Terminal is dark first)");
+    await until(page, EDITING, "the Studio from the share link");
+    check((await page.evaluate<string>(NAME)) === "Terminal copy" && (await page.evaluate<string>(VAR("--by-radius-md"))) === radiusOf("terminal"), "share link: opens the shared theme");
+    check((await page.evaluate<string>(`document.querySelector("[data-studio-sample]").dataset.theme`)) === "dark", "share link: opens the shared view (Terminal is dark first)");
 
-    // 2b'. New theme: a card per preset, a copy of the chosen one; then a brand its pinned colours
-    //      do not follow, until the engine's fix is applied.
-    const CHOOSE = (label: string) => `(() => { const l = [...document.querySelectorAll('[role="dialog"] [role="radiogroup"] label')].find((e) => e.textContent.trim().endsWith(${JSON.stringify(label)})); if (!l) return false; l.querySelector('[role="radio"]').click(); return true; })()`;
-    for (const mode of ["Dark", "Light"]) {
-      await page.evaluate(CLICK("button", mode));
-      check(await page.evaluate<boolean>(CLICK("button", "New theme")), "the New theme button exists");
-      await until(page, `document.querySelectorAll('[role="dialog"] [role="radiogroup"] [data-studio-preview]').length === ${allPresets.length}`, "a New theme card for every preset");
-      if (shots) {
-        await sleep(600);
-        await page.screenshot(join(shots, `new-theme-${mode.toLowerCase()}.png`));
-      }
-      if (mode === "Light") break;
-      await page.key("Escape", "Escape", 27);
-      await sleep(400);
-    }
-    check(await page.evaluate<boolean>(CHOOSE("Paper")), "new theme: the Paper card");
-    await until(page, `document.querySelector('[role="dialog"] [role="radiogroup"] [role="radio"][aria-checked="true"]').closest("label").textContent.trim().endsWith("Paper")`, "Paper to be chosen");
-    await page.evaluate(CLICK('[role="dialog"] button', "Create theme"));
-    await until(page, `${VAR("--by-radius-md")} === "${presetRadius("paper")}px" && document.querySelector('input[aria-label="Theme name"]').value === "my-theme"`, "the copy of Paper to open");
-    const aurora = JSON.parse(readFileSync(join(TOKENS, "themes", "aurora.theme.json"), "utf8")) as { seeds: { colors: { brand: { hue: number } } } };
-    aurora.seeds.colors.brand.hue = 200;
-    await page.navigate(`${studio}${await encodeState({ theme: aurora as unknown as Record<string, unknown>, mode: "light" })}`);
-    await until(page, READY, "Aurora with another brand hue");
-    check((await page.evaluate<string>(VAR("--by-color-brand-9"))).includes("282.5"), "pinned colours: the accent is still the preset's");
-    if (shots) await page.screenshot(join(shots, "pinned-light.png"));
-    check(await page.evaluate<boolean>(CLICK("button", "Follow the brand seed")), "pinned colours: the brand seed offers the fix");
-    await until(page, `${VAR("--by-color-brand-9")}.includes(" 200)") && document.querySelector('[role="status"]').textContent.includes("contrast checks pass")`, "the accent to follow the new brand, every pair passing");
-
-    // 2c. The contrast report: a theme whose muted text fails in light mode, the one-click fix.
+    // 2c. A theme whose secondary text is hard to read in light: one press fixes it with the engine's fix.
     const faded = { schemaVersion: 1, name: "faded", overrides: { "color.neutral.11": "oklch(0.7 0.012 275)" } };
-    for (const mode of ["light", "dark"] as const) {
-      await page.navigate(`${studio}${await encodeState({ theme: faded, mode })}`);
-      await until(page, READY, "the faded theme to render");
-      // 32: the 28 of the layered look, the three text-on-backdrop pairs of TSK-64 and
-      // terminal.ansi.bright-black on terminal.bg (TSK-81).
-      check((await page.evaluate<string | null>(TAB_COUNT("Contrast"))) === "32" && (await page.evaluate<boolean>(CLICK_TAB("Contrast"))), `contrast (${mode}): the tab counts 32 failing measurements`);
-      await until(page, `document.querySelector('ul[aria-label^="Contrast pairs"]') !== null || document.body.textContent.includes("No pair fails")`, "the contrast report");
-      if (shots) {
-        await sleep(300);
-        await page.screenshot(join(shots, `contrast-${mode}.png`));
-      }
-    }
-    // The view is dark now; the failures are in light mode.
-    check(await page.evaluate<boolean>(CLICK('[aria-label="Mode combination"] button', "light · comfortable32")), "contrast: the light combination lists its failures");
-    await until(page, `document.querySelector('ul[aria-label="Contrast pairs, light · comfortable"] > li[aria-label="color.fg.muted"]') !== null`, "the light failures of color.fg.muted");
-    const unfixed = await page.evaluate<string>(`location.hash`);
-    check(await page.evaluate<boolean>(CLICK("button", "Apply fix")), "contrast: the Apply fix button");
-    await until(page, `${TAB_COUNT("Contrast")} === ""`, "the fix to clear every failure");
-    await until(page, `location.hash !== ${JSON.stringify(unfixed)} && localStorage.getItem("byterygon.theme-studio.state") === location.hash`, "the fixed theme to be saved");
-    const fixedHash = await page.evaluate<string>(`location.hash`);
-    const { decodeState } = await import("@byterygon/design-tokens");
-    const fixedTheme = (await decodeState(fixedHash)).state?.theme as { overrides?: Record<string, unknown> } | undefined;
-    check(fixedTheme?.overrides?.["color.neutral.11"] === "oklch(0.49 0.012 275)", `contrast: the fix lands in the theme file (${JSON.stringify(fixedTheme?.overrides)})`);
+    await page.navigate(`${studio}${await encodeState({ theme: faded, mode: "light" })}`);
+    await until(page, EDITING, "the faded theme to render");
+    check((await page.evaluate<string>(CHECK)) === "fail", "check: the faded theme is hard to read");
+    await shot("hard-to-read");
+    await press("Make readable");
+    await until(page, `${CHECK} === "ok"`, "Make readable to clear every failure");
+    await until(page, `${KEPT}.find((kept) => kept.theme.name === "faded")?.theme.overrides["color.neutral.11"] === "oklch(0.49 0.012 275)"`, "the fix to be kept in the theme");
 
-    // 2d. Import: a pasted stock shadcn globals.css, read, opened on the contrast report.
-    const shadcn = readFileSync(join(TOKENS, "test", "fixtures", "shadcn-v4.css"), "utf8");
-    for (const mode of ["dark", "light"] as const) {
-      await page.evaluate(CLICK("button", mode === "dark" ? "Dark" : "Light"));
-      check(await page.evaluate<boolean>(CLICK("button", "Import")), "import: the Import button");
-      await until(page, `document.querySelector('[role="dialog"] textarea') !== null`, "the Import dialog");
-      await page.evaluate(
-        `(() => { const area = document.querySelector('[role="dialog"] textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(area, ${JSON.stringify(shadcn)}); area.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`,
-      );
-      await until(page, `(() => { const b = [...document.querySelectorAll('[role="dialog"] button')].find((e) => e.textContent.trim() === "Read"); return b && !b.disabled; })()`, "the Read button to enable");
-      await page.evaluate(CLICK('[role="dialog"] button', "Read"));
-      await until(page, `document.querySelector('section[aria-label="Imported theme"]') !== null`, "the imported theme file");
-      if (shots) {
-        await sleep(400);
-        await page.screenshot(join(shots, `import-${mode}.png`));
-      }
-      if (mode === "light") break;
-      await page.key("Escape", "Escape", 27);
-      await sleep(300);
-    }
-    await page.evaluate(CLICK('[role="dialog"] button', "Open this theme"));
-    await until(page, `${VAR("--by-radius-md")} === "10px"`, "the imported theme (radius 0.625rem) to apply");
-    await until(
-      page,
-      `(() => { const t = document.querySelector('main [role="tab"][aria-selected="true"]'); return t?.querySelector('[data-slot="tabs-label"]')?.textContent === "Contrast" && /^\\d+$/.test(t.querySelector('[data-slot="tabs-count"]')?.textContent ?? ""); })()`,
-      "the contrast report to open after an import that breaks a rule",
-    );
+    // 2d. A pasted stock shadcn globals.css, read and opened.
+    await press("Themes");
+    await press("Open a theme file or link…");
+    await until(page, FOCUS('[role="dialog"] textarea'), "the Open dialog");
+    await page.type(readFileSync(join(TOKENS, "test", "fixtures", "shadcn-v4.css"), "utf8"));
+    await press("Open theme", '[role="dialog"]');
+    await until(page, `document.querySelector('[data-studio-look="now"]') !== null && ${VAR("--by-radius-md")} === "10px"`, "the imported theme (radius 0.625rem) to apply");
+    check(await page.evaluate<boolean>(`document.body.textContent.includes("Opened with changes")`), "import: says that something was changed");
+    await shot("import");
 
-    // 3. Every preset from its hash, every export through the dialog, against by-tokens.
+    // 3. Every look chosen on the start screen, every export through the dialog, against by-tokens.
+    await fresh();
+    await page.evaluate(`localStorage.setItem("byterygon.theme-studio.advanced", "true")`);
+    const DOWNLOAD = CLICK("Download", '[role="dialog"]');
     const exportsChecked: string[] = [];
     for (const preset of presets) {
-      const theme = JSON.parse(readFileSync(join(TOKENS, "themes", `${preset}.theme.json`), "utf8")) as Record<string, unknown>;
-      const file = join(themes, `${preset}.theme.json`);
-      writeFileSync(file, JSON.stringify(theme, null, 2));
-      const hash = await encodeState({ theme });
-      await page.navigate(`${studio}${hash}`);
-      await until(page, READY, `${preset} to render`);
-      const radius = (theme["seeds"] as { radius?: number }).radius ?? 4;
-      check((await page.evaluate<string>(VAR("--by-radius-md"))) === `${radius}px`, `${preset}: radius.md is ${radius}px in the page`);
-      check(await page.evaluate<boolean>(CLICK("button", "Export")), `${preset}: the Export button exists`);
-      await until(page, `${EXPORT_DIALOG} !== undefined`, `${preset}: the Export dialog`);
+      const label = presetLabel(preset);
+      const copy = `${label} copy`.toLowerCase().replaceAll(" ", "-");
+      const file = join(themes, `${copy}.theme.json`);
+      await cli(run, themes, ["preset", "create", copy, "--from", preset, "--out", file]);
+      await page.navigate(studio);
+      await page.evaluate(`localStorage.removeItem("byterygon.theme-studio.state")`);
+      await page.navigate(studio);
+      await until(page, READY, "the start screen");
+      await press(`Use this one: ${label}`);
+      await until(page, EDITING, `${preset} to render`);
+      check((await page.evaluate<string>(VAR("--by-radius-md"))) === radiusOf(preset), `${preset}: radius.md is ${radiusOf(preset)} in the samples`);
+      await shot(preset);
+      await press("Use this theme…");
       for (const info of EXPORT_FORMATS) {
-        const download = info.download(preset);
-        check(await page.evaluate<boolean>(`(() => { const d = ${EXPORT_DIALOG}; const b = [...d.querySelectorAll("button")].find((e) => e.textContent.trim() === ${JSON.stringify(info.label)}); if (!b) return false; b.click(); return true; })()`), `${preset}: format ${info.label} in the dialog`);
-        await until(page, `(() => { const d = ${EXPORT_DIALOG}; return [...d.querySelectorAll("button")].some((e) => e.textContent.trim() === ${JSON.stringify(`Download ${download}`)}); })()`, `${preset} ${info.format}: the Download button`, 30_000);
+        const download = info.download(copy);
+        await until(page, `(() => { const b = document.querySelector('[role="dialog"] [data-format="${info.format}"]'); if (!b) return false; b.click(); return true; })()`, `${preset}: format ${info.format} in the dialog`);
+        await until(page, `[...document.querySelectorAll('[role="dialog"] section span')].some((e) => e.textContent === ${JSON.stringify(download)})`, `${preset} ${info.format}: the file ${download}`);
         const known = new Set(finished.keys());
-        await page.evaluate(`(() => { const d = ${EXPORT_DIALOG}; [...d.querySelectorAll("button")].find((e) => e.textContent.trim() === ${JSON.stringify(`Download ${download}`)}).click(); return true; })()`);
+        await until(page, DOWNLOAD, `${preset} ${info.format}: the Download button`, 30_000);
         const deadline = Date.now() + 20_000;
         let guid: string | undefined;
         while (!(guid = [...finished].find(([id, state]) => !known.has(id) && state === "done")?.[0])) {
@@ -504,11 +463,9 @@ async function main(argv: string[]): Promise<number> {
           await sleep(25);
         }
         const saved = readFileSync(join(downloads, guid), "utf8");
-        const printed = await cliExport(run, themes, file, info.format);
+        const printed = await cli(run, themes, ["export", info.format, "--theme", file]);
         if (check(saved === printed, `${preset} ${info.format}: the Studio download (${saved.length} chars) differs from by-tokens export (${printed.length} chars)`)) exportsChecked.push(`${preset}/${info.format}`);
       }
-      await page.key("Escape", "Escape", 27);
-      if (shots) await page.screenshot(join(shots, `${preset}.png`));
     }
     report["exportsChecked"] = exportsChecked.length;
 
@@ -523,10 +480,11 @@ async function main(argv: string[]): Promise<number> {
     const served = await openPage(cdp);
     const paper = JSON.parse(readFileSync(join(TOKENS, "themes", "paper.theme.json"), "utf8")) as Record<string, unknown>;
     await served.navigate(`${origin}/${await encodeState({ theme: paper, mode: "dark" })}`);
-    await until(served, READY, "the Studio from the static server");
-    check((await served.evaluate<string>(`document.documentElement.dataset.theme`)) === "dark", "static server: the hash's mode applies");
-    check((await served.evaluate<string>(VAR("--by-radius-md"))) === "8px", "static server: Paper's radius applies");
-    await until(served, `document.querySelector('[data-slot="sql-editor"] .monaco-editor') !== null`, "Monaco from the static server", 30_000);
+    await until(served, EDITING, "the Studio from the static server");
+    check((await served.evaluate<string>(`document.querySelector("[data-studio-sample]").dataset.theme`)) === "dark", "static server: the hash's mode applies");
+    check((await served.evaluate<string>(VAR("--by-radius-md"))) === radiusOf("paper"), "static server: Paper's radius applies");
+    check(await served.evaluate<boolean>(CLICK("SQL editor")), "static server: the SQL editor screen");
+    await until(served, `document.querySelector('[data-studio-sample] .monaco-editor') !== null`, "Monaco from the static server", 30_000);
     const offOrigin = served.requests.filter((url) => !url.startsWith(`${origin}/`) && !/^(data:|blob:)/.test(url));
     check(offOrigin.length === 0, `static server: requests to other origins: ${offOrigin.slice(0, 5).join(", ")}`);
     report["requests"] = { file: page.requests.length, server: served.requests.length };

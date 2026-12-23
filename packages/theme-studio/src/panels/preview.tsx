@@ -1,7 +1,7 @@
-// The preview (spec section 5, "Preview"): real Byterygon UI components, through their own
-// realistic examples (the same files the component tests render, so the preview cannot drift from
-// the components), and a swatch board of every ramp and every colour role. The theme reaches them
-// only through the token CSS variables the Studio writes, so a change shows at once.
+// "All components" and Swatches: real Byterygon UI components, through their own realistic examples
+// (the same files the component tests render, so the preview cannot drift from the components), and a
+// board of every ramp and every colour role. The theme reaches them only through the token variables
+// of their look (parts.tsx), so a change shows at once. The sample screens are in stage.tsx.
 import type { Token, TokenSet } from "@byterygon/design-tokens";
 import { AlertRealistic } from "@/components/alert/alert.example";
 import { BadgeRealistic } from "@/components/badge/badge.example";
@@ -24,7 +24,10 @@ import { TableRealistic } from "@/components/table/table.example";
 import { TabsRealistic } from "@/components/tabs/tabs.example";
 import { ToastRealistic } from "@/components/toast/toast.example";
 import { ToggleGroupRealistic } from "@/components/toggle-group/toggle-group.example";
-import { type ComponentType, type ReactNode, memo } from "react";
+import { PopupContainer } from "@/lib/theme-scope";
+import { type ComponentType, type ReactNode, memo, useState } from "react";
+import { Look } from "../parts.tsx";
+import { cssVar } from "./pair-sample.tsx";
 
 interface Group {
   readonly id: string;
@@ -54,14 +57,13 @@ function Region({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** Memoised: it takes no props and reads the theme only through CSS variables. */
+/** Memoised: it reads the theme only through CSS variables. */
 export const Gallery = memo(function Gallery() {
   return (
     <div className="flex flex-col gap-stack-xl">
       {PREVIEW_GROUPS.map((group) => (
         <Region key={group.id} title={group.title}>
-          {/* The backdrop, as an app root paints it: a theme with glows (Aurora) shows them behind its layers. */}
-          <div className="flex flex-col items-start gap-stack-lg rounded-lg border border-border bg-canvas bg-(image:--by-gradient-backdrop) p-inset-lg">
+          <div className="flex flex-col items-start gap-stack-lg">
             {group.examples.map((Example, index) => (
               <Example key={index} />
             ))}
@@ -72,10 +74,25 @@ export const Gallery = memo(function Gallery() {
   );
 });
 
+/** The gallery in the theme under edit; its menus and dialogs stay in it, in its look. */
+export function GalleryPane({ mode, density }: { mode: "light" | "dark"; density: "comfortable" | "compact" }) {
+  const [layer, setLayer] = useState<HTMLDivElement | null>(null);
+  return (
+    // The backdrop, as an app root paints it: a theme with glows (Aurora) shows them behind its layers.
+    <Look look="now" mode={mode} density={density} className="relative isolate h-full overflow-hidden rounded-lg border border-border bg-canvas bg-(image:--by-gradient-backdrop) font-sans text-body-1 text-fg contain-layout">
+      <section aria-label="All components" className="h-full overflow-y-auto p-inset-lg" tabIndex={0}>
+        <PopupContainer value={layer}>
+          <Gallery />
+        </PopupContainer>
+      </section>
+      <div ref={setLayer} />
+    </Look>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Swatch board
 
-const cssVar = (path: string) => `var(--by-${path.replace(/\./g, "-")})`;
 const STEPS = Array.from({ length: 12 }, (_, i) => i + 1);
 
 /** The ramps of the theme, as the engine generated them (every seed colour, in catalogue order). */
@@ -90,7 +107,7 @@ export function rampsOf(set: TokenSet): string[] {
 function RampRow({ ramp, scheme }: { ramp: string; scheme: "light" | "dark" }) {
   const group = scheme === "light" ? ramp : `${ramp}-dark`;
   return (
-    <div className="flex items-center gap-inline-sm" data-theme={scheme}>
+    <Look look="now" mode={scheme} className="flex items-center gap-inline-sm rounded-md bg-canvas px-inset-sm py-inline-sm">
       <span className="w-24 shrink-0 font-mono text-caption text-fg-muted">{group}</span>
       <div className="grid flex-1 grid-cols-12 gap-inline-xs" role="list" aria-label={`${group} ramp`}>
         {STEPS.map((step) => (
@@ -100,13 +117,13 @@ function RampRow({ ramp, scheme }: { ramp: string; scheme: "light" | "dark" }) {
             title={`color.${group}.${step}`}
             aria-label={`color.${group}.${step}`}
             className="flex h-control-md items-end justify-center rounded-xs border border-border-muted pb-inline-xs font-mono text-caption"
-            style={{ background: cssVar(`color.${group}.${step}`), color: cssVar(step >= 9 ? `color.${group}.contrast` : `color.${group}.12`) }}
+            style={{ background: cssVar(`color.${group}.${step}`), color: cssVar(step >= 11 ? `color.${group}.1` : step >= 9 ? `color.${group}.contrast` : `color.${group}.12`) }}
           >
             {step}
           </span>
         ))}
       </div>
-    </div>
+    </Look>
   );
 }
 
@@ -123,7 +140,7 @@ function roleGroups(set: TokenSet): [string, Token[]][] {
 
 function RoleBoard({ set, scheme }: { set: TokenSet; scheme: "light" | "dark" }) {
   return (
-    <div data-theme={scheme} className="flex flex-1 flex-col gap-stack-md rounded-lg border border-border bg-canvas bg-(image:--by-gradient-backdrop) p-inset-lg text-fg">
+    <Look look="now" mode={scheme} className="flex min-w-0 flex-1 flex-col gap-stack-md rounded-lg border border-border bg-canvas bg-(image:--by-gradient-backdrop) p-inset-lg text-fg">
       <p className="text-label text-fg-muted">{scheme === "light" ? "Light" : "Dark"}</p>
       {roleGroups(set).map(([group, tokens]) => (
         <div key={group} className="flex flex-col gap-stack-xs">
@@ -142,7 +159,7 @@ function RoleBoard({ set, scheme }: { set: TokenSet; scheme: "light" | "dark" })
           </div>
         </div>
       ))}
-    </div>
+    </Look>
   );
 }
 
@@ -151,21 +168,18 @@ export function SwatchBoard({ set }: { set: TokenSet }) {
   return (
     <div className="flex flex-col gap-stack-xl">
       <Region title="Ramps">
-        <p className="text-body text-fg-muted">Twelve steps per colour and scheme: 1-2 app backgrounds, 3-5 component backgrounds, 6-8 borders, 9-10 solids, 11-12 text.</p>
+        <p className="text-body text-fg-muted">Steps 1 to 5 are backgrounds, 6 to 8 borders, 9 and 10 solids, 11 and 12 text</p>
         <div className="flex flex-col gap-stack-sm">
           {ramps.map((ramp) => (
             <div key={ramp} className="flex flex-col gap-stack-xs">
-              {(["light", "dark"] as const).map((scheme) => (
-                <div key={scheme} data-theme={scheme} className="rounded-md bg-canvas p-inset-sm">
-                  <RampRow ramp={ramp} scheme={scheme} />
-                </div>
-              ))}
+              <RampRow ramp={ramp} scheme="light" />
+              <RampRow ramp={ramp} scheme="dark" />
             </div>
           ))}
         </div>
       </Region>
       <Region title="Colour roles">
-        <div className="flex flex-col gap-gap-md xl:flex-row">
+        <div className="flex gap-gap-md">
           <RoleBoard set={set} scheme="light" />
           <RoleBoard set={set} scheme="dark" />
         </div>

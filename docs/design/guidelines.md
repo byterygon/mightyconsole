@@ -58,6 +58,9 @@ Read this file before you design or build a screen, a dialog, a form or a mockup
   | Chart colours (`chart-1..8`, `chart-seq-*`, `chart-div-*`) | Charts and a person's own colour labels |
   | Everything else | Neutral roles (`fg`, `fg-muted`, `bg-*`, `border-*`) |
 
+  A theme's main colour may be close to the red of Delete. Save and Delete then look alike, so the
+  Theme Studio says so in one grey line and blocks nothing (Uy Son, 2026-12-22).
+
 ### 2.2 Surfaces and depth
 
 Three levels: **canvas** (the window), **layer** (panes and cards on it), **controls**.
@@ -578,3 +581,56 @@ Decided by Uy Son on 2026-12-22 with the NATS Info and tables mockup (TSK-345):
 16. A summary card may carry one caption line (§4.11).
 
 A later change to any of these is a change to this file, in a PR that says why.
+
+## 10. Short rules
+
+The rules above in everyday words, for people who are not designers. The Theme Studio shows them
+beside its controls and on its sample screens, as advice that never blocks a download. Change a row
+in the same PR as its rule, then run `pnpm --filter @byterygon/theme-studio rules`, which writes
+the Studio's texts from this table; its tests fail when the two differ.
+
+| Id | Rule | Title | Text | Title in Vietnamese | Text in Vietnamese |
+| --- | --- | --- | --- | --- | --- |
+| `main-colour` | §2.1 | Where the main colour goes | On the one main button, the selected item, links, focus and progress. | Màu chính dùng ở đâu | Trên một nút chính, mục đang chọn, liên kết, viền chọn và tiến độ. |
+| `main-colour-red` | §2.1 | Close to the red of Delete | Close to red, so Save and Delete look alike | Gần màu đỏ của nút Xoá | Gần màu đỏ, nút Lưu và Xoá trông giống nhau |
+| `background` | §2.1 | Keep the background quiet | A soft glow, as in Aurora, belongs to the whole window only. Nothing else gets a gradient or a picture. | Giữ nền yên tĩnh | Vệt sáng nhẹ, như ở Aurora, chỉ dùng cho nền của cả cửa sổ. Không đặt màu chuyển sắc hay hình ảnh ở chỗ khác. |
+| `dense` | §4.3 | Compact suits tables | A table looks calm because of alignment and grey, not because of tall rows. | Gọn hợp với bảng | Bảng dễ nhìn nhờ căn thẳng và màu xám, không nhờ hàng cao. |
+| `one-main` | §1 | One main button | One per page, dialog or side sheet. Every other button is quieter. | Một nút chính | Mỗi trang, hộp thoại hoặc bảng bên chỉ có một. Mọi nút khác đều nhạt hơn. |
+| `three-sizes` | §2.3 | Three text sizes | One screen uses three at most: title, text and small text. A full page such as Settings may have a larger title. | Ba cỡ chữ | Mỗi màn hình có nhiều nhất ba cỡ: tiêu đề, chữ thường và chữ nhỏ. Trang đầy đủ như Cài đặt có thể dùng tiêu đề lớn hơn. |
+| `status-colour` | §2.1 | Label colours have a meaning | Status colours on labels only show a status. Never decoration, never a category. | Màu nhãn có nghĩa | Trên nhãn, màu trạng thái chỉ để báo trạng thái. Không để trang trí hay phân loại. |
+| `chart-colour` | §2.1 | Charts have their own colours | Lines and bars take their colours from a set made for charts, not from the status colours. | Biểu đồ có bộ màu riêng | Đường và cột lấy màu từ bộ màu dành cho biểu đồ, không lấy màu trạng thái. |
+| `numbers-right` | §4.3 | Numbers on the right | Numbers line up on the right, everything else on the left. | Số căn phải | Số căn bên phải, mọi thứ khác căn bên trái. |
+| `six-columns` | §4.3 | Six columns at most | A table shows no more than six at first. A table of live numbers may have up to nine. | Nhiều nhất sáu cột | Lúc đầu bảng có nhiều nhất sáu cột. Bảng số liệu trực tiếp được có đến chín cột. |
+| `name-opens` | §4.3 | The name opens the thing | The first column is the name, and the name is a link. | Tên mở ra chi tiết | Cột đầu tiên là tên, và tên là một liên kết. |
+| `status-by-name` | §4.4 | Status beside the name | Its kind and where it lives are in one quiet line below. | Trạng thái cạnh tên | Loại và nơi đặt nằm trong một dòng nhạt ở dưới. |
+| `danger-in-menu` | §4.4 | Delete stays in this menu | The header of a page has no button for it. | Xoá nằm trong menu này | Đầu trang không có nút xoá. |
+| `summary-cards` | §4.11 | Two to six numbers | Each card has a label and a value. | Hai đến sáu con số | Mỗi thẻ có một nhãn và một giá trị. |
+| `short-tabs` | §4.12 | Short tabs | Eight tabs at most, three words each at most. | Tab ngắn gọn | Nhiều nhất tám tab, mỗi tab nhiều nhất ba từ. |
+| `run-main` | §4.6 | Run is the main button | It is on the bar above the text it runs. | Chạy là nút chính | Nút nằm trên thanh phía trên phần chữ mà nó chạy. |
+| `result-below` | §4.6 | Result under the text | The line between them can be moved to size each part. | Kết quả nằm dưới | Đường ngăn ở giữa kéo được để đổi độ cao mỗi phần. |
+| `no-value` | §4.12 | A missing value looks different | In the result of a query, NULL is in italics. | Ô không có giá trị hiện khác đi | Trong kết quả truy vấn, NULL được viết nghiêng. |
+| `newest-first` | §4.5 | Newest first | Unless the entries have an order of their own. One per row: the time, its kind, the message. | Mới nhất ở trên | Trừ khi các mục có thứ tự riêng. Mỗi hàng một mục: thời gian, loại, nội dung. |
+| `short-kind` | §4.5 | Each entry shows its kind | A short label, such as Warning, between the time and the message. | Mỗi mục có ghi loại | Một nhãn ngắn, như Warning, nằm giữa thời gian và nội dung. |
+| `live-says-so` | §4.5 | Live says so | A label shows that new entries keep coming. | Nội dung trực tiếp được ghi rõ | Một nhãn cho biết các mục mới vẫn đang đến. |
+| `short-choices` | §4.12 | Short choices | Two to five choices side by side, one or two words each. | Lựa chọn ngắn | Hai đến năm lựa chọn cạnh nhau, mỗi lựa chọn một hoặc hai từ. |
+| `one-card` | §4.1 | One card per setting | An icon, a name and its control on the right. | Mỗi cài đặt một thẻ | Một biểu tượng, một tên và phần điều khiển ở bên phải. |
+| `at-once` | §4.1 | Changes apply at once | So a settings page has no Save button and no Close button. | Thay đổi có hiệu lực ngay | Vì vậy trang cài đặt không có nút Lưu hay nút Đóng. |
+| `one-line` | §5 | One line of help, or none | A line stands under the name only when the name is not enough. | Một dòng trợ giúp, hoặc không có | Dưới tên chỉ có thêm một dòng khi tên chưa đủ rõ. |
+| `says-why` | §4.1 | Off limits, with the reason | A setting that cannot be changed says why under its name. | Bị khoá thì ghi rõ lý do | Cài đặt bị khoá có ghi lý do ngay dưới tên. |
+| `bar-not-box` | §4.1 | A bar, not a box | In the section list of a settings page, a small bar marks the open section. | Một vạch, không phải khung | Trong danh sách mục của trang cài đặt, một vạch nhỏ đánh dấu mục đang mở. |
+| `labels-above` | §4.2 | Labels above fields | The fields stand in one column, with their labels above them. | Nhãn nằm trên trường | Các trường xếp thành một cột, nhãn nằm phía trên. |
+| `error-at-field` | §4.2 | The error sits at the field | One line under the field says what it should be. Never a message box. | Lỗi nằm ngay tại trường | Một dòng dưới trường cho biết giá trị đúng. Không dùng hộp thông báo. |
+| `named-sections` | §4.2 | The rest is folded away | What already works stays closed, under the name of what it holds. | Phần còn lại được gập lại | Những gì đã dùng được thì gập lại, dưới tên của nội dung bên trong. |
+| `main-last` | §4.2 | The main button is last | Cancel and the main button are on the right. Other actions are on the left. | Nút chính nằm cuối | Huỷ và nút chính ở bên phải. Các thao tác khác ở bên trái. |
+| `title-asks` | §4.8 | The title is the question | It names the action and the thing. | Tiêu đề là câu hỏi | Tiêu đề nêu thao tác và tên của thứ bị tác động. |
+| `what-is-lost` | §4.8 | Two sentences at most | What happens, and what cannot be undone. Up to three short points may say what is lost. | Nhiều nhất hai câu | Điều gì xảy ra, và điều gì không thể hoàn tác. Có thể thêm tối đa ba ý ngắn về những gì sẽ mất. |
+| `enter-safe` | §4.2 | Enter deletes only when the name matches | Until the typed name matches, Enter must not press the red button. | Enter chỉ xoá khi tên khớp | Khi tên gõ vào chưa khớp, Enter không được bấm nút đỏ. |
+| `red-danger` | §4.8 | A button that deletes is red | It names what it does, never OK. | Nút xoá có màu đỏ | Nút nêu rõ việc nó làm, không ghi OK. |
+| `empty-says-what` | §4.10 | Empty says what is missing | An icon and one line, the same way everywhere. | Khi trống, cho biết còn thiếu gì | Một biểu tượng và một dòng, ở đâu cũng giống nhau. |
+| `next-step` | §4.10 | A way to begin | A place with nothing in it yet has one or two buttons, never three. | Có cách để bắt đầu | Nơi chưa có gì thì có một hoặc hai nút, không bao giờ ba. |
+| `what-failed` | §4.10 | What failed, then what to do | One line with the real name in it, then the step that may fix it. | Lỗi gì, rồi cần làm gì | Một dòng có tên thật, rồi đến bước có thể sửa được. |
+| `system-message` | §4.10 | The system's words come last | They are under Details, which can be closed. | Thông báo gốc của hệ thống nằm cuối | Thông báo nằm trong phần Details, có thể gập lại. |
+| `switch-box` | §4.12 | A switch or a box | A switch works at once. A box waits for Save. | Công tắc hay ô chọn | Công tắc có hiệu lực ngay. Ô chọn chờ đến khi lưu. |
+| `one-word` | §4.12 | One word per status | Grey when the colour would mean nothing. | Mỗi trạng thái một nhãn ngắn | Dùng màu xám khi màu không mang nghĩa gì. |
+| `name-progress` | §4.12 | Progress has a name | The name above, one line of detail below, the time left rounded. | Tiến độ có tên | Tên ở trên, một dòng chi tiết ở dưới, thời gian còn lại làm tròn. |
+| `delete-last` | §4.12 | Delete comes last | A line keeps it apart from the rest of the menu. | Xoá nằm cuối | Một đường kẻ tách mục này khỏi phần còn lại của menu. |

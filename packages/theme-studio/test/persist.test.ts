@@ -1,6 +1,6 @@
 import { decodeState, encodeState } from "@byterygon/design-tokens";
 import { describe, expect, test } from "vitest";
-import { STORAGE_KEY, loadState, saveState } from "../src/state/persist.ts";
+import { PENDING_KEY, STORAGE_KEY, holdState, loadState, saveState } from "../src/state/persist.ts";
 import { PRESETS } from "../src/state/presets.ts";
 
 function memoryStorage(initial: Record<string, string> = {}) {
@@ -28,6 +28,25 @@ describe("loadState", () => {
   test("without a view in the state, the theme's own default scheme and density apply", async () => {
     const hash = await encodeState({ theme: { schemaVersion: 1, name: "night", seeds: { colorScheme: "dark", density: "compact" } } });
     expect((await loadState(hash, undefined)).view).toEqual({ mode: "dark", density: "compact" });
+  });
+
+  test("a reload is told from a link: the hash is the last state of this browser", async () => {
+    const hash = await encodeState({ theme: tuned });
+    expect((await loadState(hash, memoryStorage({ [STORAGE_KEY]: hash }))).own).toBe(true);
+    expect((await loadState(hash, memoryStorage())).own).toBeUndefined();
+  });
+
+  test("an edit whose hash was not written before the page closed is the last state, but not over a link", async () => {
+    const stored = await encodeState({ theme: { ...tuned, seeds: { radius: 1 } } });
+    const storage = { ...memoryStorage({ [STORAGE_KEY]: stored }) };
+    const removing = Object.assign(storage, { removeItem: (key: string) => void storage.data.delete(key) });
+    const release = holdState(tuned, { mode: "dark", density: "compact" }, removing);
+    for (const hash of ["", stored]) expect(await loadState(hash, removing)).toMatchObject({ source: "storage", theme: tuned, view: { mode: "dark", density: "compact" } });
+    const link = await encodeState({ theme: { ...tuned, name: "link" } });
+    expect((await loadState(link, removing)).theme["name"]).toBe("link");
+    release();
+    expect(storage.data.has(PENDING_KEY)).toBe(false);
+    expect((await loadState("", removing)).theme["seeds"]).toEqual({ radius: 1 });
   });
 
   test("a broken hash is reported and the stored state opens instead", async () => {

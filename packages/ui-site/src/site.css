@@ -16,9 +16,6 @@
 
 body { margin: 0; }
 
-/* The Studio fills the window on its own; here it fills the space under the header. */
-.s-studio > div { height: 100%; }
-
 /* In a layer, so the utilities of the real components win inside an example. */
 @layer components {
   /* The frame. Class names start with s-, so they never meet a Tailwind name. */

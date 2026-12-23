@@ -17,7 +17,7 @@ export {
 } from "./convert.js";
 export { type GamutMapped, gamutMapSrgb, inSrgbGamut, maxChroma, toDisplayRgb } from "./gamut.js";
 export { alphaOver, apcaContrast, compositeOver, relativeLuminance, wcagContrast } from "./contrast.js";
-export { formatOklch, oklchToDisplayRgb, oklchToHex, parseColor, roundOklch } from "./css.js";
+export { formatOklch, oklchToDisplayRgb, oklchToHex, parseColor, parseColorInput, roundOklch } from "./css.js";
 export {
   type SolveOptions,
   type SolveResult,

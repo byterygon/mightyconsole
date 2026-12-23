@@ -291,6 +291,11 @@ When neither text colour holds on rest, hover and press (#808080), the ramp take
 lightness that works and `solid-moved` (a warning) names it, with the fix that writes it. A `solid`
 outside 0.2-0.95 is a `seed-invalid` error whose fix is the nearest bound.
 
+`mainNearDanger(set)` says whether the main button is close to the red of Delete (guidelines §2.1): a
+fact the Theme Studio shows in one line, never a diagnostic. `parseColorInput(text)` reads what a
+person pastes into a colour field (`rgb()` and a hex code without `#` too); theme files keep the two
+notations of `parseColor`. `PRESET_SUMMARIES` has one everyday line per preset for the Studio's start.
+
 ## Three tiers, one direction
 
 | Tier | Holds | Example | Who uses it |
