@@ -135,7 +135,7 @@ export function releaseNotes(notes: readonly Note[], fix = readFix(notes.length 
       "- NATS: calmer Info pages with a Configuration tab, Watch as a tab, forms that open the section with the",
       "  wrong field, menus on rows and headers, and a way on after a delete.",
       "- NATS fixes: editing a consumer keeps an unlimited max ack pending, and Near a limit in the Monitor no",
-      "  longer counts a stream's age.",
+      "  longer counts a stream's age. The bucket forms warn when somebody else changed the bucket meanwhile.",
       "- Temporal: every namespace has its own node in the tree, with its saved queries under it.",
       "- The audit log keeps the whole completion entry when the server stops or a cancel is slow.",
       "",
