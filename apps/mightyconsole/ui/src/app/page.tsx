@@ -22,7 +22,7 @@ export function Page({ children, className }: { children: ReactNode; className?:
 }
 
 export interface PageHeaderProps {
-  /** The screen's title (subtitle-1). */
+  /** The screen's title (subtitle-1). As text, it and the subtitle are cut with an ellipsis and whole in their tooltip. */
   title: ReactNode;
   /** Beside the title: a status badge, a copy button. */
   adornment?: ReactNode;
@@ -42,10 +42,14 @@ export function PageHeader({ title, adornment, subtitle, actions, wrapActions = 
       <div className={cn("flex items-start gap-inline-xl", wrapActions && "flex-wrap justify-end gap-y-stack-sm")}>
         <div className={cn("flex min-w-0 flex-1 flex-col gap-stack-xs", wrapActions && "min-w-panel-xs")}>
           <h2 className="flex min-w-0 items-center gap-inline-md text-subtitle-1 text-fg">
-            <span className="truncate">{title}</span>
+            <span className="truncate" title={typeof title === "string" ? title : undefined}>{title}</span>
             {adornment}
           </h2>
-          {subtitle ? <p className="truncate text-body-1 text-fg-muted">{subtitle}</p> : null}
+          {subtitle ? (
+            <p className="truncate text-body-1 text-fg-muted" title={typeof subtitle === "string" ? subtitle : undefined}>
+              {subtitle}
+            </p>
+          ) : null}
         </div>
         {actions ? <div className={cn("flex items-center gap-inline-md", wrapActions ? "max-w-full flex-wrap justify-end" : "shrink-0")}>{actions}</div> : null}
       </div>

@@ -485,15 +485,16 @@ export function ObjectTab({ tab, navigate, profile, connId, client, active, useT
   return (
     <Page>
       <PageHeader
+        wrapActions
         title={bucket}
         adornment={
           <>
             <CopyButton value={bucket} what={t(($) => $.copy.objectStoreName)} />
-            <Badge appearance="tint" variant="neutral">
+            <Badge className="shrink-0" appearance="tint" variant="neutral">
               {t(($) => $.term.objectStore)}
             </Badge>
             {info?.sealed ? (
-              <Badge appearance="tint" variant="warning">
+              <Badge className="shrink-0" appearance="tint" variant="warning">
                 {t(($) => $.value.sealed)}
               </Badge>
             ) : null}

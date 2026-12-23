@@ -605,7 +605,7 @@ export function KvTab({ tab, profile, connId, client, useTabActions, onLive, not
         adornment={
           <>
             <CopyButton value={bucket} what={t(($) => $.copy.bucketName)} />
-            <Badge appearance="tint" variant="neutral">
+            <Badge className="shrink-0" appearance="tint" variant="neutral">
               KV
             </Badge>
             {info?.mirror ? (
