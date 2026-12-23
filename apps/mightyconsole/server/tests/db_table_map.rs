@@ -466,6 +466,7 @@ async fn an_empty_part_does_not_break_the_server() {
         "MULTIPOLYGON(EMPTY, EMPTY)".to_owned(),
         "MULTILINESTRING(EMPTY, (0 0, 9 9))".to_owned(),
         "MULTIPOINT(EMPTY, 5 5)".to_owned(),
+        format!("MULTISURFACE(CURVEPOLYGON EMPTY, {square})"),
     ];
     let rows: Vec<String> = shapes
         .iter()
@@ -476,7 +477,7 @@ async fn an_empty_part_does_not_break_the_server() {
         "CREATE TABLE degrees (id int PRIMARY KEY, g geometry(Geometry, 4326))".to_owned(),
         format!("INSERT INTO degrees VALUES {}", rows.join(", ")),
         // Too many points to be cut whole, and most parts beside the tile.
-        "INSERT INTO degrees SELECT 6, ST_Collect(ST_Buffer(ST_SetSRID(ST_MakePoint(i % 100, i / 100), 4326), 0.4, 8)) \
+        "INSERT INTO degrees SELECT 7, ST_Collect(ST_Buffer(ST_SetSRID(ST_MakePoint(i % 100, i / 100), 4326), 0.4, 8)) \
            FROM generate_series(1, 1000) i"
             .to_owned(),
         "CREATE TABLE web (id int PRIMARY KEY, g geometry(Geometry, 3857))".to_owned(),
@@ -493,7 +494,7 @@ async fn an_empty_part_does_not_break_the_server() {
             let found = tile(&mut me, &conn, &map["mapId"], at(z, 5.0, 5.0)).await;
             let mut found = keys(&found);
             found.sort();
-            assert_eq!(found, ["0", "1", "2", "4", "5", "6"], "{table} {z}");
+            assert_eq!(found, ["0", "1", "2", "4", "5", "6", "7"], "{table} {z}");
         }
     }
     run(&*own, "SELECT 1").await.unwrap();
@@ -526,6 +527,10 @@ async fn a_tangled_shape_holds_up_neither_its_tile_nor_a_cancel() {
             .to_owned(),
         "CREATE TABLE degrees (id int PRIMARY KEY, g geometry(Geometry, 4326))".to_owned(),
         "INSERT INTO degrees SELECT id, ST_Transform(g, 4326) FROM web".to_owned(),
+        // A tile that cannot use the index would transform every point of it.
+        "CREATE TABLE flat AS SELECT 1 AS id, ST_Segmentize( \
+             'SRID=25832;LINESTRING(300000 5000000, 700000 5000000)'::geometry, 0.13) AS g"
+            .to_owned(),
         // One after another, longer than a statement may take.
         "CREATE TABLE again (n int, g geometry(Geometry, 3857))".to_owned(),
         "INSERT INTO again SELECT n, g FROM web, generate_series(1, 2000) n WHERE id = 1000".to_owned(),
@@ -555,6 +560,15 @@ async fn a_tangled_shape_holds_up_neither_its_tile_nor_a_cancel() {
             assert_eq!((found, full), (want, zxy[0] != 0), "{table} {zxy:?}");
         }
     }
+
+    let flat = open_table(&mut me, &conn, "public", "flat").await;
+    let began = Instant::now();
+    let (found, full) = tile(&mut me, &conn, &flat["mapId"], [0, 0, 0])
+        .await
+        .unwrap();
+    assert!(found.is_empty() && full);
+    assert!(began.elapsed() < Duration::from_secs(5), "flat");
+    close(&mut me, &conn, &flat).await;
 
     // Compiling so long a statement would take longer than the tile.
     let plain = open_table(&mut me, &conn, "public", "plain").await["mapId"].clone();

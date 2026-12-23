@@ -387,7 +387,10 @@ impl Layer {
     /// stack of the server's process, which ends every session of the server (PostGIS 3.5.2).
     /// So a collection is made flat here. Of a mixed one each tile draws what it has of the highest
     /// kind: beside a surface neither lines, arcs nor points.
+    ///
+    /// `ST_CurveToLine` fails on an empty curved polygon, so the parts of a multi-surface go one by one.
     /// shortcut: a TIN or triangle in a collection is not drawn, until PostGIS extracts them.
+    /// shortcut: an empty curved polygon in a collection still fails its tiles, until PostGIS takes it.
     fn drawable(&self) -> String {
         let (gis, shape, eq) = (&self.gis, self.geometry(), op("="));
         let some = |shape: &str| format!("NOT {gis}.ST_IsEmpty({shape})");
@@ -402,8 +405,11 @@ impl Layer {
                  WHEN {gis}.ST_NPoints(d.geom) {eq} 4 AND {gis}.ST_IsClosed({gis}.ST_ExteriorRing(d.geom)) \
                  THEN {gis}.ST_MakePolygon({gis}.ST_ExteriorRing(d.geom)) END) \
                FROM {gis}.ST_Dump({shape}) d WHERE {}) \
+             WHEN {gis}.ST_GeometryType({shape}) {eq} ANY ('{{ST_MultiSurface,ST_MultiCurve}}'::pg_catalog.text[]) \
+             THEN (SELECT {gis}.ST_Collect({gis}.ST_CurveToLine(d.geom)) FROM {gis}.ST_Dump({shape}) d WHERE {}) \
              ELSE {gis}.ST_CurveToLine({shape}) END",
             some("p.p"),
+            some("d.geom"),
             some("d.geom"),
         )
     }
@@ -553,6 +559,12 @@ impl Layer {
             )
         };
         let last = rect(area, 3857);
+        let most = op("<=");
+        let raw = self.geometry();
+        let points = format!("{gis}.ST_NPoints({raw}) {most}");
+        let fits = format!(
+            "({points} {MAX_ROW_VERTICES} AND ({points} {MAX_ARC_VERTICES} OR NOT {gis}.ST_HasArc({raw})))"
+        );
         // From `a`, the whole shape, to `d`, what the tile has of it in EPSG:3857.
         let (steps, mut found) = if self.srid == 3857 {
             let found = format!("{} {overlaps} {last}", self.geometry());
@@ -588,9 +600,9 @@ impl Layer {
             let steps = self.cut("a", "b", &area) + &web("b", "c") + &self.cut("c", "d", &last);
             (steps, found)
         } else {
+            // A row too big to draw is not transformed, which no timeout ends: it counts as found.
             let found = format!(
-                "{gis}.ST_Transform({}, 3857) {overlaps} {last}",
-                self.geometry()
+                "CASE WHEN {fits} THEN {gis}.ST_Transform({raw}, 3857) {overlaps} {last} ELSE NOT {fits} END"
             );
             (web("a", "c") + &self.cut("c", "d", &last), found)
         };
@@ -604,22 +616,24 @@ impl Layer {
             .zip(&keys)
             .map(|(column, k)| format!(", t.{column}::pg_catalog.text AS {k}"))
             .collect();
-        let (add, times, minus, less, most) = (op("+"), op("*"), op("-"), op("<"), op("<="));
+        let (add, times, minus, less) = (op("+"), op("*"), op("-"), op("<"));
         let bytes: String = keys
             .iter()
             .map(|k| format!(" {add} pg_catalog.octet_length(c.{k})"))
             .collect();
+        // Not `ST_Centroid`, which fails on a coordinate that is no number (GEOS 3.7).
+        let middle = |max: &str, min: &str| {
+            format!(
+                "({gis}.{max}(h.g) {add} {gis}.{min}(h.g)) {times} {}",
+                n8(0.5)
+            )
+        };
         let small = |max: &str, min: &str| {
             format!(
                 "({gis}.{max}(h.g) {minus} {gis}.{min}(h.g)) {less} {}",
                 n8(width / 1024.0)
             )
         };
-        let raw = self.geometry();
-        let points = format!("{gis}.ST_NPoints({raw}) {most}");
-        let fits = format!(
-            "({points} {MAX_ROW_VERTICES} AND ({points} {MAX_ARC_VERTICES} OR NOT {gis}.ST_HasArc({raw})))"
-        );
         format!(
             "WITH h AS MATERIALIZED ( \
                SELECT d.g, d.torn{read} FROM {table} t \
@@ -629,7 +643,7 @@ impl Layer {
                SELECT CASE WHEN h.torn IS NOT TRUE AND NOT {gis}.ST_IsEmpty(v.g) \
                  THEN {gis}.ST_ForcePolygonCCW(v.g) END AS geom, h.torn{of_h} \
                FROM h CROSS JOIN LATERAL (SELECT {gis}.ST_SnapToGrid({gis}.ST_TransScale( \
-                 CASE WHEN {narrow} AND {low} THEN {gis}.ST_Centroid(h.g) \
+                 CASE WHEN {narrow} AND {low} THEN {gis}.ST_MakePoint({mid_x}, {mid_y}) \
                    ELSE {gis}.ST_CollectionExtract(h.g, {gis}.ST_Dimension(h.g) {add} 1) END, \
                  {left}, {top}, {scale}, {flip}), {unit}) AS g OFFSET 0) v \
              ), w AS MATERIALIZED ( \
@@ -656,6 +670,8 @@ impl Layer {
             hits = MAX_SHAPES + 1,
             narrow = small("ST_XMax", "ST_XMin"),
             low = small("ST_YMax", "ST_YMin"),
+            mid_x = middle("ST_XMax", "ST_XMin"),
+            mid_y = middle("ST_YMax", "ST_YMin"),
             of_h = named("h."),
             of_w = named("w."),
         )

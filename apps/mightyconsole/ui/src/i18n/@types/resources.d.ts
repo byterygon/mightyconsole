@@ -2206,7 +2206,7 @@ export default interface Resources {
       "emptyHint": "No row has a shape in {{column}}.",
       "failed": "A part of the map could not be drawn",
       "full": "There are more shapes here than the map draws",
-      "fullHint": "One tile holds 10,000 shapes, or 2 MiB of them. Zoom in to see the others. A shape that has too many points or crosses itself too often is left out.",
+      "fullHint": "One tile holds 10,000 shapes, or 2 MiB of them: zoom in to see the others. Also left out: a shape with too many points, edges or holes, and a tile whose shapes cover each other too many times.",
       "moreColumns": "{{n}} more column is not listed." | "{{n}} more columns are not listed.",
       "noColumn": "This table has no geometry or geography column",
       "noColumnHint": "The map draws the shapes of a PostGIS column.",
