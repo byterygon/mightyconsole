@@ -68,10 +68,15 @@ struct Tls {
     server_name: Option<String>,
 }
 
-/// An open connection and when it was last used.
+/// An open connection, and who uses it.
 struct Live {
     connection: Connection,
-    used: Mutex<Instant>,
+    usage: Mutex<Usage>,
+}
+
+struct Usage {
+    leases: usize,
+    last: Instant,
 }
 
 #[derive(Default)]
@@ -85,6 +90,11 @@ struct Slot {
 pub struct Lease(Arc<Live>);
 
 impl Lease {
+    fn new(live: Arc<Live>) -> Lease {
+        lock(&live.usage).leases += 1;
+        Lease(live)
+    }
+
     /// Whether RabbitMQ has stopped reading from this connection (a memory or disk alarm).
     pub fn blocked(&self) -> bool {
         self.0.connection.status().blocked()
@@ -93,7 +103,9 @@ impl Lease {
 
 impl Drop for Lease {
     fn drop(&mut self) {
-        *lock(&self.0.used) = Instant::now();
+        let mut usage = lock(&self.0.usage);
+        usage.leases -= 1;
+        usage.last = Instant::now();
     }
 }
 
@@ -209,8 +221,12 @@ impl Amqp {
         };
         let live = Arc::new(Live {
             connection,
-            used: Mutex::new(Instant::now()),
+            usage: Mutex::new(Usage {
+                leases: 0,
+                last: Instant::now(),
+            }),
         });
+        let lease = Lease::new(Arc::clone(&live));
         let old = lock(&slot.live).replace(Arc::clone(&live));
         drop(old);
         tokio::spawn(close_when_idle(
@@ -218,7 +234,7 @@ impl Amqp {
             Arc::downgrade(&live),
             self.idle,
         ));
-        Ok(Lease(live))
+        Ok(lease)
     }
 
     /// A channel of its own for one operation, on the connection of [`Amqp::lease`]. A connection
@@ -459,17 +475,20 @@ impl Slot {
         {
             *live = None;
         }
-        live.as_ref().map(|l| Lease(Arc::clone(l)))
+        live.as_ref().map(|l| Lease::new(Arc::clone(l)))
     }
 
     /// Takes the connection out when it is `live`, nobody uses it and its last use is `idle` ago.
+    /// A lease is given under the same lock, so none begins in between.
     fn take_idle(&self, live: Arc<Live>, idle: Duration) -> Result<Arc<Live>, Instant> {
         let mut held = lock(&self.live);
-        let due = *lock(&live.used) + idle;
-        // The slot's and ours; a lease is a third.
-        if Arc::strong_count(&live) > 2 {
-            return Err(Instant::now() + idle);
-        }
+        let due = {
+            let usage = lock(&live.usage);
+            if usage.leases > 0 {
+                return Err(Instant::now() + idle);
+            }
+            usage.last + idle
+        };
         if due > Instant::now() {
             return Err(due);
         }

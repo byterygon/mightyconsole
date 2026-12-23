@@ -541,12 +541,13 @@ pub fn looking(q: &Value, version: Option<(u32, u32)>) -> Option<RabbitmqLooking
     })
 }
 
-/// The limit in force: RabbitMQ says it once the queue has figures; before that it follows from
-/// the argument and the policy as RabbitMQ works it out (a negative one is no limit, else the
-/// lower).
+/// The limit in force; `None` is no limit. RabbitMQ says it once the queue has figures: a number,
+/// or `unlimited`. Before that it follows from the argument and the policy as RabbitMQ works it
+/// out (seen on 4.2 and 4.4): the lower one, where a negative one counts only when no other is set.
 fn delivery_limit(q: &Value) -> Option<u64> {
-    if let Some(said) = q["delivery_limit"].as_i64() {
-        return u64::try_from(said).ok();
+    match &q["delivery_limit"] {
+        Value::Null => {}
+        said => return said.as_u64(),
     }
     let set: Vec<i64> = [
         &q["arguments"]["x-delivery-limit"],
@@ -558,9 +559,7 @@ fn delivery_limit(q: &Value) -> Option<u64> {
     if set.is_empty() {
         return Some(DEFAULT_DELIVERY_LIMIT);
     }
-    // One negative value turns the limit off.
-    let lowest = set.into_iter().min().unwrap_or_default();
-    u64::try_from(lowest).ok()
+    set.into_iter().filter_map(|n| u64::try_from(n).ok()).min()
 }
 
 /// Where `q`'s dead letters go, by argument or policy.
@@ -1289,6 +1288,15 @@ mod tests {
             (
                 json!({ "arguments": { "x-delivery-limit": 5 },
                         "effective_policy_definition": { "delivery-limit": -1 } }),
+                Some(5),
+            ),
+            (
+                json!({ "arguments": { "x-delivery-limit": -1 },
+                        "effective_policy_definition": { "delivery-limit": 5 } }),
+                Some(5),
+            ),
+            (
+                json!({ "arguments": { "x-delivery-limit": -1 }, "delivery_limit": "unlimited" }),
                 None,
             ),
         ] {
