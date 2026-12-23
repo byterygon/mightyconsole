@@ -32,7 +32,7 @@ describe("release", () => {
   test("the committed notes are valid", () => {
     const notes = readNotes();
     expect(notes[0]!.id).toBe("foundation");
-    expect(versionFor(notes)).toMatch(/^0\.1\.\d+(-alpha\.\d+(\.\d+)?)?$/);
+    expect(versionFor(notes)).toMatch(/^0\.\d+\.\d+(-alpha\.\d+(\.\d+)?)?$/);
   });
 
   test("one alpha per finished tool, 0.1.0 with all six", () => {

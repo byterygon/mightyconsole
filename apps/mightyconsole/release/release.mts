@@ -16,7 +16,7 @@
 //
 // Versions (Uy Son, 2026-11-17): each tool ships when it is done. A finished tool adds
 // `notes/<N>-<tool>.md` (its "Release after this tool" notes), N counting from 1 in the order the
-// tools finish; the version is `0.1.0-alpha.<N>` for the highest N, and `0.1.4` (BASE_VERSION) once all six are
+// tools finish; the version is `0.1.0-alpha.<N>` for the highest N, and `0.2.0` (BASE_VERSION) once all six are
 // in. `notes/0-foundation.md` is the base every release starts from (`0.1.0-alpha.0` is a build
 // of the foundation alone). A fix release of the same tools is `0.1.0-alpha.<N>.<R>`, set by the
 // one-line file `FIX` (`<N>.<R>`, e.g. `2.1`; Uy Son, 2026-11-19; stale once a tool is added).
@@ -36,7 +36,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const RELEASE_DIR = dirname(fileURLToPath(import.meta.url));
 export const APP_DIR = resolve(RELEASE_DIR, "..");
-export const BASE_VERSION = "0.1.4";
+export const BASE_VERSION = "0.2.0";
 
 /** The six tools of v0.1 (DOC-20), in the spec's order, with their build tasks. */
 export const TOOLS = [
@@ -122,21 +122,24 @@ export function releaseNotes(notes: readonly Note[], fix = readFix(notes.length 
   const lines = [`# Mightyconsole ${version}`, ""];
   if (version === BASE_VERSION)
     lines.push(
-      "All six tools are in, and a seventh, the API client. New since 0.1.3:",
+      "All six tools are in, with the API client and, new, Databases. New since 0.1.4:",
       "",
-      "- Upgrading: the first start keeps a copy of the store as DATA/store-v1.redb, and 0.1.3 no longer starts on",
-      "  the upgraded data. To go back, put the copy in place of store.redb (README.md, \"Upgrades\").",
-      "- A calmer default look, clearer words in every tool, and Settings as a full page of setting cards.",
-      "- Connection forms show the basics first and open a section when it matters. NATS, and the Schema Registry",
-      "  of NATS and Kafka, connect along the connection's path (proxies, SSH hosts, commands). A team can share",
-      "  one SSH host.",
-      "- Back up now, in Users and roles, for an administrator. A server protected by a passphrase restores from",
-      "  its backup with only the passphrase.",
-      "- Deleting an account deletes its personal connections, their secrets and its API client data; the",
-      "  delete can first give the connections to another account.",
-      "- Kubernetes: a tested manifest in README.md; the key and passphrase files can be secrets (root-owned,",
-      "  read by the server's group); a new volume's /data is private to the server.",
-      "- The store writes again after a full disk, and a half-written last audit line no longer stops the start.",
+      "- Upgrading: the first start keeps a copy of the store (DATA/store-v2.redb, coming from 0.1.4), and older",
+      "  releases no longer start on the upgraded data. To go back, put the copy in place of store.redb, and lose",
+      "  what changed since (README.md, \"Upgrades\").",
+      "- Databases, for PostgreSQL 12 and later: the schema tree, query tabs with streamed results, a typed",
+      "  confirmation before a destructive statement, a read-only mode, exports (also Parquet and Arrow).",
+      "- Databases, on a result: charts, a column profile, a pivot, and PostGIS shapes on a map.",
+      "- Databases, on a schema: an ER diagram, the EXPLAIN plan, snapshots and a compare of two schemas.",
+      "- Databases, whole tables on a map (PostGIS 3.0 and later), over an offline file or your own tile server.",
+      "- Databases, a performance view: sessions, locks, top statements, tables and indexes; cancel a query or",
+      "  end a session (needs db.destroy).",
+      "- NATS: calmer Info pages with a Configuration tab, Watch as a tab, forms that open the section with the",
+      "  wrong field, menus on rows and headers, and a way on after a delete.",
+      "- NATS fixes: editing a consumer keeps an unlimited max ack pending, and Near a limit in the Monitor no",
+      "  longer counts a stream's age. The bucket forms warn when somebody else changed the bucket meanwhile.",
+      "- Temporal: every namespace has its own node in the tree, with its saved queries under it.",
+      "- The audit log keeps the whole completion entry when the server stops or a cancel is slow.",
       "",
     );
   else lines.push(`Alpha ${tools.length} of 6: ${tools.length === 0 ? "the base alone, no tool yet" : `tools in so far: ${tools.map((t) => toolName(t.id)).join(", ")}`}.`, "");
@@ -148,9 +151,9 @@ export function releaseNotes(notes: readonly Note[], fix = readFix(notes.length 
     "files against SHA256SUMS first.",
     "",
   );
-  const newest = tools.at(-1);
+  const newest = version === BASE_VERSION ? undefined : tools.at(-1);
   if (newest) lines.push(`## New in this release: ${toolName(newest.id)}`, "", demote(newest.text), "");
-  const earlier = tools.slice(0, -1).reverse();
+  const earlier = tools.slice(0, newest ? -1 : undefined).reverse();
   if (earlier.length > 0) {
     lines.push("## Earlier in 0.1", "");
     for (const t of earlier) lines.push(`### ${toolName(t.id)} (alpha ${t.n})`, "", demote(t.text, 4), "");
@@ -162,7 +165,7 @@ export function releaseNotes(notes: readonly Note[], fix = readFix(notes.length 
     "",
     "- Everyone signs in: built-in accounts (sign-up open by default) and OIDC; the default administrator's password is in DATA/admin-password (README.md). Roles are per tool and risk; a new account is a member with personal profiles only (README.md).",
     "- When a NATS server goes away, text typed in an open NATS form (a new stream, a publish batch) is lost, and a running Subscribe must be started again.",
-    "- Databases are coming: the server has their roles (db.read, db.write, db.destroy), but no screens yet.",
+    "- Databases: the database's own rights come last. Give a connection a database user with no more rights than its people need (README.md).",
     "- Not code-signed; no updater (install a new release by replacing the file or loading the new image).",
     "",
   );
