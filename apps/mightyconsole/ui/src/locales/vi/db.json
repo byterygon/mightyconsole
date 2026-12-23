@@ -318,7 +318,7 @@
       "failed": "{{origin}} không trả về {{part}}.",
       "mapbox": "Không hỗ trợ địa chỉ mapbox:// nên một số {{part}} bị bỏ qua.",
       "origin": "{{origin}} không phải origin được phép nên {{part}} của nó bị bỏ qua. Thêm vào Origin bổ sung của nguồn bản đồ.",
-      "unsupported": "Một số {{part}} thuộc loại mà bản đồ không nhận nên bị bỏ qua."
+      "unsupported": "Một số {{part}} có phần mà bản đồ không nhận nên bị bỏ qua hoặc được vẽ không có phần đó."
     },
     "leftMore_other": "Và {{n}} mục nữa.",
     "listing": "Đang đọc thư mục…",

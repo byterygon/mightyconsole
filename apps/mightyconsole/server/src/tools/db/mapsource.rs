@@ -869,6 +869,108 @@ fn layer_cost(layer: &Map<String, Value>) -> Option<u32> {
     (sum <= MAX_LAYER_COST).then_some(sum)
 }
 
+/// The numbers and lists MapLibre walks, divides or makes room by, with the least and the most each
+/// may be and, for a list, its length (0 for a number alone). The style's own rules hold for a
+/// plain number and not for what an expression gives: a `symbol-spacing` of 0 walks a line without
+/// end, circles are laid along a text by its padding and height, and a dash below 0 runs out of the
+/// dashes. The other numbers are compared, clamped or sent to the shaders.
+const BOUNDED: [(&str, f64, f64, usize); 15] = [
+    ("symbol-spacing", 1.0, 100_000.0, 0),
+    ("icon-size", 0.0, 100.0, 0),
+    ("icon-padding", -1000.0, 1000.0, 4),
+    ("icon-text-fit-padding", -1000.0, 1000.0, 4),
+    ("text-size", 0.0, 255.0, 0),
+    ("text-max-width", 0.0, 100_000.0, 0),
+    ("text-line-height", 0.1, 100.0, 0),
+    ("text-letter-spacing", -10.0, 10.0, 0),
+    ("text-padding", 0.0, 1000.0, 0),
+    ("text-offset", -100.0, 100.0, 2),
+    ("text-radial-offset", -100.0, 100.0, 0),
+    ("text-variable-anchor", 0.0, 0.0, 9),
+    ("text-variable-anchor-offset", -100.0, 100.0, 18),
+    ("text-writing-mode", 0.0, 0.0, 2),
+    ("line-dasharray", 0.0, 10_000.0, 32),
+];
+
+/// Whether a property stays inside its bounds at every zoom: it is plain, or steps or runs over the
+/// zoom between plain values.
+fn bounded(name: &str, value: &Value) -> bool {
+    let Some((_, min, max, len)) = BOUNDED.iter().find(|(n, ..)| *n == name) else {
+        return true;
+    };
+    let plain = |v: &Value| match v.as_array().map(Vec::as_slice) {
+        Some([Value::String(op), v]) if op == "literal" => within(v, *min, *max, *len),
+        _ => within(v, *min, *max, *len),
+    };
+    // Any other base can run past the values at both ends.
+    let base = |v: &Value| v.as_f64().is_some_and(|b| (0.01..=100.0).contains(&b));
+    let is_zoom = |v: &Value| *v == json!(["zoom"]);
+    // Each a zoom and its value.
+    let stops = |all: &[Value]| {
+        all.len().is_multiple_of(2) && all.chunks(2).all(|s| s[0].is_number() && plain(&s[1]))
+    };
+    match value {
+        Value::Object(old) => {
+            old.iter().all(|(key, v)| match key.as_str() {
+                "base" => base(v),
+                "type" => v == "exponential" || v == "interval",
+                "stops" => v.as_array().is_some_and(|all| {
+                    let mut all = all.iter().map(Value::as_array);
+                    all.all(|s| s.is_some_and(|s| s.len() == 2 && stops(s)))
+                }),
+                _ => false,
+            }) && old.contains_key("stops")
+        }
+        Value::Array(all) => match all.as_slice() {
+            [Value::String(op), by, first, rest @ ..] if op == "step" => {
+                is_zoom(by) && plain(first) && stops(rest)
+            }
+            [Value::String(op), Value::Array(how), by, rest @ ..] if op == "interpolate" => {
+                let how = match how.as_slice() {
+                    [Value::String(k)] => k == "linear",
+                    [Value::String(k), b] => k == "exponential" && base(b),
+                    [Value::String(k), points @ ..] => {
+                        k == "cubic-bezier" && points.iter().all(|p| within(p, 0.0, 1.0, 0))
+                    }
+                    _ => false,
+                };
+                how && is_zoom(by) && stops(rest)
+            }
+            _ => plain(value),
+        },
+        _ => plain(value),
+    }
+}
+
+/// A number inside the bounds, the name of a side or a direction, or a list of them.
+fn within(value: &Value, min: f64, max: f64, len: usize) -> bool {
+    match value {
+        Value::Number(n) => n.as_f64().is_some_and(|n| (min..=max).contains(&n)),
+        // None is the name of an expression, so a list of them is only a list.
+        Value::String(s) => {
+            len > 0
+                && matches!(
+                    s.as_str(),
+                    "center"
+                        | "left"
+                        | "right"
+                        | "top"
+                        | "bottom"
+                        | "top-left"
+                        | "top-right"
+                        | "bottom-left"
+                        | "bottom-right"
+                        | "horizontal"
+                        | "vertical"
+                )
+        }
+        Value::Array(all) => {
+            (1..=len).contains(&all.len()) && all.iter().all(|v| within(v, min, max, 2.min(len)))
+        }
+        _ => false,
+    }
+}
+
 /// What of a style leaves this server: vector and raster sources at approved origins, the layers
 /// that draw them, glyphs and sprites. Everything is named again, and what is not known is gone.
 fn rewrite(rules: &Rules, base: &Url, style: StyleJson) -> Result<Rewritten, ToolError> {
@@ -989,11 +1091,17 @@ fn rewrite(rules: &Rules, base: &Url, style: StyleJson) -> Result<Rewritten, Too
         }
         for key in ["layout", "paint"] {
             if let Some(Value::Object(mut all)) = layer.remove(key) {
-                all.retain(|name, _| {
-                    name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+                let mut unbounded = false;
+                all.retain(|name, value| {
+                    let fine = bounded(name, value);
+                    unbounded |= !fine;
+                    fine && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
                         // Without glyphs a text is not allowed at all.
                         && (glyphs.is_some() || !name.starts_with("text-"))
                 });
+                if unbounded {
+                    problems.add(LAYERS, unsupported());
+                }
                 out.insert(key.into(), Value::Object(all));
             }
         }
@@ -1708,7 +1816,7 @@ mod tests {
             ("let in a filter", layer("line", "filter", lets.clone())),
             (
                 "let in a layout",
-                layer("symbol", "layout", json!({ "text-size": lets })),
+                layer("symbol", "layout", json!({ "text-rotate": lets })),
             ),
             (
                 "a ramp of many",
@@ -1796,6 +1904,96 @@ mod tests {
         assert_eq!((layers.len(), problems.len()), (6, 1));
         let (layers, _) = left(json!(vec![layer("heatmap", "paint", json!({})); 100]));
         assert!(layers.len() < 40, "{}", layers.len());
+    }
+
+    #[test]
+    fn a_number_the_page_loops_by_is_plain_and_inside_its_bounds() {
+        let zoom =
+            |how: Value, a: Value, b: Value| json!(["interpolate", how, ["zoom"], 0, a, 24, b]);
+        let linear = || json!(["linear"]);
+        let kept = |name: &str, value: &Value| {
+            let kind = if name.starts_with("line-") {
+                "line"
+            } else {
+                "symbol"
+            };
+            let key = if kind == "line" { "paint" } else { "layout" };
+            let (layers, problems) = left(json!([layer(kind, key, json!({ name: value }))]));
+            let out: Value = serde_json::from_str(&layers[0]).unwrap();
+            let kept = out[key].get(name) == Some(value);
+            // It is told when it is left out, and the layer stays.
+            assert_eq!(problems.is_empty(), kept, "{name} {value}");
+            kept
+        };
+        for (name, min, max, len) in BOUNDED {
+            let as_it_is = |n: f64| match (name, len) {
+                ("text-variable-anchor", _) => json!(["top", "left"]),
+                ("text-writing-mode", _) => json!(["horizontal", "vertical"]),
+                ("text-variable-anchor-offset", _) => json!(["top", [n, n], "left", [n, 0]]),
+                (_, 0) => json!(n),
+                _ => json!([n, n]),
+            };
+            let literal = |v: Value| if len == 0 { v } else { json!(["literal", v]) };
+            let good = as_it_is(max);
+            let lit = literal(good.clone());
+            for value in [
+                good.clone(),
+                as_it_is(min),
+                json!(["literal", good]),
+                zoom(linear(), lit.clone(), literal(as_it_is(min))),
+                zoom(json!(["exponential", 1.2]), lit.clone(), lit.clone()),
+                zoom(
+                    json!(["cubic-bezier", 0.2, 0, 1, 1]),
+                    lit.clone(),
+                    lit.clone(),
+                ),
+                json!(["step", ["zoom"], lit, 12, lit]),
+                json!({ "base": 1.4, "stops": [[5, good], [12, good]] }),
+            ] {
+                assert!(kept(name, &value), "{name} {value}");
+            }
+            let mut bad = vec![
+                json!(["get", "n"]),
+                json!(["literal", ["get", "n"]]),
+                json!(["-", 0, 1]),
+                json!(["step", ["get", "n"], lit, 12, lit]),
+                json!(["step", ["zoom"], lit, 12, ["get", "n"]]),
+                zoom(json!(["exponential", -2]), lit.clone(), lit.clone()),
+                zoom(
+                    json!(["cubic-bezier", 0, 9, 1, 1]),
+                    lit.clone(),
+                    lit.clone(),
+                ),
+                json!({ "property": "n", "stops": [[5, good]] }),
+                json!({ "type": "identity", "property": "n" }),
+                json!({ "stops": [[5, ["get", "n"]]] }),
+                json!([]),
+                json!(vec![good.clone(); len + 1]),
+            ];
+            if !["text-variable-anchor", "text-writing-mode"].contains(&name) {
+                for n in [min - 1e-9, max + 1.0, -1e300, 1e300] {
+                    let out = as_it_is(n);
+                    bad.push(out.clone());
+                    bad.push(json!(["literal", out]));
+                    bad.push(zoom(linear(), lit.clone(), literal(out.clone())));
+                    bad.push(json!(["step", ["zoom"], literal(out.clone()), 12, lit]));
+                    bad.push(json!({ "stops": [[5, good], [12, out]] }));
+                }
+            }
+            for value in bad {
+                assert!(!kept(name, &value), "{name} {value}");
+            }
+        }
+        // As they were found.
+        for zero in [
+            json!(["literal", 0]),
+            zoom(linear(), json!(1e-9), json!(1e-9)),
+        ] {
+            assert!(!kept("symbol-spacing", &zero));
+        }
+        // What is harmless may still come from the data.
+        assert!(kept("line-width", &json!(["get", "n"])));
+        assert!(kept("icon-rotate", &json!(["get", "n"])));
     }
 
     #[test]

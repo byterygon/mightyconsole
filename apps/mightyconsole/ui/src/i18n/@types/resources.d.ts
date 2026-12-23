@@ -1750,7 +1750,7 @@ export default interface Resources {
         "failed": "{{origin}} did not answer with the {{part}}.",
         "mapbox": "mapbox:// addresses are not supported, so some {{part}} are left out.",
         "origin": "{{origin}} is not an allowed origin, so its {{part}} are left out. Add it to the source's Additional origins.",
-        "unsupported": "Some {{part}} are of a kind the map does not take, and are left out."
+        "unsupported": "Some {{part}} have something the map does not take, and are left out or drawn without it."
       },
       "leftMore": "And {{n}} more." | "And {{n}} more.",
       "listing": "Reading the folder…",
