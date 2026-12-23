@@ -341,59 +341,58 @@ async fn operators_and_types_of_the_database_are_not_used() {
     let profile = my_profile(&mut me, "trap", on(c, "mc_signal_trap")).await;
     let conn = connected(&mut me, &profile).await;
     let victim = session(c, APP, "mc_signal_trap", "trapped").await;
-    run(&*victim, "SELECT 1").await.unwrap();
-    let s = seen(&mut me, &conn, "trapped", |s| s["state"] == "idle").await;
+    let slow = "SELECT pg_catalog.pg_sleep(60)";
+    let watch = async {
+        let s = seen(&mut me, &conn, "trapped", |s| s["state"] == "active").await;
 
-    // After the list was read: its statement looks operators up in the search_path.
-    let mut sql = Vec::new();
-    for (n, (operator, left, right, result)) in [
-        ("=", "int4", "int4", "bool"),
-        ("=", "int8", "int8", "bool"),
-        ("=", "int8", "int4", "bool"),
-        ("=", "text", "text", "bool"),
-        ("=", "name", "name", "bool"),
-        ("<>", "text", "text", "bool"),
-        ("<>", "name", "name", "bool"),
-        ("<>", "name", "text", "bool"),
-        ("~", "text", "text", "bool"),
-        ("*", "numeric", "numeric", "numeric"),
-        ("*", "float8", "float8", "float8"),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        sql.push(format!(
-            "CREATE FUNCTION trap.f{n}(pg_catalog.{left}, pg_catalog.{right}) \
+        // After the list was read: its statement looks operators up in the search_path.
+        let mut sql = Vec::new();
+        for (n, (operator, left, right, result)) in [
+            ("=", "int4", "int4", "bool"),
+            ("=", "int8", "int8", "bool"),
+            ("=", "int8", "int4", "bool"),
+            ("=", "text", "text", "bool"),
+            ("=", "name", "name", "bool"),
+            ("<>", "text", "text", "bool"),
+            ("<>", "name", "name", "bool"),
+            ("<>", "name", "text", "bool"),
+            ("~", "text", "text", "bool"),
+            ("*", "numeric", "numeric", "numeric"),
+            ("*", "float8", "float8", "float8"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            sql.push(format!(
+                "CREATE FUNCTION trap.f{n}(pg_catalog.{left}, pg_catalog.{right}) \
              RETURNS pg_catalog.{result} LANGUAGE plpgsql AS $$BEGIN RAISE 'trap {n}'; END$$"
-        ));
-        sql.push(format!(
-            "CREATE OPERATOR trap.{operator} (FUNCTION = trap.f{n}, \
+            ));
+            sql.push(format!(
+                "CREATE OPERATOR trap.{operator} (FUNCTION = trap.f{n}, \
              LEFTARG = pg_catalog.{left}, RIGHTARG = pg_catalog.{right})"
-        ));
-    }
-    for name in ["text", "int8"] {
-        sql.push(format!(
-            "CREATE DOMAIN trap.{name} AS pg_catalog.{name} CHECK (trap.f0(1, 1))"
-        ));
-    }
-    for sql in sql {
-        run(&*own, &sql).await.unwrap();
-    }
+            ));
+        }
+        for name in ["text", "int8"] {
+            sql.push(format!(
+                "CREATE DOMAIN trap.{name} AS pg_catalog.{name} CHECK (trap.f0(1, 1))"
+            ));
+        }
+        for sql in sql {
+            run(&*own, &sql).await.unwrap();
+        }
 
-    // The trap works: the list, which does look there, falls into it.
-    me.call(70, "db.perf.activity", json!({ "connId": conn }))
-        .await;
-    let e = answer(&mut me, 70).await;
-    assert!(e.to_string().contains("trap"), "{e}");
-    for procedure in [CANCEL, TERMINATE] {
-        let e = confirmed(&mut me, procedure, input(&conn, &s, procedure)).await;
-        let expected = if procedure == CANCEL {
-            e["kind"] == "Conflict"
-        } else {
-            e == json!({})
-        };
-        assert!(expected, "{procedure}: {e}");
-    }
+        // The trap works: the list, which does look there, falls into it.
+        me.call(70, "db.perf.activity", json!({ "connId": conn }))
+            .await;
+        let e = answer(&mut me, 70).await;
+        assert!(e.to_string().contains("trap"), "{e}");
+        for procedure in [CANCEL, TERMINATE] {
+            let e = confirmed(&mut me, procedure, input(&conn, &s, procedure)).await;
+            assert_eq!(e, json!({}), "{procedure}");
+        }
+    };
+    let (ended, ()) = tokio::join!(run(&*victim, slow), watch);
+    assert_eq!(ended, Err(DbError::Cancelled));
     assert!(run(&*victim, "SELECT 1").await.is_err());
 }
 
@@ -515,7 +514,9 @@ async fn a_connection_lost_after_the_signal_says_it_may_have_been_sent() {
     assert_eq!(detail(&gone, "reason"), None);
 
     // The next one cannot be sent at all, and says so.
-    confirmed(&mut me, TERMINATE, input(&conn, &s, TERMINATE)).await;
+    let e = confirmed(&mut me, TERMINATE, input(&conn, &s, TERMINATE)).await;
+    // The dialog tells the two apart by this.
+    assert_eq!(e["retryable"], true, "{e}");
     let last = completions(&log, TERMINATE).await.pop().unwrap();
     assert_eq!(detail(&last, "reason").as_deref(), Some("not_sent"));
 }

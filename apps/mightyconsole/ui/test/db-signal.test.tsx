@@ -168,7 +168,9 @@ describe("cancel and terminate", () => {
       [remote("Unknown", "permission denied to terminate process", { kind: "Remote", remote: { code: "42501" } }), ["PostgreSQL refused", "permission denied to terminate process", "app_ro"]],
       [remote("NotFound", "gone", { kind: "NotFound", resource: "session" }), ["The session has ended", "Nothing was sent."]],
       [remote("FailedPrecondition", "changed", { kind: "Conflict" }), ["The query has ended"]],
-      [remote("Unavailable", "no answer; the signal to session 48211 may have been sent", { kind: "Connect" }), ["No answer from PostgreSQL", "may have been sent"]],
+      [remote("Unavailable", "no answer; the signal to session 48211 may have been sent", { kind: "Connect", retryable: false }), ["No answer came", "the signal to session 48211 may have been sent. Refresh"]],
+      [remote("Unavailable", "the connection to the server was lost", {}), ["No answer came", "the signal to session 48211 may have been sent. Refresh"]],
+      [remote("Unavailable", "the database closed the connection", { kind: "Connect", retryable: true }), ["The signal failed", "Nothing was sent."]],
       [remote("PermissionDenied", "permission denied", { perm: "db.destroy", reason: "missing" }), ["needs db.destroy"]],
     ] as const;
     for (const [error, words] of cases) {

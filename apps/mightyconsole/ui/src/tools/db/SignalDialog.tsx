@@ -23,7 +23,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import type { DbPerfSession } from "@/gen/api";
+import type { DbPerfSession, ToolError } from "@/gen/api";
 import { useFormat } from "@/i18n/format";
 import { DismissCircle, Eye, History, MoreHorizontal, Stop } from "@/lib/icons";
 import type { TabProps } from "../types";
@@ -95,8 +95,9 @@ export function SignalDialog({ signal: { kind, session: s }, target: { client, c
     if (e.remoteCode === NOT_PERMITTED) return { title: t(($) => $.signal.refused), words: e.title, detail: t(($) => $.signal.refusedWhy, { user }) };
     if (e.kind === "NotFound" && e.resource === "session") return { title: t(($) => $.signal.gone), detail: t(($) => $.signal.goneDetail, { pid }) };
     if (e.kind === "Conflict") return { title: t(($) => $.signal.changed), detail: t(($) => $.signal.changedDetail, { pid }) };
-    // The connection was lost on the way: PostgreSQL may have got the signal.
-    if (e.kind === "Connect") return { title: t(($) => $.signal.noAnswer), words: e.title, detail: t(($) => $.signal.noAnswerDetail, { pid }) };
+    // Lost before the signal, the server lets it be tried again; lost after it, or on the way to the server, nobody knows.
+    if (e.kind === "Connect" && isRpcError(error) && (error.details as Partial<ToolError>).retryable) return { title: t(($) => $.signal.failed), words: e.title, detail: t(($) => $.signal.notSent) };
+    if (e.kind === "Connect" || (e.code === "Unavailable" && !e.kind)) return { title: t(($) => $.signal.noAnswer), words: e.title, detail: t(($) => $.signal.noAnswerDetail, { pid }) };
     return { title: t(($) => $.signal.failed), words: e.title };
   };
   const send = async () => {
