@@ -11,12 +11,12 @@
 //! - **`search_path` is not trusted.** A database's owner may put a schema before `pg_catalog`, so
 //!   every function, type and operator here is named with its schema: `pg_catalog`, or the one the
 //!   PostGIS extension is installed in. PostGIS itself reads `spatial_ref_sys` with a bare `=`, so
-//!   a statement that transforms puts `pg_catalog` first for itself ([`Layer::safe_path`]).
+//!   a statement that transforms puts `pg_catalog` first for itself (`Layer::safe_path`).
 //! - **Bounds.** Shapes, vertices and bytes of a tile, the time of a statement, the maps of a
 //!   connection and the calls that wait for one. A tile that leaves shapes out says so (`full`).
 //! - **Nobody waits for a tile that is not wanted**: when its call ends, its statement is cancelled.
 //! - **No row data in errors.** A message of PostGIS or of a view's function may quote a value, so
-//!   none is passed on: [`table_error`] has the SQLSTATE and words of its own.
+//!   none is passed on: `table_error` has the SQLSTATE and words of its own.
 
 use std::collections::HashMap;
 use std::sync::Arc;
