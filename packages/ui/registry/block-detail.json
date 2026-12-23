@@ -1,0 +1,82 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "block-detail",
+  "type": "registry:block",
+  "title": "Detail page",
+  "description": "One thing in depth: its name and status, actions with the destructive one in a menu, summary cards, its parts as tabs, a line chart and its events.",
+  "dependencies": [],
+  "registryDependencies": [
+    "@byterygon/badge",
+    "@byterygon/block-shell",
+    "@byterygon/button",
+    "@byterygon/card",
+    "@byterygon/chart",
+    "@byterygon/cn",
+    "@byterygon/dropdown-menu",
+    "@byterygon/icon",
+    "@byterygon/icon-button",
+    "@byterygon/icons",
+    "@byterygon/relative-time",
+    "@byterygon/stat",
+    "@byterygon/table",
+    "@byterygon/tabs"
+  ],
+  "files": [
+    {
+      "path": "components/block-detail.tsx",
+      "type": "registry:component",
+      "content": "import { useState } from \"react\";\nimport { BlockFrame, BlockHeading, BlockShell, LONG_NAME, statusVariant, useNarrow, useRegionLabel, type BlockProps, type ServiceStatus } from \"@/components/block-shell\";\nimport { Badge } from \"@/components/ui/badge\";\nimport { Button } from \"@/components/ui/button\";\nimport { Card } from \"@/components/ui/card\";\nimport { Chart } from \"@/components/ui/chart\";\nimport { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from \"@/components/ui/dropdown-menu\";\nimport { Icon } from \"@/components/ui/icon\";\nimport { IconButton } from \"@/components/ui/icon-button\";\nimport { RelativeTime } from \"@/components/ui/relative-time\";\nimport { Stat, StatLabel, StatValue } from \"@/components/ui/stat\";\nimport { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from \"@/components/ui/table\";\nimport { Tabs, TabsContent, TabsList, TabsTrigger } from \"@/components/ui/tabs\";\nimport { cn } from \"@/lib/cn\";\nimport { Delete, MoreHorizontal } from \"@/lib/icons\";\n\nexport interface ServiceEvent {\n  minutesAgo: number;\n  status: ServiceStatus;\n  message: string;\n}\n\nexport interface ServiceDetail {\n  name: string;\n  status: ServiceStatus;\n  /** What it is and where it lives, in one line. */\n  context: string;\n  /** Two to six numbers that summarise it. */\n  facts: readonly { label: string; value: string }[];\n  /** Requests a second over the last hour. */\n  requests: readonly { time: string; completed: number; retried: number; refused: number }[];\n  /** Newest first. */\n  events: readonly ServiceEvent[];\n  replicas: readonly { name: string; status: ServiceStatus; memoryMb: number }[];\n}\n\nconst completed = [62, 66, 64, 71, 75, 73, 80, 84, 82, 88, 86, 91];\nconst retried = [18, 20, 24, 22, 27, 25, 31, 28, 33, 30, 34, 32];\nconst refused = [6, 5, 8, 7, 9, 12, 10, 14, 11, 13, 12, 15];\n\n/** The sample service. */\nexport const sampleDetail: ServiceDetail = {\n  name: \"payments-api\",\n  status: \"Running\",\n  context: \"Service in eu-west-1, version 2.14.0\",\n  facts: [\n    { label: \"Requests/min\", value: \"12,840\" },\n    { label: \"Failed\", value: \"0.4 %\" },\n    { label: \"Memory\", value: \"612 MB\" },\n    { label: \"Replicas\", value: \"4 of 4\" },\n  ],\n  requests: completed.map((value, index) => ({ time: `10:${String(index * 5).padStart(2, \"0\")}`, completed: value, retried: retried[index]!, refused: refused[index]! })),\n  events: [\n    { minutesAgo: 2, status: \"Running\", message: \"Replica 4 is ready\" },\n    { minutesAgo: 3, status: \"Degraded\", message: \"Replica 4 is slow to start\" },\n    { minutesAgo: 9, status: \"Failed\", message: \"Replica 4 stopped with code 137\" },\n    { minutesAgo: 9, status: \"Running\", message: \"Scaled from 3 to 4 replicas\" },\n    { minutesAgo: 41, status: \"Running\", message: \"Version 2.14.0 is live\" },\n  ],\n  replicas: [158, 149, 153, 152].map((memoryMb, index) => ({ name: `replica-${index + 1}`, status: \"Running\", memoryMb })),\n};\n\nexport interface BlockDetailProps extends BlockProps {\n  service?: ServiceDetail | undefined;\n  onRestart?: (() => void) | undefined;\n  onScale?: (() => void) | undefined;\n  onDelete?: (() => void) | undefined;\n}\n\n/** One thing in depth (guidelines 4.4): its name and status, a few numbers, its parts as tabs, a chart and its events. */\nexport function BlockDetail({ long = false, contained, className, service = long ? { ...sampleDetail, name: LONG_NAME } : sampleDetail, onRestart, onScale, onDelete }: BlockDetailProps) {\n  return (\n    <BlockFrame name=\"Detail page\" contained={contained} className={className}>\n      <BlockShell page=\"services\" tabs={[service.name, \"Services\"]}>\n        <DetailPage service={service} onRestart={onRestart} onScale={onScale} onDelete={onDelete} />\n      </BlockShell>\n    </BlockFrame>\n  );\n}\n\nfunction DetailPage({ service, onRestart, onScale, onDelete }: Omit<BlockDetailProps, keyof BlockProps> & { service: ServiceDetail }) {\n  const narrow = useNarrow();\n  const label = useRegionLabel();\n  const [tab, setTab] = useState(\"overview\");\n  return (\n    <section aria-label={label(service.name)} className=\"flex min-h-0 flex-1 flex-col gap-stack-md overflow-y-auto p-inset-lg\">\n      <header className=\"flex items-start gap-inline-sm\">\n        <div className=\"flex min-w-0 flex-1 flex-col gap-stack-xs\">\n          <div className=\"flex min-w-0 items-center gap-inline-sm\">\n            <BlockHeading title={service.name} className=\"truncate text-subtitle-1\">\n              {service.name}\n            </BlockHeading>\n            <Badge variant={statusVariant[service.status]} data-part=\"status\" className=\"shrink-0\">\n              {service.status}\n            </Badge>\n          </div>\n          <p className=\"truncate text-caption-1 text-fg-muted\">{service.context}</p>\n        </div>\n        <Button appearance=\"secondary\" onClick={onRestart}>\n          Restart\n        </Button>\n        <Button appearance=\"primary\" data-part=\"main-action\" onClick={onScale}>\n          Scale…\n        </Button>\n        <DropdownMenu>\n          <DropdownMenuTrigger render={<IconButton appearance=\"subtle\" aria-label=\"More actions\" data-part=\"more-actions\" />}>\n            <Icon icon={MoreHorizontal} />\n          </DropdownMenuTrigger>\n          <DropdownMenuContent align=\"end\">\n            <DropdownMenuItem danger onClick={() => onDelete?.()}>\n              <Icon icon={Delete} />\n              Delete service…\n            </DropdownMenuItem>\n          </DropdownMenuContent>\n        </DropdownMenu>\n      </header>\n      <div data-part=\"summary\" className={cn(\"grid grid-cols-4 gap-gap-sm\", narrow && \"grid-cols-2\")}>\n        {service.facts.map((fact) => (\n          <Card key={fact.label} className=\"p-inset-md\">\n            <Stat size=\"sm\">\n              <StatLabel>{fact.label}</StatLabel>\n              <StatValue>{fact.value}</StatValue>\n            </Stat>\n          </Card>\n        ))}\n      </div>\n      <Tabs value={tab} onValueChange={(value) => setTab(String(value))} size=\"small\" className=\"flex flex-col gap-stack-md\">\n        <TabsList aria-label=\"Parts of the service\" data-part=\"tabs\">\n          <TabsTrigger value=\"overview\">Overview</TabsTrigger>\n          <TabsTrigger value=\"events\">Events</TabsTrigger>\n          <TabsTrigger value=\"replicas\">Replicas</TabsTrigger>\n        </TabsList>\n        <TabsContent value=\"overview\" className=\"flex flex-col gap-stack-md\">\n          <Card data-part=\"chart\" className=\"flex flex-col gap-stack-sm p-inset-md\">\n            <BlockHeading level={2} className=\"text-body-1-strong\">\n              Requests per second\n            </BlockHeading>\n            <Chart\n              type=\"line\"\n              // As low as the drawing's, so that the events under it show without scrolling.\n              className=\"[&_[data-slot=chart-plot]]:h-field\"\n              aria-label=\"Requests per second by result over one hour\"\n              data={service.requests.map((point) => ({ ...point }))}\n              x=\"time\"\n              series={[\n                { key: \"completed\", label: \"Completed\" },\n                { key: \"retried\", label: \"Retried\" },\n                { key: \"refused\", label: \"Refused\" },\n              ]}\n            />\n          </Card>\n          <Events events={service.events} />\n        </TabsContent>\n        <TabsContent value=\"events\">\n          <Events events={service.events} />\n        </TabsContent>\n        <TabsContent value=\"replicas\">\n          <Replicas replicas={service.replicas} />\n        </TabsContent>\n      </Tabs>\n    </section>\n  );\n}\n\nfunction Events({ events }: { events: readonly ServiceEvent[] }) {\n  const label = useRegionLabel();\n  const [now] = useState(() => Date.now());\n  return (\n    <Table aria-label={label(\"Events\")} size=\"small\">\n      <TableHeader>\n        <TableRow>\n          <TableHead>Time</TableHead>\n          <TableHead>Status</TableHead>\n          <TableHead className=\"w-full\">Event</TableHead>\n        </TableRow>\n      </TableHeader>\n      <TableBody>\n        {events.map((event) => (\n          <TableRow key={`${event.minutesAgo} ${event.message}`}>\n            <TableCell className=\"text-fg-muted\">\n              <RelativeTime date={now - event.minutesAgo * 60_000} />\n            </TableCell>\n            <TableCell>\n              <Badge variant={statusVariant[event.status]}>{event.status}</Badge>\n            </TableCell>\n            <TableCell title={event.message}>{event.message}</TableCell>\n          </TableRow>\n        ))}\n      </TableBody>\n    </Table>\n  );\n}\n\nfunction Replicas({ replicas }: { replicas: ServiceDetail[\"replicas\"] }) {\n  const label = useRegionLabel();\n  return (\n    <Table aria-label={label(\"Replicas\")} size=\"small\">\n      <TableHeader>\n        <TableRow>\n          <TableHead className=\"w-full\">Name</TableHead>\n          <TableHead>Status</TableHead>\n          <TableHead align=\"end\">Memory</TableHead>\n        </TableRow>\n      </TableHeader>\n      <TableBody>\n        {replicas.map((replica) => (\n          <TableRow key={replica.name}>\n            <TableCell title={replica.name}>{replica.name}</TableCell>\n            <TableCell>\n              <Badge variant={statusVariant[replica.status]}>{replica.status}</Badge>\n            </TableCell>\n            <TableCell align=\"end\">{replica.memoryMb.toLocaleString()} MB</TableCell>\n          </TableRow>\n        ))}\n      </TableBody>\n    </Table>\n  );\n}\n"
+    }
+  ],
+  "meta": {
+    "block": {
+      "guidelines": [
+        "4.4",
+        "4.11"
+      ],
+      "components": [
+        "badge",
+        "button",
+        "card",
+        "chart",
+        "dropdown-menu",
+        "icon",
+        "icon-button",
+        "relative-time",
+        "sidebar",
+        "stat",
+        "status-bar",
+        "table",
+        "tabs"
+      ],
+      "places": [
+        {
+          "rule": "status-by-name",
+          "selector": "[data-part=\"status\"]"
+        },
+        {
+          "rule": "one-main",
+          "selector": "[data-part=\"main-action\"]"
+        },
+        {
+          "rule": "danger-in-menu",
+          "selector": "[data-part=\"more-actions\"]"
+        },
+        {
+          "rule": "summary-cards",
+          "selector": "[data-part=\"summary\"]"
+        },
+        {
+          "rule": "short-tabs",
+          "selector": "[data-part=\"tabs\"] [role=\"tab\"]",
+          "mark": "all"
+        },
+        {
+          "rule": "chart-colour",
+          "selector": "[data-part=\"chart\"] [data-slot=\"chart-legend\"] > li"
+        }
+      ]
+    },
+    "dependencyVersions": {}
+  }
+}

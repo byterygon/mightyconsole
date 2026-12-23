@@ -25,7 +25,17 @@ export interface LlmsLib {
   readonly name: string;
   readonly llms: string;
 }
+export interface LlmsBlock {
+  readonly id: string;
+  readonly title: string;
+  readonly description: string;
+  readonly guidelines: readonly string[];
+  readonly components: readonly string[];
+  /** The block's file as the registry installs it. */
+  readonly source: string;
+}
 export interface LlmsInput {
+  readonly blocks: readonly LlmsBlock[];
   readonly themes: readonly LlmsTheme[];
   readonly components: readonly LlmsComponent[];
   readonly libs: readonly LlmsLib[];
@@ -60,6 +70,11 @@ function componentSection(component: LlmsComponent): string[] {
   return lines;
 }
 
+const BLOCKS_INTRO = "Whole interfaces built only from the components above: install one, then put your data in its props and your app's shell in place of block-shell. Each is one file in the project's components folder.";
+
+/** A block in both files. */
+const blockLine = (block: LlmsBlock) => `- [${block.id}](${block.id}.json) (${block.title}): ${block.description} Follows guidelines ${block.guidelines.join(", ")}. Uses ${block.components.join(", ")}.`;
+
 /** The short index: what each item is, with its manifest in a few lines. */
 export function llmsTxt(input: LlmsInput): string {
   const lines = [
@@ -81,6 +96,7 @@ export function llmsTxt(input: LlmsInput): string {
     "",
   ];
   for (const component of input.components) lines.push(...componentSection(component));
+  lines.push("## Blocks", "", BLOCKS_INTRO, "", ...input.blocks.map(blockLine), "");
   lines.push("## Helpers", "", ...input.libs.map((lib) => `- [${lib.name}.json](${lib.name}.json): ${lib.llms}`), "");
   return lines.join("\n");
 }
@@ -109,6 +125,8 @@ export function llmsFullTxt(input: LlmsInput): string {
     lines.push(...componentSection(component));
     lines.push(`Examples (${component.manifest.examples.minimal}, ${component.manifest.examples.realistic}):`, "", "```tsx", component.example.trimEnd(), "```", "");
   }
+  lines.push("## Blocks", "", BLOCKS_INTRO, "");
+  for (const block of input.blocks) lines.push(blockLine(block), "", "```tsx", block.source.trimEnd(), "```", "");
   lines.push("## Helpers", "", ...input.libs.map((lib) => `- [${lib.name}.json](${lib.name}.json): ${lib.llms}`), "");
   lines.push(...tokenCatalogue());
   return lines.join("\n");

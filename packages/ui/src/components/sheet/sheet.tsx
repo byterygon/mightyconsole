@@ -1,9 +1,9 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { createContext, useContext, type ComponentProps, type ReactNode, type Ref } from "react";
-import { dialogClasses, ScopeAnchor, useDialogScope, useInitialFocus, XIcon } from "@/components/dialog/dialog";
+import { dialogClasses, ScopeAnchor, useContainedDialog, useDialogScope, useInitialFocus, XIcon } from "@/components/dialog/dialog";
 import { IconButton } from "@/components/icon-button/icon-button";
 import { cn } from "@/lib/cn";
-import type { ThemeScope } from "@/lib/theme-scope";
+import { usePopupContainer, type ThemeScope } from "@/lib/theme-scope";
 import { useUiStrings } from "@/lib/ui-strings";
 
 // A panel that slides in from an edge of the window, over a scrim, on Base UI's Dialog: the same
@@ -60,10 +60,13 @@ export interface SheetProps extends DialogPrimitive.Root.Props {
  */
 export function Sheet({ side = "right", size = "md", onOpenChange, ...props }: SheetProps) {
   const { anchorRef, scope, refresh } = useDialogScope(props.open);
+  const { rootProps, ignores } = useContainedDialog();
   return (
     <SheetContext value={{ side, size, scope, anchorRef }}>
       <DialogPrimitive.Root
+        {...rootProps}
         onOpenChange={(open, details) => {
+          if (ignores(details)) return details.cancel();
           if (open) refresh();
           onOpenChange?.(open, details);
         }}
@@ -114,7 +117,7 @@ export function SheetContent({ showClose = true, closeLabel: closeLabelProp, cla
   return (
     <>
       <ScopeAnchor anchorRef={anchorRef} />
-      <DialogPrimitive.Portal>
+      <DialogPrimitive.Portal container={usePopupContainer()}>
         <SheetBackdrop />
         <DialogPrimitive.Popup {...scope} ref={focus.ref} initialFocus={focus.initialFocus} data-slot="sheet-content" data-side={side} data-size={size} className={cn(popupClasses, sheetVariants.side[side], sized, className)} {...props}>
           {children}

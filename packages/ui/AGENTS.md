@@ -721,6 +721,32 @@ shadcn add /path/to/registry/theme-default.json /path/to/registry/button.json   
 - Without the shadcn CLI, the MCP server's `install_registry_item` writes the same files from this
   folder (theme items as their own CSS file to import after Tailwind); see `packages/mcp/README.md`.
 
+## Blocks (TSK-358)
+
+A block is a whole interface built only from the components: `src/blocks/block-<name>.tsx`, shipped as a
+`registry:block` item that installs to `components/block-<name>.tsx`. The Theme Studio's preview and the
+component site render these same files, never a second copy.
+
+- **The list** is `src/blocks/blocks.ts` (data only: id, title, description, the sections of
+  `docs/design/guidelines.md` it follows, `components`, `places`); `src/blocks/index.ts` adds each `component` and
+  its `preview` props. In this repository: `import { blocks } from "@/blocks"` where `@/` is `packages/ui/src`
+  (as in `packages/theme-studio`), then `<b.component {...b.preview} contained long={…} />`.
+- **`block-shell.tsx`** is what they share (`BlockFrame`, `BlockShell`, `LONG_NAME`), a `registry:component`
+  item. Only a block may import a block (`@/blocks/<name>`, shipped as `@/components/<name>`).
+- Sample data comes in as props with defaults; `long` swaps in 80-character names (guidelines §6). A block
+  fills its container and picks its layout from its own width, so a scaled preview keeps its layout.
+- **`contained`** keeps menus, sheets and dialogs in the block's box and theme: `PopupContainer` of
+  `@/lib/theme-scope`, which every popup component reads. A Select, menu or dialog in it does not lock
+  the page (ContextMenu still does: Base UI has no switch for it), and a dialog does not take the focus when
+  it starts open. There is no focus trap, so `BlockFrame covered={open}` makes the part under the scrim inert
+  and Tab goes on to the page around the preview. In an app, leave `contained` out: popups go to `<body>` as always.
+- A page can show several previews: a contained block has no `<main>` or h1 (`BlockHeading` goes one level
+  down) and adds its name to its landmarks (`useRegionLabel`). Every block has a page heading, seen or `sr-only`.
+- **`data-part`** marks the elements the design rules point at; `places` maps each rule to a selector. Keep both
+  when you change a block: `test/blocks.test.tsx` fails when a place is gone.
+- Adding one: write the file, add it to `blocks.ts` and `index.ts`, run `registry` (it names the `components`
+  list to set), then the tests and `verify:install`, which installs and builds every block.
+
 ## Agent interface (spec 9a, TSK-50)
 
 Everything here can be found, checked and installed without reading the source or opening a GUI:
@@ -740,7 +766,7 @@ Everything here can be found, checked and installed without reading the source o
   over stdio, no listener and no network. `search_tokens`, `explain_token`, `validate_theme` (the
   `by-tokens --json` documents), `list_components`, `get_component`, `list_registry_items`,
   `install_registry_item` (into a project folder, never outside it; `dryRun` first) and
-  `check_classes` (the lint analysis). Build `@byterygon/design-tokens` once before starting it.
+  `check_classes` (the lint analysis), and `get_block` for a block. Build `@byterygon/design-tokens` once before starting it.
 - **Tokens**: `by-tokens search <words>`, `explain <token>`, `validate --theme <file>`
   (`packages/design-tokens/AGENTS.md`).
 

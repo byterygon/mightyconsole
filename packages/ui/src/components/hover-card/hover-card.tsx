@@ -2,7 +2,7 @@ import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card
 import { createContext, useContext, type ReactNode, type Ref, type RefObject } from "react";
 import { popoverClasses, popoverOffset, popoverStyle } from "@/components/popover/popover";
 import { cn } from "@/lib/cn";
-import { useMergedRef, useThemeScope, type ThemeScope } from "@/lib/theme-scope";
+import { useMergedRef, usePopupContainer, useThemeScope, type ThemeScope } from "@/lib/theme-scope";
 
 // A preview of what a link points to, shown while the pointer rests on it or the link has
 // keyboard focus, on Base UI's PreviewCard: `HoverCard` is the root, HoverCardTrigger the link and
@@ -69,7 +69,7 @@ export interface HoverCardContentProps extends Omit<PreviewCardPrimitive.Popup.P
 export function HoverCardContent({ side = "bottom", align = "start", sideOffset, className, style, children, ...props }: HoverCardContentProps) {
   const { anchor, scope } = useContext(HoverCardContext);
   return (
-    <PreviewCardPrimitive.Portal>
+    <PreviewCardPrimitive.Portal container={usePopupContainer()}>
       <PreviewCardPrimitive.Positioner {...scope} data-slot="hover-card-positioner" side={side} align={align} sideOffset={sideOffset ?? (() => popoverOffset(anchor.current))} className={cn(popoverClasses.positioner)}>
         <PreviewCardPrimitive.Popup data-slot="hover-card-content" style={{ ...popoverStyle, ...style }} className={cn(popoverClasses.popup, "w-panel-sm", className)} {...props}>
           {children}

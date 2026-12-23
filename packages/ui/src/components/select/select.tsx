@@ -4,7 +4,7 @@ import { Icon } from "@/components/icon/icon";
 import { cn } from "@/lib/cn";
 import { controlSize, fieldAppearance, fieldAppearances, fieldFrame, fieldPadding, fieldSizes, fieldStates, flyoutItem, flyoutLabel, flyoutMotion, flyoutSeparator, flyoutSurface, type ControlSizeProp, type FieldAppearance } from "@/lib/control";
 import { Checkmark, ChevronDown } from "@/lib/icons";
-import { tokenPx, useThemeScope } from "@/lib/theme-scope";
+import { tokenPx, useContainedModal, usePopupContainer, useThemeScope } from "@/lib/theme-scope";
 
 // One choice from a list (Fluent 2's Dropdown), on Base UI's Select: a trigger that looks like an
 // Input (its appearances, sizes, focus underline and states) and shows the
@@ -77,6 +77,8 @@ export interface SelectProps<Value> extends Omit<SelectPrimitive.Root.Props<Valu
   "aria-labelledby"?: string;
   /** Id of the element that describes the trigger; set on the trigger. */
   "aria-describedby"?: string;
+  /** The tooltip of the trigger: the full value, when it can be longer than the control. */
+  title?: string | undefined;
   /** The popup's content: SelectItem, SelectGroup, SelectGroupLabel, SelectSeparator. */
   children?: ReactNode;
   /** Extra classes for the trigger, merged after the component's own so they win. */
@@ -90,12 +92,13 @@ export interface SelectProps<Value> extends Omit<SelectPrimitive.Root.Props<Valu
  * objects) so the trigger can show the chosen label before the popup has ever opened. Inside a
  * Field it takes the label, description and validity; the ref reaches the trigger.
  */
-export function Select<Value>({ appearance, size, placeholder, "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy, "aria-describedby": ariaDescribedBy, children, className, ref, onOpenChange, ...props }: SelectProps<Value>) {
+export function Select<Value>({ appearance, size, placeholder, "aria-label": ariaLabel, "aria-labelledby": ariaLabelledBy, "aria-describedby": ariaDescribedBy, title, children, className, ref, onOpenChange, ...props }: SelectProps<Value>) {
   const { ref: anchorRef, anchor, scope, refresh } = useThemeScope<HTMLButtonElement>(ref);
   const look = fieldAppearance(appearance);
   const height = controlSize(size);
   return (
     <SelectPrimitive.Root<Value>
+      {...useContainedModal()}
       onOpenChange={(open, details) => {
         if (open) refresh();
         onOpenChange?.(open, details);
@@ -108,6 +111,7 @@ export function Select<Value>({ appearance, size, placeholder, "aria-label": ari
         data-appearance={look}
         data-size={height}
         aria-label={ariaLabel}
+        title={title}
         {...(ariaLabelledBy === undefined ? {} : { "aria-labelledby": ariaLabelledBy })}
         {...(ariaDescribedBy === undefined ? {} : { "aria-describedby": ariaDescribedBy })}
         className={cn(triggerClasses, selectVariants.appearance[look], selectVariants.size[height], className)}
@@ -117,7 +121,7 @@ export function Select<Value>({ appearance, size, placeholder, "aria-label": ari
           <Icon icon={ChevronDown} />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
-      <SelectPrimitive.Portal>
+      <SelectPrimitive.Portal container={usePopupContainer()}>
         <SelectPrimitive.Positioner {...scope} data-slot="select-positioner" sideOffset={() => popupOffset(anchor.current)} alignItemWithTrigger={false} className={cn(popupClasses.positioner)}>
           <SelectPrimitive.Popup data-slot="select-popup" style={popupStyle} className={cn(popupClasses.popup)}>
             <SelectPrimitive.List data-slot="select-list" className="flex flex-col outline-none">

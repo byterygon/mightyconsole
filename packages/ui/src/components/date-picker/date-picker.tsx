@@ -8,7 +8,7 @@ import { popupClasses, popupOffset } from "@/components/select/select";
 import { cn } from "@/lib/cn";
 import type { ControlSizeProp, FieldAppearance } from "@/lib/control";
 import { CalendarLtr } from "@/lib/icons";
-import { useThemeScope } from "@/lib/theme-scope";
+import { usePopupContainer, useThemeScope } from "@/lib/theme-scope";
 import { useUiStrings } from "@/lib/ui-strings";
 
 // A date (or a range of dates) typed into a text field or picked from a Calendar in a popup, on
@@ -305,7 +305,7 @@ export function DatePicker(props: DatePickerProps) {
           }
         />
       </InputGroup>
-      <PopoverPrimitive.Portal>
+      <PopoverPrimitive.Portal container={usePopupContainer()}>
         <PopoverPrimitive.Positioner {...scope} data-slot="date-picker-positioner" anchor={anchor} side="bottom" align="start" sideOffset={() => popupOffset(anchor.current)} className={cn(popupClasses.positioner)}>
           <PopoverPrimitive.Popup
             ref={popup}

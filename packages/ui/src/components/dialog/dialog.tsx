@@ -4,7 +4,7 @@ import { Icon } from "@/components/icon/icon";
 import { IconButton } from "@/components/icon-button/icon-button";
 import { cn } from "@/lib/cn";
 import { Dismiss } from "@/lib/icons";
-import { useMergedRef, useThemeScope, type ThemeScope } from "@/lib/theme-scope";
+import { useMergedRef, usePopupContainer, useThemeScope, type ThemeScope } from "@/lib/theme-scope";
 import { useUiStrings } from "@/lib/ui-strings";
 
 // A modal dialog on Base UI's Dialog: `Dialog` is the root (no element of its own) and the parts
@@ -79,6 +79,18 @@ export function useDialogScope(open: boolean | undefined) {
   return { anchorRef: ref, scope, refresh };
 }
 
+/**
+ * What a dialog-like root changes inside a PopupContainer (a preview of an interface in a larger
+ * page): it does not lock or hide that page, stays open while the person works beside it, and
+ * leaves alone an Escape pressed outside the container.
+ */
+export function useContainedDialog() {
+  const container = usePopupContainer();
+  const contained = container !== undefined;
+  const ignores = (details: { reason: string; event: Event }) => contained && details.reason === "escape-key" && !(details.event.target instanceof Node && container?.contains(details.event.target));
+  return { contained, rootProps: contained ? ({ modal: false, disablePointerDismissal: true } as const) : {}, ignores };
+}
+
 const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex], [contenteditable="true"]';
 
 /**
@@ -129,10 +141,13 @@ export interface DialogProps extends DialogPrimitive.Root.Props {
  */
 export function Dialog({ size = "md", onOpenChange, ...props }: DialogProps) {
   const { anchorRef, scope, refresh } = useDialogScope(props.open);
+  const { rootProps, ignores } = useContainedDialog();
   return (
     <DialogContext value={{ size, scope, anchorRef }}>
       <DialogPrimitive.Root
+        {...rootProps}
         onOpenChange={(open, details) => {
+          if (ignores(details)) return details.cancel();
           if (open) refresh();
           onOpenChange?.(open, details);
         }}
@@ -196,7 +211,7 @@ export function DialogContent({ showClose = true, closeLabel: closeLabelProp, cl
   return (
     <>
       <ScopeAnchor anchorRef={anchorRef} />
-      <DialogPrimitive.Portal>
+      <DialogPrimitive.Portal container={usePopupContainer()}>
         <DialogBackdrop />
         <DialogViewport>
           <DialogPrimitive.Popup ref={focus.ref} initialFocus={focus.initialFocus} data-slot="dialog-content" data-size={size} className={cn(dialogClasses.popup, dialogVariants.size[size], className)} {...props}>

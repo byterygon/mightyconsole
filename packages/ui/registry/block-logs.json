@@ -1,0 +1,64 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry-item.json",
+  "name": "block-logs",
+  "type": "registry:block",
+  "title": "Logs and terminal",
+  "description": "Log entries read from the newest, with a search, a level filter and a Live badge, above a terminal.",
+  "dependencies": [],
+  "registryDependencies": [
+    "@byterygon/badge",
+    "@byterygon/block-shell",
+    "@byterygon/empty-state",
+    "@byterygon/icon",
+    "@byterygon/icons",
+    "@byterygon/search-input",
+    "@byterygon/table",
+    "@byterygon/terminal",
+    "@byterygon/toggle-group"
+  ],
+  "files": [
+    {
+      "path": "components/block-logs.tsx",
+      "type": "registry:component",
+      "content": "import { useCallback, useState } from \"react\";\nimport { BlockFrame, BlockHeading, BlockShell, LONG_NAME, type BlockProps } from \"@/components/block-shell\";\nimport { Badge } from \"@/components/ui/badge\";\nimport { EmptyState, EmptyStateTitle } from \"@/components/ui/empty-state\";\nimport { Icon } from \"@/components/ui/icon\";\nimport { SearchInput } from \"@/components/ui/search-input\";\nimport { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from \"@/components/ui/table\";\nimport { Terminal, type TerminalHandle } from \"@/components/ui/terminal\";\nimport { ToggleGroup, ToggleGroupItem } from \"@/components/ui/toggle-group\";\nimport { WindowConsole } from \"@/lib/icons\";\n\nexport type LogLevel = \"Debug\" | \"Info\" | \"Warning\" | \"Error\";\n\nexport interface LogEntry {\n  time: string;\n  level: LogLevel;\n  message: string;\n}\n\nconst levelVariant = { Debug: \"neutral\", Info: \"info\", Warning: \"warning\", Error: \"danger\" } as const satisfies Record<LogLevel, string>;\n\n/** The sample entries, newest first. */\nexport const sampleEntries: readonly LogEntry[] = [\n  { time: \"10:42:18.204\", level: \"Info\", message: \"Order 88213 sent to the warehouse in 38 ms\" },\n  { time: \"10:42:18.117\", level: \"Warning\", message: \"Queue is 80 % full, 4,012 messages wait\" },\n  { time: \"10:42:17.960\", level: \"Error\", message: \"Unable to reach db.shop.example:5432, the next try is in 10 s\" },\n  { time: \"10:42:17.402\", level: \"Info\", message: \"Order 88212 sent to the warehouse in 41 ms\" },\n  { time: \"10:42:16.988\", level: \"Info\", message: \"Order 88211 sent to the warehouse in 36 ms\" },\n  { time: \"10:42:16.310\", level: \"Debug\", message: \"Cache hit for customer 5521\" },\n  { time: \"10:42:15.874\", level: \"Info\", message: \"Order 88210 sent to the warehouse in 44 ms\" },\n  { time: \"10:42:15.120\", level: \"Warning\", message: \"Order 88209 took 1,204 ms\" },\n  { time: \"10:42:14.733\", level: \"Info\", message: \"Order 88208 sent to the warehouse in 39 ms\" },\n];\n\nconst longEntries: readonly LogEntry[] = sampleEntries.map((entry) => (entry.level === \"Error\" ? { ...entry, message: `Unable to reach ${LONG_NAME}.example:5432 after 3 tries, the next try is in 10 s` } : entry));\n\nconst paint = (code: number, text: string) => `\\u001b[${code}m${text}\\u001b[0m`;\nconst prompt = `${paint(32, \"worker@orders\")}:${paint(34, \"/app\")}$ `;\n\n/** The sample session, with the ANSI colours a process writes. */\nexport const sampleSession = [\n  `${prompt}ls`,\n  `${paint(34, \"config\")}  ${paint(34, \"logs\")}  ${paint(32, \"start.sh\")}  ${paint(35, \"current\")}  readme.txt`,\n  `${prompt}./start.sh --check`,\n  `${paint(32, \"ok\")}    queue    ${paint(36, \"4,012 waiting\")}`,\n  `${paint(33, \"slow\")}  storage  1,204 ms`,\n  `${paint(31, \"fail\")}  database db.shop.example:5432`,\n  prompt,\n].join(\"\\r\\n\");\n\nconst levels = { all: Object.keys(levelVariant), warnings: [\"Warning\", \"Error\"], errors: [\"Error\"] };\n\nexport interface BlockLogsProps extends BlockProps {\n  /** Newest first. */\n  entries?: readonly LogEntry[] | undefined;\n  /** What the terminal shows; a real one writes the process's output through the Terminal's ref. */\n  session?: string | undefined;\n  /** Keystrokes for the process. */\n  onTerminalData?: ((data: Uint8Array) => void) | undefined;\n}\n\n/** Log entries read from the newest (guidelines 4.5), with a terminal below them. */\nexport function BlockLogs({ long = false, contained, className, entries = long ? longEntries : sampleEntries, session = sampleSession, onTerminalData }: BlockLogsProps) {\n  const [query, setQuery] = useState(\"\");\n  const [filter, setFilter] = useState<keyof typeof levels>(\"all\");\n  const shown = entries.filter((entry) => levels[filter].includes(entry.level) && entry.message.toLowerCase().includes(query.trim().toLowerCase()));\n  const terminal = useCallback(\n    (handle: TerminalHandle | null) => {\n      handle?.reset();\n      handle?.write(session);\n    },\n    [session],\n  );\n  return (\n    <BlockFrame name=\"Logs and terminal\" contained={contained} className={className}>\n      <BlockShell page=\"logs\" tabs={[\"orders-worker\", \"Terminal\"]}>\n        <BlockHeading className=\"sr-only\">Log of orders-worker</BlockHeading>\n        <div className=\"flex items-center gap-inline-sm border-b border-border-subtle px-inset-md py-inset-sm\">\n          <SearchInput aria-label=\"Search lines\" placeholder=\"Search lines\" value={query} onValueChange={setQuery} className=\"min-w-0 max-w-panel-xs flex-1\" />\n          <ToggleGroup aria-label=\"Level\" data-part=\"level-filter\" value={[filter]} onValueChange={([next]) => next && setFilter(next as keyof typeof levels)}>\n            <ToggleGroupItem value=\"all\">All</ToggleGroupItem>\n            <ToggleGroupItem value=\"warnings\">Warnings</ToggleGroupItem>\n            <ToggleGroupItem value=\"errors\">Errors</ToggleGroupItem>\n          </ToggleGroup>\n          <Badge variant=\"success\" data-part=\"live\" className=\"ms-auto shrink-0\">\n            Live\n          </Badge>\n        </div>\n        {shown.length === 0 ? (\n          <EmptyState className=\"flex-1\">\n            <EmptyStateTitle>No lines match these filters</EmptyStateTitle>\n          </EmptyState>\n        ) : (\n          <Table aria-label=\"Log of orders-worker\" size=\"extra-small\" className=\"min-h-0 flex-1\">\n            <TableHeader className=\"sr-only\">\n              <TableRow>\n                <TableHead>Time</TableHead>\n                <TableHead>Level</TableHead>\n                <TableHead>Message</TableHead>\n              </TableRow>\n            </TableHeader>\n            <TableBody>\n              {shown.map((entry, index) => (\n                <TableRow key={`${entry.time} ${entry.message}`} data-part={index === 0 ? \"newest\" : undefined}>\n                  <TableCell className=\"font-mono text-fg-muted\">{entry.time}</TableCell>\n                  <TableCell>\n                    <Badge size=\"sm\" variant={levelVariant[entry.level]} data-part=\"level\">\n                      {entry.level}\n                    </Badge>\n                  </TableCell>\n                  <TableCell wrap className=\"w-full max-w-none wrap-anywhere font-mono\">\n                    {entry.message}\n                  </TableCell>\n                </TableRow>\n              ))}\n            </TableBody>\n          </Table>\n        )}\n        <BlockHeading level={2} className=\"flex items-center gap-inline-sm border-y border-border-subtle bg-inset px-inset-md py-inset-xs text-caption-1-strong\">\n          <Icon icon={WindowConsole} size=\"sm\" />\n          Terminal\n        </BlockHeading>\n        <Terminal ref={terminal} aria-label=\"Terminal of orders-worker\" onData={onTerminalData} className=\"min-h-0 flex-1 rounded-none border-0\" />\n      </BlockShell>\n    </BlockFrame>\n  );\n}\n"
+    }
+  ],
+  "meta": {
+    "block": {
+      "guidelines": [
+        "4.5"
+      ],
+      "components": [
+        "badge",
+        "empty-state",
+        "icon",
+        "search-input",
+        "sidebar",
+        "status-bar",
+        "table",
+        "tabs",
+        "terminal",
+        "toggle-group"
+      ],
+      "places": [
+        {
+          "rule": "short-choices",
+          "selector": "[data-part=\"level-filter\"]"
+        },
+        {
+          "rule": "live-says-so",
+          "selector": "[data-part=\"live\"]"
+        },
+        {
+          "rule": "newest-first",
+          "selector": "[data-part=\"newest\"]"
+        },
+        {
+          "rule": "short-kind",
+          "selector": "[data-part=\"level\"]"
+        }
+      ]
+    },
+    "dependencyVersions": {}
+  }
+}

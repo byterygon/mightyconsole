@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Builds the self-hostable shadcn registry (spec section 6) into packages/ui/registry/: one JSON
-// item per component, the `cn` helper, one theme item per token preset, the registry.json index,
+// item per component, one per block (a whole interface), the `cn` helper, one theme item per token preset, the registry.json index,
 // llms.txt and llms-full.txt (scripts/lib/llms.ts). Static files only, no server and no network:
 // serve the folder from any static web server, or point the shadcn CLI at the files on disk.
 //
@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { formatRegistryThemeItem } from "@byterygon/design-tokens/registry-theme";
+import { blockList, type BlockInfo } from "../src/blocks/blocks.ts";
 import { type LlmsInput, llmsFullTxt, llmsTxt } from "./lib/llms.ts";
 import { fileName, listComponents, readManifest, validateManifest, type Manifest } from "./lib/manifest.ts";
 
@@ -117,9 +118,10 @@ export const LIBS: Record<string, { dependencies: string[]; description: string;
 
 /**
  * The shipped source of a component: the repo's own `@/components/<n>/<n>` imports become the
- * shadcn layout's `@/components/ui/<n>`, and every `@/` import becomes a registry dependency.
+ * shadcn layout's `@/components/ui/<n>`, a block's `@/blocks/<n>` becomes `@/components/<n>`, and
+ * every `@/` import becomes a registry dependency. Only a block may import a block.
  */
-export function shipSource(source: string, name: string): { content: string; registryDependencies: string[] } {
+export function shipSource(source: string, name: string, { block = false } = {}): { content: string; registryDependencies: string[] } {
   const deps = new Set<string>();
   const problems: string[] = [];
   const content = source.replace(/(from\s+["'])(@\/[^"']+)(["'])/g, (_all, open: string, specifier: string, close: string) => {
@@ -127,6 +129,11 @@ export function shipSource(source: string, name: string): { content: string; reg
     if (component) {
       deps.add(`${NAMESPACE}/${component[1]}`);
       return `${open}@/components/ui/${component[1]}${close}`;
+    }
+    const other = block ? /^@\/blocks\/(block-[a-z0-9-]+)$/.exec(specifier) : null;
+    if (other && (other[1] === BLOCK_SHELL || blockList.some((b) => b.id === other[1]))) {
+      deps.add(`${NAMESPACE}/${other[1]}`);
+      return `${open}@/components/${other[1]}${close}`;
     }
     const lib = /^@\/lib\/([a-z0-9-]+)$/.exec(specifier);
     if (lib && Object.hasOwn(LIBS, lib[1]!)) {
@@ -139,6 +146,48 @@ export function shipSource(source: string, name: string): { content: string; reg
   });
   if (problems.length > 0) throw new RegistryError(problems);
   return { content, registryDependencies: [...deps].sort() };
+}
+
+/** What the blocks share (the frame and the sample app's shell); shipped beside them, not a block itself. */
+export const BLOCK_SHELL = "block-shell";
+
+const blockSource = (root: string, name: string) => readFileSync(join(root, "src", "blocks", `${name}.tsx`), "utf8");
+
+/** Every component a block is built from: its own imports, its shell's and those of a block behind it. */
+export function blockComponents(root: string, name: string, seen = new Set<string>()): string[] {
+  seen.add(name);
+  const found = new Set<string>();
+  for (const [, kind, other] of blockSource(root, name).matchAll(/from\s+["']@\/(components|blocks)\/([a-z0-9-]+)/g)) {
+    if (kind === "components") found.add(other!);
+    else if (!seen.has(other!)) for (const component of blockComponents(root, other!, seen)) found.add(component);
+  }
+  return [...found].sort();
+}
+
+/** The npm packages a source imports itself, other than React, by package name. */
+const packagesIn = (source: string) =>
+  [...new Set([...source.matchAll(/^(?:import|\}).*from\s+["']([^"'@.][^"']*|@[^/"']+\/[^"'/]+)[^"']*["']/gm)].map((m) => (m[1]!.startsWith("@") ? m[1]! : m[1]!.split("/")[0]!)))].filter((name) => name !== "react" && !name.startsWith("@/")).sort();
+
+/** A block (`registry:block`), or the shell the blocks share (`registry:component`): one file in the project's components folder. */
+function blockItem(root: string, name: string, info: BlockInfo | null): Item {
+  const source = blockSource(root, name);
+  const { content, registryDependencies } = shipSource(source, name, { block: true });
+  const { dependencies, versions } = dependenciesOf(root, packagesIn(source));
+  if (info) {
+    const components = blockComponents(root, name);
+    if (JSON.stringify(components) !== JSON.stringify(info.components)) throw new RegistryError([`${name}: set components in src/blocks/blocks.ts to ${JSON.stringify(components)}`]);
+  }
+  return {
+    $schema: SCHEMA_ITEM,
+    name,
+    type: info ? "registry:block" : "registry:component",
+    title: info?.title ?? "Block shell",
+    description: info?.description ?? "What the blocks share: the frame a block fills, which can keep its popups inside itself for a preview, and the sample app around a page (navigation, open tabs, status bar). Replace it with your app's own shell.",
+    dependencies,
+    registryDependencies,
+    files: [{ path: `components/${name}.tsx`, type: "registry:component", content }],
+    meta: { ...(info ? { block: { guidelines: [...info.guidelines], components: [...info.components], places: info.places.map((place) => ({ ...place })) } } : {}), dependencyVersions: versions },
+  };
 }
 
 function componentItem(root: string, name: string): Item {
@@ -243,6 +292,7 @@ function llmsInput(items: Item[]): LlmsInput {
         const meta = i.meta as unknown as { manifest: Manifest; example: string };
         return { name: String(i.name), manifest: meta.manifest, example: shipSource(meta.example, String(i.name)).content };
       }),
+    blocks: blockList.filter((block) => items.some((i) => i.name === block.id)).map((block) => ({ ...block, source: String((items.find((i) => i.name === block.id)!.files as Item[])[0]!.content) })),
     libs: Object.entries(LIBS).map(([name, lib]) => ({ name, llms: lib.llms })),
   };
 }
@@ -254,6 +304,15 @@ export function buildRegistry(root = PACKAGE_ROOT): Map<string, string> {
   for (const name of listComponents(root)) {
     try {
       items.push(componentItem(root, name));
+    } catch (error) {
+      if (error instanceof RegistryError) problems.push(...error.problems);
+      else throw error;
+    }
+  }
+  // The scaffold test builds a registry of one component, from a package folder without blocks.
+  if (existsSync(join(root, "src", "blocks"))) for (const [name, info] of [[BLOCK_SHELL, null], ...blockList.map((block) => [block.id, block] as const)] as const) {
+    try {
+      items.push(blockItem(root, name, info));
     } catch (error) {
       if (error instanceof RegistryError) problems.push(...error.problems);
       else throw error;

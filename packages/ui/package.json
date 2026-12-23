@@ -7,6 +7,7 @@
   "private": true,
   "sideEffects": false,
   "exports": {
+    "./blocks": "./src/blocks/index.ts",
     "./registry/*": "./registry/*",
     "./component.manifest.schema.json": "./component.manifest.schema.json"
   },

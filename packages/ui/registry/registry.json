@@ -374,6 +374,7 @@
         "@byterygon/dropdown-menu",
         "@byterygon/icon",
         "@byterygon/icons",
+        "@byterygon/theme-scope",
         "@byterygon/ui-strings"
       ],
       "files": [
@@ -1817,6 +1818,232 @@
         {
           "path": "ui/type-badge.tsx",
           "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "block-shell",
+      "type": "registry:component",
+      "title": "Block shell",
+      "description": "What the blocks share: the frame a block fills, which can keep its popups inside itself for a preview, and the sample app around a page (navigation, open tabs, status bar). Replace it with your app's own shell.",
+      "dependencies": [],
+      "registryDependencies": [
+        "@byterygon/badge",
+        "@byterygon/cn",
+        "@byterygon/icon",
+        "@byterygon/icons",
+        "@byterygon/sidebar",
+        "@byterygon/status-bar",
+        "@byterygon/tabs",
+        "@byterygon/theme-scope"
+      ],
+      "files": [
+        {
+          "path": "components/block-shell.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "block-table",
+      "type": "registry:block",
+      "title": "Table",
+      "description": "A page of many things of one kind in an app shell: sidebar, open tabs, search and filters, a table with statuses and right-aligned numbers, and what no match shows.",
+      "dependencies": [],
+      "registryDependencies": [
+        "@byterygon/badge",
+        "@byterygon/block-shell",
+        "@byterygon/button",
+        "@byterygon/cn",
+        "@byterygon/control",
+        "@byterygon/dropdown-menu",
+        "@byterygon/empty-state",
+        "@byterygon/icon",
+        "@byterygon/icon-button",
+        "@byterygon/icons",
+        "@byterygon/relative-time",
+        "@byterygon/search-input",
+        "@byterygon/select",
+        "@byterygon/table"
+      ],
+      "files": [
+        {
+          "path": "components/block-table.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "block-detail",
+      "type": "registry:block",
+      "title": "Detail page",
+      "description": "One thing in depth: its name and status, actions with the destructive one in a menu, summary cards, its parts as tabs, a line chart and its events.",
+      "dependencies": [],
+      "registryDependencies": [
+        "@byterygon/badge",
+        "@byterygon/block-shell",
+        "@byterygon/button",
+        "@byterygon/card",
+        "@byterygon/chart",
+        "@byterygon/cn",
+        "@byterygon/dropdown-menu",
+        "@byterygon/icon",
+        "@byterygon/icon-button",
+        "@byterygon/icons",
+        "@byterygon/relative-time",
+        "@byterygon/stat",
+        "@byterygon/table",
+        "@byterygon/tabs"
+      ],
+      "files": [
+        {
+          "path": "components/block-detail.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "block-sql",
+      "type": "registry:block",
+      "title": "SQL editor",
+      "description": "An editor on top and its result below, with a divider to drag between them: one main button, typed column heads, right-aligned numbers and NULL in its own style.",
+      "dependencies": [],
+      "registryDependencies": [
+        "@byterygon/block-shell",
+        "@byterygon/button",
+        "@byterygon/icon",
+        "@byterygon/icons",
+        "@byterygon/resizable",
+        "@byterygon/sql-editor",
+        "@byterygon/table",
+        "@byterygon/tooltip",
+        "@byterygon/type-badge"
+      ],
+      "files": [
+        {
+          "path": "components/block-sql.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "block-logs",
+      "type": "registry:block",
+      "title": "Logs and terminal",
+      "description": "Log entries read from the newest, with a search, a level filter and a Live badge, above a terminal.",
+      "dependencies": [],
+      "registryDependencies": [
+        "@byterygon/badge",
+        "@byterygon/block-shell",
+        "@byterygon/empty-state",
+        "@byterygon/icon",
+        "@byterygon/icons",
+        "@byterygon/search-input",
+        "@byterygon/table",
+        "@byterygon/terminal",
+        "@byterygon/toggle-group"
+      ],
+      "files": [
+        {
+          "path": "components/block-logs.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "block-settings",
+      "type": "registry:block",
+      "title": "Settings",
+      "description": "A settings page whose changes apply at once: sections on the left, one card per setting with its control on the right, and a disabled setting that says why.",
+      "dependencies": [],
+      "registryDependencies": [
+        "@byterygon/block-shell",
+        "@byterygon/breadcrumb",
+        "@byterygon/button",
+        "@byterygon/icons",
+        "@byterygon/select",
+        "@byterygon/settings-card",
+        "@byterygon/settings-group",
+        "@byterygon/switch",
+        "@byterygon/tabs",
+        "@byterygon/toggle-group"
+      ],
+      "files": [
+        {
+          "path": "components/block-settings.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "block-form",
+      "type": "registry:block",
+      "title": "Form",
+      "description": "A sheet over a table page to add one thing: labels above the fields, the error at its field, closed sections for what has a default, and the main button last.",
+      "dependencies": [
+        "@tanstack/react-form"
+      ],
+      "registryDependencies": [
+        "@byterygon/block-shell",
+        "@byterygon/block-table",
+        "@byterygon/button",
+        "@byterygon/checkbox",
+        "@byterygon/collapsible",
+        "@byterygon/field",
+        "@byterygon/form",
+        "@byterygon/input",
+        "@byterygon/radio-group",
+        "@byterygon/select",
+        "@byterygon/sheet"
+      ],
+      "files": [
+        {
+          "path": "components/block-form.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "block-delete",
+      "type": "registry:block",
+      "title": "Delete dialog",
+      "description": "A question before something is lost, over a table page: the title asks, the text says what goes, the name is typed first and the button names the action.",
+      "dependencies": [],
+      "registryDependencies": [
+        "@byterygon/alert-dialog",
+        "@byterygon/block-shell",
+        "@byterygon/block-table",
+        "@byterygon/field",
+        "@byterygon/form",
+        "@byterygon/input"
+      ],
+      "files": [
+        {
+          "path": "components/block-delete.tsx",
+          "type": "registry:component"
+        }
+      ]
+    },
+    {
+      "name": "block-states",
+      "type": "registry:block",
+      "title": "Empty and failed",
+      "description": "What a region shows instead of its content: nothing added yet with the next step, and a failure with what to check, Try again and the system's message.",
+      "dependencies": [],
+      "registryDependencies": [
+        "@byterygon/alert",
+        "@byterygon/block-shell",
+        "@byterygon/button",
+        "@byterygon/code",
+        "@byterygon/collapsible",
+        "@byterygon/empty-state",
+        "@byterygon/icon",
+        "@byterygon/icons"
+      ],
+      "files": [
+        {
+          "path": "components/block-states.tsx",
+          "type": "registry:component"
         }
       ]
     },

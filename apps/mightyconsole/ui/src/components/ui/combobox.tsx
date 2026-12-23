@@ -5,7 +5,7 @@ import { CheckIcon, popupClasses, popupOffset, popupStyle } from "@/components/u
 import { cn } from "@/lib/cn";
 import { controlSize, fieldAppearance, fieldAppearances, fieldFrame, fieldSizes, focusRing, type ControlSizeProp, type FieldAppearance } from "@/lib/control";
 import { ChevronDown, Dismiss } from "@/lib/icons";
-import { useThemeScope } from "@/lib/theme-scope";
+import { usePopupContainer, useThemeScope } from "@/lib/theme-scope";
 import { useUiStrings } from "@/lib/ui-strings";
 
 // A text input that filters a list (Fluent 2's Combobox), on Base UI's Combobox: the frame holds the input, a clear
@@ -149,7 +149,7 @@ export interface ComboboxPopupProps {
 /** The portal, positioner and popup of a Combobox or MultiSelect, with its messages and list. */
 export function ComboboxPopup({ scope, anchor, emptyMessage, status, children }: ComboboxPopupProps) {
   return (
-    <ComboboxPrimitive.Portal>
+    <ComboboxPrimitive.Portal container={usePopupContainer()}>
       <ComboboxPrimitive.Positioner {...scope} data-slot="combobox-positioner" sideOffset={() => popupOffset(anchor.current)} className={cn(popupClasses.positioner)}>
         <ComboboxPrimitive.Popup data-slot="combobox-popup" style={popupStyle} className={cn(popupClasses.popup)}>
           <ComboboxPrimitive.Status data-slot="combobox-status" className={cn(messageClasses)}>
