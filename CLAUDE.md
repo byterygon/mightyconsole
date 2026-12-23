@@ -47,7 +47,7 @@ summarises what a session needs when Notion is unavailable.
 | Path | What | License |
 | --- | --- | --- |
 | `crates/*` | Rust libraries: security-types, Ambidex (engine, macros, axum, tauri, conformance), plugin-host, db-driver(-postgres), message-codecs, audit-jsonl, net-route | MIT OR Apache-2.0 |
-| `packages/*` | TypeScript: ambidex, design-tokens, ui, lint, mcp, data-grid, theme-studio | MIT OR Apache-2.0 |
+| `packages/*` | TypeScript: ambidex, design-tokens, ui, lint, mcp, data-grid, theme-studio, ui-site | MIT OR Apache-2.0 |
 | `apps/mightyconsole` | Mightyconsole, the one product: server, rpc-gen, ui, lab, release, acceptance | AGPL-3.0-only |
 
 - Every `Cargo.toml` and `package.json` declares `license` explicitly. New crates/packages in

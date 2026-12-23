@@ -43,6 +43,16 @@ node ${RELEASE} checksums "$1/release"`,
           "sh",
           "{evidence}",
         ], { requires: ["tar"] }),
+        command("the Byterygon UI site: one zip with its page, script, styles and notices", [
+          "sh",
+          "-c",
+          `set -e
+pnpm --filter @byterygon/ui-site build
+node ${RELEASE} site --dist packages/ui-site/dist --out "$1/release"
+python3 -m zipfile -l "$1"/release/byterygon-ui-site-*.zip`,
+          "sh",
+          "{evidence}",
+        ], { requires: ["python3"] }),
         command("the static image: loads from its file, starts with no network, serves on 127.0.0.1", [
           "sh",
           "-c",

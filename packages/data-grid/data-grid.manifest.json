@@ -1,0 +1,217 @@
+{
+  "$schema": "../ui/component.manifest.schema.json",
+  "schemaVersion": 1,
+  "name": "data-grid",
+  "title": "DataGrid",
+  "description": "The rows of a query result: any number of them, read straight from Arrow batches and drawn only where they are in view, with row numbers, typed column heads, selection and copy.",
+  "usage": "Use DataGrid for the rows of a query result, streamed or complete. Pass stream (what decodeArrow yields) for a result that is still arriving, or fields and batches for a complete one. It fills its container, so give the container a height, and give the grid an aria-label. For a list of things a person manages, use Table. For one value in full, use JsonViewer or CodeBlock in a pane that onOpenCell opens. The grid is a package of its own, not a registry item: load a token stylesheet and @byterygon/data-grid/styles.css once in the application. Fields and batches should keep their identity between renders.",
+  "status": "experimental",
+  "base": null,
+  "dependencies": [
+    "@byterygon/ambidex"
+  ],
+  "props": [
+    {
+      "name": "stream",
+      "type": "ArrowStream<unknown>",
+      "description": "A streamed result, as decodeArrow gives it. The grid reads its batches once and pulls the next one only when it has room for it."
+    },
+    {
+      "name": "fields",
+      "type": "readonly ArrowField[]",
+      "description": "The columns of a complete result: name and Arrow type of each. Used with batches instead of stream."
+    },
+    {
+      "name": "batches",
+      "type": "readonly ArrowBatch[]",
+      "description": "The record batches of a complete result, kept as given."
+    },
+    {
+      "name": "memoryBudget",
+      "type": "number",
+      "default": 268435456,
+      "description": "Buffer bytes the grid holds before it asks for more rows only near the end of the loaded ones."
+    },
+    {
+      "name": "follow",
+      "type": "boolean",
+      "description": "Keeps the newest rows in view while rows arrive, as long as the person is at the bottom."
+    },
+    {
+      "name": "maxRows",
+      "type": "number",
+      "description": "For a live view: keeps at most this many rows and drops the oldest batches whole."
+    },
+    {
+      "name": "maxBytes",
+      "type": "number",
+      "description": "For a live view: keeps at most this many buffer bytes."
+    },
+    {
+      "name": "hold",
+      "type": "boolean",
+      "description": "Pauses the stream while true. The rows already loaded stay."
+    },
+    {
+      "name": "aria-label",
+      "type": "string",
+      "description": "The accessible name of the grid. Use this or aria-labelledby."
+    },
+    {
+      "name": "aria-labelledby",
+      "type": "string",
+      "description": "The id of the element that names the grid."
+    },
+    {
+      "name": "rowHeight",
+      "type": "number",
+      "description": "Row height in px. Without it the height follows the density."
+    },
+    {
+      "name": "columnWidths",
+      "type": "readonly (number | undefined)[]",
+      "description": "Column widths in px, to restore the ones a person chose. A missing one comes from the type and the first 200 rows."
+    },
+    {
+      "name": "onColumnWidthsChange",
+      "type": "(widths: readonly number[]) => void",
+      "description": "A column was resized, by dragging or with Alt+Shift+Left or Right: the widths to keep."
+    },
+    {
+      "name": "onProgress",
+      "type": "(progress: ResultProgress) => void",
+      "description": "Rows loaded and the state of the stream, after each change: for a status line."
+    },
+    {
+      "name": "onSelectionChange",
+      "type": "(selection: SelectionInfo) => void",
+      "description": "The selection or the active cell changed."
+    },
+    {
+      "name": "onOpenCell",
+      "type": "(cell: CellPos) => void",
+      "description": "Enter, F2 or a double click on a cell: open its value."
+    },
+    {
+      "name": "onCopyWithHeaders",
+      "type": "() => void",
+      "description": "Ctrl+Shift+C: show a choice of formats. Without it the selection is copied as tab-separated text with headers."
+    },
+    {
+      "name": "onFrameSample",
+      "type": "(sample: FrameSample) => void",
+      "description": "How long each frame took while scrolling, to measure speed."
+    },
+    {
+      "name": "className",
+      "type": "string",
+      "description": "Extra classes on the outer element."
+    },
+    {
+      "name": "labels",
+      "type": "Partial<GridLabels>",
+      "description": "The words of the grid in the language of the application. The ones left out are English."
+    },
+    {
+      "name": "locale",
+      "type": "string",
+      "default": "en-US",
+      "description": "The locale that formats the counts in the English words."
+    },
+    {
+      "name": "ref",
+      "type": "Ref<DataGridHandle>",
+      "description": "A handle to cancel the stream, copy the selection and clear the rows."
+    }
+  ],
+  "variants": {},
+  "slots": [
+    {
+      "name": "bdg-scroller",
+      "element": "div",
+      "description": "The scrolling element with role=\"grid\". It takes the keyboard focus."
+    },
+    {
+      "name": "bdg-head",
+      "element": "div",
+      "description": "The row of column names and types, which stays in view."
+    },
+    {
+      "name": "bdg-body",
+      "element": "div",
+      "description": "The rows in view. The same elements are used again while scrolling."
+    }
+  ],
+  "states": [
+    {
+      "name": "empty",
+      "variant": "[aria-rowcount=\"1\"]",
+      "description": "No rows: only the column heads. Show an EmptyState beside or instead of it that says why."
+    },
+    {
+      "name": "focus-visible",
+      "variant": "focus-visible",
+      "description": "A ring around the active cell while the grid has the keyboard."
+    },
+    {
+      "name": "selected",
+      "variant": "[aria-selected=\"true\"]",
+      "description": "Cells, rows, columns or everything: a tinted background with an edge around the active cell."
+    }
+  ],
+  "tokens": [
+    "border.width.0",
+    "border.width.1",
+    "color.fg.default",
+    "color.fg.muted",
+    "color.fg.subtle",
+    "data.type.binary",
+    "data.type.boolean",
+    "data.type.datetime",
+    "data.type.decimal",
+    "data.type.integer",
+    "data.type.json",
+    "data.type.text",
+    "data.type.uuid",
+    "grid.cell-border",
+    "grid.cell-padding-x",
+    "grid.header-bg",
+    "grid.null-fg",
+    "grid.row-bg",
+    "grid.row-bg-alt",
+    "grid.row-height",
+    "grid.row-hover",
+    "grid.selection-bg",
+    "grid.selection-border",
+    "ring.color",
+    "ring.inner-color",
+    "ring.inner-width",
+    "ring.width",
+    "space.inline.sm",
+    "space.inline.xs",
+    "text.caption-1-strong.family",
+    "text.caption-1-strong.leading",
+    "text.caption-1-strong.size",
+    "text.caption-1-strong.weight",
+    "text.caption-1.family",
+    "text.caption-1.weight",
+    "text.code-sm.family",
+    "text.code-sm.leading",
+    "text.code-sm.size",
+    "text.code-sm.tracking",
+    "text.code-sm.weight"
+  ],
+  "examples": {
+    "minimal": "DataGridMinimal",
+    "realistic": "DataGridRealistic"
+  },
+  "accessibility": [
+    "The grid is one Tab stop. Arrow keys move the active cell, Shift with an arrow key extends the selection, Home and End go to the ends of a row.",
+    "PageUp and PageDown move by a screen; Ctrl+Home and Ctrl+End go to the first and last loaded cell.",
+    "Enter or F2 opens the active cell, Ctrl+C copies the selection, Escape reduces it to the active cell.",
+    "Alt+Shift+Left and Alt+Shift+Right resize the active column without a pointer.",
+    "Follows the ARIA grid pattern: aria-rowcount and aria-colcount give the size of the whole result, although only the rows in view are drawn.",
+    "Rows loaded, copied cells and errors are announced in a polite live region.",
+    "NULL is written as a word in italics, so it is not told apart by colour alone."
+  ]
+}

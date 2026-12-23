@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 // Mightyconsole release (TSK-87): the version, the release notes, one archive per platform, the
 // container image and the checksums. The workflow `.github/workflows/mightyconsole-release.yml`
-// runs it; every step also runs by hand. Node only (and Docker for `image`); nothing is fetched.
+// runs it; every step also runs by hand. Node only (and Docker for `image`, Python 3 for `site`);
+// nothing is fetched.
 //
 //   node apps/mightyconsole/release/release.mts version
 //   node apps/mightyconsole/release/release.mts check
 //   node apps/mightyconsole/release/release.mts notes [--out FILE]
 //   node apps/mightyconsole/release/release.mts package --name linux-x64 --binary PATH --notices FILE [--out DIR]
 //   node apps/mightyconsole/release/release.mts image --arch amd64|arm64 --binary PATH --notices FILE [--out DIR] [--revision SHA]
+//   node apps/mightyconsole/release/release.mts site --dist packages/ui-site/dist [--out DIR]
 //   node apps/mightyconsole/release/release.mts docs --notices FILE [--out DIR]
 //   node apps/mightyconsole/release/release.mts smoke --binary PATH [--version V]
 //   node apps/mightyconsole/release/release.mts checksums DIR
@@ -25,7 +27,7 @@
 // manual run with publish on) pushes the image to ghcr.io through `publish-image.sh` (TSK-88).
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, copyFileSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -141,7 +143,8 @@ export function releaseNotes(notes: readonly Note[], fix = readFix(notes.length 
   if (fix > 0) lines.push(`Fix release ${fix} of alpha ${tools.length}: the same tools, with bug fixes.`, "");
   lines.push(
     "Unsigned builds for Linux (x64, arm64; static), macOS (Apple silicon, Intel) and Windows (x64), and a",
-    "container image per Linux architecture. They work offline. See README.md to start it; check the",
+    "container image per Linux architecture. `byterygon-ui-site-*.zip` is the Byterygon UI site: unpack it and",
+    "open index.html. All of it works offline. See README.md to start it; check the",
     "files against SHA256SUMS first.",
     "",
   );
@@ -246,6 +249,23 @@ export function buildImage(options: { arch: string; binary: string; notices: str
   const archive = resolve(options.out, `mightyconsole-${version}-image-linux-${options.arch}.tar.gz`);
   execFileSync("sh", ["-c", `docker save "$1" | gzip -9 > "$2"`, "sh", tag, archive], { stdio: "inherit" });
   rmSync(context, { recursive: true, force: true });
+  return archive;
+}
+
+/** `byterygon-ui-site-<version>.zip` (TSK-357): one folder that opens from its index.html. */
+export function packageSite(options: { dist: string; out: string; notes?: Note[] }): string {
+  const missing = ["index.html", "site.css", "site.js", "THIRD-PARTY-NOTICES.txt"].filter((file) => !existsSync(join(options.dist, file)));
+  if (missing.length > 0) throw new Error(`--dist ${options.dist}: no ${missing.join(", ")} (pnpm --filter @byterygon/ui-site build)`);
+  const folder = `byterygon-ui-site-${versionFor(options.notes ?? readNotes())}`;
+  const work = join(options.out, ".stage-site");
+  rmSync(work, { recursive: true, force: true });
+  cpSync(options.dist, join(work, folder), { recursive: true });
+  for (const file of ["LICENSE-MIT", "LICENSE-APACHE"]) copyFileSync(join(APP_DIR, "..", "..", file), join(work, folder, file));
+  const archive = resolve(options.out, `${folder}.zip`);
+  rmSync(archive, { force: true });
+  // GNU tar writes no zip files, and `zip` is not on every Linux.
+  execFileSync("python3", ["-m", "zipfile", "-c", archive, folder], { cwd: work, stdio: "inherit" });
+  rmSync(work, { recursive: true, force: true });
   return archive;
 }
 
@@ -394,6 +414,11 @@ async function main(args: string[]): Promise<void> {
       console.log(buildImage({ arch: option(rest, "--arch"), binary: option(rest, "--binary"), notices: option(rest, "--notices"), out: out(), ...(rest.includes("--revision") ? { revision: option(rest, "--revision") } : {}) }));
       return;
     }
+    case "site": {
+      mkdirSync(out(), { recursive: true });
+      console.log(packageSite({ dist: option(rest, "--dist"), out: out() }));
+      return;
+    }
     case "docs": {
       mkdirSync(out(), { recursive: true });
       writeDocs({ notices: option(rest, "--notices"), out: out() });
@@ -411,7 +436,7 @@ async function main(args: string[]): Promise<void> {
       return;
     }
     default:
-      console.error(`usage: release.mts version | check | notes [--out FILE] | package --name NAME --binary PATH --notices FILE [--out DIR] | image --arch amd64|arm64 --binary PATH --notices FILE [--out DIR] [--revision SHA] | docs --notices FILE [--out DIR] | smoke --binary PATH [--version V] | checksums DIR`);
+      console.error(`usage: release.mts version | check | notes [--out FILE] | package --name NAME --binary PATH --notices FILE [--out DIR] | image --arch amd64|arm64 --binary PATH --notices FILE [--out DIR] [--revision SHA] | site --dist DIR [--out DIR] | docs --notices FILE [--out DIR] | smoke --binary PATH [--version V] | checksums DIR`);
       process.exitCode = 2;
   }
 }

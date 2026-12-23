@@ -85,6 +85,8 @@ node apps/mightyconsole/release/release.mts smoke --binary target/release/mighty
 node scripts/third-party-notices.mjs --app mightyconsole --out target/THIRD-PARTY-NOTICES.txt
 node apps/mightyconsole/release/release.mts package --name linux-x64 \
   --binary target/release/mightyconsole-server --notices target/THIRD-PARTY-NOTICES.txt
+pnpm --filter @byterygon/ui-site build                       # the Byterygon UI site, a zip of its own
+node apps/mightyconsole/release/release.mts site --dist packages/ui-site/dist
 ```
 
 `release.mts image --arch amd64 --binary <static musl binary> --notices …` builds and saves the
