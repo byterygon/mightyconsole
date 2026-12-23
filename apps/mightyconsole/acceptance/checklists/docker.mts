@@ -168,7 +168,7 @@ export default {
           await labTree({ lab: credentials, until, run, shot });
           await run(`__mc.dblclick(__mc.item("Containers"))`);
           await until(`location.pathname === "/docker/lab/containers" && ${visible("shop-web-1")} && __mc.has("No project")`, "the containers grouped by project");
-          await until(`__mc.has("Updated from docker.events")`, "the live footer");
+          await until(`__mc.has("Live")`, "the list live");
           await shot("containers by project");
           const restore = await sortAndResize({ run, until }, "Containers", "Name");
           await shot("containers sorted by name inside their projects, a column resized");
@@ -261,6 +261,15 @@ export default {
         browser("images, volumes and networks: in use refused, inspect, unused ones removed; the host", async ({ page, origin, lab: credentials, until, run, shot }) => {
           const row = (table: string, text: string) => `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) table[aria-label='${table}'] tbody tr")].find((r) => r.textContent.includes(${JSON.stringify(text)}))`;
           const inDialog = (label: string) => `[...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)})`;
+          const removeItem = `[...document.querySelectorAll("[role=menuitem]")].find((m) => m.textContent.trim().startsWith("Remove…"))`;
+          const openMenu = async (name: string) => {
+            await run(`__mc.click(document.querySelector("[role=tabpanel]:not([hidden]) button[aria-label='Actions for ${name}']"))`);
+            await until(removeItem, `the menu of ${name}`);
+          };
+          const closeMenu = async () => {
+            for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+            await until(`!document.querySelector("[role=menuitem]")`, "the menu closed");
+          };
           await page.navigate(`${origin}/`);
           await labTree({ lab: credentials, until, run, shot });
 
@@ -289,9 +298,13 @@ export default {
           // Volumes: lab-cache is the stopped container's, so Remove is off; lab-scratch goes by its typed name.
           await run(`__mc.dblclick(__mc.item("Volumes"))`);
           await until(`location.pathname === "/docker/lab/volumes" && ${row("Volumes", "lab-scratch")}`, "the volumes");
-          await until(`document.querySelector("button[aria-label='Remove lab-cache: In use by stopped']")?.getAttribute("aria-disabled") === "true"`, "Remove off for lab-cache");
           await shot("volumes");
-          await run(`__mc.click(document.querySelector("button[aria-label='Remove lab-scratch']"))`);
+          await openMenu("lab-cache");
+          await until(`${removeItem}?.getAttribute("aria-disabled") === "true" && ${removeItem}.textContent.includes("In use by stopped")`, "Remove off for lab-cache");
+          await shot("volumes, in-use refusal");
+          await closeMenu();
+          await openMenu("lab-scratch");
+          await run(`__mc.click(${removeItem})`);
           await until(`document.querySelector("[role=alertdialog] input") && document.querySelector("[role=alertdialog]").textContent.includes("lab-scratch to remove it")`, "the typed-name dialog");
           await run(`__mc.type(document.querySelector("[role=alertdialog] input"), "lab-scratch")`);
           await shot("remove volume, name typed");
@@ -302,9 +315,12 @@ export default {
           // Networks: bridge is predefined; lab-scratch-net has nothing attached and goes.
           await run(`__mc.dblclick(__mc.item("Networks"))`);
           await until(`location.pathname === "/docker/lab/networks" && ${row("Networks", "lab-scratch-net")}`, "the networks");
-          await until(`document.querySelector("button[aria-label^='Remove bridge: Every engine has bridge']")?.getAttribute("aria-disabled") === "true"`, "bridge kept");
           await shot("networks");
-          await run(`__mc.click(document.querySelector("button[aria-label='Remove lab-scratch-net']"))`);
+          await openMenu("bridge");
+          await until(`${removeItem}?.getAttribute("aria-disabled") === "true" && ${removeItem}.textContent.includes("Every engine has bridge")`, "bridge kept");
+          await closeMenu();
+          await openMenu("lab-scratch-net");
+          await run(`__mc.click(${removeItem})`);
           await until(`(document.querySelector("[role=alertdialog]")?.textContent ?? "").includes("Remove network lab-scratch-net?")`, "the confirmation");
           await run(`__mc.click(${inDialog("Remove network")})`);
           await confirmDestroy({ run, until }, "the network removal");
