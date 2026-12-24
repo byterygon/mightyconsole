@@ -1,20 +1,21 @@
 // A request (DOC-30 §3.5, §3.16; mockup t-tree, r-params, r-headers): one of my saved requests, or
-// a new one filled from its endpoint and kept once I save it. The URL bar shows where it goes (the
-// active environment's base URL, set by the API's editors, then the path); Params come from the
+// a new one filled from its endpoint and kept once I save it. Two rows stand above its parts (TSK-396,
+// mockup api-request): its name, then the method, the environment, the URL and Send. Params come from the
 // spec; Headers, Auth, Body and Variables are mine. Ctrl+S saves; Send (Ctrl+Enter) goes to the
-// active environment through the server (§3.8), and the response shows beside the request.
-import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+// active environment through the server (§3.8), and the response shows below the request, or beside it.
+import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 import { useLeaveGuard } from "@/app/leave-guard";
-import { Page, PageHeader, PageRegion } from "@/app/page";
+import { readOwn, writeOwn } from "@/app/browser-data";
+import { Page } from "@/app/page";
 import { bindingOf, displayBinding } from "@/app/shortcuts";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogCancel, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +25,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiAuthChoice, ApiMineSecret, ApiEndpointDetail, ApiFinding, ApiFit, ApiInherited, ApiItem, ApiItemDraft, ApiMark, ApiParamValue } from "@/gen/api";
 import { usePlaceLinks } from "@/app/place-link";
-import { BoxMultiple, ChevronDown, Code, Link, LockClosed, MoreHorizontal, Save, Send, Shield, Star, Warning } from "@/lib/icons";
+import { BoxMultiple, Code, Link, LockClosed, MoreHorizontal, Save, Send, Shield, Star, Warning } from "@/lib/icons";
 import { useValueQuery } from "@/messaging/query";
 import type { DescribedError, TabProps } from "../types";
 import { AfterPanel } from "./AfterPanel";
@@ -33,7 +34,7 @@ import { AuthPanel } from "./AuthPanel";
 import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
 import { EndpointDocs } from "./EndpointDocs";
 import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
-import { afterOf, environmentsOf, setupOf } from "./profile";
+import { ENV_TEXT, type Environment, afterOf, envColor, environmentsOf, setupOf } from "./profile";
 import { progressOf } from "./SetupList";
 import { SpecBanner } from "./SpecBanner";
 import { ResponsePane, type Shown } from "./ResponsePane";
@@ -43,7 +44,7 @@ import { SnippetsDialog } from "./SnippetsDialog";
 import { shapeOf } from "./snippets";
 import { moveToSecret, placeLabel, whereOf } from "./secrets";
 import { procedureOf, redirectOf } from "./send";
-import { reloadItems, reloadSamples, toggleFavourite, touchRecent, useApiState } from "./state";
+import { chooseEnvironment, reloadItems, reloadSamples, toggleFavourite, touchRecent, useApiState } from "./state";
 import { Method } from "./tree";
 import { VariablesPanel } from "./VariablesPanel";
 
@@ -75,6 +76,64 @@ function typedOver(sent: Draft, now: Draft, next: Draft): Draft {
 /** What a folder gives the requests in it: its own auth, headers and variables over those of the folders above. */
 function givenBy({ request: folder, inherited: up }: { request: ApiItem; inherited: ApiInherited }): ApiInherited {
   return { ...up, ...(folder.auth.kind === "inherit" ? {} : { auth: folder.auth }), headers: [...folder.headers, ...up.headers], variables: { ...up.variables, ...folder.variables } };
+}
+
+const WIDE = "(min-width: 1600px)";
+const wideMedia = () => (typeof matchMedia === "function" ? matchMedia(WIDE) : null);
+
+/** Whether the response stands beside the request: in a wide window, or as the person last chose in this browser (DOC-30 OQ 42). */
+function useBeside(): [boolean, (beside: boolean) => void] {
+  const [chosen, setChosen] = useState(() => readOwn("api.response"));
+  const wide = useSyncExternalStore(
+    (changed) => {
+      const media = wideMedia();
+      media?.addEventListener("change", changed);
+      return () => media?.removeEventListener("change", changed);
+    },
+    () => wideMedia()?.matches ?? false,
+  );
+  const choose = (on: boolean) => {
+    const next = on ? "beside" : "below";
+    writeOwn("api.response", next);
+    setChosen(next);
+  };
+  return [chosen === null ? wide : chosen === "beside", choose];
+}
+
+/** The environment a send goes to, chosen for the whole API (DOC-30 OQ 43); its address is the tooltip. */
+function EnvironmentPicker({ envs, active, onChoose }: { envs: readonly Environment[]; active: Environment | undefined; onChoose(id: string): void }) {
+  const { t } = useTranslation("api");
+  const name = (e: Environment) => (
+    <span className="flex min-w-0 items-center gap-inline-xs font-sans">
+      <span aria-hidden="true" className={ENV_TEXT[envColor(e)]}>
+        ●
+      </span>
+      <span className="truncate">{e.name}</span>
+      {e.protected ? <Icon icon={Shield} size="sm" label={t(($) => $.env.protected)} /> : null}
+      {e.baseUrl.startsWith("http://") ? <Icon icon={Warning} size="sm" tone="warning" label={t(($) => $.response.unencrypted)} /> : null}
+    </span>
+  );
+  return (
+    <Select
+      size="small"
+      aria-label={t(($) => $.request.environment)}
+      className={`w-auto max-w-panel-xs shrink-0 ${active?.protected ? "bg-danger-subtle text-danger-fg" : ""}`}
+      placeholder={t(($) => $.request.noEnvironment)}
+      title={active?.baseUrl}
+      items={envs.map((e) => ({ value: e.id, label: name(e) }))}
+      value={active?.id ?? null}
+      onValueChange={(id) => id && onChoose(String(id))}
+    >
+      {envs.map((e) => (
+        <SelectItem key={e.id} value={e.id}>
+          <span className="flex min-w-0 items-center gap-inline-xl">
+            {name(e)}
+            <span className="ms-auto truncate font-mono text-caption-1 text-fg-muted">{e.baseUrl.replace(/^https?:\/\//, "").replace(/\/+$/, "")}</span>
+          </span>
+        </SelectItem>
+      ))}
+    </Select>
+  );
 }
 
 /** The value of a param in the draft, "" when none. */
@@ -140,6 +199,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const [coding, setCoding] = useState(false);
   const [published, setPublished] = useState<string | null>(null);
   const [notSecret, setNotSecret] = useState<string[]>([]);
+  const [beside, setBeside] = useBeside();
   const jq = useValueQuery({ client, profile, updateProfile });
   useEffect(() => () => sending.current?.abort(), []);
   // Send again from History: once, when the request and my environment are known.
@@ -381,6 +441,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       </Fragment>
     );
   };
+  const countOf = (n: number) => (n > 0 ? <span className="ps-inline-xs text-caption-1 text-fg-muted">{n}</span> : null);
   const groups: { in: SpecParam["in"]; label: string }[] = [
     { in: "path", label: t(($) => $.request.inPath) },
     { in: "query", label: t(($) => $.request.inQuery) },
@@ -392,65 +453,55 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     <Page>
       <div onKeyDown={onKeyDown} className="contents">
         <SpecBanner connId={connId} client={client} openTab={openTab} note={note} className="mx-inset-lg mt-inset-lg" />
-        <PageHeader
-          title={
-            <Input aria-label={t(($) => $.request.name)} className="text-subtitle-2" value={draft.name} onValueChange={(name) => setDraft({ ...draft, name })} />
-          }
-          subtitle={
-            <span className="flex items-center gap-inline-xs">
-              <Method method={method} /> <span className="font-mono">{path}</span>
-              {saved ? null : <span className="text-fg-muted">· {t(($) => $.request.notSaved)}</span>}
-            </span>
-          }
-          actions={
-            <>
+        <header className="flex shrink-0 items-center gap-inline-md px-inset-lg pt-inset-lg">
+          <h2 className="flex min-w-0 flex-1 items-center gap-inline-md">
+            <Input aria-label={t(($) => $.request.name)} className="min-w-0 max-w-panel-xl flex-1 text-subtitle-2" title={draft.name} value={draft.name} onValueChange={(name) => setDraft({ ...draft, name })} />
+            {saved ? null : <span className="shrink-0 text-body-1 text-fg-muted">{t(($) => $.request.notSaved)}</span>}
+          </h2>
+          <Button appearance="secondary" loading={saving} disabled={!dirty && saved !== null} title={t(($) => $.request.saveKeys, { keys: displayBinding("Mod+S") })} onClick={() => void save()}>
+            <Icon icon={Save} /> {t(($) => $.request.save)}
+          </Button>
+          <Button appearance="subtle" onClick={() => setCoding(true)}>
+            <Icon icon={Code} /> {t(($) => $.snippets.button)}
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.request.more)} />}>
+              <Icon icon={MoreHorizontal} />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent aria-label={t(($) => $.request.more)}>
+              <DropdownMenuItem onClick={() => setSavingAs(true)}>
+                <Icon icon={Save} /> {t(($) => $.saveAs.menu)}
+              </DropdownMenuItem>
               {pin ? (
-                <IconButton appearance="subtle" aria-pressed={pinned} aria-label={pinned ? t(($) => $.tree.unpin) : t(($) => $.tree.pin)} onClick={() => void toggleFavourite(client, connId, pin).catch((e: unknown) => note(e))}>
-                  <Icon icon={Star} tone={pinned ? "warning" : "muted"} />
-                </IconButton>
+                <DropdownMenuItem onClick={() => void toggleFavourite(client, connId, pin).catch((e: unknown) => note(e))}>
+                  <Icon icon={Star} /> {pinned ? t(($) => $.tree.unpin) : t(($) => $.tree.pin)}
+                </DropdownMenuItem>
               ) : null}
-              <Button appearance="subtle" loading={saving} disabled={!dirty && saved !== null} title={t(($) => $.request.saveKeys, { keys: displayBinding("Mod+S") })} onClick={() => void save()}>
-                <Icon icon={Save} /> {t(($) => $.request.save)}
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<Button appearance="subtle" />}>
-                  <Icon icon={BoxMultiple} /> {t(($) => $.share.menu)} <Icon icon={ChevronDown} size="sm" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent aria-label={t(($) => $.share.menu)}>
-                  <DropdownMenuItem {...deniedItem(publishGate)} onClick={() => setPublishing(true)}>
-                    <Icon icon={BoxMultiple} /> {t(($) => $.share.publish)}
-                  </DropdownMenuItem>
-                  {links && draft.endpoint ? (
-                    <DropdownMenuItem onClick={() => links.copy({ kind: "api.request", params: { endpoint: draft.endpoint!, name: `${method} ${path}` }, title: `${method} ${path}` })}>
-                      <Icon icon={Link} /> {t(($) => $.share.copyEndpoint)}
-                    </DropdownMenuItem>
-                  ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
-              <Button appearance="subtle" onClick={() => setCoding(true)}>
-                <Icon icon={Code} /> {t(($) => $.snippets.button)}
-              </Button>
-              <DropdownMenu>
-                <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.request.more)} />}>
-                  <Icon icon={MoreHorizontal} />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent aria-label={t(($) => $.request.more)}>
-                  <DropdownMenuItem onClick={() => setSavingAs(true)}>
-                    <Icon icon={Save} /> {t(($) => $.saveAs.menu)}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
-          }
-        />
-        <PageRegion className="flex min-h-0 flex-col gap-stack-md pt-inset-lg">
+              {draft.id && fit?.match.state === "notInSpec" ? (
+                <DropdownMenuItem onClick={() => setAttaching(true)}>
+                  <Icon icon={Link} /> {t(($) => $.marks.attach)}
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuSeparator />
+              {links && draft.endpoint ? (
+                <DropdownMenuItem onClick={() => links.copy({ kind: "api.request", params: { endpoint: draft.endpoint!, name: `${method} ${path}` }, title: `${method} ${path}` })}>
+                  <Icon icon={Link} /> {t(($) => $.share.copyEndpoint)}
+                </DropdownMenuItem>
+              ) : null}
+              <DropdownMenuItem {...deniedItem(publishGate)} onClick={() => setPublishing(true)}>
+                <Icon icon={BoxMultiple} /> {t(($) => $.share.publish)}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </header>
+        <div className="flex min-h-0 flex-1 flex-col gap-stack-md pt-stack-md">
           <div className="flex flex-col gap-stack-md px-inset-lg">
           <div className="flex min-w-0 items-center gap-inline-sm">
           <div className="flex min-w-0 flex-1 items-center gap-inline-sm rounded-md border border-border-subtle p-inline-sm font-mono text-body-1" aria-label={t(($) => $.request.url)} role="group">
             {draft.endpoint ? (
               <Method method={method} />
             ) : (
-              <Select size="small" aria-label={t(($) => $.request.method)} className="w-control-xl" items={METHODS.map((m) => ({ value: m, label: m }))} value={method} onValueChange={(m) => setDraft({ ...draft, method: String(m) })}>
+              <Select size="small" aria-label={t(($) => $.request.method)} className="w-field shrink-0" items={METHODS.map((m) => ({ value: m, label: m }))} value={method} onValueChange={(m) => setDraft({ ...draft, method: String(m) })}>
                 {METHODS.map((m) => (
                   <SelectItem key={m} value={m}>
                     <Method method={m} />
@@ -458,29 +509,16 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                 ))}
               </Select>
             )}
-            <span className="flex min-w-0 items-center">
-            {active ? (
-              <span className="flex shrink-0 items-center gap-inline-xs text-fg-muted" title={t(($) => $.request.baseHint, { name: active.name })}>
-                <Icon icon={active.baseUrl.startsWith("http://") ? Warning : LockClosed} size="sm" />
-                {active.baseUrl.replace(/\/+$/, "")}
-              </span>
-            ) : (
-              <span className="shrink-0 pe-inline-sm text-warning-fg">{t(($) => $.request.noEnvironment)}</span>
-            )}
+            <EnvironmentPicker envs={envs} active={active} onChoose={(id) => void chooseEnvironment(client, connId, id).catch((e: unknown) => note(e))} />
             {draft.endpoint ? null : <Input size="small" aria-label={t(($) => $.request.path)} className="min-w-0 flex-1 font-mono" value={path} onValueChange={(p) => setDraft({ ...draft, path: p })} onPaste={(e) => pasteCurl(e.clipboardData.getData("text"), () => e.preventDefault())} />}
-            <span className="min-w-0 truncate">
+            <span className={`truncate ${draft.endpoint ? "min-w-0" : "max-w-panel-xs"}`} title={shapeOf(draft, active?.baseUrl ?? "").url}>
               {draft.endpoint ? filled(path, draft) : ""}
               {query.length > 0 ? `?${query.map((q) => `${q.name}=${q.value}`).join("&")}` : ""}
             </span>
-            </span>
           </div>
           <Gated refusal={write ? writeGate : null}>
-            <Button appearance={active?.protected ? "danger" : "primary"} disabled={sendOff} title={active ? t(($) => $.send.keys, { name: active.name, keys: bindingOf("primary") }) : t(($) => $.request.noEnvironment)} onClick={() => void send()}>
-              <Icon icon={Send} />
-              <span>
-                {t(($) => $.send.to)} <b>{active?.name ?? "—"}</b>
-              </span>
-              {active?.protected ? <Icon icon={Shield} size="sm" /> : null}
+            <Button appearance="primary" disabled={sendOff} aria-label={active ? t(($) => $.send.toProtected, { name: active.name }) : undefined} title={active ? t(($) => $.send.keys, { name: active.name, keys: bindingOf("primary") }) : t(($) => $.request.noEnvironment)} onClick={() => void send()}>
+              <Icon icon={Send} /> {t(($) => $.send.send)}
             </Button>
           </Gated>
           </div>
@@ -502,7 +540,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               <AlertDescription>{t(($) => $.marks.movedLine, { was: fit.match.was ?? "" })}</AlertDescription>
             </Alert>
           ) : null}
-          {fit?.match.state === "notInSpec" && draft.id ? (
+          {fit?.match.state === "notInSpec" && draft.id && draft.endpoint ? (
             <Alert intent="warning" data-testid="not-in-spec">
               <AlertTitle>{t(($) => $.marks.notInTitle)}</AlertTitle>
               <AlertDescription>{t(($) => $.marks.notInLine)}</AlertDescription>
@@ -545,24 +583,25 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             </Alert>
           ) : null}
           </div>
-          <Resizable orientation="horizontal" className="min-h-0 flex-1 border-t border-border-subtle" aria-label={t(($) => $.send.split)}>
+          <Resizable orientation={beside ? "horizontal" : "vertical"} className="min-h-0 flex-1 border-t border-border-subtle" aria-label={t(($) => $.send.split)}>
           <ResizablePanel defaultSize={50} minSize={30} className="flex min-h-0 min-w-0 flex-col overflow-auto px-inset-lg pt-stack-sm">
           <Tabs defaultValue="params">
             <TabsList aria-label={t(($) => $.request.parts)}>
               <TabsTrigger value="params">
                 {t(($) => $.request.params)}
+                {countOf(draft.params.filter((p) => p.value !== "").length)}
                 {missing > 0 ? <Icon icon={Warning} size="sm" tone="danger" label={t(($) => $.checks.missing, { count: missing })} /> : paramMarks > 0 ? <Icon icon={Warning} size="sm" tone="warning" label={t(($) => $.tree.marks, { count: paramMarks })} /> : null}
               </TabsTrigger>
-              <TabsTrigger value="headers">{t(($) => $.request.headers)}</TabsTrigger>
-              <TabsTrigger value="auth">{t(($) => $.request.auth)}</TabsTrigger>
               <TabsTrigger value="body">
                 {t(($) => $.request.body)}
                 {bodyWrong > 0 || bodyMarks > 0 ? <Icon icon={Warning} size="sm" tone="warning" label={bodyWrong > 0 ? t(($) => $.checks.body, { count: bodyWrong }) : t(($) => $.tree.marks, { count: bodyMarks })} /> : null}
               </TabsTrigger>
+              <TabsTrigger value="auth">{t(($) => $.request.auth)}</TabsTrigger>
+              <TabsTrigger value="headers">{t(($) => $.request.headers)}{countOf(draft.headers.length)}</TabsTrigger>
               <TabsTrigger value="variables">{t(($) => $.request.variables)}</TabsTrigger>
               <TabsTrigger value="after">
                 {t(($) => $.request.after)}
-                {draft.after && draft.after.length > 0 ? <span className="ps-inline-xs text-caption-1 text-fg-muted">{draft.after.length}</span> : null}
+                {countOf(draft.after?.length ?? 0)}
               </TabsTrigger>
               <TabsTrigger value="docs">{t(($) => $.request.docs)}</TabsTrigger>
             </TabsList>
@@ -647,11 +686,11 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
           <ResizableHandle />
           <ResizablePanel defaultSize={50} minSize={25} className="flex min-h-0 min-w-0 flex-col" id="api-response">
             <section aria-label={t(($) => $.response.region)} className="flex min-h-0 flex-1 flex-col">
-              <ResponsePane shown={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", ...redirectOf(path), body: null })} />
+              <ResponsePane beside={beside} onBeside={setBeside} shown={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", ...redirectOf(path), body: null })} />
             </section>
           </ResizablePanel>
           </Resizable>
-        </PageRegion>
+        </div>
       </div>
       <SnippetsDialog open={coding} onOpenChange={setCoding} shape={shapeOf(draft, active?.baseUrl ?? "", inherited?.headers ?? [])} />
       <SaveAsDialog

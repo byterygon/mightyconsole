@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { CodeEditor, type CodeCompletion, type CodeDiagnostic } from "@/components/ui/code-editor";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { Field, FieldLabel } from "@/components/ui/field";
 import { FileInput } from "@/components/ui/file-input";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
@@ -97,6 +96,31 @@ export function insertProperty(text: string, pointer: string): string | null {
   }
 }
 
+/** `text` laid out with two spaces: strings, numbers and `{{variables}}` stay as written, so nothing is lost as a parse would. Null when brackets or strings do not close. */
+export function beautify(text: string): string | null {
+  const tokens = text.match(/"(?:[^"\\]|\\.)*"|\{\{[^{}]*\}\}|[{}[\],:]|[^\s{}[\],:"]+|"/g) ?? [];
+  const open: string[] = [];
+  let out = "";
+  const line = () => `\n${"  ".repeat(open.length)}`;
+  for (const [i, token] of tokens.entries()) {
+    if (token === '"') return null;
+    if (token === "{" || token === "[") {
+      open.push(token);
+      out += token;
+      if (tokens[i + 1] !== (token === "{" ? "}" : "]")) out += line();
+    } else if (token === "}" || token === "]") {
+      if (open.pop() !== (token === "}" ? "{" : "[")) return null;
+      const before = tokens[i - 1];
+      out += before === "{" || before === "[" ? token : line() + token;
+    } else if (token === ",") out += token + line();
+    else if (token === ":") out += ": ";
+    // Two values in a row are not JSON: a comment, or a comma left out.
+    else if (i > 0 && !/^[{[,:]$/.test(tokens[i - 1]!)) return null;
+    else out += token;
+  }
+  return open.length === 0 ? out : null;
+}
+
 const languageOf = (mediaType: string) => (mediaType.includes("json") ? "json" : mediaType.includes("xml") ? "xml" : "plaintext");
 
 /** Uploads a file to the server in parts (§3.8.2); its reference goes in the body. */
@@ -174,6 +198,7 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
     }
   })();
   const asForm = view === "form" && schema !== null && detail !== null && fieldKind(schema, detail.refs) === "object" && parsed.ok;
+  const pretty = body && kind === "raw" && body.text.trim() !== "" ? beautify(body.text) : null;
   const kinds: { value: BodyKind; label: string }[] = [
     { value: "none", label: t(($) => $.body.kindNone) },
     { value: "raw", label: t(($) => $.body.kindRaw) },
@@ -187,31 +212,26 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
 
   return (
     <div className="flex flex-col gap-stack-md">
-      <div className="flex flex-wrap items-end gap-inline-md">
-        <Field className="w-panel-xs">
-          <FieldLabel>{t(($) => $.body.kind)}</FieldLabel>
-          <Select items={kinds} value={kind} onValueChange={(v) => onChange(bodyOfKind(v as BodyKind, specTypes))}>
-            {kinds.map((k) => (
-              <SelectItem key={k.value} value={k.value}>
-                {k.label}
-              </SelectItem>
-            ))}
-          </Select>
-        </Field>
+      <div className="flex flex-wrap items-center gap-inline-md">
+        <Select size="small" className="w-field" aria-label={t(($) => $.body.kind)} items={kinds} value={kind} onValueChange={(v) => onChange(bodyOfKind(v as BodyKind, specTypes))}>
+          {kinds.map((k) => (
+            <SelectItem key={k.value} value={k.value}>
+              {k.label}
+            </SelectItem>
+          ))}
+        </Select>
         {body && (kind === "raw" || kind === "binary") ? (
-          <Field className="w-panel-sm">
-            <FieldLabel>{t(($) => $.body.mediaType)}</FieldLabel>
-            <Input className="font-mono" value={body.mediaType} onValueChange={(mediaType) => onChange({ ...body, mediaType })} list="api-media-types" />
+          <>
+            <Input size="small" aria-label={t(($) => $.body.mediaType)} className="w-field font-mono" title={body.mediaType} value={body.mediaType} onValueChange={(mediaType) => onChange({ ...body, mediaType })} list="api-media-types" />
             <datalist id="api-media-types">
               {specTypes.map((m) => (
                 <option key={m} value={m} />
               ))}
             </datalist>
-          </Field>
+          </>
         ) : null}
-      </div>
-      {body && kind === "raw" && schema && detail ? (
-        <div className="flex flex-wrap items-center gap-inline-md">
+        {body && kind === "raw" && schema && detail ? (
+          <>
           {fieldKind(schema, detail.refs) === "object" ? (
             <ToggleGroup aria-label={t(($) => $.fill.view)} size="small" value={[view]} onValueChange={(v) => v[0] && setView(v[0] as "text" | "form")}>
               <ToggleGroupItem value="text">{t(($) => $.fill.text)}</ToggleGroupItem>
@@ -219,10 +239,13 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
             </ToggleGroup>
           ) : null}
           <DropdownMenu>
-            <DropdownMenuTrigger render={<Button appearance="subtle" />}>
+            <DropdownMenuTrigger render={<Button size="small" appearance="subtle" />}>
               <Icon icon={Flash} /> {t(($) => $.fill.menu)} <Icon icon={ChevronDown} size="sm" />
             </DropdownMenuTrigger>
             <DropdownMenuContent aria-label={t(($) => $.fill.menu)}>
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>{t(($) => $.fill.replaces)}</DropdownMenuLabel>
+              </DropdownMenuGroup>
               {examples.length > 0 ? (
                 <>
                   <DropdownMenuGroup>
@@ -240,9 +263,14 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
               <DropdownMenuItem onClick={() => fill(exampleFromSchema(schema, detail.refs, "all"))}>{t(($) => $.fill.every)}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <span className="text-caption-1 text-fg-muted">{t(($) => $.fill.replaces)}</span>
-        </div>
-      ) : null}
+          </>
+        ) : null}
+        {body && kind === "raw" && !asForm && body.mediaType.includes("json") ? (
+          <Button size="small" appearance="subtle" disabled={pretty === null || pretty === body.text} onClick={() => pretty !== null && onChange({ ...body, text: pretty })}>
+            {t(($) => $.fill.beautify)}
+          </Button>
+        ) : null}
+      </div>
       {body && kind === "raw" && asForm && schema && detail ? <SchemaForm schema={schema} refs={detail.refs} value={parsed.ok ? parsed.value : {}} onChange={fill} /> : null}
       {body && kind === "raw" && view === "form" && schema && !parsed.ok ? <p className="text-body-1 text-warning-fg">{t(($) => $.fill.notJson)}</p> : null}
       {body && kind === "raw" && !asForm ? (

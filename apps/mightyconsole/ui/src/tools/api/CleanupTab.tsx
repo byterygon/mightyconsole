@@ -29,7 +29,7 @@ export type Why = "notInSpec" | "stale";
 export function candidates(items: readonly ApiItemSummary[], now: number): { item: ApiItemSummary; why: Why }[] {
   return items.flatMap((item): { item: ApiItemSummary; why: Why }[] => {
     if (item.kind !== "request") return [];
-    if (item.fit.match.state === "notInSpec") return [{ item, why: "notInSpec" }];
+    if (item.endpoint && item.fit.match.state === "notInSpec") return [{ item, why: "notInSpec" }];
     return now - item.updatedAt > STALE_DAYS * DAY ? [{ item, why: "stale" }] : [];
   });
 }

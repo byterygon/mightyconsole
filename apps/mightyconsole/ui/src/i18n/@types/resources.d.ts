@@ -703,6 +703,7 @@ export default interface Resources {
       }
     },
     "fill": {
+      "beautify": "Beautify",
       "every": "Made from the schema: every field",
       "examples": "From the spec's examples",
       "form": "Form",
@@ -950,13 +951,13 @@ export default interface Resources {
       "addParam": "Add a param",
       "after": "After response",
       "auth": "Auth",
-      "baseHint": "The base URL of {{name}}, set by the API's editors. Requests reach only this address and below it.",
       "body": "Body",
       "colName": "Name",
       "colType": "Type",
       "colValue": "Value",
       "docs": "Docs",
       "empty": "empty",
+      "environment": "Environment",
       "findingAt": "{{place}} looks like a secret.",
       "findingsTitle": "Saved. {{count}} value looks like a secret" | "Saved. {{count}} values look like secrets",
       "gone": "Not in the spec any more",
@@ -1002,11 +1003,9 @@ export default interface Resources {
       "credApi": "the API's credential",
       "credMine": "your credential",
       "credNone": "no credential",
-      "cut": "Cut at {{size}}",
       "cutLine": "The server stopped reading at 32 MiB. What arrived is shown, and Save keeps the same part.",
       "cutTitle": "The body was cut at the limit",
       "deleteCookie": "Delete {{name}}",
-      "differences": "{{count}} difference from the spec" | "{{count}} differences from the spec",
       "domainPath": "Domain and path",
       "download": "Download",
       "dynamic": "Dynamic values",
@@ -1031,6 +1030,8 @@ export default interface Resources {
       "notSent": "Not sent",
       "parts": "Parts of the response",
       "path": "Path",
+      "putBelow": "Response below",
+      "putBeside": "Response beside",
       "readFailed": "Unable to read the body",
       "reading": "Reading the body…",
       "redirectLine": "Redirects are shown, not followed. Follow sends a new GET, checked like any send, and only to this environment's base URL and below.",
@@ -1071,7 +1072,7 @@ export default interface Resources {
       "deleteNeeds": "Deleting a sample",
       "deleteTitle": "Delete {{name}}?",
       "empty": "No samples yet",
-      "emptyLine": "Publish a request from its Share menu. People who see this API can then copy it.",
+      "emptyLine": "Publish a request from its More actions menu. People who see this API can then copy it.",
       "headers": "Headers",
       "marks": "{{count}} mark after spec v{{version}}" | "{{count}} marks after spec v{{version}}",
       "matches": "Matches the current spec.",
@@ -1107,8 +1108,8 @@ export default interface Resources {
       "protectedLine": "The API's editors protect {{name}}. Every POST, PUT, PATCH and DELETE asks first.",
       "protectedTitle": "Send {{method}} {{path}} to {{name}}?",
       "refusal": "Sending a POST, PUT, PATCH or DELETE",
+      "send": "Send",
       "split": "Request and response",
-      "to": "Send to",
       "toProtected": "Send to {{name}}"
     },
     "setup": {
@@ -1136,7 +1137,6 @@ export default interface Resources {
     },
     "share": {
       "copyEndpoint": "Copy link to the endpoint",
-      "menu": "Share",
       "publish": "Publish as sample…"
     },
     "snippets": {

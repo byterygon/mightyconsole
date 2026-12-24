@@ -1,5 +1,5 @@
 // The open API's tree and a request (DOC-30 §3.5, §3.14, §3.17.4; mockup t-tree, t-search,
-// r-params, r-headers): my environment and the spec's version, the tags with their endpoints, my
+// r-params, r-headers): the spec's version, the tags with their endpoints, my
 // requests under their endpoint, folders and what the spec no longer has, the tab that follows the
 // tree; a request filled from its endpoint, its params from the spec, Save and the secret warning.
 import { act } from "react";
@@ -33,6 +33,7 @@ const ITEMS: ApiItemSummary[] = [
   { id: "f1", kind: "folder", name: "Checkout flow", updatedAt: 3, fit: fit() },
   { id: "r3", kind: "request", name: "Log in as Carol", parent: "f1", endpoint: "POST /payments", method: "POST", path: "/payments", updatedAt: 4, fit: fit() },
   { id: "r4", kind: "request", name: "Close test account", method: "DELETE", path: "/accounts/acc_TEST9", updatedAt: 5, fit: fit("notInSpec") },
+  { id: "r6", kind: "request", name: "Old payout", endpoint: "POST /payouts", method: "POST", path: "/payouts", updatedAt: 7, fit: fit("notInSpec") },
   // Saved against GET /v1/payments/{}; the spec moved that operation to GET /payments/{} (TSK-270).
   { id: "r5", kind: "request", name: "Last payment", endpoint: "GET /v1/payments/{}", method: "GET", path: "/v1/payments/{paymentId}", updatedAt: 6, fit: fit("moved", "GET /payments/{}") },
 ];
@@ -89,10 +90,10 @@ const find = (nodes: readonly ResourceNode[], id: string): ResourceNode | undefi
 };
 
 describe("the tree", () => {
-  test("my environment, the spec's version, the tags, my requests under their endpoint, folders, and not in the spec", async () => {
+  test("the spec's version, the tags, my requests under their endpoint, folders, and not in the spec", async () => {
     await loaded();
     const tree = apiTool.sidebarTree({ profile: p, connId: "c1" });
-    expect(labels(tree)).toEqual(["staging", "Spec v7", "payments", "refunds", "Other endpoints", "Folders", "Not in the spec"]);
+    expect(labels(tree)).toEqual(["Spec v7", "payments", "refunds", "Other endpoints", "Folders", "Not in the spec"]);
     const create = find(tree, "01API/ep/POST /payments")!;
     expect(create.label).toBe("/payments");
     expect(create.keywords).toContain("createPayment");
@@ -102,20 +103,21 @@ describe("the tree", () => {
     // A request that moved with its operation is under the endpoint it is attached to now, not lost with the old key.
     expect(labels(find(tree, "01API/ep/GET /payments/{}")!.children!)).toEqual(["Last payment"]);
     expect(find(tree, "01API/ep/GET /payments/{}")!.open?.params).toEqual({ request: "r5", name: "Last payment" });
-    expect(labels(find(tree, "01API/folders")!.children!)).toEqual(["Checkout flow"]);
+    expect(labels(find(tree, "01API/folders")!.children!)).toEqual(["Checkout flow", "Close test account"]);
     expect(labels(find(tree, "01API/fd/f1")!.children!)).toEqual(["Log in as Carol"]);
     // The server refuses a folder that holds something (OQ 58, as built until the trash is).
     expect(find(tree, "01API/fd/f1")!.actions!.find((a) => a.danger)!.confirm!.description).toBe("Only an empty folder can be deleted. Delete what it holds first.");
-    expect(labels(find(tree, "01API/notin")!.children!)).toEqual(["Close test account"]);
-    // The keyboard's way to another environment: the row's context menu.
-    expect(find(tree, "01API/env")!.actions?.map((a) => a.label)).toEqual(["Use staging", "Use production"]);
+    // One that was never in the spec stands with the folders; only one whose endpoint is gone is here.
+    expect(labels(find(tree, "01API/notin")!.children!)).toEqual(["Old payout"]);
+    expect(find(tree, "01API/folders")!.actions!.map((a) => a.label)).toEqual(["New request", "New folder"]);
   });
 
   test("the tab follows the tree: a request under its endpoint, in its folder, or outside the spec", async () => {
     await loaded();
     expect(apiTool.nodeOfTab({ kind: "api.request", params: { request: "r2" } }, p)).toEqual(["01API/tag/payments", "01API/ep/POST /payments", "01API/rq/r2"]);
     expect(apiTool.nodeOfTab({ kind: "api.request", params: { request: "r3" } }, p)).toEqual(["01API/folders", "01API/fd/f1", "01API/rq/r3"]);
-    expect(apiTool.nodeOfTab({ kind: "api.request", params: { request: "r4" } }, p)).toEqual(["01API/notin", "01API/rq/r4"]);
+    expect(apiTool.nodeOfTab({ kind: "api.request", params: { request: "r4" } }, p)).toEqual(["01API/folders", "01API/rq/r4"]);
+    expect(apiTool.nodeOfTab({ kind: "api.request", params: { request: "r6" } }, p)).toEqual(["01API/notin", "01API/rq/r6"]);
     expect(apiTool.nodeOfTab({ kind: "api.request", params: { request: "r5" } }, p)).toEqual(["01API/tag/payments", "01API/ep/GET /payments/{}", "01API/rq/r5"]);
     expect(apiTool.nodeOfTab({ kind: "api.request", params: { endpoint: "GET /health" } }, p)).toEqual(["01API/tag/", "01API/ep/GET /health"]);
     expect(apiTool.nodeOfTab({ kind: "api.overview", params: {} }, p)).toEqual(["01API/overview"]);
@@ -202,7 +204,7 @@ describe("a request", () => {
     expect((document.querySelector("input[aria-label='Request name']") as HTMLInputElement).value).toBe("Last payment");
     expect(byText(/not saved/)).not.toBeNull();
     const url = document.querySelector("[role=group][aria-label='Where it goes']")!;
-    expect(url.textContent).toContain("https://payments.staging.example/api/payments/{paymentId}");
+    expect(url.textContent).toContain("staging/payments/{paymentId}");
     await type(document.querySelector("input[aria-label='Value of paymentId']") as HTMLInputElement, "pay_8Kd2mQ");
     expect(url.textContent).toContain("/payments/pay_8Kd2mQ");
     await click([...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save") ?? null);

@@ -87,7 +87,11 @@ async function open(endpoint: string, { active = "staging", out, wrap }: { activ
   await settle(8);
   return fake;
 }
-const sendButton = () => [...document.querySelectorAll("button")].find((b) => /^Send to/.test(b.textContent?.trim() ?? "")) ?? null;
+const part = async (name: string) => {
+  await click([...document.querySelectorAll("[role=tab]")].filter((b) => b.textContent?.startsWith(name)).at(-1) ?? null);
+  await settle(2);
+};
+const sendButton = () => [...document.querySelectorAll("button")].find((b) => /^(Send|Gửi)$/.test(b.textContent?.trim() ?? "") && !b.closest("[role=alertdialog]")) ?? null;
 
 describe("what a send is", () => {
   test("GET, HEAD and OPTIONS read; POST, PUT, PATCH and DELETE write", () => {
@@ -131,15 +135,19 @@ describe("what a send is", () => {
 });
 
 describe("Send", () => {
-  test("a GET goes to api.send.read and its response shows beside the request", async () => {
+  test("a GET goes to api.send.read and its response shows with the request", async () => {
     const { calls } = await open("GET /payments");
     expect(byText("No response yet")).not.toBeNull();
     await click(sendButton());
     await settle(8);
     expect(calls).toEqual([["read", expect.objectContaining({ connId: "c1", environment: "staging", protectedConfirmed: null, request: expect.objectContaining({ method: "GET", endpoint: "GET /payments" }) })]]);
     expect(document.querySelector("[data-testid=response-status]")?.textContent).toBe("201 Created");
-    expect(document.querySelector("[data-testid=response-source]")?.textContent).toContain("the API's credential (bearerAuth)");
+    // The spec check is the only one: the request has no rules.
+    expect(document.querySelector("[data-testid=checks-count]")?.textContent).toBe("1/1");
+    await part("Checks");
     expect(byText("Matches the spec")).not.toBeNull();
+    await part("Timeline");
+    expect(document.querySelector("[data-testid=response-source]")?.textContent).toContain("the API's credential (bearerAuth)");
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
@@ -190,6 +198,19 @@ describe("Send", () => {
     expect(names).toEqual(["payments.json"]);
   });
 
+  test("the response goes beside the request and back, and this browser keeps the choice", async () => {
+    await open("GET /payments");
+    const beside = () => document.querySelector("button[aria-label='Response beside']");
+    await click(beside());
+    expect(beside()).toBeNull();
+    cleanup();
+    release("c1");
+    await open("GET /payments");
+    expect(beside()).toBeNull();
+    await click(document.querySelector("button[aria-label='Response below']"));
+    expect(beside()).not.toBeNull();
+  });
+
   test("Ctrl+Enter sends", async () => {
     const { calls } = await open("GET /payments");
     await key("Enter", { ctrlKey: true }, document.querySelector("input[aria-label='Request name']"));
@@ -207,6 +228,7 @@ describe("Send", () => {
     await click([...dialog!.querySelectorAll("button")].find((b) => b.textContent?.includes("Send to production")) ?? null);
     await settle(8);
     expect(calls).toEqual([["write", expect.objectContaining({ environment: "prod", protectedConfirmed: true })]]);
+    await part("Timeline");
     // The response names the environment it came from (here the fake's), not the active one.
     expect(document.querySelector("[data-testid=response-source]")?.textContent).toMatch(/^staging ·/);
   });
@@ -262,7 +284,6 @@ describe("Send", () => {
     await useLanguage("vi");
     await open("GET /payments");
     expect(byText("Chưa có response")).not.toBeNull();
-    expect(sendButton()).toBeNull();
-    expect([...document.querySelectorAll("button")].some((b) => b.textContent?.includes("Gửi tới"))).toBe(true);
+    expect(sendButton()?.textContent?.trim()).toBe("Gửi");
   });
 });

@@ -6,7 +6,7 @@ import type { ApiItemSummary } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { apiTool } from "@/tools/api";
 import { AuthPanel } from "@/tools/api/AuthPanel";
-import { bodyOfKind, kindOf, upload } from "@/tools/api/BodyPanel";
+import { beautify, bodyOfKind, kindOf, upload } from "@/tools/api/BodyPanel";
 import { FolderTab } from "@/tools/api/FolderTab";
 import { RequestTab } from "@/tools/api/RequestTab";
 import { apiTreeData, release } from "@/tools/api/state";
@@ -106,14 +106,19 @@ describe("the tree's actions", () => {
     await folders.actions!.find((a) => a.label === "New folder")!.run({ value: " Refunds ", updateProfile: async () => undefined, openTab: () => undefined });
     expect(calls.at(-1)).toEqual(["save", expect.objectContaining({ request: expect.objectContaining({ kind: "folder", name: "Refunds", parent: null }), etag: null })]);
     const folder = find(tree, "01API/fd/f1")!;
-    expect(folder.actions!.map((a) => a.label)).toEqual(["New folder", "Rename", "Delete"]);
-    expect(folder.actions![1]!.prompt!.validate!(" ")).toBe("Type a name");
-    await folder.actions![1]!.run({ value: "Checkout", updateProfile: async () => undefined, openTab: () => undefined });
+    expect(folder.actions!.map((a) => a.label)).toEqual(["New request", "New folder", "Rename", "Delete"]);
+    expect(folder.actions![2]!.prompt!.validate!(" ")).toBe("Type a name");
+    await folder.actions![2]!.run({ value: "Checkout", updateProfile: async () => undefined, openTab: () => undefined });
     expect(calls.at(-1)).toEqual(["save", expect.objectContaining({ request: expect.objectContaining({ id: "f1", name: "Checkout" }), etag: "e1" })]);
-    expect(folder.actions![2]!.confirm?.title).toBe("Delete Checkout flow?");
-    await folder.actions![2]!.run({ value: "", updateProfile: async () => undefined, openTab: () => undefined });
+    expect(folder.actions![3]!.confirm?.title).toBe("Delete Checkout flow?");
+    await folder.actions![3]!.run({ value: "", updateProfile: async () => undefined, openTab: () => undefined });
     expect(calls.at(-1)).toEqual(["delete", { connId: "c1", id: "f1" }]);
   });
+});
+
+test("Beautify lays JSON out and changes no value: big numbers, escapes and {{variables}} stay", () => {
+  expect(beautify('{"id":12345678901234567890,"a":[1,{{n}},"x\\"{,"],"e":{},"f":[]}')).toBe('{\n  "id": 12345678901234567890,\n  "a": [\n    1,\n    {{n}},\n    "x\\"{,"\n  ],\n  "e": {},\n  "f": []\n}');
+  for (const broken of ['{"a": 1', '{"a": "x}', "[1}", '{"a": 1 "b": 2}', "// note\n{}"]) expect(beautify(broken)).toBeNull();
 });
 
 describe("auth", () => {
