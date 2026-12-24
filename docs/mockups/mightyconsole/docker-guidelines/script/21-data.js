@@ -16,7 +16,7 @@
   const size = (mb) => (mb === null ? "—" : mb >= 1000 ? `${nf(mb / 1000, 1)} GB` : mb >= 100 || mb === 0 ? `${nf(mb)} ${mb === 0 ? "B" : "MB"}` : `${nf(mb, 1)} MB`);
   const plural = (n, one, many) => t(n === 1 ? one : many, { n: nf(n) });
   // "Created" is a column (Tạo lúc) and a state (Đã tạo): the state's key says so and the word is cut from it in English.
-  const stateWord = (s) => t({ running: "Running", restarting: "Restarting", exited: "Exited", created: "Created (state)", paused: "Paused" }[s]).replace(" (state)", "");
+  const stateWord = (s) => t({ running: "Running", restarting: "Restarting", exited: "Exited", created: "Created (state)", paused: "Paused", dead: "Dead", removing: "Removing" }[s]).replace(" (state)", "");
   const nContainers = (n) => plural(n, "{n} container", "{n} containers");
 
   // [name, project, service, image, state, health, exit code, since, created, ports]
@@ -38,6 +38,20 @@
     C(`${LONG_PROJECT}-reporting-worker-1`, LONG_PROJECT, "reporting-worker", `${LONG_REPO}:2026.12.24-build.48213`, "running", "unhealthy", null, [3, "hour"], [3, "hour"], "127.0.0.1:18080→8080/tcp, 127.0.0.1:18443→8443/tcp, 9102/tcp"),
     C(`${LONG_PROJECT}-reporting-worker-2`, LONG_PROJECT, "reporting-worker", `${LONG_REPO}:2026.12.24-build.48213`, "restarting", "", 137, [12, "second"], [3, "hour"], "9102/tcp"),
     C("web", "", "", "nginx:1.27-alpine", "running", "", null, [3, "hour"], [6, "day"], "80→80/tcp"),
+  ];
+  // Every state Docker has, on one host: running with each health, paused, restarting, exited, created, dead, removing.
+  const STATE_CONTAINERS = [
+    C("ledger-api-1", "ledger", "api", "ghcr.io/acme/ledger:3.0.2", "running", "starting", null, [9, "second"], [9, "second"], "8000/tcp"),
+    C("ledger-db-1", "ledger", "db", "postgres:17.2", "running", "healthy", null, [3, "hour"], [6, "day"], "5432/tcp"),
+    C("ledger-import-1", "ledger", "import", "ghcr.io/acme/ledger:3.0.2", "running", "unhealthy", null, [3, "hour"], [6, "day"], "8000/tcp"),
+    C("ledger-web-1", "ledger", "web", "nginx:1.27-alpine", "running", "", null, [3, "hour"], [6, "day"], "8443→443/tcp"),
+    C("ledger-mailer-1", "ledger", "mailer", "ghcr.io/acme/ledger:3.0.2", "paused", "", null, [3, "hour"], [6, "day"]),
+    C("ledger-worker-1", "ledger", "worker", "ghcr.io/acme/ledger:3.0.2", "restarting", "", 137, [12, "second"], [3, "hour"]),
+    C("export-2025", "", "", "ghcr.io/acme/ledger:2.9.0", "dead", "", null, null, [2, "month"]),
+    C("export-2026", "", "", "ghcr.io/acme/ledger:3.0.2", "removing", "", null, null, [2, "day"]),
+    C("migrate-51c2", "", "", "ghcr.io/acme/ledger:3.0.2", "exited", "", 137, [2, "day"], [2, "day"]),
+    C("nightly-dump", "", "", "postgres:17.2", "exited", "", 0, [8, "hour"], [2, "month"]),
+    C("tty-check", "", "", "busybox:1.37", "created", "", null, null, [4, "hour"]),
   ];
   const DIRS = { shop: "/srv/shop", monitoring: "/srv/monitoring", [LONG_PROJECT]: "/srv/platform/reporting/orders-eu-west-1-production-replica-reporting-readonly-2026" };
 
@@ -79,10 +93,11 @@
     const group = (name, n, kids) => [S(2, name, name, "stack", { chev: kids ? "open" : "closed", meta: n }), ...(kids ?? [])];
     const body = o.none ? [] : o.long
       ? [...group(LONG_PROJECT, "1/2", [S(3, "reporting-worker-1", `${LONG_PROJECT}-reporting-worker-1`, "cube"), S(3, "reporting-worker-2", `${LONG_PROJECT}-reporting-worker-2`, "cube", { meta: t("Restarting") })]), S(2, "web", "web", "cube")]
+      : o.states ? STATE_CONTAINERS.filter((c) => !c.project).reduce((rows, c) => [...rows, S(2, c.name, c.name, "cube", { meta: stateWord(c.state) })], group("ledger", "4/6", STATE_CONTAINERS.filter((c) => c.project).map((c) => S(3, c.name, c.service, "cube", c.state === "running" ? {} : { meta: stateWord(c.state) }))))
       : o.many ? [...group("ci-tools", "6"), ...group("shared-cache", "3"), ...["runner-job-47001", "runner-job-47008", "runner-job-47015", "runner-job-47022", "runner-job-47029"].map((n) => S(2, n, n, "cube"))]
       : host !== "build-host" ? [S(2, "portainer-agent", "agent", "cube"), S(2, "watchtower", "sensor-gateway", "cube")]
       : [...group("monitoring", "2"), ...group("shop", "4/5", [S(3, "shop-api-1", "shop-api-1", "cube"), S(3, "shop-api-2", "shop-api-2", "cube"), S(3, "shop-db-1", "db", "cube"), S(3, "shop-web-1", "web", "cube"), S(3, "shop-worker-1", "worker", "cube", { meta: t("Restarting") })]), S(2, "registry-cache", "registry-cache", "cube"), S(2, "migrate-7f3a", "migrate-7f3a", "cube", { meta: t("Exited") }), S(2, "nightly-backup", "nightly-backup", "cube", { meta: t("Exited") }), S(2, "tty-debug", "tty-debug", "cube", { meta: stateWord("created") })];
-    const n = o.none ? [0, 0, 0, 0, 3] : o.many ? [2418, 1906, 1248, 1630, 512] : o.long ? [3, 2, 3, 3, 4] : host !== "build-host" ? [2, 2, 4, 1, 3] : [11, 7, 8, 6, 6];
+    const n = o.none ? [0, 0, 0, 0, 3] : o.many ? [2418, 1906, 1248, 1630, 512] : o.long ? [3, 2, 3, 3, 4] : o.states ? [11, 4, 5, 2, 4] : host !== "build-host" ? [2, 2, 4, 1, 3] : [11, 7, 9, 6, 6];
     const meta = (i) => (o.fail ? {} : { meta: nf(n[i]) });
     const tree = [
       prow(0, host, { chev: "open", mark: "on" }),
@@ -113,20 +128,23 @@
   // ---------- Pieces ----------
   // A cut text keeps its whole text in a tooltip, on hover and on focus (FullText).
   const cut = (text, cls = "", show = text) => `<span class="dg-cut ${cls}" title="${at(text)}">${show}</span>`;
-  // An image is cut in its registry and path first, so the name and the tag stay.
-  const imageRef = (ref, cls = "") => { const i = ref.lastIndexOf("/") + 1; return `<span class="dg-img mono ${cls}" title="${at(ref)}">${i ? `<span class="p">${ref.slice(0, i)}</span>` : ""}<span class="n">${ref.slice(i)}</span></span>`; };
+  // An image is cut in its registry and path first, then in its name. The tag is never cut.
+  const imageRef = (ref, cls = "") => {
+    const i = ref.lastIndexOf("/") + 1, c = ref.lastIndexOf(":"), tag = c > i ? c : ref.length;
+    return `<span class="dg-img mono ${cls}" title="${at(ref)}">${i ? `<span class="p">${ref.slice(0, i)}</span>` : ""}<span class="n">${ref.slice(i, tag)}</span>${c > i ? `<span class="dg-tag">${ref.slice(tag)}</span>` : ""}</span>`;
+  };
   const lnk = (text, cls = "") => cut(text, `lnk ${cls}`);
-  const STATE_CLS = { running: "run", restarting: "restart", created: "created" };
+  const STATE_CLS = { running: "run", restarting: "restart", created: "created", dead: "dead", paused: "paused" };
   // Docker's own sentence, whole in the tooltip.
-  const sentence = (c) => (c.state === "running" ? `Up ${en(c.since)}${c.health ? ` (${c.health})` : ""}` : c.state === "restarting" ? `Restarting (${c.exit}) ${en(c.since)} ago` : c.state === "exited" ? `Exited (${c.exit}) ${en(c.since)} ago` : "Created");
+  const sentence = (c) => (c.state === "running" ? `Up ${en(c.since)}${c.health ? ` (${c.health === "starting" ? "health: starting" : c.health})` : ""}` : c.state === "paused" ? `Up ${en(c.since)} (Paused)` : c.state === "dead" ? "Dead" : c.state === "removing" ? "Removal In Progress" : c.state === "restarting" ? `Restarting (${c.exit}) ${en(c.since)} ago` : c.state === "exited" ? `Exited (${c.exit}) ${en(c.since)} ago` : "Created");
   const en = ([n, u]) => `${n} ${u}${n === 1 ? "" : "s"}`;
-  // State and Status in one cell: the word, what is wrong (health, exit code), then for how long.
+  // State and Status in one cell: the word with its exit code, the health, then for how long.
   function stateCell(c) {
     const cls = c.health === "unhealthy" || (c.state === "exited" && c.exit) ? "dead" : STATE_CLS[c.state] ?? "";
-    const bits = [`<span>${stateWord(c.state)}</span>`];
+    const code = c.exit === null || c.exit === undefined ? "" : ` <span class="${c.state === "exited" && c.exit ? "crit" : "muted"}">(${c.exit})</span>`;
+    const bits = [`<span>${stateWord(c.state)}${code}</span>`];
     if (c.health) bits.push(`<span class="${c.health === "unhealthy" ? "crit" : "muted"}">${t(c.health)}</span>`);
-    if (c.exit !== null && c.exit !== undefined) bits.push(`<span class="${c.state === "exited" && c.exit ? "crit" : "muted"}">${t("exit {code}", { code: c.exit })}</span>`);
-    if (c.since) bits.push(`<span class="muted">${c.state === "running" ? span(c.since) : t("{a} ago", { a: span(c.since) })}</span>`);
+    if (c.since) bits.push(`<span class="muted">${c.state === "running" || c.state === "paused" ? span(c.since) : t("{a} ago", { a: span(c.since) })}</span>`);
     return `<span class="dg-st" title="${at(sentence(c))}"><span class="stg ${cls}"></span><span class="tx">${bits.join('<span class="muted"> · </span>')}</span></span>`;
   }
   const dotOf = (s) => (s === "running" ? "run" : "");
@@ -141,14 +159,21 @@
   const chips = (items, on) => `<span class="chips">${items.map(([k, n]) => `<span class="chip${k === on ? " sel" : ""}" role="button" aria-pressed="${k === on}">${t(k)} <span class="n">${nf(n)}</span></span>`).join("")}</span>`;
   const liveBdg = () => bdg("ok", t("Live"));
   const foot = (left, right = "") => `<div class="pg-foot"><span class="dg-cut" title="${at(left.replace(/<[^>]+>/g, ""))}">${left}</span><span class="flex"></span>${right ? `<span class="dg-nw">${right}</span>` : ""}</div>`;
-  // The first read failed: what failed, what to do, Docker's message behind Details.
-  const failedRead = (what, host = "build-host") => `<div class="nt-err">${al("bad", "error-circle", what, t("Check that Docker is running on {h}.", { h: host }), "").replace(/<\/div><\/div>$/, `<details open class="dg-det"><summary>${t("Details")}</summary><span class="mono" lang="en">Unavailable · the connection was closed</span></details><div class="aa"><button class="b primary nsm">${t("Retry")}</button></div></div></div>`)}</div>`;
+  // The first read failed: what failed, what to do for this cause, the server's message behind Details.
+  const CAUSE = {
+    unreachable: ["Check that Docker is running on {h}.", "Unavailable · Docker did not answer /info: connection closed before message completed"],
+    refused: ["The account this connection signs in with is not allowed to use Docker on {h}.", "PermissionDenied · SSH works, Docker's socket does not: /var/run/docker.sock is there, but deploy cannot read and write it. Add deploy to the docker group (sudo usermod -aG docker deploy) and connect again."],
+    slow: ["Docker on {h} is slow to answer. Try again in a moment.", "Unavailable · Docker did not answer /system/df within 30 s"],
+  };
+  const failedRead = (what, host = "build-host", cause = "unreachable") => `<div class="nt-err">${al("bad", "error-circle", what, t(CAUSE[cause][0], { h: host }), "").replace(/<\/div><\/div>$/, `<details open class="dg-det"><summary>${t("Details")}</summary><span class="mono" lang="en">${CAUSE[cause][1]}</span></details><div class="aa"><button class="b primary nsm">${t("Retry")}</button></div></div></div>`)}</div>`;
   // A later read failed: the data stays and the alert says from when it is.
   const failedAgain = () => `<div class="dg-stale">${al("bad", "error-circle", t("Unable to update, showing {time}", { time: "10:52:14" }), `<span lang="en">the connection was closed</span>`, `<button class="b nsm">${t("Retry")}</button>`)}</div>`;
   const sec = (title, body, extra = "") => `<section class="nt-sec"><div class="nt-sh"><h3>${title}</h3>${extra}</div>${body}</section>`;
   // DescriptionList: [term, value, { tip, copy, html }]
   const dl = (label, rows, cls = "") => `<dl class="nt-dl ${cls}" aria-label="${at(label)}">${rows.map(([k, v, o = {}]) => `<dt title="${at(k)}">${k}</dt><dd>${o.html ? v : `<span class="x ${o.mono ? "mono" : ""}" title="${at(o.tip ?? String(v).replace(/<[^>]+>/g, ""))}">${v}</span>`}${o.copy ? `<span class="cp" title="${at(t("Copy {w}", { w: t(o.copy) }))}">${ic("copy")}</span>` : ""}</dd>`).join("")}</dl>`;
   const closedSec = (title, n) => `<div class="nt-sh dg-fold" role="button" aria-expanded="false">${ic("chevron-right", "sm")}<h3>${title}</h3><span class="muted">${n}</span></div>`;
+  // Names with their values hidden until shown (a container's environment, a volume's driver options): [name, value], value null while hidden, so it is nowhere in the page.
+  const hiddenSec = (title, label, count, rows) => sec(title, tbl(label, [["", W(200, 340)], ["", 0], ["", 76]], rows.map(([n, v = null]) => `<tr>${td(cut(n, "mono"))}<td class="mono dg-val${v === null ? " muted" : ""}">${v ?? "••••••••••••"}</td><td class="r act"><button class="b ib" title="${at(t(v === null ? "Show {n}" : "Hide {n}", { n }))}" aria-pressed="${v !== null}">${ic(v === null ? "eye" : "eye-off")}</button><button class="b ib" title="${at(t("Copy {w}", { w: t("the value of {n}", { n }) }))}">${ic("copy")}</button></td></tr>`), "sm dg-in dg-nohead"), `<span class="muted dg-cut">${count}</span><span class="flex"></span>${btn("eye", t("Show all"), "subtle nsm")}`);
   const inspectBtn = () => btn("code", t("Inspect"));
   const item = (icon, label, cls = "", why = "") => `<div class="mi ${cls}${why ? " dis dg-why" : ""}" role="menuitem"${why ? ' aria-disabled="true"' : ""}>${ic(icon, "sm")}<span>${label}${why ? `<small>${why}</small>` : ""}</span></div>`;
   const skeleton = (rows = 3) => `<div class="dg-skel" aria-busy="true">${"<span class='skel'></span>".repeat(rows)}</div>`;

@@ -15,7 +15,7 @@
   "frameLinks": "?solo=<screen id>&size=1280|1920&theme=light|dark&density=comfortable|compact&lang=en|vi",
   "fonts": "none",
   "source": "parts written in git; page.css, monitor.css, icons, dark tokens, helpers and tail are the NATS monitor mockup's, consumer.css the NATS consumer mockup's, nt.css and 11-parts.js the NATS Info mockup's, and the data, shell and words the Docker Compose mockup's, used in place; the tokens are the live default (Byterygon) tokens until approval, so the sha256 follows them",
-  "sha256": "30ae82a0849f42b8992a76e45339d5567962127dce0925d1c1b1086f6d18cc55",
+  "sha256": "c08ecb27ccc3249eeea5e607822f836bccd6a766e95f4e7a576812e6a919311c",
   "parts": [
     "head.html",
     "../../../../packages/design-tokens/generated/default/tokens.css",

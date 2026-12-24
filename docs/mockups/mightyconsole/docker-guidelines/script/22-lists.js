@@ -4,9 +4,9 @@
   const matched = (n, all, kind) => t(`{n} of {all} ${kind}`, { n: nf(n), all: nf(all) });
 
   // ---------- Containers ----------
-  const CCOLS = (o) => [[box(o.all ?? false, t("Select every container shown")), 48], [t("Name"), 0, "", { sorted: "up" }], [t("Image"), W(188, 400)], [t("State"), W(250, 320)], [t("Ports"), W(118, 240)], [t("Created"), W(126, 170)]];
+  const CCOLS = (o) => [[box(o.all ?? false, t("Select every container shown")), 48], [t("Name"), 0], [t("Image"), W(196, 400)], [t("State"), W(288, 320)], [t("Ports"), W(104, 240)], [t("Created"), W(134, 170)]];
   const cRow = (c, on) => `<tr class="${on ? "sel" : ""}">${td(box(on, t("Select {n}", { n: c.name })))}${td(lnk(c.name))}${td(imageRef(c.image, "muted"))}${td(stateCell(c))}${td(c.ports ? cut(c.ports, "mono muted") : '<span class="muted">—</span>')}${td(ago(c.created), "muted")}</tr>`;
-  const words = (list) => [nContainers(list.length), ...[["running", "{n} running"], ["restarting", "{n} restarting"]].map(([s, w]) => [list.filter((c) => c.state === s).length, w]).filter(([n]) => n > 0).map(([n, w]) => t(w, { n: nf(n) }))].join(" · ");
+  const words = (list) => [nContainers(list.length), ...[["running", "{n} running"], ["restarting", "{n} restarting"], ["paused", "{n} paused"]].map(([s, w]) => [list.filter((c) => c.state === s).length, w]).filter(([n]) => n > 0).map(([n, w]) => t(w, { n: nf(n) }))].join(" · ");
   function gRow(project, list, picked, link = true) {
     const on = list.every((c) => picked.has(c.name)) ? true : list.some((c) => picked.has(c.name)) ? "some" : false;
     const dir = DIRS[project];
@@ -19,28 +19,29 @@
   function cTable(list, o = {}) {
     const picked = new Set(o.picked ?? []);
     const body = o.flat ? list.map((c) => cRow(c, picked.has(c.name))) : groupsOf(list).flatMap((p) => { const g = list.filter((c) => c.project === p); return [gRow(p, g, picked, !o.project), ...[...g].sort(order).map((c) => cRow(c, picked.has(c.name)))]; });
-    return `<div class="nt-fill">${tbl(t("Containers"), CCOLS(o), body)}</div>`;
+    return `<div class="nt-fill">${tbl(t("Containers"), CCOLS(o), body, "dg-c5")}</div>`;
   }
   // Bulk actions stand in the page's header, once rows are selected (§4.3).
-  const bulk = (n, off = "") => `<span class="muted dg-nw">${t("{n} selected", { n: nf(n) })}</span>${[["play", "Start"], ["stop", "Stop"], ["arrow-clockwise", "Restart"], ["delete", "Remove…"]].map(([i, l]) => (off ? offBtn(`${ic(i)}${t(l)}`, off) : btn(i, t(l)))).join("")}`;
+  // Start is off when nothing selected is stopped.
+  const bulk = (n, off = "", start = true) => `<span class="muted dg-nw">${t("{n} selected", { n: nf(n) })}</span>${[["play", "Start"], ["stop", "Stop"], ["arrow-clockwise", "Restart"], ["delete", "Remove…"]].map(([i, l]) => (off ? offBtn(`${ic(i)}${t(l)}`, off) : l === "Start" && !start ? btn(i, t(l), "dis", " disabled") : btn(i, t(l)))).join("")}`;
   const find = (ph, q) => search(ph, q, 320).replace("<div ", `<div title="${at(q || ph)}" `);
   const cBar = (o = {}) => `${find(t("Filter by name, image or label"), o.q)}${chips(o.counts ?? [["All", 11], ["Running", 7], ["Stopped", 3], ["Problems", 3]], o.chip ?? "All")}${o.project ? "" : check(t("Group by project"), !o.flat)}`;
   const lastEvent = (n = "shop-worker-1", e = "die") => t("Last event {a} ({n} {e})", { a: ago([12, "second"]), n, e });
   function containersPage(o = {}) {
     const host = o.host ?? "build-host";
-    const list = o.long ? LONG_CONTAINERS : CONTAINERS;
+    const list = o.states ? [...STATE_CONTAINERS].sort(order) : o.long ? LONG_CONTAINERS : CONTAINERS;
     const title = t("Containers");
     if (o.fail) return listPage({ title, sub: host, live: false, region: failedRead(t("Unable to read the containers")) });
     if (o.none) return listPage({ title, sub: `${host} · ${nContainers(0)}`, region: empty("box-multiple", t("No containers on this host.")) });
     if (o.noMatch) return listPage({ title, sub: `${host} · ${words(list)}`, bar: cBar({ q: "payments-api" }), region: noMatch(t("No containers match “{f}”", { f: "payments-api" })), footer: foot(lastEvent(), matched(0, 11, "containers")) });
     const picked = o.picked ?? [];
-    const counts = o.long ? [["All", 3], ["Running", 2], ["Stopped", 0], ["Problems", 2]] : undefined;
+    const counts = o.long ? [["All", 3], ["Running", 2], ["Stopped", 0], ["Problems", 2]] : o.states ? [["All", 11], ["Running", 4], ["Stopped", 4], ["Problems", 4]] : undefined;
     return listPage({
       title, live: !o.stale, sub: `${host} · ${words(list)}`,
-      actions: `${refresh()}${picked.length ? bulk(picked.length) : ""}`,
-      bar: cBar({ counts }),
-      region: `${o.stale ? failedAgain() : ""}${o.partly ? `<div class="dg-stale">${al("bad", "error-circle", t("Unable to stop {n}", { n: "shop-db-1" }), `<span lang="en">cannot stop container: tried to kill container, but did not receive an exit event</span>`)}</div>` : ""}${cTable(list, { picked, all: picked.length ? "some" : false })}`,
-      footer: foot(o.stale ? t("Live updates stopped: {e}. Trying again…", { e: '<span lang="en">the connection was closed</span>' }) : o.long ? lastEvent("web", "start") : lastEvent()),
+      actions: `${refresh()}${picked.length ? bulk(picked.length, "", list.some((c) => picked.includes(c.name) && rank(c) === 2)) : ""}`,
+      bar: cBar({ counts, flat: o.states }),
+      region: `${o.stale ? failedAgain() : ""}${o.partly ? `<div class="dg-stale">${al("bad", "error-circle", t("Unable to stop {n}", { n: "shop-db-1" }), `<span lang="en">cannot stop container: tried to kill container, but did not receive an exit event</span>`).replace(/<\/div>$/, `<button class="b ib subtle dg-x" aria-label="${at(t("Dismiss"))}">${ic("dismiss")}</button></div>`)}</div>` : ""}${cTable(list, { picked, flat: o.states, all: picked.length ? "some" : false })}`,
+      footer: foot(o.stale ? t("Live updates stopped: {e}. Trying again…", { e: '<span lang="en">the connection was closed</span>' }) : o.states ? lastEvent("ledger-worker-1") : o.long ? lastEvent("web", "start") : lastEvent()),
     });
   }
   // 2,418 containers on a CI host: only the rows in view exist (TableVirtualBody, as the NATS Monitor's grid).
@@ -68,12 +69,12 @@
   }
 
   // ---------- Images ----------
-  const ICOLS = () => [[t("Repository"), 0, "", { sorted: "up" }], [t("Tag"), W(116, 200)], [t("ID"), W(134, 170)], [t("Size"), W(80, 110), "r"], [t("Created"), W(112, 170)], [t("Used by"), W(240, 400)], ["", 52]];
+  const ICOLS = () => [[t("Repository"), 0], [t("Tag"), W(116, 200)], [t("ID"), W(134, 170)], [t("Size"), W(80, 110), "r"], [t("Created"), W(112, 170)], [t("Used by"), W(240, 400)], ["", 52]];
   const iRow = (i) => `<tr>${td(i.repo === "<none>" ? `<span class="lnk mono" title="sha256:${i.id}…">&lt;none&gt;</span>` : imageRef(i.repo, "lnk"))}${td(i.tag === "<none>" ? '<span class="mono muted">&lt;none&gt;</span>' : cut(i.tag, "mono"))}${td(`<span class="idcell mono muted"><span title="sha256:${i.id}…">${i.id}</span><span class="cp" title="${at(t("Copy {w}", { w: t("image ID") }))}">${ic("copy")}</span></span>`)}${td(size(i.size), "r")}${td(ago(i.created), "muted")}${td(usedBy(i.by, narrow() ? 1 : 2))}<td class="r act">${more(`${i.repo}:${i.tag}`)}</td></tr>`;
   const iBar = (o = {}) => `${find(t("Filter by repository, tag or ID"), o.q)}${check(t("Show dangling ({n})", { n: nf(o.dangling ?? 1) }), false)}${check(t("Only unused"), !!o.unused)}`;
   function imagesPage(o = {}) {
     const title = t("Images"), host = o.many ? "ci-runner" : "build-host";
-    if (o.fail) return listPage({ title, sub: host, live: false, region: failedRead(t("Unable to read the images")) });
+    if (o.fail) return listPage({ title, sub: host, live: false, region: failedRead(t("Unable to read the images"), host, "refused") });
     if (o.none) return listPage({ title, sub: `${host} · ${t("{n} images", { n: 0 })}`, region: empty("image", t("No images on this host.")) });
     const list = o.long ? [{ repo: LONG_REPO, tag: "2026.12.24-build.48213-linux-amd64", id: "7d02c5e81fa6", size: 1820, created: [3, "hour"], by: run(`${LONG_PROJECT}-reporting-worker-1`, `${LONG_PROJECT}-reporting-worker-2`, "web") }, ...IMAGES.slice(0, 2)]
       : o.many ? Array.from({ length: 40 }, (_, i) => ({ repo: `registry.example:5000/ci/${["browser", "node", "rust"][Math.floor(i / 10)]}`, tag: `build-${48213 - i * 7}`, id: ((0x4f9a2c1e7b03 + i * 0x1c3a5f97b1) % 0xffffffffffff).toString(16).padStart(12, "0"), size: 212 + ((i * 37) % 600), created: [2 + i, "hour"], by: i % 3 ? [] : run(`runner-job-${48213 + i * 7}-build`) })) : IMAGES;
@@ -83,7 +84,7 @@
   }
 
   // ---------- Volumes ----------
-  const VCOLS = () => [[t("Name"), 0, "", { sorted: "up" }], [t("Driver"), W(110, 160)], [t("Size"), W(96, 130), "r"], [t("Used by"), W(340, 520)], ["", 52]];
+  const VCOLS = () => [[t("Name"), 0], [t("Driver"), W(110, 160)], [t("Size"), W(96, 130), "r"], [t("Used by"), W(340, 520)], ["", 52]];
   const vRow = (v) => `<tr>${td(lnk(v.name, "mono"))}${td(v.driver ?? "local", "muted")}${td(size(v.size), "r")}${td(usedBy(v.by))}<td class="r act">${more(v.name)}</td></tr>`;
   const vBar = (o = {}) => `${find(t("Filter by name or label"), o.q)}${chips([["All", o.all ?? 6], ["Unused", o.unused ?? 1]], "All")}`;
   function volumesPage(o = {}) {
@@ -92,13 +93,13 @@
     if (o.none) return listPage({ title, sub: `${host} · ${t("{n} volumes", { n: 0 })}`, region: empty("hard-drive", t("No volumes on this host.")) });
     const sub = (n, s, u) => `${host} · ${t("{n} volumes", { n: nf(n) })} · ${s === null ? "" : `${size(s)} · `}${t("{n} unused", { n: nf(u) })}`;
     if (o.noMatch) return listPage({ title, sub: sub(6, 10180, 1), bar: vBar({ q: "payments" }), region: noMatch(t("No volumes match “{f}”", { f: "payments" })), footer: foot("", matched(0, 6, "volumes")) });
-    const list = o.long ? [{ name: `${LONG_PROJECT}_reporting_archive`, size: 48200, by: run(`${LONG_PROJECT}-reporting-worker-1`, `${LONG_PROJECT}-reporting-worker-2`) }, { name: "4be1f0c2d97a58e36c0b71fd294ea8650c3d7b19fe82a46d5b0c97e1a3f4d268", size: 0, by: [] }, { name: "web_logs", size: 12.4, by: run("web") }]
+    const list = o.long ? [{ name: `${LONG_PROJECT}_reporting_archive`, size: null, by: run(`${LONG_PROJECT}-reporting-worker-1`, `${LONG_PROJECT}-reporting-worker-2`) }, { name: "4be1f0c2d97a58e36c0b71fd294ea8650c3d7b19fe82a46d5b0c97e1a3f4d268", size: 0, by: [] }, { name: "web_logs", size: 12.4, by: run("web") }]
       : o.many ? Array.from({ length: 40 }, (_, i) => ({ name: `runner-cache-${48213 + i * 7}`, size: 120 + ((i * 71) % 900), by: i % 4 ? run(`runner-job-${48213 + i * 7}-build`) : [] })) : o.sizes ? VOLUMES.map((v) => ({ ...v, size: null })) : VOLUMES;
-    return listPage({ title, live: !o.stale, sub: o.many ? sub(1630, 864000, 402) : o.long ? sub(3, 48212.4, 1) : sub(6, o.sizes ? null : 10180, 1), bar: vBar(o.many ? { all: 1630, unused: 402 } : o.long ? { all: 3 } : {}), region: `${o.stale ? failedAgain() : ""}<div class="nt-fill${o.many ? " dg-scroll" : ""}">${o.many ? '<span class="dg-thumb" style="top: 30%"></span>' : ""}${tbl(title, VCOLS(), list.map(vRow))}</div>`, footer: o.sizes ? foot(t("Docker could not measure the volumes: {e}", { e: '<span lang="en">context deadline exceeded</span>' })) : "" });
+    return listPage({ title, live: !o.stale, sub: o.many ? sub(1630, 864000, 402) : o.long ? sub(3, 12.4, 1) : sub(6, o.sizes ? null : 10180, 1), bar: vBar(o.many ? { all: 1630, unused: 402 } : o.long ? { all: 3 } : {}), region: `${o.stale ? failedAgain() : ""}<div class="nt-fill${o.many ? " dg-scroll" : ""}">${o.many ? '<span class="dg-thumb" style="top: 30%"></span>' : ""}${tbl(title, VCOLS(), list.map(vRow))}</div>`, footer: o.sizes ? foot(t("Docker could not measure the volumes: {e}", { e: '<span lang="en">context deadline exceeded</span>' })) : "" });
   }
 
   // ---------- Networks ----------
-  const NCOLS = () => [[t("Name"), 0, "", { sorted: "up" }], [t("Driver and scope"), W(138, 200)], [t("Subnet"), W(214, 340)], [t("Used by"), W(286, 480)], ["", 52]];
+  const NCOLS = () => [[t("Name"), 0], [t("Driver and scope"), W(138, 200)], [t("Subnet"), W(214, 340)], [t("Used by"), W(286, 480)], ["", 52]];
   // One line: the first subnet, then "+n more", which takes the focus and lists every subnet with its gateway.
   function subnetCell(list, open) {
     if (!list.length) return '<span class="muted">—</span>';

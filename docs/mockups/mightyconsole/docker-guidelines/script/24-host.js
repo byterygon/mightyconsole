@@ -1,6 +1,6 @@
   // ---------- Host (§4.4, §4.11): four cards, then Overview, Disk usage, Events ----------
   const HOST = {
-    "build-host": { sub: "deploy@build-host.example:22 · socket /var/run/docker.sock", counts: [11, 7, 4], images: 8, cpus: 8, mem: "31.3 GiB", os: "Ubuntu 24.04.1 LTS", kernel: "6.8.0-51-generic", arch: "x86_64", cg: "v2, systemd", sec: "apparmor, seccomp, cgroupns", engine: "27.4.1 · containerd 1.7.24", api: "1.47", fs: "overlay2|extfs", root: "/var/lib/docker", ssh: true, ping: 3 },
+    "build-host": { sub: "deploy@build-host.example:22 · socket /var/run/docker.sock", counts: [11, 7, 4], images: 9, cpus: 8, mem: "31.3 GiB", os: "Ubuntu 24.04.1 LTS", kernel: "6.8.0-51-generic", arch: "x86_64", cg: "v2, systemd", sec: "apparmor, seccomp, cgroupns", engine: "27.4.1 · containerd 1.7.24", api: "1.47", fs: "overlay2|extfs", root: "/var/lib/docker", ssh: true, ping: 3 },
     "lab-box": { sub: "tcp://lab-box.example:2375 · {no TLS}", counts: [2, 2, 0], images: 4, cpus: 4, mem: "7.7 GiB", os: "Debian GNU/Linux 12 (bookworm)", kernel: "6.1.0-28-amd64", arch: "x86_64", cg: "v2, systemd", sec: "apparmor, seccomp", engine: "26.1.4 · containerd 1.6.33", api: "1.45", fs: "overlay2|extfs", root: "/var/lib/docker", ping: 4, plain: true },
   };
   const LONG_H = { ...HOST["build-host"], counts: [3, 2, 1], images: 3, sub: `deployment-automation@${LONG_HOST}.example:22 · socket /run/user/1000/docker.sock`, os: "Red Hat Enterprise Linux 9.5 (Plow), extended update support for SAP", kernel: "5.14.0-503.19.1.el9_5.x86_64+rt-production-reporting-node", sec: "apparmor, seccomp, selinux, rootless, cgroupns, no-new-privileges, userns", root: "/srv/platform/reporting/orders-eu-west-1-production-replica/docker-data-root", engine: "27.4.1 · containerd 1.7.24-reporting-build.48213" };
@@ -12,17 +12,17 @@
     // The security warning: today's words, first under the header on every view, without a Dismiss.
     const banner = h.plain ? `<div class="dg-banner">${al("warn", "warning", t("This connection is not encrypted."), t("Anyone on the network between this server and {e} can read it and act as root on the host. Accepted on {d}. Switch the profile to TCP with TLS to remove the warning.", { e: "lab-box.example:2375", d: "2026-12-02" }))}</div>` : "";
     const [all, up, off] = h.counts;
-    const top = `<div class="dg-cards">${cards([[t("Containers"), nf(all), `${t("{n} running", { n: up })} · ${t("{n} stopped", { n: off })}`, { go: "Containers" }], [t("Images"), nf(h.images), "", { go: "Images" }], ["CPU", nf(h.cpus)], [t("Memory"), h.mem.replace(".", LANG === "vi" ? "," : ".")]])}</div>`;
+    const top = `<div class="dg-cards">${cards([[t("Containers"), nf(all), `${t("{n} running", { n: up })} · ${t("{n} stopped", { n: off })}`, { go: "Containers" }], [t("Images"), nf(h.images), "", { go: "Images" }], [t("CPUs"), nf(h.cpus)], [t("Memory"), h.mem.replace(".", LANG === "vi" ? "," : ".")]])}</div>`;
     const [drv, fs] = h.fs.split("|");
     const overview = `<div class="nt-read"><div>${o.warn ? al("warn", "warning", t("The engine reports {n} warnings", { n: 2 }), '<span lang="en">WARNING: No swap limit support<br>WARNING: bridge-nf-call-iptables is disabled</span>') : ""}<div class="nt-2">
       ${sec(t("System"), dl(t("System"), [[t("OS"), h.os], [t("Kernel"), h.kernel, { mono: true }], [t("Architecture"), h.arch], ["Cgroups", h.cg], [t("Security"), h.sec]]))}
       ${sec("Engine", dl("Engine", [["Docker", h.engine], ["API", t("{v} · negotiated, minimum 1.41", { v: h.api })], [t("Storage driver"), t("{d} on {f}", { d: drv, f: fs })], [t("Logging driver"), "json-file"], [t("Root dir"), h.root, { mono: true, ...(o.long ? { copy: "Root dir" } : {}) }], [t("Rootless"), t(o.long ? "yes" : "no")]]))}
       ${sec(t("Connection"), dl(t("Connection"), [...(h.ssh ? [[t("Signs in with"), t("private key")], [t("Host key"), "ED25519 · SHA256:•••example•••", { mono: true, copy: "fingerprint" }]] : []), ["Ping", `${h.ping} ms`]]))}
     </div></div></div>`;
-    const K = o.fresh ? [["Images", 0, 0, 0, 0], ["Containers", 0, 0, 0, 0], ["Volumes", 0, 0, 0, 0], ["Build cache", 0, 0, 0, 0]] : [["Images", 8, 7, 1820, 310], ["Containers", 11, 7, 412, 96.4], ["Volumes", 6, 5, 10180, 84.1], ["Build cache", 143, 0, 6240, 6240]];
+    const K = o.fresh ? [["Images", 0, 0, 0, 0], ["Containers", 0, 0, 0, 0], ["Volumes", 0, 0, 0, 0], ["Build cache", 0, 0, 0, 0]] : [["Images", 9, 7, 1820, 310], ["Containers", 11, 7, 412, 96.4], ["Volumes", 6, 5, 10180, 84.1], ["Build cache", 143, 0, 6240, 6240]];
     const most = Math.max(1, ...K.map((k) => k[3]));
     const rows = K.map(([k, n, on, s, r]) => `<tr>${td(t(k))}${td(`${nf(n)} · ${t(k === "Containers" ? "{n} running" : "{n} in use", { n: nf(on) })}`, "muted")}${td(size(s), "r")}<td><span class="dg-bar" aria-hidden="true"><span style="width: ${(s / most) * 100}%"></span></span></td>${td(s ? `${size(r)} (${Math.round((r / s) * 100)} %)` : size(0), "r muted")}</tr>`);
-    const disk = o.diskFail ? failedRead(t("Unable to read the disk usage"), name)
+    const disk = o.diskFail ? failedRead(t("Unable to read the disk usage"), name, "slow")
       : o.wait ? `<p class="nt-ro">${t("Reading the disk usage while Docker sizes every volume")}</p>${skeleton(4)}`
       : `<div class="nt-fill dg-mid">${tbl(t("Disk usage"), [[t("Kind"), 150], [t("Items"), 170], [t("Size"), 96, "r"], [`<span class="sr">${t("Share of the largest")}</span>`, 0], [t("Reclaimable"), 180, "r", { hint: "What a prune could free" }]], rows)}</div>`;
     const E = o.long ? [["10:52:02", "container", "health_status", `${LONG_PROJECT}-reporting-worker-1 · unhealthy`], ["10:51:40", "image", "pull", `${LONG_REPO}:2026.12.24-build.48213-linux-amd64`], ["10:51:12", "container", "exec_start", `${LONG_PROJECT}-reporting-worker-2 · /usr/local/bin/reporting-healthcheck --queue orders-eu-west-1-production --timeout 30s --format json --fail-on-lag 5000`]]
@@ -31,5 +31,5 @@
     const events = o.fresh || o.quiet ? empty("history", t("No events since this tab opened"))
       : `${o.stale ? `<p class="nt-ro"><span lang="en">the connection was closed</span> · ${t("Trying again…")}</p>` : ""}<div class="nt-fill">${E.map(([ts, k, a, d]) => `<div class="dg-ev"><span class="mono muted">${ts}</span><span class="muted">${k}</span>${cut(a, "b7")}${cut(d)}</div>`).join("")}</div>`;
     return `<div class="pg">${phead({ title: o.long ? LONG_HOST : name, badges, sub: h.sub.replace("{no TLS}", t("no TLS")), copy: t("Copy {w}", { w: t("host name") }), actions: refresh() })}${banner}${top}
-      ${tabs([["Overview", "Overview"], ["Disk usage", "Disk usage"], ["Events", "Events"]], view)}<div class="pg-region dg-tabbed">${o.stale && view !== "Events" ? failedAgain() : ""}${{ Overview: overview, "Disk usage": disk, Events: events }[view]}</div></div>`;
+      <div class="dg-strip">${tabs([["Overview", "Overview"], ["Disk usage", "Disk usage"], ["Events", "Events"]], view)}${view === "Events" && !o.stale ? liveBdg() : ""}</div><div class="pg-region dg-tabbed">${o.stale && view !== "Events" ? failedAgain() : ""}${{ Overview: overview, "Disk usage": disk, Events: events }[view]}</div></div>`;
   }
