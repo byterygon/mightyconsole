@@ -106,6 +106,9 @@ async fn echo_site() -> u16 {
                         "location: /v1/echo/3\r\nset-cookie: hop=h0p; Path=/v1\r\n".into(),
                         Vec::new(),
                     ),
+                    // Followed to a path that closes the connection with no answer.
+                    "/v1/broken" => ("302 Found", "location: /v1/gone\r\n".into(), Vec::new()),
+                    "/v1/gone" => return,
                     "/v1/loop" => ("302 Found", "location: loop\r\n".into(), Vec::new()),
                     "/v1/up" => ("302 Found", "location: /admin\r\n".into(), Vec::new()),
                     "/v1/away" => (
@@ -417,6 +420,14 @@ async fn a_send_goes_under_the_base_url_with_the_right_credential_and_is_audited
             "{path}"
         );
     }
+    operator
+        .call(
+            113,
+            "api.send.read",
+            write(to("GET", "/broken", follow.clone())),
+        )
+        .await;
+    operator.error(113, Code::Unavailable).await;
     // A custom method is a Write.
     viewer
         .call(110, "api.send.read", send(outside("PURGE", "/echo/1")))
@@ -647,10 +658,9 @@ async fn a_send_goes_under_the_base_url_with_the_right_credential_and_is_audited
     assert_eq!(first["detail"]["status"], "200");
     assert_eq!(first["detail"]["credential"], "api");
     // A followed redirect is named by its status and path.
-    assert!(
-        format!("{:?}", log.entries()).contains("302 /v1/echo/2"),
-        "the audit names the redirect"
-    );
+    let noted = format!("{:?}", log.entries());
+    assert!(noted.contains("302 /v1/echo/2"), "{noted}");
+    assert!(noted.contains("302 /v1/gone"), "the hop after it failed");
     let all = log
         .entries()
         .iter()

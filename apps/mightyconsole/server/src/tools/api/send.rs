@@ -1430,7 +1430,8 @@ async fn send_noted(
         Some(true) => settings.max_redirects.unwrap_or(DEFAULT_REDIRECTS),
         _ => 0,
     };
-    let (mut followed, mut cookies_set, mut hide) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut followed, mut cookies_set, mut hide) =
+        (Vec::<ApiFollowed>::new(), Vec::new(), Vec::new());
     let (mut first, mut sent_at, mut bytes_sent) = (None, 0, 0);
     let mut login_used = None;
     let (answer, redirect, bytes_out) = loop {
@@ -1613,6 +1614,14 @@ async fn send_noted(
             location: mask(&location, &built.secrets),
             total_ms: answer.total_ms,
         });
+        // Noted before the next hop goes out: one that fails is in the audit too.
+        let paths = followed.iter().map(|f| {
+            let path = f.location.split(['?', '#']).next().unwrap_or_default();
+            format!("{} {}", f.status, clip(path, AUDIT_PATH_BYTES))
+        });
+        let paths = paths.collect::<Vec<_>>().join(", ");
+        notes.retain(|(key, _)| *key != "redirects");
+        notes.push(("redirects", paths));
         if next != method {
             // POST answered with "see this instead": a GET with no body.
             built.body = Vec::new();
@@ -1626,13 +1635,6 @@ async fn send_noted(
         };
         built.url = build::redirect_target(&built.base, to, credential);
     };
-    if !followed.is_empty() {
-        let paths = followed.iter().map(|f| {
-            let path = f.location.split(['?', '#']).next().unwrap_or_default();
-            format!("{} {}", f.status, clip(path, AUDIT_PATH_BYTES))
-        });
-        notes.push(("redirects", paths.collect::<Vec<_>>().join(", ")));
-    }
     notes.push(("status", answer.status.to_string()));
     notes.push(("bytes_out", bytes_sent.to_string()));
     notes.push(("bytes_in", answer.bytes_in.to_string()));
