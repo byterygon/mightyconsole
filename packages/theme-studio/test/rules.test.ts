@@ -1,6 +1,6 @@
 // The Studio's rule texts are the guidelines' table, and every place on a sample names a rule of it.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { blockList } from "@/blocks/blocks";
@@ -17,7 +17,8 @@ describe("the design rules", () => {
   });
 
   test("--check fails when the file is not what the table gives, and passes when it is", () => {
-    const folder = mkdtempSync(join(tmpdir(), "studio-rules-"));
+    // The real path: on macOS the temp folder is a link, and the script would not see that it is the one run.
+    const folder = realpathSync(mkdtempSync(join(tmpdir(), "studio-rules-")));
     try {
       const [script, file] = [join(folder, "packages/theme-studio/scripts/rules.ts"), join(folder, "packages/theme-studio/src/rules.generated.ts")];
       for (const [from, to] of [[SCRIPT, script], [GENERATED, file], [GUIDELINES, join(folder, "docs/design/guidelines.md")]] as const) {
