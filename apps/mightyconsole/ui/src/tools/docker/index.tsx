@@ -7,7 +7,7 @@
 // Batch 2c: the container's Stats and Terminal (exec). Batch 3: Images, Volumes and Networks, each
 // a list with Inspect (a sheet) and Remove. Batch 4: the tree's counts, the Host page's disk usage
 // and events, a container's Processes. TSK-244: Stats of every container, the host's (a tree node)
-// and a Compose project's (its tab's third view).
+// and a Compose project's (its tab's third view). TSK-372: the pages of an image, a volume and a network.
 import type { AnyRoute } from "@tanstack/react-router";
 import { Icon } from "@/components/ui/icon";
 import { type SiblingContext, type SiblingList, levelRoute, path, placeRoute, str } from "@/app/router";
@@ -19,16 +19,19 @@ import type { ResourceNode, ToolModule } from "../types";
 import { CONTAINER_VIEWS, ContainerTab } from "./ContainerTab";
 import { ContainersTab } from "./ContainersTab";
 import { ConnectionForm } from "./ConnectionForm";
-import { byStateThenName, groupByProject, stateLabel } from "./format";
+import { byStateThenName, groupByProject, imageTitle, stateLabel } from "./format";
 import { HostTab } from "./HostTab";
 import { ImagesTab } from "./ImagesTab";
+import { ImageTab } from "./ImageTab";
 import { NetworksTab } from "./NetworksTab";
+import { NetworkTab } from "./NetworkTab";
 import { trustHostKey as trustOnHost } from "@/profiles/ssh-hosts";
 import { hostOf, isPlainTcp, profile, targetOf } from "./profile";
 import { PROJECT_VIEWS, ProjectTab } from "./ProjectTab";
 import { StatsTab } from "./StatsWatch";
 import { dockerTreeData, treeContainersOf, treeCountsOf, treeDownOf } from "./tree-data";
 import { VolumesTab } from "./VolumesTab";
+import { VolumeTab } from "./VolumeTab";
 
 const VIEW_LABELS: Record<(typeof CONTAINER_VIEWS)[number], () => string> = {
   overview: () => i18n.t(($) => $.view.overview, { ns: "docker" }),
@@ -174,7 +177,8 @@ export const dockerTool: ToolModule = {
   },
   sidebarData: dockerTreeData,
   // DOC-21 §3.7: /docker/<profile>/stats, …/containers, …/containers/<name>/<view>,
-  // …/projects/<project>/<view>, …/images, …/volumes, …/networks, …/host.
+  // …/projects/<project>/<view>, …/images, …/images/<tag or id>, …/volumes, …/volumes/<name>,
+  // …/networks, …/networks/<name or id>, …/host.
   // The tree that follows the tab (DOC-21 §3.2.1): a container wherever the tree draws it (under
   // its Compose project or not; the shell finds it), a project under Containers.
   nodeOfTab: ({ kind, params }, p) => {
@@ -188,10 +192,13 @@ export const dockerTool: ToolModule = {
         return [`${p.id}/containers`];
       case "docker.stats":
         return [`${p.id}/stats`];
+      case "docker.image":
       case "docker.images":
         return [`${p.id}/images`];
+      case "docker.volume":
       case "docker.volumes":
         return [`${p.id}/volumes`];
+      case "docker.network":
       case "docker.networks":
         return [`${p.id}/networks`];
       case "docker.host":
@@ -226,15 +233,30 @@ export const dockerTool: ToolModule = {
       Component: ImagesTab,
       href: () => ({ path: "images" }),
     },
+    "docker.image": {
+      title: (params) => imageTitle(str(params["id"])) || i18n.t(($) => $.nav.image, { ns: "docker" }),
+      Component: ImageTab,
+      href: (params) => (str(params["id"]) ? { path: path("images", str(params["id"])) } : null),
+    },
     "docker.volumes": {
       title: () => i18n.t(($) => $.nav.volumes, { ns: "docker" }),
       Component: VolumesTab,
       href: () => ({ path: "volumes" }),
     },
+    "docker.volume": {
+      title: (params) => str(params["id"]) || i18n.t(($) => $.nav.volume, { ns: "docker" }),
+      Component: VolumeTab,
+      href: (params) => (str(params["id"]) ? { path: path("volumes", str(params["id"])) } : null),
+    },
     "docker.networks": {
       title: () => i18n.t(($) => $.nav.networks, { ns: "docker" }),
       Component: NetworksTab,
       href: () => ({ path: "networks" }),
+    },
+    "docker.network": {
+      title: (params) => str(params["id"]) || i18n.t(($) => $.nav.network, { ns: "docker" }),
+      Component: NetworkTab,
+      href: (params) => (str(params["id"]) ? { path: path("networks", str(params["id"])) } : null),
     },
     "docker.host": {
       title: () => i18n.t(($) => $.nav.host, { ns: "docker" }),
@@ -267,9 +289,15 @@ export const dockerTool: ToolModule = {
         ),
       ],
     }),
-    placeRoute(parent, "images", () => i18n.t(($) => $.nav.images, { ns: "docker" }), () => ({ kind: "docker.images", params: {} })),
-    placeRoute(parent, "volumes", () => i18n.t(($) => $.nav.volumes, { ns: "docker" }), () => ({ kind: "docker.volumes", params: {} })),
-    placeRoute(parent, "networks", () => i18n.t(($) => $.nav.networks, { ns: "docker" }), () => ({ kind: "docker.networks", params: {} })),
+    placeRoute(parent, "images", () => i18n.t(($) => $.nav.images, { ns: "docker" }), () => ({ kind: "docker.images", params: {} }), {
+      children: (images) => [placeRoute(images, "$image", (p) => imageTitle(p["image"] ?? ""), (p) => ({ kind: "docker.image", params: { id: p["image"] ?? "" } }))],
+    }),
+    placeRoute(parent, "volumes", () => i18n.t(($) => $.nav.volumes, { ns: "docker" }), () => ({ kind: "docker.volumes", params: {} }), {
+      children: (volumes) => [placeRoute(volumes, "$volume", (p) => p["volume"] ?? "", (p) => ({ kind: "docker.volume", params: { id: p["volume"] ?? "" } }))],
+    }),
+    placeRoute(parent, "networks", () => i18n.t(($) => $.nav.networks, { ns: "docker" }), () => ({ kind: "docker.networks", params: {} }), {
+      children: (networks) => [placeRoute(networks, "$network", (p) => p["network"] ?? "", (p) => ({ kind: "docker.network", params: { id: p["network"] ?? "" } }))],
+    }),
     placeRoute(parent, "host", () => i18n.t(($) => $.nav.host, { ns: "docker" }), () => ({ kind: "docker.host", params: {} })),
   ],
   actions: [],

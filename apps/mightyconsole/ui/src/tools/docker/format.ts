@@ -313,6 +313,12 @@ export function shortId(id: string): string {
   return id.replace(/^sha256:/, "").slice(0, 12);
 }
 
+/** What names an image in a title: its tag, `acme/tool@sha256:3267c505060a…` for a digest, the short id for an ID. */
+export function imageTitle(ref: string): string {
+  if (ref.startsWith("sha256:")) return shortId(ref);
+  return ref.replace(/(@sha256:[^@]{12})[^@]+$/, "$1…");
+}
+
 /** `3 hours`, `1 minute`, `12 seconds`, `4 days`: a span in words, rounded down to its largest unit. */
 export function spanWords(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));

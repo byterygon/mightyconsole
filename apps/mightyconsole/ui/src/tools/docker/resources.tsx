@@ -16,7 +16,7 @@ import type { MightyClient } from "@/app/client";
 import { LinkButton } from "@/app/page";
 import { ErrorState, LoadingRows } from "@/app/states";
 import type { ContainerUse } from "@/gen/api";
-import { Code, Delete, MoreHorizontal } from "@/lib/icons";
+import { ArrowClockwise, Code, Delete, MoreHorizontal } from "@/lib/icons";
 import type { DescribedError, LinkEvent } from "../types";
 import { type DockerEvent, changesRows, fmt } from "./format";
 import { type EventsState, useDockerEvents } from "./live";
@@ -197,20 +197,21 @@ export function InspectSheet({ target, host, note, onClose }: { target: InspectT
 }
 
 /**
- * A row's ⋯ menu: Inspect, `children` (more items of its own), then Remove…. While Remove is off its
+ * The ⋯ menu of a row, which starts with Inspect, or of the thing's own page, which has a button for
+ * Inspect and starts with Refresh; then `children` (more items of its own) and Remove…. While Remove is off its
  * reason is written in the item, so the arrow keys and a screen reader reach it.
  */
-export function RowMenu({ name, onInspect, onRemove, refusal, denied = null, children }: { name: string; onInspect(): void; onRemove(): void; refusal: string | null; denied?: Refusal | null; children?: ReactNode }) {
+export function RowMenu({ name, onInspect, onRefresh, onRemove, refusal, denied = null, children }: { name: string; onRemove(): void; refusal: string | null; denied?: Refusal | null; children?: ReactNode } & ({ onInspect(): void; onRefresh?: never } | { onRefresh(): void; onInspect?: never })) {
   const { t } = useTranslation("docker");
   const reason = deniedItem(denied).title ?? refusal;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<IconButton size="small" appearance="subtle" aria-label={t(($) => $.images.actionsFor, { name })} />}>
+      <DropdownMenuTrigger render={<IconButton size={onRefresh ? "medium" : "small"} appearance="subtle" aria-label={t(($) => $.images.actionsFor, { name })} />}>
         <Icon icon={MoreHorizontal} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="max-w-panel-xs">
-        <DropdownMenuItem onClick={onInspect}>
-          <Icon icon={Code} /> {t(($) => $.action.inspect)}
+      <DropdownMenuContent align="end" style={{ maxWidth: "min(var(--by-size-panel-sm), var(--available-width))" }}>
+        <DropdownMenuItem onClick={onRefresh ?? onInspect}>
+          <Icon icon={onRefresh ? ArrowClockwise : Code} /> {onRefresh ? t(($) => $.action.refresh) : t(($) => $.action.inspect)}
         </DropdownMenuItem>
         {children}
         <DropdownMenuSeparator />

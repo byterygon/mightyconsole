@@ -128,6 +128,10 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | healthy / unhealthy / starting (a container's health) | khoẻ / không khoẻ / đang kiểm tra |
 | environment variable | biến môi trường |
 | mountpoint | điểm gắn |
+| layers (of an image) | số lớp (a count), lớp |
+| scope (of a volume or a network) | phạm vi |
+| attachable (network) | cho gắn thêm |
+| driver options | tuỳ chọn driver |
 | reclaimable (disk) | thu hồi được |
 | unused | không dùng |
 | follow (a stream) | theo dõi |

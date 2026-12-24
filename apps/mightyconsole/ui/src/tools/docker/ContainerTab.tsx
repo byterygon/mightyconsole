@@ -19,14 +19,13 @@ import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { JsonView } from "@/app/json-view";
 import { i18n } from "@/i18n/i18n";
-import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CopyButton, NoticeContext, Page, PageHeader } from "@/app/page";
+import { CopyButton, LinkButton, NoticeContext, Page, PageHeader } from "@/app/page";
 import { DisconnectedState, EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import type { ContainerInspectOutput, ContainerOverview } from "@/gen/api";
-import { ArrowClockwise, CheckmarkCircle, ChevronDown, ChevronRight, Delete, ErrorCircle, Eye, EyeOff, List, MoreHorizontal, Play, Stop, WindowConsole } from "@/lib/icons";
+import { ArrowClockwise, CheckmarkCircle, Delete, ErrorCircle, List, MoreHorizontal, Play, Stop, WindowConsole } from "@/lib/icons";
 import { cn } from "@/lib/cn";
-import type { DescribedError, TabProps } from "../types";
+import type { DescribedError, LinkEvent, TabPlace, TabProps } from "../types";
 import { StateBadge } from "./ContainersTab";
 import { type ContainerVerb, type DockerEvent, changesRows, clockText, commandLine, fmt, imageLabel, shortId, spanWords, verbDone } from "./format";
 import { useDockerEvents } from "./live";
@@ -37,7 +36,9 @@ import { TerminalPanel } from "./TerminalPanel";
 import { deniedItem, useGateFor } from "@/app/access-ui";
 import { linkTo, useTabView } from "@/app/tab-view";
 import { Gone, isMissing, useReloadWhenShown } from "../nats/parts";
+import { HiddenValues, Labels } from "./detail";
 import { FailureAlert, FullText, When, useDockerAction } from "./parts";
+import { imagePlace, networkPlace, volumePlace } from "./places";
 
 /** The container's views, the last word of its URL (DOC-21 §3.7). */
 export const CONTAINER_VIEWS = ["overview", "logs", "stats", "terminal", "files", "inspect"] as const;
@@ -146,6 +147,24 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
   }, [load]);
   useEffect(() => () => void (reloadTimer.current && clearTimeout(reloadTimer.current)), []);
   useTabActions(!gone && (view === "logs" || view === "stats" || view === "files") ? {} : { refresh: () => void load() });
+  // The tag the container was made from, once Docker says it is still on the image the container runs.
+  const [ran, setRan] = useState<{ imageId: string; tag: string } | null>(null);
+  useEffect(() => {
+    if (connId === null || !data) return undefined;
+    const { image, imageId } = data.overview;
+    let stale = false;
+    const found = (tag: string | undefined) => !stale && setRan(tag === undefined ? null : { imageId, tag });
+    client.docker.images.inspect({ connId, id: image }).then(
+      ({ inspect }) => {
+        const name = imageLabel(image);
+        found(inspect["Id"] === imageId ? ((inspect["RepoTags"] ?? []) as string[]).find((tag) => tag === name || tag === `${name}:latest`) : undefined);
+      },
+      () => found(undefined),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [client, connId, data]);
   // The terminal stays mounted once shown: its exec lives while the tab does.
   const [terminalSeen, setTerminalSeen] = useState(view === "terminal");
   useEffect(() => {
@@ -168,6 +187,7 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const o = data?.overview;
+  const image = imagePlace(o && ran?.imageId === o.imageId ? ran.tag : (o?.imageId ?? ""));
 
   const act = async (verb: ContainerVerb) => {
     if (!o) return;
@@ -215,9 +235,9 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
                 </>
               ) : null}
               {" · "}
-              <span className={mono} title={o.image}>
+              <LinkButton className={mono} place={image} onOpen={(e) => go(image, e)} title={o.image}>
                 {imageLabel(o.image)}
-              </span>{" "}
+              </LinkButton>{" "}
               · {runningFor(o)}
             </>
           ) : (
@@ -292,7 +312,7 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
             <TabsTrigger value="inspect">{t(($) => $.view.inspect)}</TabsTrigger>
           </TabsList>
           <TabsContent value="overview" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
-            <Overview o={o} recent={recent} />
+            <Overview o={o} connId={connId} recent={recent} go={go} />
           </TabsContent>
           <TabsContent value="logs" className="flex min-h-0 flex-1 flex-col">
             {view === "logs" ? <LogsPanel active={active} client={client} connId={connId} note={note} onLive={onLive} useTabActions={useTabActions} container={o.name || o.id} running={o.running || o.restarting} /> : null}
@@ -355,11 +375,7 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
   );
 }
 
-function Overview({ o, recent }: { o: ContainerOverview; recent: readonly DockerEvent[] }) {
-  const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
-  const [labelsOpen, setLabelsOpen] = useState(false);
-  const allShown = o.env.length > 0 && o.env.every((e) => shown.has(e.name));
-  const labels = Object.entries(o.labels).sort(([a], [b]) => a.localeCompare(b));
+function Overview({ o, connId, recent, go }: { o: ContainerOverview; connId: string; recent: readonly DockerEvent[]; go(place: TabPlace, event?: LinkEvent): void }) {
   const health = o.health;
   const { t } = useTranslation("docker");
   return (
@@ -395,8 +411,10 @@ function Overview({ o, recent }: { o: ContainerOverview; recent: readonly Docker
               {o.networks.length === 0
                 ? t(($) => $.container.none)
                 : o.networks.map((n) => (
-                    <span key={n.name} className="flex items-center gap-inline-xs">
-                      <span className={mono}>{n.name}</span>
+                    <span key={n.name} className="flex flex-wrap items-center gap-inline-xs">
+                      <LinkButton className={mono} place={networkPlace(n.name)} onOpen={(e) => go(networkPlace(n.name), e)} title={n.name}>
+                        {n.name}
+                      </LinkButton>
                       {n.ipAddress ? (
                         <>
                           {" · "}
@@ -421,7 +439,14 @@ function Overview({ o, recent }: { o: ContainerOverview; recent: readonly Docker
                 ? t(($) => $.container.none)
                 : o.mounts.map((m) => (
                     <span key={m.destination} className="block">
-                      <span className={mono}>{m.name ?? m.source}</span> → <span className={mono}>{m.destination}</span>{" "}
+                      {m.kind === "volume" && m.name ? (
+                        <LinkButton className={mono} place={volumePlace(m.name)} onOpen={(e) => go(volumePlace(m.name!), e)} title={m.name}>
+                          {m.name}
+                        </LinkButton>
+                      ) : (
+                        <span className={mono}>{m.name ?? m.source}</span>
+                      )}{" "}
+                      → <span className={mono}>{m.destination}</span>{" "}
                       <span className="text-fg-muted">
                         {m.kind}, {m.readWrite ? "rw" : "ro"}
                       </span>
@@ -430,81 +455,15 @@ function Overview({ o, recent }: { o: ContainerOverview; recent: readonly Docker
             </Pair>
           </DescriptionList>
         </div>
-        <section aria-label={t(($) => $.overview.environment)} className="flex flex-col gap-stack-sm">
-          <h3 className="flex items-center gap-inline-sm text-body-1-strong text-fg">
-            {t(($) => $.overview.environment)}
-            <span className="text-body-1 text-fg-muted">
-              {t(($) => $.overview.variables, { count: o.env.length })}
-            </span>
-            <span className="flex-1" />
-            {o.env.length > 0 ? (
-              <Button appearance="subtle" size="small" onClick={() => setShown(allShown ? new Set() : new Set(o.env.map((e) => e.name)))}>
-                <Icon icon={allShown ? EyeOff : Eye} /> {allShown ? t(($) => $.overview.hideAll) : t(($) => $.overview.showAll)}
-              </Button>
-            ) : null}
-          </h3>
-          {o.env.length === 0 ? (
-            <EmptyPart icon={List} title={t(($) => $.overview.noEnv)} />
-          ) : (
-            <Table aria-label={t(($) => $.overview.envTable)} size="small">
-              <TableBody>
-                {o.env.map((e) => {
-                  const visible = shown.has(e.name);
-                  return (
-                    <TableRow key={e.name}>
-                      <TableCell className={cn(mono, "w-panel-xs")}>{e.name}</TableCell>
-                      <TableCell className={cn(mono, "break-all", visible ? "text-fg" : "text-fg-muted")} wrap>
-                        {visible ? e.value || <span className="text-fg-muted">{t(($) => $.overview.empty)}</span> : "••••••••••••"}
-                      </TableCell>
-                      <TableCell align="end" className="w-control-lg">
-                        <span className="flex items-center justify-end gap-inline-xs">
-                          <IconButton
-                            size="small"
-                            appearance="subtle"
-                            aria-label={visible ? t(($) => $.overview.hide, { name: e.name }) : t(($) => $.overview.show, { name: e.name })}
-                            aria-pressed={visible}
-                            onClick={() =>
-                              setShown((s) => {
-                                const next = new Set(s);
-                                if (visible) next.delete(e.name);
-                                else next.add(e.name);
-                                return next;
-                              })
-                            }
-                          >
-                            <Icon icon={visible ? EyeOff : Eye} />
-                          </IconButton>
-                          <CopyButton value={e.value} what={t(($) => $.overview.valueOf, { name: e.name })} />
-                        </span>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-              </TableBody>
-            </Table>
-          )}
-        </section>
-        <section aria-label={t(($) => $.overview.labels)} className="flex flex-col gap-stack-sm">
-          <button type="button" className="flex items-center gap-inline-sm text-start text-body-1-strong text-fg" aria-expanded={labelsOpen} onClick={() => setLabelsOpen((v) => !v)}>
-            <Icon icon={labelsOpen ? ChevronDown : ChevronRight} /> {t(($) => $.overview.labels)} <span className="text-body-1 text-fg-muted">{labels.length}</span>
-          </button>
-          {labelsOpen ? (
-            <Table aria-label={t(($) => $.overview.labels)} size="small">
-              <TableBody>
-                {labels.map(([k, v]) => (
-                  <TableRow key={k}>
-                    <TableCell className={cn(mono, "w-panel-sm")} wrap>
-                      {k}
-                    </TableCell>
-                    <TableCell className={cn(mono, "break-all")} wrap>
-                      {v}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          ) : null}
-        </section>
+        <HiddenValues
+          key={`${connId}/${o.id}`}
+          title={t(($) => $.overview.environment)}
+          label={t(($) => $.overview.envTable)}
+          count={t(($) => $.overview.variables, { count: o.env.length })}
+          values={o.env}
+          empty={<EmptyPart icon={List} title={t(($) => $.overview.noEnv)} />}
+        />
+        <Labels labels={o.labels} />
       </div>
       <aside aria-label={t(($) => $.overview.aside)} className="flex w-panel-sm shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle px-inset-md py-inset-md">
         <section className="flex flex-col gap-stack-sm">

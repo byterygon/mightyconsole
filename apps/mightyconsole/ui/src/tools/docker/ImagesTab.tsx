@@ -6,9 +6,8 @@
 // container uses the image (Docker refuses even with Force) and says what to do. Removing a tag
 // of an image with other tags only takes the tag off; Force removes an image stopped containers
 // use. Live through `docker.events`. Pull, build and prune are later (DOC-20).
-import { useContext, useMemo, useRef, useState } from "react";
+import { useContext, useMemo, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -17,7 +16,8 @@ import { Icon } from "@/components/ui/icon";
 import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
-import { CopyButton, NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion } from "@/app/page";
+import { CopyButton, LinkButton, NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion } from "@/app/page";
+import { PlaceRowButton } from "@/app/place-link";
 import { DisconnectedState, EmptyPart, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { i18n } from "@/i18n/i18n";
@@ -25,11 +25,12 @@ import type { ImageRow } from "@/gen/api";
 import { ArrowClockwise, Copy, Image } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { LinkEvent, TabProps } from "../types";
-import { formatBytes, shortId, verbDone } from "./format";
-import { type InspectTarget, InspectSheet, RowMenu, UsedBy, allNames, namesText, runningUsers, useDockerList } from "./resources";
+import { formatBytes, imageTitle, shortId } from "./format";
+import { type InspectTarget, InspectSheet, RowMenu, UsedBy, allNames, runningUsers, useDockerList } from "./resources";
 import { useGateFor } from "@/app/access-ui";
-import { FailureAlert, FullText, ImageText, ListBody, Matched, ReadError, When, cutCell, listTable, listWidths, isLong, useDockerAction, useNarrowList } from "./parts";
-import { containerPlace } from "./places";
+import { FullText, ImageText, ListBody, Matched, ReadError, When, cutCell, listTable, listWidths, isLong, useNarrowList } from "./parts";
+import { containerPlace, imagePlace } from "./places";
+import { RemoveImageDialog } from "./remove-dialogs";
 
 const WIDTH = listWidths({ tag: [116, 200], id: [134, 170], size: [122, 122], created: [114, 170], usedBy: [228, 400], actions: [52, 52] });
 
@@ -77,6 +78,12 @@ export function matchesImage(line: ImageLine, search: string): boolean {
   return [line.repository, line.tag, line.image.id.replace(/^sha256:/, "")].some((s) => s.toLowerCase().includes(q));
 }
 
+/** Why an image cannot be removed, or `null`. */
+export function imageRefusal(image: ImageRow): string | null {
+  const running = runningUsers(image.usedBy);
+  return running.length > 0 ? i18n.t(($) => $.images.runningUse, { ns: "docker", count: running.length, names: allNames(running) }) : null;
+}
+
 export function ImagesTab({ tab, navigate, profile, connId, client, useTabActions, note, openTab, go: goProp, active }: TabProps) {
   const { t } = useTranslation("docker");
   const sort = useTableSort<ImageLine>({ tab, navigate }, "images", {
@@ -89,17 +96,12 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
   });
   const removeGate = useGateFor("docker.images.remove", t(($) => $.refusal.removeImage), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
-  const notify = useContext(NoticeContext);
   const list = useDockerList({ client, connId, note, active, kind: "image", load: (id) => client.docker.images.list({ connId: id }), count: (rows) => rows.length });
   const [search, setSearch] = useState("");
   const [showDangling, setShowDangling] = useState(false);
   const [onlyUnused, setOnlyUnused] = useState(false);
   const [inspect, setInspect] = useState<InspectTarget | null>(null);
   const [confirm, setConfirm] = useState<ImageLine | null>(null);
-  const [force, setForce] = useState(false);
-  const removing = useDockerAction(note);
-  const busy = removing.busy !== null;
-  const cancel = useRef<HTMLButtonElement>(null);
   const [table, narrow] = useNarrowList();
   useTabActions({ refresh: list.reload });
 
@@ -112,21 +114,6 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
 
   const openContainer = (name: string, event?: LinkEvent) => go(containerPlace(name), event);
   const total = images.reduce((n, i) => n + i.size, 0);
-  const close = () => {
-    removing.clear();
-    setConfirm(null);
-  };
-
-  const remove = async (line: ImageLine) => {
-    const name = line.ref === line.image.id ? shortId(line.ref) : line.ref;
-    const out = await removing.run("remove", [{ id: line.ref, name }], () => client.docker.images.remove({ connId, ids: [line.ref], force }));
-    if (out && out.failed.length === 0) {
-      const deleted = out.results[0]?.deleted.length ?? 0;
-      notify({ title: verbDone("remove", name), description: deleted > 0 ? t(($) => $.images.deleted, { count: deleted }) : t(($) => $.images.onlyTag), type: "success" });
-      setConfirm(null);
-    }
-    list.reload();
-  };
 
   const clearFilters = () => {
     setSearch("");
@@ -198,12 +185,22 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
             <ListBody
               rows={shown}
               render={(line) => {
-                const running = runningUsers(line.image.usedBy);
+                const place = imagePlace(line.ref, imageTitle(line.pull ?? line.ref));
                 const label = line.repository === "<none>" ? shortId(line.image.id) : `${line.repository}:${line.tag}`;
                 return (
                   <TableRow key={line.key}>
-                    <TableCell className={cn(cutCell, "font-mono text-code", line.repository === "<none>" && "text-fg-muted")}>
-                      <ImageText image={line.repository} />
+                    <TableCell className={cn(cutCell, "font-mono text-code")}>
+                      <span className="flex min-w-0 items-center gap-inline-xs">
+                        <ImageText
+                          image={line.repository}
+                          link={(text) => (
+                            <LinkButton className="flex max-w-full font-mono text-code" place={place} onOpen={(e) => go(place, e)} aria-label={line.repository === "<none>" ? `<none> ${label}` : label}>
+                              {text}
+                            </LinkButton>
+                          )}
+                        />
+                        <PlaceRowButton place={place} />
+                      </span>
                     </TableCell>
                     <TableCell className={cn(cutCell, "font-mono text-code", line.tag === "<none>" && "text-fg-muted")}>
                       <FullText text={line.tag} />
@@ -227,21 +224,11 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
                       <RowMenu
                         name={label}
                         denied={removeGate}
-                        refusal={running.length > 0 ? t(($) => $.images.runningUse, { count: running.length, names: allNames(running) }) : null}
+                        refusal={imageRefusal(line.image)}
                         onInspect={() => setInspect({ what: "image", name: line.ref, load: () => client.docker.images.inspect({ connId, id: line.image.id }) })}
-                        onRemove={() => {
-                          setForce(false);
-                          setConfirm(line);
-                        }}
+                        onRemove={() => setConfirm(line)}
                       >
-                        <DropdownMenuItem onClick={() => void copy(notify, line.image.id, t(($) => $.images.imageId))}>
-                          <Icon icon={Copy} /> {t(($) => $.images.copyId)}
-                        </DropdownMenuItem>
-                        {line.pull ? (
-                          <DropdownMenuItem onClick={() => void copy(notify, line.pull!, t(($) => $.images.pullName))}>
-                            <Icon icon={Copy} /> <Trans t={t} i18nKey={($) => $.images.copyPull} components={{ code: <span className="font-mono" /> }} />
-                          </DropdownMenuItem>
-                        ) : null}
+                        <ImageCopyItems line={line} />
                       </RowMenu>
                     </TableCell>
                   </TableRow>
@@ -257,27 +244,9 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
         ) : null}
       </PageRegion>
       <InspectSheet target={inspect} host={profile.name} note={note} onClose={() => setInspect(null)} />
-      <AlertDialog open={confirm !== null} onOpenChange={(o) => !o && !busy && close()}>
-        <AlertDialogContent initialFocus={cancel}>
-          {confirm ? <RemoveImageBody line={confirm} host={profile.name} force={force} onForce={setForce} /> : null}
-          <FailureAlert failure={removing.failure} onClose={removing.clear} />
-          <AlertDialogFooter>
-            <AlertDialogCancel ref={cancel} disabled={busy}>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
-            {confirm ? (
-              <AlertDialogAction appearance="danger" loading={busy} onClick={() => void remove(confirm)}>
-                {untagsOnly(confirm) ? t(($) => $.images.removeTag) : t(($) => $.images.removeImage)}
-              </AlertDialogAction>
-            ) : null}
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <RemoveImageDialog target={confirm} host={profile.name} connId={connId} client={client} note={note} onClose={() => setConfirm(null)} onDone={list.reload} />
     </Page>
   );
-}
-
-/** Removing this row only takes a tag off: the image keeps its other tags. */
-export function untagsOnly(line: ImageLine): boolean {
-  return line.ref !== line.image.id && line.image.repoTags.length > 1;
 }
 
 async function copy(notify: (n: { title: string; description?: string; type: "success" | "warning" }) => void, value: string, what: string) {
@@ -289,35 +258,19 @@ async function copy(notify: (n: { title: string; description?: string; type: "su
   }
 }
 
-function RemoveImageBody({ line, host, force, onForce }: { line: ImageLine; host: string; force: boolean; onForce(v: boolean): void }) {
-  const name = line.ref === line.image.id ? shortId(line.image.id) : line.ref;
-  const others = line.image.repoTags.filter((t) => t !== line.ref);
-  const stopped = line.image.usedBy.filter((u) => u.state !== "running");
+/** The ⋯ menu's Copy ID and Copy docker pull name. */
+export function ImageCopyItems({ line }: { line: ImageLine }) {
   const { t } = useTranslation("docker");
+  const notify = useContext(NoticeContext);
   return (
     <>
-      <AlertDialogHeader>
-        <AlertDialogTitle>
-          <Trans t={t} i18nKey={($) => $.images.removeTitle} values={{ name }} components={{ code: <span className="font-mono" /> }} />
-        </AlertDialogTitle>
-        <AlertDialogDescription>
-          {untagsOnly(line)
-            ? t(($) => $.images.tagOnly, { count: others.length, host, tags: others.join(", ") })
-            : t(($) => $.images.deletedText, { size: formatBytes(line.image.size), host })}
-        </AlertDialogDescription>
-      </AlertDialogHeader>
-      {!untagsOnly(line) ? (
-        <AlertDialogBody className="flex flex-col gap-stack-sm">
-          {stopped.length > 0 ? (
-            <p className="text-body-1 text-fg">
-              {t(($) => $.images.stoppedUse, { names: namesText(stopped) })}
-            </p>
-          ) : null}
-          <label className="flex items-center gap-inline-sm text-body-1 text-fg">
-            <Checkbox checked={force} onCheckedChange={(c) => onForce(c === true)} /> {t(($) => $.images.force)}
-            <span className="text-fg-muted">· {t(($) => $.images.forceNote)}</span>
-          </label>
-        </AlertDialogBody>
+      <DropdownMenuItem onClick={() => void copy(notify, line.image.id, t(($) => $.images.imageId))}>
+        <Icon icon={Copy} /> {t(($) => $.images.copyId)}
+      </DropdownMenuItem>
+      {line.pull ? (
+        <DropdownMenuItem onClick={() => void copy(notify, line.pull!, t(($) => $.images.pullName))}>
+          <Icon icon={Copy} /> <Trans t={t} i18nKey={($) => $.images.copyPull} components={{ code: <span className="font-mono" /> }} />
+        </DropdownMenuItem>
       ) : null}
     </>
   );
