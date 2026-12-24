@@ -24,7 +24,7 @@ import { Play, Stop } from "@/lib/icons";
 import type { LiveState, TabActionHandlers, TabProps } from "../types";
 import { type DockerLogLine, parseLines } from "./format";
 import { useDockerEvents } from "./live";
-import { LogMerger, type ProjectLine, labelColors, serviceLabels } from "./project-logs";
+import { LogMerger, type LogSource, type ProjectLine, labelColors, serviceLabels } from "./project-logs";
 
 /** Lines the viewer keeps; older ones are dropped. */
 export const MAX_PROJECT_LINES = 50_000;
@@ -72,7 +72,9 @@ export function ProjectLogs({ client, connId, note, onLive, useTabActions, activ
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [following, setFollowing] = useState<readonly string[]>([]);
   const [failures, setFailures] = useState<ReadonlyMap<string, string>>(new Map());
-  const [labels, setLabels] = useState<ReadonlyMap<string, string>>(() => serviceLabels(rows));
+  const [labels, setLabels] = useState<ReadonlyMap<string, string>>(() => serviceLabels(rows, project));
+  /** Every container labelled since the last start, and its label: events of one burst come before a render. */
+  const sources = useRef<{ list: LogSource[]; labels: ReadonlyMap<string, string> }>({ list: [], labels: new Map() });
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const hiddenRef = useRef(hidden);
@@ -153,7 +155,8 @@ export function ProjectLogs({ client, connId, note, onLive, useTabActions, activ
     viewer.current?.clear();
     setFailures(new Map());
     const current = rowsRef.current;
-    const names = serviceLabels(current);
+    const names = serviceLabels(current, project);
+    sources.current = { list: [...current], labels: names };
     setLabels(names);
     waiting.current = new Set(current.map((r) => r.name));
     startedAt.current = Date.now();
@@ -161,7 +164,7 @@ export function ProjectLogs({ client, connId, note, onLive, useTabActions, activ
       const running = row.state === "running" || row.state === "restarting";
       open(row.name, names.get(row.name) ?? row.name, { follow: running, tail: tail === "all" ? null : Number(tail), since: null });
     }
-  }, [open, report, tail]);
+  }, [open, project, report, tail]);
 
   const stopAll = useCallback(() => {
     run.current += 1;
@@ -208,14 +211,19 @@ export function ProjectLogs({ client, connId, note, onLive, useTabActions, activ
       const action = event.action.split(":")[0]!.trim();
       const stream = streams.current.get(name);
       if (action === "start" && (stream === undefined || stream.ending)) {
-        const known = rowsRef.current.some((r) => r.name === name);
-        const label = labels.get(name) ?? (known ? name : (event.attributes[SERVICE_LABEL] ?? name));
-        if (!labels.has(name)) setLabels((m) => new Map(m).set(name, label));
+        const known = sources.current;
+        if (!known.labels.has(name)) {
+          const service = event.attributes[SERVICE_LABEL];
+          const list = [...known.list, { name, ...(service ? { service } : {}) }];
+          sources.current = { list, labels: serviceLabels(list, project, known.labels) };
+          setLabels(sources.current.labels);
+        }
+        const label = sources.current.labels.get(name) ?? name;
         open(name, label, { follow: true, tail: null, since: String(Math.floor(event.timeMs / 1000)), after: merger.current.lastKey(name) });
       } else if (action === "die") {
         if (stream) stream.ending = true;
         report();
-        const label = labels.get(name) ?? name;
+        const label = sources.current.labels.get(name) ?? name;
         const code = event.attributes["exitCode"];
         merger.current.push(name, label, [{ ts: new Date(event.timeMs).toISOString(), stream: "stdout", text: code !== undefined ? i18n.t(($) => $.projectLogs.stoppedLineCode, { ns: "docker", name, code }) : i18n.t(($) => $.projectLogs.stoppedLine, { ns: "docker", name }) }]);
       }
