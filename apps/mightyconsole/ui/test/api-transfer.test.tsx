@@ -63,6 +63,8 @@ describe("import", () => {
     const { client, calls } = fakeClient();
     render(<ImportDialog open onOpenChange={() => undefined} client={client as never} connId="c1" envs={ENVS} active="staging" />);
     await settle();
+    // Insomnia 5 exports YAML.
+    expect(document.querySelector<HTMLInputElement>("input[type=file]")?.accept.split(",")).toEqual(expect.arrayContaining([".json", ".har", ".yaml", ".yml"]));
     expect((button("Import") as HTMLButtonElement).disabled).toBe(true);
     chooseFile(/Collection file/, "c.json", '{"info":{}}');
     chooseFile(/Environment file/, "e.json", '{"values":[]}');

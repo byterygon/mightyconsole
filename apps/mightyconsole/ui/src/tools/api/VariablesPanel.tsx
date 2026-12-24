@@ -1,7 +1,7 @@
 // My variables (DOC-30 §3.7, §3.17.8; mockup r-vars, e-setup): one table for the active environment,
 // each name with its value and where the value comes from: shared (the API's editors set it), mine,
 // mine over shared (with Reset to shared), or my secret (write-only). At send the server takes my
-// secret, mine for the environment, mine for every environment, then the shared value. Above it,
+// secret, mine for the environment, mine for every environment, the folder's, then the shared value. Above it,
 // the set-up list of what each person must set (§3.17.8).
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -13,18 +13,26 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
 import type { ApiMineSecret } from "@/gen/api";
-import { Add, ArrowCounterclockwise, BoxMultiple, Delete, ErrorCircle, LockClosed, Person } from "@/lib/icons";
+import { Add, ArrowCounterclockwise, BoxMultiple, Delete, ErrorCircle, Folder, LockClosed, Person } from "@/lib/icons";
 import { type Environment, setupOf } from "./profile";
 import type { ProfileRecord } from "@/profiles/record";
 import { SetupList } from "./SetupList";
 import { setVariables, useApiState } from "./state";
 
 const ALL = "*";
+const NONE: Record<string, string> = {};
 const secretField = (env: string, name: string) => `environments.${env}.variables.${name}`;
 
-type Source = "shared" | "mine" | "over" | "secret" | "none";
+type Source = "shared" | "folder" | "mine" | "over" | "secret" | "none";
 
-export function VariablesPanel({ client, connId, env, profile }: { client: MightyClient; connId: string; env: Environment | undefined; profile: ProfileRecord }) {
+export function VariablesPanel({ client, connId, env, profile, folder = NONE }: {
+  client: MightyClient;
+  connId: string;
+  env: Environment | undefined;
+  profile: ProfileRecord;
+  /** The variables the request's folders give it. */
+  folder?: Record<string, string>;
+}) {
   const { t } = useTranslation("api");
   const { prefs } = useApiState(connId);
   const [mine, setMine] = useState<ApiMineSecret[]>([]);
@@ -50,15 +58,15 @@ export function VariablesPanel({ client, connId, env, profile }: { client: Might
   const secrets = prefix ? mine.filter((m) => m.field.startsWith(prefix)).map((m) => m.field.slice(prefix.length)) : [];
   const items = setupOf(profile.fields);
 
-  const names = env ? [...new Set([...Object.keys(env.variables ?? {}), ...Object.keys(vars[env.id] ?? {}), ...Object.keys(vars[ALL] ?? {}), ...secrets, ...items.filter((i) => i.kind !== "credential").map((i) => i.name)])] : [];
+  const names = env ? [...new Set([...Object.keys(env.variables ?? {}), ...Object.keys(vars[env.id] ?? {}), ...Object.keys(vars[ALL] ?? {}), ...Object.keys(folder), ...secrets, ...items.filter((i) => i.kind !== "credential").map((i) => i.name)])] : [];
   const sourceOf = (name: string): Source => {
     if (!env) return "none";
     if (secrets.includes(name)) return "secret";
-    const shared = env.variables?.[name] !== undefined;
-    if (vars[env.id]?.[name] !== undefined || vars[ALL]?.[name] !== undefined) return shared ? "over" : "mine";
-    return shared ? "shared" : "none";
+    const given: Source | null = folder[name] !== undefined ? "folder" : env.variables?.[name] !== undefined ? "shared" : null;
+    if (vars[env.id]?.[name] !== undefined || vars[ALL]?.[name] !== undefined) return given ? "over" : "mine";
+    return given ?? "none";
   };
-  const valueOf = (name: string) => vars[env?.id ?? ""]?.[name] ?? vars[ALL]?.[name] ?? env?.variables?.[name] ?? "";
+  const valueOf = (name: string) => vars[env?.id ?? ""]?.[name] ?? vars[ALL]?.[name] ?? folder[name] ?? env?.variables?.[name] ?? "";
   const save = (next: Record<string, Record<string, string>>) => {
     setPending(next);
     last.current = next;
@@ -100,6 +108,12 @@ export function VariablesPanel({ client, connId, env, profile }: { client: Might
         return (
           <span className="flex items-center gap-inline-xs">
             <Icon icon={BoxMultiple} size="sm" /> {t(($) => $.vars.shared)}
+          </span>
+        );
+      case "folder":
+        return (
+          <span className="flex items-center gap-inline-xs">
+            <Icon icon={Folder} size="sm" /> {t(($) => $.vars.folder)}
           </span>
         );
       case "mine":

@@ -19,9 +19,10 @@ import { ArrowDownload, ArrowRight, CheckmarkCircle, Info, Send, Warning } from 
 import type { MightyClient } from "@/app/client";
 import { ValueExplorer } from "@/messaging/ValueExplorer";
 import type { ValueQuery } from "@/messaging/query";
+import { download } from "../db/download";
 import type { DescribedError } from "../types";
 import { CookieJar, CookieName } from "./CookieJar";
-import { readBody, toneOf, viewOf } from "./send";
+import { fileNameOf, readBody, toneOf, viewOf } from "./send";
 import { UseValue } from "./UseValue";
 
 /** What the pane shows; `env` is the environment it went to, which stays when the active one changes. */
@@ -251,27 +252,34 @@ function Body({ out, client, connId, query }: { out: ApiSendOutput; client: Migh
     );
   if (!bytes) return <span className="text-body-1 text-fg-muted">{t(($) => $.response.reading)}</span>;
   const { view, text, language } = viewOf(out.headers, bytes);
-  const save = () => {
-    const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "response";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
   if (view === "empty") return <p className="text-body-1 text-fg-muted">{t(($) => $.response.emptyBody)}</p>;
-  if (view === "json") return <ValueExplorer text={text} label={t(($) => $.response.body)} query={query} modeKey="api.response.body" className="min-h-0 flex-1" valueActions={(active) => <UseValue active={active} client={client} connId={connId} env={out.environment} />} />;
-  if (view === "text") return <CodeEditor aria-label={t(($) => $.response.body)} value={text} language={language} readOnly className="min-h-panel-sm flex-1" />;
   const type = out.headers.find((h) => h.name.toLowerCase() === "content-type")?.value ?? "";
+  const bar = (
+    <div className="flex items-center gap-inline-sm">
+      {view === "hex" ? <span className="text-body-1 text-fg-muted">{t(($) => $.response.asHex, { type: type || "application/octet-stream" })}</span> : null}
+      <span className="flex-1" />
+      <Button size="small" appearance="secondary" onClick={() => download([bytes as BlobPart], fileNameOf(out.url, out.headers), type || "application/octet-stream")}>
+        <Icon icon={ArrowDownload} /> {t(($) => $.response.save)}
+      </Button>
+    </div>
+  );
+  if (view === "json")
+    return (
+      <>
+        {bar}
+        <ValueExplorer text={text} label={t(($) => $.response.body)} query={query} modeKey="api.response.body" className="min-h-0 flex-1" valueActions={(active) => <UseValue active={active} client={client} connId={connId} env={out.environment} />} />
+      </>
+    );
+  if (view === "text")
+    return (
+      <>
+        {bar}
+        <CodeEditor aria-label={t(($) => $.response.body)} value={text} language={language} readOnly className="min-h-panel-sm flex-1" />
+      </>
+    );
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-stack-sm">
-      <div className="flex items-center gap-inline-sm">
-        <span className="text-body-1 text-fg-muted">{t(($) => $.response.asHex, { type: type || "application/octet-stream" })}</span>
-        <span className="flex-1" />
-        <Button size="small" appearance="secondary" onClick={save}>
-          <Icon icon={ArrowDownload} /> {t(($) => $.response.save)}
-        </Button>
-      </div>
+      {bar}
       <HexView bytes={bytes} aria-label={t(($) => $.response.body)} className="min-h-panel-sm flex-1" />
     </div>
   );

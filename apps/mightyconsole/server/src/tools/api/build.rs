@@ -406,7 +406,8 @@ fn literal(text: &str) -> String {
 }
 
 /// Where a redirect may be followed (§3.8.5): on the same origin and under the base path, as a
-/// path relative to the base URL with its query; `None` elsewhere.
+/// path relative to the base URL with its query; `None` elsewhere. A query that holds `{{` is
+/// refused: the server that answered would pick which of the person's variables it is sent.
 pub fn follow_path(base: &Url, from: &Url, location: &str) -> Option<String> {
     let to = from.join(location).ok()?;
     if to.origin() != base.origin() {
@@ -415,6 +416,12 @@ pub fn follow_path(base: &Url, from: &Url, location: &str) -> Option<String> {
     let base_path = base.path().trim_end_matches('/');
     let rest = to.path().strip_prefix(base_path)?;
     if !(rest.is_empty() || rest.starts_with('/')) || check_path("location", rest).is_err() {
+        return None;
+    }
+    if to
+        .query_pairs()
+        .any(|(name, value)| name.contains("{{") || value.contains("{{"))
+    {
         return None;
     }
     let rest = if rest.is_empty() { "/" } else { rest };
@@ -663,6 +670,8 @@ mod tests {
             "/v2/users",
             "/v1x",
             "http://api.example/v1/x",
+            "/v1/x?t={{cardToken}}",
+            "/v1/x?t=%7B%7BcardToken%7D%7D",
         ] {
             assert_eq!(follow_path(&base(), &from, away), None, "{away}");
         }

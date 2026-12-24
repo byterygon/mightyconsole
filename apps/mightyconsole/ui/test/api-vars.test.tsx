@@ -87,6 +87,18 @@ describe("the variables of an environment", () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
+  test("a folder's value is before the shared one and after mine, as at send", async () => {
+    const fake = fakeClient();
+    apiTreeData.load({ profile: p, connId: "c1", client: fake.client as never });
+    await settle(10);
+    render(<VariablesPanel client={fake.client as never} connId="c1" env={ENV} profile={p} folder={{ currency: "CHF", tenant: "folder-tenant", flow: "checkout" }} />);
+    await settle(8);
+    const value = (name: string) => (row(name).querySelector("input") as HTMLInputElement).value;
+    expect([row("currency").getAttribute("data-source"), value("currency")]).toEqual(["folder", "CHF"]);
+    expect([row("flow").getAttribute("data-source"), value("flow")]).toEqual(["folder", "checkout"]);
+    expect([row("tenant").getAttribute("data-source"), value("tenant")]).toEqual(["over", "mine-tenant"]);
+  });
+
   test("editing a shared value makes it mine, over shared; Reset to shared takes mine away", async () => {
     const { calls } = await open();
     await type(document.querySelector("input[aria-label='Value of currency']") as HTMLInputElement, "USD");
