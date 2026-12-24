@@ -238,6 +238,19 @@ describe("the selection", () => {
   });
 });
 
+describe("Compose Down under a filter", () => {
+  test("names every container of the project, the ones the filter hides too", async () => {
+    await open("containers");
+    await type(filter(), "shop-web");
+    await click(byRole("button", "Actions for project shop"));
+    await click(byRole("menuitem", "Down…"));
+    await waitFor(() => byRole("dialog") !== null || byRole("alertdialog") !== null, "the dialog");
+    const dialog = (byRole("dialog") ?? byRole("alertdialog"))!;
+    expect(dialog.textContent).toContain("shop-web-1");
+    expect(dialog.textContent).toContain("shop-worker-1");
+  });
+});
+
 describe("the limit of 200", () => {
   const WHY = "Actions take at most 200 containers at once.";
 
@@ -267,6 +280,12 @@ describe("the limit of 200", () => {
     await click(byRole("menuitem", "Start all"));
     await waitFor(() => sent(fake, "start").length === 1, "the start");
     expect(sent(fake, "start")[0]).toEqual([rows[201]!.id]);
+  });
+
+  test("Start all is off the same way with 201 stopped ones", async () => {
+    await open("containers", { rows: many(201, { project: "ci", state: "exited", status: "Exited (0) 2 days ago", exitCode: 0 }) });
+    await click(byRole("button", "Actions for project ci"));
+    expect(off(byRole("menuitem", `Start all${WHY}`))).toBe(true);
   });
 });
 
@@ -317,6 +336,18 @@ describe("the focus after an action (note 6)", () => {
     expect(document.activeElement).toBe(byRole("button", "Restart"));
   });
 
+  test("Cancel after the selected container went away: Remove… is gone, so the focus is on the tick box", async () => {
+    const { fake } = await open("containers");
+    await click(box("Select tty"));
+    await click(byRole("button", "Remove…"));
+    await waitFor(() => document.activeElement === byRole("button", "Cancel"), "the focus on Cancel");
+    fake.server.dockerContainers = fake.server.dockerContainers.filter((r) => r.name !== "tty");
+    await event(fake, "destroy", "tty");
+    await waitFor(() => box("Select tty") === null, "tty gone from the list");
+    await click(byRole("button", "Cancel"));
+    await waitFor(() => document.activeElement === selectAll(), "the focus on the tick box");
+  });
+
   test("unticking the last row leaves the focus on its box", async () => {
     await open("containers");
     await click(box("Select tty"));
@@ -355,6 +386,14 @@ describe("long lists", () => {
     await type(filter(), "job-0000");
     expect(byText("10 of 10,000 containers")).not.toBeNull();
     expect(drawn().filter((n) => n.startsWith("job-"))).toHaveLength(10);
+  });
+
+  test("folding the group that makes the list long keeps the focus on its button", async () => {
+    await open("containers", { rows: many(300, { project: "ci" }) });
+    const fold = byRole("button", "Hide ci")!;
+    await act(async () => fold.focus());
+    await click(fold);
+    expect(document.activeElement).toBe(byRole("button", "Show ci"));
   });
 
   test.each(["images", "volumes", "networks"] as const)("%s past 200 are drawn the same way", async (kind) => {
@@ -434,5 +473,13 @@ describe("a failed read (note 11)", () => {
     await click(byRole("button", "Retry"));
     await waitFor(() => document.querySelector("[role=alert]") === null, "read again");
     expect(byText("Live")).not.toBeNull();
+  });
+
+  test("a refresh the person may not do any more says so, not that the rows are old", async () => {
+    const { fake } = await open("networks");
+    failing(new RpcError("PermissionDenied", "permission denied", { details: { perm: "docker.read", target: { kind: "profile", id: "01D" }, reason: "missing" } }), "networks")(fake);
+    await click(byRole("button", "Refresh"));
+    await waitFor(() => document.querySelector("[role=alert]") !== null, "the refusal");
+    expect(document.querySelector("[role=alert]")!.textContent).toBe("permission denied");
   });
 });

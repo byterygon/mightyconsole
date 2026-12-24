@@ -37,7 +37,8 @@ export type LogSource = Pick<ContainerRow, "name" | "service">;
 /**
  * The label of each container's lines: its service; when the service runs more than one container,
  * its name without the project's prefix (`api-1`); its name when it has no service. Two containers
- * that would get one label keep their whole names. A container already in `given` keeps its label.
+ * that would get one label keep their whole names, with a number when that is a label too. A container
+ * already in `given` keeps its label.
  */
 export function serviceLabels(rows: readonly LogSource[], project: string, given: ReadonlyMap<string, string> = new Map()): Map<string, string> {
   const per = new Map<string, number>();
@@ -46,7 +47,14 @@ export function serviceLabels(rows: readonly LogSource[], project: string, given
   const wanted = new Map(rows.map((r) => [r.name, given.get(r.name) ?? (!r.service ? r.name : per.get(r.service) === 1 ? r.service : short(r.name))]));
   const uses = new Map<string, number>();
   for (const label of wanted.values()) uses.set(label, (uses.get(label) ?? 0) + 1);
-  return new Map([...wanted].map(([name, label]) => [name, given.get(name) ?? (uses.get(label) === 1 ? label : name)]));
+  const taken = new Set(given.values());
+  const free = (label: string) => {
+    let out = label;
+    for (let n = 2; taken.has(out); n++) out = `${label} (${n})`;
+    taken.add(out);
+    return out;
+  };
+  return new Map([...wanted].map(([name, label]) => [name, given.get(name) ?? free(uses.get(label) === 1 ? label : name)]));
 }
 
 /** A chart colour per label, in label order, the eight categories over again past eight. */

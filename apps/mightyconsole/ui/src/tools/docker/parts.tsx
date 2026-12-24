@@ -159,9 +159,9 @@ export function Matched({ children }: { children: ReactNode }) {
   return <span className="ms-auto tabular-nums">{children}</span>;
 }
 
-/** A list's rows; past VIRTUAL_FROM only the ones in view are in the page. `render` gives a keyed TableRow. */
-export function ListBody<T>({ rows, render }: { rows: readonly T[]; render(row: T): ReactElement }) {
-  return isLong(rows) ? <TableVirtualBody count={rows.length} renderRow={(i) => render(rows[i]!)} /> : <TableBody>{rows.map(render)}</TableBody>;
+/** A list's rows; a `long` list has only the ones in view in the page. `render` gives a keyed TableRow. */
+export function ListBody<T>({ rows, long = isLong(rows), render }: { rows: readonly T[]; long?: boolean; render(row: T): ReactElement }) {
+  return long ? <TableVirtualBody count={rows.length} renderRow={(i) => render(rows[i]!)} /> : <TableBody>{rows.map(render)}</TableBody>;
 }
 
 /**

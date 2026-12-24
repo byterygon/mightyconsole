@@ -81,6 +81,11 @@ describe("merging", () => {
     // A replica that starts later gets its number; the first one keeps the label its lines have.
     const later = serviceLabels([{ name: "shop-web-1", service: "web" }, { name: "shop-web-2", service: "web" }], "shop", new Map([["shop-web-1", "web"]]));
     expect([...later.values()]).toEqual(["web", "web-2"]);
+    // The whole name is a label already: a `compose run --name web`, and a chain of names and services.
+    const run = serviceLabels([{ name: "shop-web-1", service: "web" }, { name: "web", service: "web" }], "shop", new Map([["shop-web-1", "web"]]));
+    expect([...run.values()]).toEqual(["web", "web (2)"]);
+    const chain = serviceLabels([{ name: "a", service: "x" }, { name: "x", service: "y" }, { name: "y" }], "shop");
+    expect([...chain.values()]).toEqual(["x", "x (2)", "y"]);
     const colors = labelColors(Array.from({ length: 9 }, (_, i) => `s${i}`));
     expect(colors["s0"]).toBe("cat-1");
     expect(colors["s8"]).toBe("cat-1");

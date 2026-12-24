@@ -196,9 +196,13 @@ export function ContainersTab({ tab, navigate, profile, connId, client, useTabAc
   const had = useRef(false);
   const has = selection.length > 0;
   useEffect(() => {
-    if (had.current && !has && active && document.activeElement === document.body) focusList();
+    if (had.current && !has) {
+      if (active && document.activeElement === document.body) focusList();
+      // The open dialog has no Remove… to give the focus back to.
+      if (confirm?.kind === "remove") removed.current = true;
+    }
     had.current = has;
-  }, [has, active]);
+  }, [has, active, confirm]);
   const selectAllRef = useCallback((element: HTMLElement | null) => {
     selectAll.current = element;
     return () => {
@@ -266,7 +270,8 @@ export function ContainersTab({ tab, navigate, profile, connId, client, useTabAc
     const list = grouped && collapsed.has(key) ? [] : group.rows.map((row) => ({ key: row.id, group, row }));
     return grouped ? [{ key: `group:${key}`, group }, ...list] : list;
   });
-  const many = isLong(items);
+  // By what the filter shows, not by what is unfolded: folding a group keeps the rows, and the focus on its button.
+  const many = isLong(shown);
 
   // In the page's header, so the filter bar stays whole (guidelines §4.3).
   const actions =
@@ -380,6 +385,7 @@ export function ContainersTab({ tab, navigate, profile, connId, client, useTabAc
             </TableHeader>
             <ListBody
               rows={items}
+              long={many}
               render={({ group, row }) => {
                 if (row) {
                   return (
@@ -413,6 +419,8 @@ export function ContainersTab({ tab, navigate, profile, connId, client, useTabAc
                 const groupIds = group.rows.map((r) => r.id);
                 const starting = group.rows.filter((r) => r.state !== "running" && r.state !== "restarting");
                 const stopping = group.rows.filter(isUp);
+                // Compose takes the project down by its name, the rows the filter hides too: its dialog names them all.
+                const wholeProject = all.filter((r) => r.project === group.project);
                 const limitOf = (rows: readonly ContainerRow[]) => (rows.length > MAX_ACTION ? limit : null);
                 return (
                   <TableRow key={`group:${key}`} className="bg-neutral-subtle hover:bg-neutral-subtle active:bg-neutral-subtle">
@@ -451,7 +459,7 @@ export function ContainersTab({ tab, navigate, profile, connId, client, useTabAc
                         ) : (
                           <span className="text-body-1-strong text-fg">{t(($) => $.containers.noProject)}</span>
                         )}
-                        <span className="truncate text-body-1 text-fg-muted">
+                        <FullText text={[countWords(group.rows), group.workingDir].filter(Boolean).join(" · ")} className="text-body-1 text-fg-muted">
                           {countWords(group.rows)}
                           {group.workingDir ? (
                             <>
@@ -459,7 +467,7 @@ export function ContainersTab({ tab, navigate, profile, connId, client, useTabAc
                               <span className="font-mono text-code">{group.workingDir}</span>
                             </>
                           ) : null}
-                        </span>
+                        </FullText>
                       </span>
                     </TableCell>
                     {group.project !== null ? (
@@ -490,10 +498,10 @@ export function ContainersTab({ tab, navigate, profile, connId, client, useTabAc
                               <Icon icon={ArrowUpload} /> {t(($) => $.compose.up.item)}
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem danger {...deniedItem(downGate)} onClick={() => setCompose({ kind: "down", project: group.project!, rows: group.rows })}>
+                            <DropdownMenuItem danger {...deniedItem(downGate)} onClick={() => setCompose({ kind: "down", project: group.project!, rows: wholeProject })}>
                               <Icon icon={ArrowDownload} /> {t(($) => $.compose.downItem)}
                             </DropdownMenuItem>
-                            <DropdownMenuItem danger {...deniedItem(cleanupGate)} onClick={() => setCompose({ kind: "cleanup", project: group.project!, rows: group.rows })}>
+                            <DropdownMenuItem danger {...deniedItem(cleanupGate)} onClick={() => setCompose({ kind: "cleanup", project: group.project!, rows: wholeProject })}>
                               <Icon icon={Delete} /> {t(($) => $.compose.cleanupItem)}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
