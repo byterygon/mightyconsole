@@ -98,14 +98,14 @@ export const NoticeContext = createContext<(notice: Notice) => void>(() => {});
  * toast names what was copied; a refused clipboard says so. `labelled` makes it a button with its
  * words ("Copy the subject") for a place where the copy is the way out (a refusal's last resort).
  */
-export function CopyButton({ value, what, className, labelled }: { value: string; what: string; className?: string; labelled?: boolean }) {
+export function CopyButton({ value, what, className, labelled, secret = false }: { value: string; what: string; className?: string; labelled?: boolean; /** The value may be a secret: the toast does not repeat it. */ secret?: boolean }) {
   const notify = useContext(NoticeContext);
   const { t } = useTranslation("shell");
   // `what` is the caller's noun ("the workflow id"); each area words its own.
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(value);
-      notify({ title: t(($) => $.copy.copied, { what }), description: value.length > 64 ? `${value.slice(0, 61)}…` : value, type: "success" });
+      notify({ title: t(($) => $.copy.copied, { what }), ...(secret ? {} : { description: value.length > 64 ? `${value.slice(0, 61)}…` : value }), type: "success" });
     } catch {
       notify({ title: t(($) => $.copy.failed, { what }), description: t(($) => $.copy.failedDetail), type: "warning" });
     }
