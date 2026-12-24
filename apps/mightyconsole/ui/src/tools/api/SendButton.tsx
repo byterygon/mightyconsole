@@ -3,6 +3,7 @@
 // waits or repeats, its count and Stop stand in the place of Send.
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
+import { HintLabel } from "@/app/form-parts";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
@@ -134,7 +135,7 @@ export function SendButton({ off, name, title, plan, count, onPlan, onSend, onSe
             </DialogHeader>
             <DialogBody>
               <Field>
-                <FieldLabel>{t(($) => $.send.seconds)}</FieldLabel>
+                {kind.current === "delay" ? <FieldLabel>{t(($) => $.send.seconds)}</FieldLabel> : <HintLabel hint={t(($) => $.send.repeatStops)}>{t(($) => $.send.seconds)}</HintLabel>}
                 <NumberInput className="w-field" min={1} max={MAX_SECONDS} step={1} value={seconds} onValueChange={setSeconds} />
               </Field>
             </DialogBody>
