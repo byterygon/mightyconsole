@@ -2,6 +2,7 @@
 // r-params, r-headers): my environment and the spec's version, the tags with their endpoints, my
 // requests under their endpoint, folders and what the spec no longer has, the tab that follows the
 // tree; a request filled from its endpoint, its params from the spec, Save and the secret warning.
+import { act } from "react";
 import { afterEach, describe, expect, test } from "vitest";
 import type { ApiEndpoint, ApiItemSummary } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
@@ -95,14 +96,16 @@ describe("the tree", () => {
     const create = find(tree, "01API/ep/POST /payments")!;
     expect(create.label).toBe("/payments");
     expect(create.keywords).toContain("createPayment");
-    // The first of my requests is the endpoint's default; the one in a folder is drawn there only.
-    expect(labels(create.children!)).toEqual(["Card payment, 10 EUR", "Bank transfer"]);
-    expect(create.open).toEqual({ kind: "api.request", params: { request: "r1", name: "Card payment, 10 EUR" }, title: "Card payment, 10 EUR" });
+    // Sorted by name, and the first of them is the endpoint's default; the one in a folder is drawn there only.
+    expect(labels(create.children!)).toEqual(["Bank transfer", "Card payment, 10 EUR"]);
+    expect(create.open).toEqual({ kind: "api.request", params: { request: "r2", name: "Bank transfer" }, title: "Bank transfer" });
     // A request that moved with its operation is under the endpoint it is attached to now, not lost with the old key.
     expect(labels(find(tree, "01API/ep/GET /payments/{}")!.children!)).toEqual(["Last payment"]);
     expect(find(tree, "01API/ep/GET /payments/{}")!.open?.params).toEqual({ request: "r5", name: "Last payment" });
     expect(labels(find(tree, "01API/folders")!.children!)).toEqual(["Checkout flow"]);
     expect(labels(find(tree, "01API/fd/f1")!.children!)).toEqual(["Log in as Carol"]);
+    // The server refuses a folder that holds something (OQ 58, as built until the trash is).
+    expect(find(tree, "01API/fd/f1")!.actions!.find((a) => a.danger)!.confirm!.description).toBe("Only an empty folder can be deleted. Delete what it holds first.");
     expect(labels(find(tree, "01API/notin")!.children!)).toEqual(["Close test account"]);
     // The keyboard's way to another environment: the row's context menu.
     expect(find(tree, "01API/env")!.actions?.map((a) => a.label)).toEqual(["Use staging", "Use production"]);
@@ -143,6 +146,36 @@ describe("a request", () => {
     const guarded = () => [...guards.values()].some(Boolean);
     return { ...fake, steps, guarded };
   }
+
+  test("a cURL command pasted into a new request of a folder keeps the folder, and Code has the folder's headers", async () => {
+    const { saved } = await open({ new: "f1" }, (c) => {
+      const requests = c.api.requests as unknown as Record<string, unknown>;
+      requests["parseCurl"] = async () => ({ name: "x", kind: "request", endpoint: null, method: "GET", path: "/v1/pasted", params: [], headers: [], auth: { kind: "none" }, variables: {}, after: [] });
+      requests["get"] = async () => ({
+        request: { id: "f1", kind: "folder", name: "Checkout flow", params: [], headers: [{ name: "X-Team", value: "checkout" }], auth: { kind: "inherit" }, variables: {}, after: [], etag: "e" },
+        inherited: { auth: { kind: "inherit" }, headers: [{ name: "X-Team", value: "top" }, { name: "X-Top", value: "1" }], variables: {} },
+      });
+    });
+    const path = [...document.querySelectorAll("input")].find((i) => i.value === "/")!;
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.assign(paste, { clipboardData: { getData: () => "curl https://x/v1/pasted" } });
+    await act(async () => void path.dispatchEvent(paste));
+    await settle(8);
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Code") ?? null);
+    await settle(8);
+    let code = "";
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void (code = text) } });
+    await click([...document.querySelectorAll("[role=dialog] button")].find((b) => b.textContent?.trim() === "Copy") ?? null);
+    expect(code).toContain("X-Team: checkout");
+    expect(code).not.toContain("X-Team: top");
+    expect(code).toContain("X-Top: 1");
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Close") ?? null);
+    await settle(8);
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save") ?? null);
+    await settle(8);
+    expect(JSON.stringify(saved)).toContain('"parent":"f1"');
+    expect(JSON.stringify(saved)).toContain('"path":"/v1/pasted"');
+  });
 
   test("an endpoint opened and not touched is a preview: leaving it asks nothing", async () => {
     const { guarded } = await open({ endpoint: "GET /payments/{}" });

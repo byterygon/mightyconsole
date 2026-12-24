@@ -22,7 +22,7 @@ import { KeyValueEditor, type KeyValueEntry } from "@/components/ui/key-value-ed
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ApiAuthChoice, ApiMineSecret, ApiEndpointDetail, ApiFinding, ApiFit, ApiItem, ApiItemDraft, ApiMark, ApiParamValue } from "@/gen/api";
+import type { ApiAuthChoice, ApiMineSecret, ApiEndpointDetail, ApiFinding, ApiFit, ApiInherited, ApiItem, ApiItemDraft, ApiMark, ApiParamValue } from "@/gen/api";
 import { usePlaceLinks } from "@/app/place-link";
 import { BoxMultiple, ChevronDown, Code, Link, LockClosed, MoreHorizontal, Save, Send, Shield, Star, Warning } from "@/lib/icons";
 import { useValueQuery } from "@/messaging/query";
@@ -42,7 +42,7 @@ import { SaveAsDialog, findTwin } from "./SaveAsDialog";
 import { SnippetsDialog } from "./SnippetsDialog";
 import { shapeOf } from "./snippets";
 import { moveToSecret, placeLabel, whereOf } from "./secrets";
-import { procedureOf } from "./send";
+import { procedureOf, redirectOf } from "./send";
 import { reloadItems, reloadSamples, toggleFavourite, touchRecent, useApiState } from "./state";
 import { Method } from "./tree";
 import { VariablesPanel } from "./VariablesPanel";
@@ -70,6 +70,11 @@ function typedOver(sent: Draft, now: Draft, next: Draft): Draft {
   const out: Record<string, unknown> = { ...now };
   for (const k of new Set([...Object.keys(now), ...Object.keys(next)]) as Set<keyof Draft>) if (same(now[k], sent[k])) out[k] = next[k];
   return { ...(out as Draft), id: next.id ?? null, ...(next.etag ? { etag: next.etag } : {}) };
+}
+
+/** What a folder gives the requests in it: its own auth, headers and variables over those of the folders above. */
+function givenBy({ request: folder, inherited: up }: { request: ApiItem; inherited: ApiInherited }): ApiInherited {
+  return { ...up, ...(folder.auth.kind === "inherit" ? {} : { auth: folder.auth }), headers: [...folder.headers, ...up.headers], variables: { ...up.variables, ...folder.variables } };
 }
 
 /** The value of a param in the draft, "" when none. */
@@ -119,7 +124,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const [specPath, setSpecPath] = useState<string | null>(null);
   const [attaching, setAttaching] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
-  const [inherited, setInherited] = useState<ApiAuthChoice | undefined>(undefined);
+  const [inherited, setInherited] = useState<ApiInherited | undefined>(undefined);
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [findings, setFindings] = useState<ApiFinding[]>([]);
@@ -164,7 +169,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
         .then((got) => {
           if (gone) return;
           setFit(got.fit);
-          setInherited(got.inherited.auth);
+          setInherited(got.inherited);
         })
         .catch(() => undefined);
       return () => {
@@ -178,6 +183,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       // A moved request is read from the endpoint it was found at now.
       const key = (item ? (got?.fit.match.key ?? item.endpoint) : null) ?? sent?.endpoint ?? params.endpoint ?? null;
       const detail = key ? await client.api.spec.endpoint({ connId, key, version: null }).catch(() => null) : null;
+      // A request not saved yet is told by its folder what it takes.
+      const parent = item ? undefined : (sent?.parent ?? params.new);
+      const given = got?.inherited ?? (parent ? await client.api.requests.get({ connId, id: parent }).then(givenBy, () => undefined) : undefined);
       if (gone) return;
       setTried(false);
       setSpec(detail ? paramsOf(detail) : null);
@@ -186,7 +194,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       setSpecPath(detail && item && got?.fit.match.state === "moved" ? detail.path : null);
       const types = detail ? bodyTypesOf(detail) : [];
       setBodyTypes(types);
-      setInherited(got?.inherited.auth);
+      setInherited(given);
       const outside = params.new !== undefined ? { ...blank("", "GET", "/", t(($) => $.folder.newRequest)), endpoint: null, ...(params.new ? { parent: params.new } : {}) } : null;
       // A send from history is a new request: its id is dropped, so Save never overwrites the one it came from.
       const fromHistory = sent ? (({ id: _id, ...rest }) => ({ ...rest, name: rest.name || t(($) => $.request.untitled) }))(sent) : null;
@@ -252,8 +260,8 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   // What the star pins: my saved request, or the endpoint of one not saved yet.
   const pin = draft.id ?? (!params.history ? draft.endpoint : null) ?? null;
   const pinned = pin !== null && state.prefs?.favourites.includes(pin) === true;
-  // Names `{{` offers: mine for this environment, mine for every one, and the environment's shared ones (§3.7).
-  const variableNames = [...new Set([...Object.keys(state.prefs?.variables[active?.id ?? ""] ?? {}), ...Object.keys(state.prefs?.variables["*"] ?? {}), ...Object.keys(active?.variables ?? {})])];
+  // Names `{{` offers: mine for this environment, mine for every one, the folders', and the environment's shared ones (§3.7).
+  const variableNames = [...new Set([...Object.keys(state.prefs?.variables[active?.id ?? ""] ?? {}), ...Object.keys(state.prefs?.variables["*"] ?? {}), ...Object.keys(inherited?.variables ?? {}), ...Object.keys(active?.variables ?? {})])];
   // Checks (§3.16): a required param with no value; the body's schema problems come from its editor. Sending is still allowed.
   const isMissing = (p: SpecParam) => tried && p.required && valueOf(draft, p) === "";
   // Only a raw body has an editor that checks it: another kind chosen since has no problems.
@@ -267,7 +275,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     claim();
     client.api.requests
       .parseCurl({ connId, command: pasted })
-      .then((parsed) => setDraft({ ...parsed, id: draft.id ?? null, name: draft.name, ...(draft.etag ? { etag: draft.etag } : {}) } as Draft))
+      .then((parsed) => setDraft({ ...parsed, id: draft.id ?? null, name: draft.name, ...(draft.parent ? { parent: draft.parent } : {}), ...(draft.etag ? { etag: draft.etag } : {}) } as Draft))
       .catch((e: unknown) => note(e));
   };
   const write = procedureOf(method) === "write";
@@ -620,7 +628,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               />
             </TabsContent>
             <TabsContent value="auth" className="pt-stack-md">
-              <AuthPanel client={client} connId={connId} profile={profile} env={active} auth={draft.auth} inherited={inherited} operation={operation?.operation} onChange={(auth) => setDraft({ ...draft, auth })} />
+              <AuthPanel client={client} connId={connId} profile={profile} env={active} auth={draft.auth} inherited={inherited?.auth} operation={operation?.operation} onChange={(auth) => setDraft({ ...draft, auth })} />
             </TabsContent>
             <TabsContent value="body" className="pt-stack-md">
               <BodyPanel client={client} connId={connId} detail={operation} variables={variableNames} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} onChange={(body) => setDraft({ ...draft, body })} />
@@ -632,20 +640,20 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               {operation ? <EndpointDocs detail={operation} /> : <p className="text-body-1 text-fg-muted">{t(($) => $.request.noDocs)}</p>}
             </TabsContent>
             <TabsContent value="variables" className="pt-stack-md">
-              <VariablesPanel client={client} connId={connId} env={active} profile={profile} />
+              <VariablesPanel client={client} connId={connId} env={active} profile={profile} folder={inherited?.variables ?? {}} />
             </TabsContent>
           </Tabs>
           </ResizablePanel>
           <ResizableHandle />
           <ResizablePanel defaultSize={50} minSize={25} className="flex min-h-0 min-w-0 flex-col" id="api-response">
             <section aria-label={t(($) => $.response.region)} className="flex min-h-0 flex-1 flex-col">
-              <ResponsePane shown={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", path, params: [], body: null })} />
+              <ResponsePane shown={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", ...redirectOf(path), body: null })} />
             </section>
           </ResizablePanel>
           </Resizable>
         </PageRegion>
       </div>
-      <SnippetsDialog open={coding} onOpenChange={setCoding} shape={shapeOf(draft, active?.baseUrl ?? "", [])} />
+      <SnippetsDialog open={coding} onOpenChange={setCoding} shape={shapeOf(draft, active?.baseUrl ?? "", inherited?.headers ?? [])} />
       <SaveAsDialog
         open={savingAs}
         onOpenChange={setSavingAs}

@@ -115,7 +115,7 @@ export function ImportDialog({ open, onOpenChange, client, connId, envs, active 
                 <>
                   <Field>
                     <FieldLabel>{format === "postman" ? t(($) => $.import.collection) : t(($) => $.import.file)}</FieldLabel>
-                    <FileInput variant="dropzone" accept=".json,.har,application/json" onFilesChange={(f) => void (f[0] ? text(f[0]).then(setFile) : setFile(null))} />
+                    <FileInput variant="dropzone" accept=".json,.har,.yaml,.yml,application/json" onFilesChange={(f) => void (f[0] ? text(f[0]).then(setFile) : setFile(null))} />
                   </Field>
                   {format === "postman" ? (
                     <div className="grid grid-cols-2 gap-inline-md">

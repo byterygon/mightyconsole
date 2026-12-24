@@ -1,7 +1,7 @@
 // Sending a request and reading its answer (DOC-30 §3.8, §3.9.3): which procedure a method needs,
 // the body read in parts when it is large, and how the body is shown (never rendered).
 import type { MightyClient } from "@/app/client";
-import type { ApiHeaderValue, ApiResponseBody } from "@/gen/api";
+import type { ApiHeaderValue, ApiParamValue, ApiResponseBody } from "@/gen/api";
 
 const READS = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -36,6 +36,22 @@ export async function readBody(client: MightyClient, connId: string, body: ApiRe
   }
   return out;
 }
+
+const EXTENSIONS: [string, string][] = [["json", "json"], ["html", "html"], ["svg", "svg"], ["xml", "xml"], ["csv", "csv"], ["yaml", "yaml"], ["javascript", "js"], ["pdf", "pdf"], ["png", "png"], ["jpeg", "jpg"], ["gif", "gif"], ["zip", "zip"], ["text/", "txt"]];
+
+/** The name a saved body gets: the last part of the URL's path, with the extension its content type tells. */
+export function fileNameOf(url: string, headers: readonly ApiHeaderValue[]): string {
+  const last = url.replace(/^[a-z]+:\/\/[^/?#]*/i, "").split(/[?#]/)[0]!.split("/").pop()!.replace(/[^\w.-]+/g, "_").replace(/^\.+/, "") || "response";
+  const type = header(headers, "content-type").toLowerCase();
+  const extension = EXTENSIONS.find(([part]) => type.includes(part))?.[1] ?? "bin";
+  return last.toLowerCase().endsWith(`.${extension}`) || (extension === "bin" && last.includes(".")) ? last : `${last}.${extension}`;
+}
+
+/** The query params of a redirect's path, each sent even when empty. */
+export const redirectOf = (follow: string): { path: string; params: ApiParamValue[] } => {
+  const [path = "/", query = ""] = follow.split(/\?(.*)/s);
+  return { path, params: [...new URLSearchParams(query)].map(([name, value]) => ({ in: "query", name, value, sendAnyway: true })) };
+};
 
 export type BodyView = "json" | "text" | "hex" | "empty";
 

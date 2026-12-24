@@ -9,7 +9,7 @@ import { Toast } from "@/components/ui/toast";
 import type { Me } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { RequestTab } from "@/tools/api/RequestTab";
-import { procedureOf, readBody, viewOf } from "@/tools/api/send";
+import { fileNameOf, procedureOf, readBody, redirectOf, viewOf } from "@/tools/api/send";
 import { apiTreeData, release } from "@/tools/api/state";
 import { axeViolations, byText, cleanup, click, key, render, settle, type, useLanguage } from "./support/render";
 
@@ -103,6 +103,23 @@ describe("what a send is", () => {
     expect(viewOf([], new Uint8Array()).view).toBe("empty");
   });
 
+  test("a saved body is named by its URL and its content type", () => {
+    const as = (url: string, type: string) => fileNameOf(url, [{ name: "Content-Type", value: type }]);
+    expect(as("https://x.example/api/payments?a=b/c", "application/json; charset=utf-8")).toBe("payments.json");
+    expect(as("https://x.example/files/report.pdf", "application/pdf")).toBe("report.pdf");
+    expect(as("https://x.example/files/setup.tar", "application/octet-stream")).toBe("setup.tar");
+    expect(as("https://x.example/", "text/plain")).toBe("response.txt");
+    expect(as("https://x.example", "")).toBe("response.bin");
+  });
+
+  test("a redirect's query goes in the query params", () => {
+    expect(redirectOf("/payments/p1")).toEqual({ path: "/payments/p1", params: [] });
+    expect(redirectOf("/p?a=1%202&b=&a=x?y")).toEqual({
+      path: "/p",
+      params: [["a", "1 2"], ["b", ""], ["a", "x?y"]].map(([name, value]) => ({ in: "query", name, value, sendAnyway: true })),
+    });
+  });
+
   test("a large body is read in parts while the server holds it", async () => {
     const offsets: number[] = [];
     const parts = ["world", "!"];
@@ -157,6 +174,22 @@ describe("Send", () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
+  test("a JSON body can be saved to a file", async () => {
+    await open("GET /payments");
+    await click(sendButton());
+    await settle(8);
+    const names: string[] = [];
+    URL.createObjectURL = () => "blob:x";
+    URL.revokeObjectURL = () => undefined;
+    const press = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      names.push(this.download);
+    };
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save to a file") ?? null);
+    HTMLAnchorElement.prototype.click = press;
+    expect(names).toEqual(["payments.json"]);
+  });
+
   test("Ctrl+Enter sends", async () => {
     const { calls } = await open("GET /payments");
     await key("Enter", { ctrlKey: true }, document.querySelector("input[aria-label='Request name']"));
@@ -197,13 +230,13 @@ describe("Send", () => {
   });
 
   test("a redirect: Follow only when the server allows it, and it sends a GET there", async () => {
-    const { calls } = await open("GET /payments", { out: { ...OUT, status: 302, reason: "Found", body: { base64: "", bytes: 0, cut: false }, redirect: { location: "/api/payments/p1/receipt", follow: "/payments/p1/receipt" } } });
+    const { calls } = await open("GET /payments", { out: { ...OUT, status: 302, reason: "Found", body: { base64: "", bytes: 0, cut: false }, redirect: { location: "/api/payments/p1/receipt", follow: "/payments/p1/receipt?lang=en" } } });
     await click(sendButton());
     await settle(8);
     expect(document.querySelector("[data-testid=redirect]")?.textContent).toContain("/api/payments/p1/receipt");
     await click([...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Follow") ?? null);
     await settle(8);
-    expect(calls[1]).toEqual(["read", expect.objectContaining({ request: expect.objectContaining({ method: "GET", endpoint: null, path: "/payments/p1/receipt" }) })]);
+    expect(calls[1]).toEqual(["read", expect.objectContaining({ request: expect.objectContaining({ method: "GET", endpoint: null, path: "/payments/p1/receipt", params: [{ in: "query", name: "lang", value: "en", sendAnyway: true }] }) })]);
   });
 
   test("another origin is shown without Follow", async () => {

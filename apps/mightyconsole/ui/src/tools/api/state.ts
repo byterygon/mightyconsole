@@ -32,6 +32,9 @@ const states = new Map<string, ApiState>();
 const listeners = new Set<() => void>();
 let generation = 0;
 
+/** By name, as every list and the tree draw them; the server gives them by id. */
+const byName = (items: readonly ApiItemSummary[]) => [...items].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+
 function set(connId: string, patch: Partial<ApiState>): void {
   states.set(connId, { ...(states.get(connId) ?? EMPTY), ...patch });
   generation++;
@@ -71,7 +74,7 @@ export async function reload(client: MightyClient, connId: string, quiet = false
         .catch(() => undefined);
     }
     const changes = seen !== undefined && versions.current !== undefined && seen < versions.current ? await client.api.spec.changes({ connId, from: seen, to: versions.current }).catch(() => null) : null;
-    set(connId, { versions, prefs: seen === undefined || seen === prefs.seenVersion ? prefs : { ...prefs, seenVersion: seen }, items, samples, index, changes, loading: false, error: null });
+    set(connId, { versions, prefs: seen === undefined || seen === prefs.seenVersion ? prefs : { ...prefs, seenVersion: seen }, items: byName(items), samples, index, changes, loading: false, error: null });
   } catch (e) {
     set(connId, { loading: false, error: e });
   }
@@ -175,7 +178,7 @@ export function useApiState(connId: string | null): ApiState {
 /** My requests and folders read again, after a save or a delete. */
 export async function reloadItems(client: MightyClient, connId: string): Promise<void> {
   const { items } = await client.api.requests.list({ connId });
-  set(connId, { items });
+  set(connId, { items: byName(items) });
 }
 
 // ---- Breaking versions announced on app.events (§3.17.6) -------------------------------------------
