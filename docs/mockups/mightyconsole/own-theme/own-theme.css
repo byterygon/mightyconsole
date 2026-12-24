@@ -113,12 +113,22 @@ table.map :is(th, td) { border: 1px solid var(--by-color-border-default); paddin
 .mc .fd .cap { color: var(--by-color-fg-muted); }
 .mc .fd .er { display: flex; gap: 4px; color: var(--by-color-status-danger-fg); }
 .mc .fd .er .i { width: 16px; height: 16px; }
-.mc input.ot-in, .mc .ot-file { width: 100%; height: var(--by-size-control-md); padding: 0 var(--by-space-control-x); border: 1px solid var(--by-color-border-subtle); border-bottom-color: var(--by-color-border-control-bottom); border-radius: var(--by-radius-md); background: var(--by-color-bg-layer-alt); color: inherit; font: inherit; text-overflow: ellipsis; }
+.mc input.ot-in { width: 100%; height: var(--by-size-control-md); padding: 0 var(--by-space-control-x); border: 1px solid var(--by-color-border-subtle); border-bottom-color: var(--by-color-border-control-bottom); border-radius: var(--by-radius-md); background: var(--by-color-bg-layer-alt); color: inherit; font: inherit; text-overflow: ellipsis; }
 .mc input.ot-in:focus { box-shadow: var(--by-shadow-focus-underline); }
-.mc .bad:is(input.ot-in, .ot-file) { border-color: var(--by-color-status-danger-stroke); }
-.mc .ot-file { display: flex; align-items: center; gap: var(--by-space-inline-md); padding-inline: 4px 10px; cursor: pointer; text-align: start; }
-.mc .ot-file .chip { height: var(--by-size-control-sm); border-radius: var(--by-radius-sm); background: var(--by-color-bg-layer); font-size: var(--by-text-caption-1-size); flex: none; }
-.mc .ot-file:focus-visible { box-shadow: var(--by-shadow-focus-underline); }
+.mc input.ot-in.bad { border-color: var(--by-color-status-danger-stroke); }
+.mc .ot-drop, .mc .ot-card { width: 100%; border: 1px solid var(--by-color-border-default); border-radius: var(--by-radius-lg); background: var(--by-color-bg-layer-alt); color: inherit; font: inherit; }
+.mc .ot-drop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: var(--by-space-inset-lg) var(--by-space-inset-md); border-style: dashed; border-color: var(--by-color-border-control-bottom); text-align: center; cursor: pointer; }
+.mc .ot-drop .fic { margin-bottom: 8px; border-radius: var(--by-radius-full); }
+.mc .ot-drop u { color: var(--by-color-accent-subtle-fg); font-weight: var(--by-font-weight-semibold); text-underline-offset: 3px; }
+.mc .ot-drop:hover, .mc [data-drop][data-over] { border-color: var(--by-color-accent-compound); background: var(--by-color-accent-subtle-bg); }
+.mc .ot-drop:focus-visible { outline: 0; box-shadow: var(--ring); }
+.mc .ot-card { display: flex; align-items: center; gap: var(--by-space-inline-md); padding: var(--by-space-inset-sm); }
+.mc .ot-card .ft { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.mc .ot-card .ft b { font-weight: var(--by-font-weight-semibold); }
+.mc :is(.ot-drop, .ot-card) .fic { display: grid; place-items: center; width: var(--by-size-control-lg); height: var(--by-size-control-lg); flex: none; background: var(--by-color-accent-subtle-bg); color: var(--by-color-accent-subtle-fg); }
+.mc .ot-card .fic { border-radius: var(--by-radius-md); }
+.mc :is(.ot-drop, .ot-card).bad { border-color: var(--by-color-status-danger-stroke); }
+.mc .ot-card.bad .fic { background: var(--by-color-status-danger-bg); color: var(--by-color-status-danger-fg); }
 .mc .ot-msg { display: flex; align-items: flex-start; gap: var(--by-space-inline-md); padding: var(--by-space-inset-sm); border: 1px solid var(--by-color-border-subtle); border-radius: var(--by-radius-md); min-width: 0; }
 .mc .ot-msg.bad { background: var(--by-color-status-danger-bg); border-color: var(--by-color-status-danger-border); }
 .mc .ot-msg.bad > .i { color: var(--by-color-status-danger-fg); }

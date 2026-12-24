@@ -15,7 +15,7 @@ const VI_WORDS = {
   "Some text would be hard to read. Download the file and fix it in Theme Studio.": "Một số chữ sẽ khó đọc. Tải tệp xuống và sửa trong Theme Studio.",
   "Page hard to use after a theme change? Open it with {address}": "Trang khó dùng sau khi đổi chủ đề? Mở lại với {address}",
   "Rename…": "Đổi tên…", "Replace file…": "Thay tệp…", "Download": "Tải xuống", "Remove…": "Gỡ…",
-  "Theme file": "Tệp chủ đề", "Choose file": "Chọn tệp", "No file chosen": "Chưa chọn tệp", "A .json file from Theme Studio, up to 128 KB": "Tệp .json từ Theme Studio, tối đa 128 KB", "Choose a theme file": "Chọn một tệp chủ đề",
+  "Theme file": "Tệp chủ đề", "Drop a theme file here, or {choose}": "Thả tệp chủ đề vào đây, hoặc {choose}", "choose a file": "chọn tệp", "Change": "Đổi tệp", "Change file, {file} is chosen": "Đổi tệp, đang chọn {file}", "A .json file from Theme Studio, up to 128 KB": "Tệp .json từ Theme Studio, tối đa 128 KB", "Choose a theme file": "Chọn một tệp chủ đề",
   "Cancel": "Huỷ", "Close": "Đóng", "Details": "Chi tiết", "Enter a name": "Nhập tên", "Use at most 64 characters": "Dùng tối đa 64 ký tự", "You already have a theme with this name": "Đã có chủ đề mang tên này",
   "Some parts will be left out": "Một số phần sẽ được bỏ qua", "Mightyconsole cannot use them. The rest of the theme is kept.": "Mightyconsole không dùng được các phần này. Phần còn lại của chủ đề được giữ.",
   "Spacing": "Khoảng cách", "Stacking order": "Thứ tự xếp lớp", "From a newer Theme Studio": "Từ Theme Studio mới hơn",

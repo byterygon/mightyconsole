@@ -17,7 +17,7 @@ const PARTS = [
     ["list-ten", "Đã đủ 10 theme", "“Add theme…” bị tắt và ghi rõ lý do.", { themes: TEN, used: "green", open: true }],
   ] },
   { id: "s-add", title: "2. Thêm theme", frames: [
-    ["add", "Chọn tệp", "Bấm “Choose file” để nhận một tệp mẫu.", { themes: THREE, sheet: { kind: null, name: "" } }],
+    ["add", "Chọn tệp", "Kéo thả một tệp vào khung, hoặc bấm khung để nhận một tệp mẫu.", { themes: THREE, sheet: { kind: null, name: "" } }],
     ["add-file", "Đã chọn tệp, đặt tên", "Tên lấy từ tệp và sửa được.", { themes: THREE, sheet: { kind: "good", name: "Shop blue" } }],
     ["add-left", "Tệp có vài phần không dùng được", "Vẫn thêm được. “Details” liệt kê phần bị bỏ qua.", { themes: THREE, sheet: { kind: "left", name: "Shop blue" }, details: true }],
     ["add-done", "Đã thêm", "Theme chưa được dùng ngay. Bấm “Use theme” để thử.", { themes: [...THREE, own("n3", "Shop blue", "blue")], exp: true, toast: { key: "Theme added", use: "n3" } }],
@@ -94,7 +94,7 @@ function mount(el, id, bar) {
   };
   if (solo) app = null;
   app = new App(el, state, env);
-  app.focus = state.dlg ? { keep: "back", rename: "name", remove: "cancel" }[state.dlg.type] : state.sheet ? (state.sheet.kind && !FAILS[state.sheet.kind] ? "name" : "file") : state.open ? `o-${state.used ?? "default"}` : state.menu ? "i-rename" : null;
+  app.focus = state.dlg ? { keep: "back", rename: "name", remove: "cancel" }[state.dlg.type] : state.sheet ? (!state.sheet.kind ? null : FAILS[state.sheet.kind] ? "file" : "name") : state.open ? `o-${state.used ?? "default"}` : state.menu ? "i-rename" : null;
   app.render();
   draw();
   return app;

@@ -14,6 +14,7 @@ const FILES = {
   good: "shop-blue.theme.json", left: "shop-blue.theme.json", css: "old-intranet.css", json: "shop-blue.theme.json", big: "all-design-tokens.json", values: "shop-blue.theme.json", read: "taxi.theme.json",
   taken: "shop-green.theme.json", ten: "shop-blue.theme.json", server: "shop-blue.theme.json",
 };
+const SIZES = { big: "214 KB", css: "18 KB", json: "0.6 KB" };
 const FAILS = {
   css: ["This is not a theme file. In Theme Studio, download the theme file and add that."],
   json: ["The file is damaged or incomplete. Download it again."],
@@ -35,6 +36,10 @@ class App {
     this.fresh = true;
     el.addEventListener("click", (e) => this.click(e));
     el.addEventListener("keydown", (e) => this.key(e));
+    const over = (e, on) => { const z = e.target.closest?.("[data-drop]"); if (e.type !== "dragleave") e.preventDefault(); z?.toggleAttribute("data-over", on); return z; };
+    el.addEventListener("dragover", (e) => over(e, true));
+    el.addEventListener("dragleave", (e) => over(e, false));
+    el.addEventListener("drop", (e) => over(e, false)?.closest(".fd").querySelector('[data-a="pick"]').click());
     el.addEventListener("input", (e) => { const d = this.s.dlg ?? this.s.sheet; if (e.target.dataset.k === "name" && d) { d.name = e.target.value; const err = [...d.name].length > 64 ? "Use at most 64 characters" : null; if (err !== (d.err ?? null)) { d.err = err; this.render(); } } });
     if (this.s.dlg?.type === "keep") this.say(this.opening());
     this.render();
@@ -107,9 +112,17 @@ class App {
   nameField(d) {
     return `<div class="fd"><label>${T("Name")}</label><input class="ot-in${d.err ? " bad" : ""}" data-k="name" value="${esc(d.name)}" title="${esc(d.name)}" aria-label="${T("Name")}" ${d.err ? 'aria-invalid="true" aria-describedby="nerr"' : ""} spellcheck="false">${d.err ? `<span class="cap er" id="nerr">${I("error-circle")}${T(d.err)}</span>` : ""}</div>`;
   }
+  // Empty: one large target that also takes a dropped file. Chosen: a quiet card with the file's name, size and Change.
+  fileField(d, file, fail) {
+    const bad = fail || d.need ? " bad" : "";
+    const box = file
+      ? `<div class="ot-card${bad}" data-drop><span class="fic">${I("document")}</span><span class="ft"><b class="ell" title="${file}">${file}</b><span class="cap">${SIZES[d.kind] ?? "1.2 KB"}</span></span><button class="b sm" data-a="pick" data-k="file" aria-label="${T("Change file, {file} is chosen", { file })}">${T("Change")}</button></div>`
+      : `<button class="ot-drop${bad}" data-a="pick" data-k="file" data-drop><span class="fic">${I("arrow-upload")}</span><span class="dt">${T("Drop a theme file here, or {choose}", { choose: `<u>${T("choose a file")}</u>` })}</span><span class="cap">${T("A .json file from Theme Studio, up to 128 KB")}</span></button>`;
+    return `<div class="fd"><span class="lb">${T("Theme file")}</span>${box}${d.need ? `<span class="cap er">${I("error-circle")}${T("Choose a theme file")}</span>` : ""}</div>`;
+  }
   addSheet() {
     const d = this.s.sheet, kind = d.kind, file = kind ? FILES[kind] : null, fail = FAILS[kind], title = d.id ? T("Replace the file of {name}", { name: esc(middle(d.old)) }) : T("Add theme");
-    const body = [`<div class="fd"><span class="lb">${T("Theme file")}</span><button class="ot-file${fail || d.need ? " bad" : ""}" data-a="pick" data-k="file"><span class="b chip">${T("Choose file")}</span><span class="ell${file ? "" : " muted"}">${file ?? T("No file chosen")}</span></button>${d.need ? `<span class="cap er">${I("error-circle")}${T("Choose a theme file")}</span>` : `<span class="cap">${T("A .json file from Theme Studio, up to 128 KB")}</span>`}</div>`];
+    const body = [this.fileField(d, file, fail)];
     if (fail) body.push(this.msg("bad", "error-circle", T("Unable to add {file}", { file }), T(fail[0]), fail[1]?.()));
     if (file && !fail && !d.id) body.push(this.nameField(d));
     if (kind === "left") body.push(this.msg("info", "info", T("Some parts will be left out"), T("Mightyconsole cannot use them. The rest of the theme is kept."), LEFT_OUT()));
