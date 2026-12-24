@@ -417,6 +417,7 @@ fn draft(item: &ApiItem) -> ApiItemDraft {
         auth: item.auth.clone(),
         variables: item.variables.clone(),
         timeout_ms: item.timeout_ms,
+        settings: item.settings.clone(),
         after: (!item.after.is_empty()).then(|| item.after.clone()),
     }
 }

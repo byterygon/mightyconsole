@@ -38,6 +38,8 @@ use crate::secrets::SecretError;
 /// The whole call when the request names no time (§3.8.3).
 const DEFAULT_TIMEOUT_MS: u64 = 30_000;
 const MAX_TIMEOUT_MS: u64 = 300_000;
+/// Redirects followed when the request names no number.
+const DEFAULT_REDIRECTS: u32 = 5;
 /// Sends at once per person and API (§3.9.5).
 pub const MAX_IN_FLIGHT: usize = 4;
 /// A body up to this size comes with the answer; a larger one in parts.
@@ -116,6 +118,20 @@ pub struct ApiResponseBody {
     pub response_id: Option<String>,
 }
 
+/// A redirect the server followed (§3.8.5): what was answered, and where the send went
+/// next. Secrets masked.
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiFollowed {
+    pub status: u16,
+    /// The method and URL that answered it.
+    pub method: String,
+    pub url: String,
+    /// The `Location` it gave.
+    pub location: String,
+    pub total_ms: u64,
+}
+
 /// A 3xx answer: where it points, and the path to send to when it may be followed (same origin,
 /// under the base path, §3.8.5).
 #[derive(Debug, Clone, Serialize, TS, JsonSchema)]
@@ -172,6 +188,8 @@ pub struct ApiTimeline {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub tls: Option<ApiTls>,
+    /// The redirects followed before this exchange, in order.
+    pub redirects: Vec<ApiFollowed>,
     /// The hops of the Reached from line, `ssh bastion`; none when Direct.
     pub hops: Vec<String>,
     pub dynamic: Vec<ApiDynamicValue>,
@@ -379,6 +397,7 @@ fn read_mine(
 
 /// The request built, ready to go: what it sends and what the answer reports.
 struct Built {
+    base: Url,
     url: build::Target,
     headers: Vec<(String, String)>,
     body: Vec<Piece>,
@@ -407,6 +426,7 @@ fn build_request(
     // An unsaved draft's rules are checked as a saved one's are: a kept name becomes a store key.
     if let Err(crate::store::api_mine::MineError::Invalid { field, message }) =
         super::rules::check(draft.after.as_deref().unwrap_or_default())
+            .and_then(|()| requests::check_settings(draft.settings.as_ref()))
     {
         return Err(Refused { field, message });
     }
@@ -430,6 +450,7 @@ fn build_request(
         auth: draft.auth.clone(),
         variables: BTreeMap::new(),
         timeout_ms: draft.timeout_ms,
+        settings: None,
         after: draft.after.clone().unwrap_or_default(),
         basis: stored.and_then(|s| s.basis.clone()),
         etag: String::new(),
@@ -517,6 +538,11 @@ fn build_request(
         build::check_value(&at, &value)?;
         headers.push((h.name.clone(), value));
     }
+    // Variables in a path the person typed (§3.7, OQ 64); a spec's template has none.
+    let path = match &op {
+        Some(_) => path,
+        None => build::fill_path(&path, &mut vars, &mut path_values)?,
+    };
     let file = |at: &str, f: &super::requests::ApiFileRef| {
         f.upload_id
             .as_deref()
@@ -693,7 +719,12 @@ fn build_request(
         }
     }
 
-    let url = build::url(&base, &path, &path_values, &query)?;
+    let encode = draft
+        .settings
+        .as_ref()
+        .and_then(|s| s.encode_url)
+        .unwrap_or(true);
+    let url = build::url(&base, &path, &path_values, &query, encode)?;
     if !cookies.is_empty() {
         let jar: Vec<String> = cookies.iter().map(|(n, v)| format!("{n}={v}")).collect();
         match headers
@@ -749,6 +780,7 @@ fn build_request(
             [
                 build::encode_segment(s),
                 url::form_urlencoded::byte_serialize(s.as_bytes()).collect(),
+                build::as_typed(s),
             ]
         })
         .collect();
@@ -764,6 +796,7 @@ fn build_request(
             .map(|(n, r)| (super::rules::ApiRuleOn::Request, None, n as u32, r.clone())),
     );
     Ok(Built {
+        base,
         rules,
         sign,
         login,
@@ -889,6 +922,46 @@ fn request_of(
     request
         .body(super::http::body(built.body.clone()))
         .map_err(|e| ToolError::invalid(TOOL, "request", e.to_string()))
+}
+
+/// The request as the timeline and history show it: secrets masked.
+#[derive(Clone)]
+struct Shown {
+    url: String,
+    line: String,
+    headers: Vec<ApiHeaderValue>,
+}
+
+impl Shown {
+    fn of(method: &str, built: &Built) -> Shown {
+        let header = |name: &str, value: String| ApiHeaderValue {
+            name: name.to_owned(),
+            value,
+            off: false,
+        };
+        let mut headers = vec![header("Host", host_header(&built.url.base))];
+        headers.extend(
+            built
+                .headers
+                .iter()
+                .map(|(name, value)| header(name, mask(value, &built.secrets))),
+        );
+        Shown {
+            url: mask(&built.url.as_string(), &built.secrets),
+            line: format!(
+                "{method} {} HTTP/1.1",
+                mask(&built.url.path_query, &built.secrets)
+            ),
+            headers,
+        }
+    }
+}
+
+/// Notes once that the credential took the place of `name`.
+fn replaced(list: &mut Vec<String>, name: &str) {
+    if !list.iter().any(|n| n == name) {
+        list.push(name.to_owned());
+    }
 }
 
 /// Who asks for a token and for what: the send's context, for the request and its audit.
@@ -1048,37 +1121,41 @@ async fn send(
     out
 }
 
-async fn send_noted(
+/// What a send and its preview start from: the environment, my settings and secrets, and the
+/// request built. Nothing is sent.
+struct Ready {
+    profile: ConnectApiProfile,
+    target: security_types::TargetRef,
+    via: crate::core::route::Via,
+    env: super::ApiEnvironmentTarget,
+    store: Arc<crate::store::Store>,
+    user: String,
+    mine: Mine,
+    built: Built,
+}
+
+async fn ready(
     hub: &Arc<Hub>,
     uploads: &super::uploads::Uploads,
     ctx: &Ctx,
-    input: ApiSendInput,
-    write: bool,
-    notes: &mut Vec<(&'static str, String)>,
-) -> ToolResult<ApiSendOutput> {
-    let handle = conn(hub, ctx, &input.conn_id)?;
-    let profile_id = handle.value.profile_id.clone();
-    notes.push(("profile", profile_id.clone()));
-    let draft = input.request;
-    let method = draft.method.clone().unwrap_or_default();
-    notes.push(("method", clip(&method, 16)));
-    if draft.kind != ApiItemKind::Request {
-        return Err(ToolError::invalid(TOOL, "request.kind", "a folder is not sent").into());
-    }
-    build::check_method(&method, write).map_err(refused)?;
+    conn_id: &str,
+    profile_id: &str,
+    environment: &str,
+    draft: &ApiItemDraft,
+) -> ToolResult<Ready> {
     let (profile, target, via) = hub
-        .connect_profile_via::<ConnectApiProfile>(ctx, TOOL, profile_id.clone())
+        .connect_profile_via::<ConnectApiProfile>(ctx, TOOL, profile_id.to_owned())
         .await?;
     let env = profile
         .environments
         .iter()
-        .find(|e| e.id == input.environment)
+        .find(|e| e.id == environment)
         .cloned()
         .ok_or_else(|| {
             ToolError::invalid(
                 TOOL,
                 "environment",
-                format!("this API has no environment {:?}", input.environment),
+                format!("this API has no environment {environment:?}"),
             )
         })?;
     let store = store_of(hub)?;
@@ -1086,7 +1163,7 @@ async fn send_noted(
     let mine = {
         let (store, profile_id, user, env) = (
             Arc::clone(&store),
-            profile_id.clone(),
+            profile_id.to_owned(),
             user.clone(),
             env.id.clone(),
         );
@@ -1102,56 +1179,189 @@ async fn send_noted(
     });
     for id in named.collect::<Vec<_>>() {
         // One gone is refused by the build, with the field it is in.
-        if let Ok(file) = uploads.ready(ctx, &input.conn_id, &id).await {
+        if let Ok(file) = uploads.ready(ctx, conn_id, &id).await {
             mine.files.insert(id, file);
         }
     }
     mine.extra = profile.extra_schemes.clone();
-    let mut built = build_request(&draft, &env, &mine).map_err(refused)?;
+    let built = build_request(draft, &env, &mine).map_err(refused)?;
+    Ok(Ready {
+        profile,
+        target,
+        via,
+        env,
+        store,
+        user,
+        mine,
+        built,
+    })
+}
+
+/// Where a header the server adds comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ApiHeaderFrom {
+    /// A folder the request is in.
+    Folder,
+    /// The credential chosen on Auth.
+    Credential,
+    /// The body's media type.
+    Body,
+    /// The cookie jar.
+    Cookies,
+    /// Every request has it.
+    Server,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiAddedHeader {
+    pub name: String,
+    /// Secrets masked; none when it is known only once sent (a signature's date).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub value: Option<String>,
+    pub from: ApiHeaderFrom,
+}
+
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiSendPreviewInput {
+    pub conn_id: String,
+    pub environment: String,
+    pub request: ApiItemDraft,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiSendPreview {
+    /// The headers a send adds to the request's own, as it would send them now.
+    pub added: Vec<ApiAddedHeader>,
+}
+
+/// The headers `built` has beside `draft`'s own. `jar`: the cookies the jar adds.
+fn added_headers(
+    draft: &ApiItemDraft,
+    built: &Built,
+    jar: &[(String, String)],
+) -> Vec<ApiAddedHeader> {
+    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    let row = |name: &str, value: Option<String>, from| ApiAddedHeader {
+        name: name.to_owned(),
+        value,
+        from,
+    };
+    // The credential's header, whatever way it is made.
+    let secret = Some(MASK.to_owned());
+    let mut out = Vec::new();
+    let mut credential: Vec<String> = Vec::new();
+    if built.login.is_some() || built.digest.is_some() || built.sign.is_some() {
+        credential.push("Authorization".into());
+    }
+    match &built.applied.place {
+        Some((Place::Header(name), _)) => credential.push(name.clone()),
+        Some((Place::Cookie(_), _)) => credential.push("Cookie".into()),
+        _ => {}
+    }
+    for name in &credential {
+        out.push(row(name, secret.clone(), ApiHeaderFrom::Credential));
+    }
+    if let Some(sign) = &built.sign {
+        for name in ["X-Amz-Date", "X-Amz-Content-Sha256"] {
+            out.push(row(name, None, ApiHeaderFrom::Credential));
+        }
+        if sign.token.is_some() {
+            out.push(row(
+                "X-Amz-Security-Token",
+                secret,
+                ApiHeaderFrom::Credential,
+            ));
+        }
+    }
+    let own = |name: &str| {
+        draft.headers.iter().any(|h| !h.off && same(&h.name, name))
+            || draft
+                .params
+                .iter()
+                .any(|p| p.location == ApiParamIn::Header && !p.off && same(&p.name, name))
+    };
+    for (name, value) in &built.headers {
+        let from = match name.to_ascii_lowercase().as_str() {
+            "content-type" if draft.body.is_some() => ApiHeaderFrom::Body,
+            // The request's cookie params make it, or the credential above.
+            "cookie" => continue,
+            _ if own(name) || credential.iter().any(|c| same(c, name)) => continue,
+            "user-agent" if value.starts_with("Mightyconsole/") => ApiHeaderFrom::Server,
+            _ => ApiHeaderFrom::Folder,
+        };
+        out.push(row(name, Some(mask(value, &built.secrets)), from));
+    }
+    if let Some(cookies) = super::cookies::merge(jar, None) {
+        let cookies = mask(&cookies, &built.secrets);
+        out.push(row("Cookie", Some(cookies), ApiHeaderFrom::Cookies));
+    }
+    let host = host_header(&built.url.base);
+    out.push(row("Host", Some(host), ApiHeaderFrom::Server));
+    if draft.body.is_some() {
+        let length = body_length(&built.body).to_string();
+        out.push(row("Content-Length", Some(length), ApiHeaderFrom::Server));
+    }
+    out
+}
+
+fn body_length(body: &[Piece]) -> u64 {
+    body.iter()
+        .map(|p| match p {
+            Piece::Bytes(b) => b.len() as u64,
+            Piece::File(f) => f.size,
+        })
+        .sum()
+}
+
+async fn send_noted(
+    hub: &Arc<Hub>,
+    uploads: &super::uploads::Uploads,
+    ctx: &Ctx,
+    input: ApiSendInput,
+    write: bool,
+    notes: &mut Vec<(&'static str, String)>,
+) -> ToolResult<ApiSendOutput> {
+    let handle = conn(hub, ctx, &input.conn_id)?;
+    let profile_id = handle.value.profile_id.clone();
+    notes.push(("profile", profile_id.clone()));
+    let draft = input.request;
+    let mut method = draft.method.clone().unwrap_or_default();
+    notes.push(("method", clip(&method, build::MAX_METHOD)));
+    if draft.kind != ApiItemKind::Request {
+        return Err(ToolError::invalid(TOOL, "request.kind", "a folder is not sent").into());
+    }
+    build::check_method(&method, write).map_err(refused)?;
+    let Ready {
+        profile,
+        target,
+        via,
+        env,
+        store,
+        user,
+        mine,
+        mut built,
+    } = ready(
+        hub,
+        uploads,
+        ctx,
+        &input.conn_id,
+        &profile_id,
+        &input.environment,
+        &draft,
+    )
+    .await?;
     let api_rules = profile.after.iter().enumerate();
     let api_rules =
         api_rules.map(|(n, r)| (super::rules::ApiRuleOn::Api, None, n as u32, r.clone()));
     built.rules.splice(0..0, api_rules);
-    // The jar's cookies first; the request's own and the credential's win (DOC-30 OQ 24).
-    let jar = handle.value.cookies.pairs(&env.id, &built.url.url());
-    if !jar.is_empty() {
-        let typed = built
-            .headers
-            .iter()
-            .position(|(h, _)| h.eq_ignore_ascii_case("cookie"))
-            .map(|i| built.headers.remove(i).1);
-        if let Some(value) = super::cookies::merge(&jar, typed.as_deref()) {
-            built.headers.push(("Cookie".into(), value));
-        }
-    }
-    if let Some(sign) = built.sign.take() {
-        let hash = super::schemes::payload_hash(built.body.clone())
-            .await
-            .map_err(|e| {
-                ToolError::invalid(
-                    TOOL,
-                    "request.body",
-                    format!("a file could not be read: {e}"),
-                )
-            })?;
-        if built
-            .headers
-            .iter()
-            .any(|(h, _)| h.eq_ignore_ascii_case("authorization"))
-        {
-            built.replaced.push("Authorization".into());
-        }
-        let authorization = sign.sign(
-            &method,
-            &mut built.url.path_query,
-            &host_header(&built.url.base),
-            &mut built.headers,
-            &hash,
-            time::OffsetDateTime::now_utc(),
-        );
-        built.secrets.push(authorization);
-        built.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
-    }
+    let settings = draft.settings.clone().unwrap_or_default();
+    let use_jar = settings.cookies.unwrap_or(true);
+    let sign = built.sign.take();
     notes.push(("endpoint", built.endpoint.clone()));
     if write && env.protected && input.protected_confirmed != Some(true) {
         return Err(ToolError::invalid(
@@ -1168,14 +1378,6 @@ async fn send_noted(
     notes.push(("credential", built.applied.whose.as_str().to_owned()));
     let _flight = Flight::start(&user, &profile_id)?;
 
-    let bytes_out: u64 = built
-        .body
-        .iter()
-        .map(|p| match p {
-            Piece::Bytes(b) => b.len() as u64,
-            Piece::File(f) => f.size,
-        })
-        .sum();
     let files: Vec<String> = built
         .body
         .iter()
@@ -1216,151 +1418,231 @@ async fn send_noted(
             .iter()
             .any(|(h, _)| h.eq_ignore_ascii_case("authorization"))
     {
-        built.replaced.push("Authorization".into());
+        replaced(&mut built.replaced, "Authorization");
     }
     let parent = ambidex::CallScope::current()
         .map(|s| s.correlation_id().to_owned())
         .unwrap_or_default();
+    // What each hop starts from: without the jar's cookies, a signature or a Digest answer.
+    let mut plain = built.headers.clone();
+    let mut streamed = !files.is_empty();
+    let most = match settings.follow_redirects {
+        Some(true) => settings.max_redirects.unwrap_or(DEFAULT_REDIRECTS),
+        _ => 0,
+    };
+    let (mut followed, mut cookies_set, mut hide) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut first, mut sent_at, mut bytes_sent) = (None, 0, 0);
     let mut login_used = None;
-    let mut sent_at = 0;
-    let mut answer = None;
-    for again in [false, true] {
-        if let Some(login) = &built.login {
-            let got = token(
-                &Asked {
-                    hub,
-                    ctx,
-                    profile: &profile,
-                    profile_id: &profile_id,
-                    via: &via,
-                    target: &target,
-                    env: &env,
-                    scheme: built.applied.scheme.as_deref().unwrap_or_default(),
-                    whose: built.applied.whose,
-                    parent: &parent,
-                },
-                &handle.value.tokens,
-                login,
-                again,
-                left(),
-            )
-            .await?;
-            let bearer = format!("Bearer {}", got.access);
-            built
+    let (answer, redirect, bytes_out) = loop {
+        built.headers = plain.clone();
+        // The jar's cookies first; the request's own and the credential's win (DOC-30 OQ 24).
+        let jar = match use_jar {
+            true => handle.value.cookies.pairs(&env.id, &built.url.url()),
+            false => Vec::new(),
+        };
+        if !jar.is_empty() {
+            let typed = built
                 .headers
-                .retain(|(h, _)| !h.eq_ignore_ascii_case("authorization"));
-            built.headers.push(("Authorization".into(), bearer.clone()));
-            built.secrets.extend([got.access, bearer]);
-            built.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
-            login_used = Some(ApiLoginUsed {
-                fetched_at: u64::try_from(got.fetched_at_ms).unwrap_or(0),
-                unencrypted: login.settings.token_url.trim_start().starts_with("http:"),
-                resent: again,
-            });
-        }
-        let request = request_of(&method, &built, bytes_out, !files.is_empty())?;
-        sent_at = u64::try_from(super::cookies::now_ms()).unwrap_or(0);
-        let connector = super::client::connector(&profile, via.clone());
-        let got = super::http::exchange(connector, tls.clone(), &built.url.url(), request, left())
-            .await?;
-        // A 401 to a token from a login: log in once more and send again once (§3.17.1).
-        let resend = !again && built.login.is_some() && got.status == 401;
-        // A 401 with a Digest challenge: answer it and send again once (§3.16).
-        let digest = match &built.digest {
-            Some((user, password)) if !again && got.status == 401 => {
-                let challenges = super::digest::challenges(
-                    got.headers
-                        .iter()
-                        .filter(|(h, _)| h.eq_ignore_ascii_case("www-authenticate"))
-                        .map(|(_, v)| v.as_str()),
-                );
-                let cnonce = random_id();
-                let answers: Vec<_> = challenges
-                    .iter()
-                    .map(|c| {
-                        super::digest::answer(
-                            c,
-                            &method,
-                            &built.url.path_query,
-                            user,
-                            password,
-                            &cnonce,
-                        )
-                    })
-                    .collect();
-                // The strongest one this server can answer; refused only if none.
-                let pick = answers.iter().position(Result::is_ok).unwrap_or(0);
-                answers
-                    .into_iter()
-                    .nth(pick)
-                    .transpose()
-                    .map_err(refused)?
-                    .map(|answered| (user.clone(), answered))
+                .iter()
+                .position(|(h, _)| h.eq_ignore_ascii_case("cookie"))
+                .map(|i| built.headers.remove(i).1);
+            if let Some(value) = super::cookies::merge(&jar, typed.as_deref()) {
+                built.headers.push(("Cookie".into(), value));
             }
+        }
+        hide.extend(jar.into_iter().map(|(_, v)| v));
+        if let Some(sign) = &sign {
+            let hash = super::schemes::payload_hash(built.body.clone())
+                .await
+                .map_err(|e| {
+                    ToolError::invalid(
+                        TOOL,
+                        "request.body",
+                        format!("a file could not be read: {e}"),
+                    )
+                })?;
+            if built
+                .headers
+                .iter()
+                .any(|(h, _)| h.eq_ignore_ascii_case("authorization"))
+            {
+                replaced(&mut built.replaced, "Authorization");
+            }
+            let authorization = sign.sign(
+                &method,
+                &mut built.url.path_query,
+                &host_header(&built.url.base),
+                &mut built.headers,
+                &hash,
+                time::OffsetDateTime::now_utc(),
+            );
+            built.secrets.push(authorization);
+            built.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+        }
+        let bytes_out = body_length(&built.body);
+        let mut answer = None;
+        for again in [false, true] {
+            if let Some(login) = &built.login {
+                let got = token(
+                    &Asked {
+                        hub,
+                        ctx,
+                        profile: &profile,
+                        profile_id: &profile_id,
+                        via: &via,
+                        target: &target,
+                        env: &env,
+                        scheme: built.applied.scheme.as_deref().unwrap_or_default(),
+                        whose: built.applied.whose,
+                        parent: &parent,
+                    },
+                    &handle.value.tokens,
+                    login,
+                    again,
+                    left(),
+                )
+                .await?;
+                let bearer = format!("Bearer {}", got.access);
+                built
+                    .headers
+                    .retain(|(h, _)| !h.eq_ignore_ascii_case("authorization"));
+                built.headers.push(("Authorization".into(), bearer.clone()));
+                built.secrets.extend([got.access, bearer]);
+                built.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+                login_used = Some(ApiLoginUsed {
+                    fetched_at: u64::try_from(got.fetched_at_ms).unwrap_or(0),
+                    unencrypted: login.settings.token_url.trim_start().starts_with("http:"),
+                    resent: again,
+                });
+            }
+            let request = request_of(&method, &built, bytes_out, streamed)?;
+            if sent_at == 0 {
+                sent_at = u64::try_from(super::cookies::now_ms()).unwrap_or(0);
+            }
+            bytes_sent += bytes_out;
+            let connector = super::client::connector(&profile, via.clone());
+            let got =
+                super::http::exchange(connector, tls.clone(), &built.url.url(), request, left())
+                    .await?;
+            // A 401 to a token from a login: log in once more and send again once (§3.17.1).
+            let resend = !again && built.login.is_some() && got.status == 401;
+            // A 401 with a Digest challenge: answer it and send again once (§3.16).
+            let digest = match &built.digest {
+                Some((user, password)) if !again && got.status == 401 => {
+                    let challenges = super::digest::challenges(
+                        got.headers
+                            .iter()
+                            .filter(|(h, _)| h.eq_ignore_ascii_case("www-authenticate"))
+                            .map(|(_, v)| v.as_str()),
+                    );
+                    let cnonce = random_id();
+                    let answers: Vec<_> = challenges
+                        .iter()
+                        .map(|c| {
+                            super::digest::answer(
+                                c,
+                                &method,
+                                &built.url.path_query,
+                                user,
+                                password,
+                                &cnonce,
+                            )
+                        })
+                        .collect();
+                    // The strongest one this server can answer; refused only if none.
+                    let pick = answers.iter().position(Result::is_ok).unwrap_or(0);
+                    answers
+                        .into_iter()
+                        .nth(pick)
+                        .transpose()
+                        .map_err(refused)?
+                        .map(|answered| (user.clone(), answered))
+                }
+                _ => None,
+            };
+            answer = Some(got);
+            if let Some((user, (value, response))) = digest {
+                built.headers.push(("Authorization".into(), value.clone()));
+                // Each alone too: an API that echoes the header escapes its quotes.
+                built.secrets.extend([value, response, user]);
+                built.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+                notes.push(("resent", "after 401, with a Digest answer".to_owned()));
+                continue;
+            }
+            if !resend {
+                break;
+            }
+            notes.push(("resent", "after 401, with a new login".to_owned()));
+        }
+        let answer = answer.expect("sent at least once");
+        if use_jar {
+            let set: Vec<&str> = answer
+                .headers
+                .iter()
+                .filter(|(h, _)| h.eq_ignore_ascii_case("set-cookie"))
+                .map(|(_, v)| v.as_str())
+                .collect();
+            cookies_set.extend(handle.value.cookies.store(&env.id, &built.url.url(), &set));
+        }
+        let shown = Shown::of(&method, &built);
+        if first.is_none() {
+            first = Some(shown.clone());
+        }
+        let location = answer
+            .headers
+            .iter()
+            .find(|(h, _)| h.eq_ignore_ascii_case("location"))
+            .filter(|_| (300..400).contains(&answer.status))
+            .map(|(_, v)| v.clone());
+        let Some(location) = location else {
+            break (answer, None, bytes_out);
+        };
+        let follow = build::follow_path(&built.base, &built.url.url(), &location);
+        // The confirmation of a protected environment was for this path: a Write is not repeated on
+        // another one.
+        let next = build::redirect_method(answer.status, &method)
+            .filter(|m| build::READ_METHODS.contains(m) || !env.protected)
+            .map(str::to_owned);
+        let (Some(to), Some(next), true) = (&follow, next, followed.len() < most as usize) else {
+            break (answer, Some(ApiRedirect { location, follow }), bytes_out);
+        };
+        followed.push(ApiFollowed {
+            status: answer.status,
+            method: method.clone(),
+            url: shown.url,
+            location: mask(&location, &built.secrets),
+            total_ms: answer.total_ms,
+        });
+        if next != method {
+            // POST answered with "see this instead": a GET with no body.
+            built.body = Vec::new();
+            streamed = false;
+            plain.retain(|(h, _)| !h.eq_ignore_ascii_case("content-type"));
+            method = next;
+        }
+        let credential = match &built.applied.place {
+            Some((Place::Query(name), value)) => Some((name.as_str(), value.as_str())),
             _ => None,
         };
-        answer = Some(got);
-        if let Some((user, (value, response))) = digest {
-            built.headers.push(("Authorization".into(), value.clone()));
-            // Each alone too: an API that echoes the header escapes its quotes.
-            built.secrets.extend([value, response, user]);
-            built.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
-            notes.push(("resent", "after 401, with a Digest answer".to_owned()));
-            continue;
-        }
-        if !resend {
-            break;
-        }
-        notes.push(("resent", "after 401, with a new login".to_owned()));
+        built.url = build::redirect_target(&built.base, to, credential);
+    };
+    if !followed.is_empty() {
+        let paths = followed.iter().map(|f| {
+            let path = f.location.split(['?', '#']).next().unwrap_or_default();
+            format!("{} {}", f.status, clip(path, AUDIT_PATH_BYTES))
+        });
+        notes.push(("redirects", paths.collect::<Vec<_>>().join(", ")));
     }
-    let answer = answer.expect("sent at least once");
     notes.push(("status", answer.status.to_string()));
-    notes.push(("bytes_out", bytes_out.to_string()));
+    notes.push(("bytes_out", bytes_sent.to_string()));
     notes.push(("bytes_in", answer.bytes_in.to_string()));
 
-    let location = answer
-        .headers
-        .iter()
-        .find(|(h, _)| h.eq_ignore_ascii_case("location"))
-        .map(|(_, v)| v.clone());
-    let redirect = location
-        .filter(|_| (300..400).contains(&answer.status))
-        .map(|location| {
-            let base = Url::parse(env.base_url.trim()).ok();
-            ApiRedirect {
-                follow: base.and_then(|b| build::follow_path(&b, &built.url.url(), &location)),
-                location,
-            }
-        });
-    let set_cookies: Vec<&str> = answer
-        .headers
-        .iter()
-        .filter(|(h, _)| h.eq_ignore_ascii_case("set-cookie"))
-        .map(|(_, v)| v.as_str())
-        .collect();
-    let cookies_set = handle
-        .value
-        .cookies
-        .store(&env.id, &built.url.url(), &set_cookies);
     let total = answer.body.len();
     let body = Arc::new(answer.body);
     let response_id =
         (total > INLINE_BYTES).then(|| handle.value.responses.keep(Arc::clone(&body)));
-    let masked_url = mask(&built.url.as_string(), &built.secrets);
-    let request_line = format!(
-        "{method} {} HTTP/1.1",
-        mask(&built.url.path_query, &built.secrets)
-    );
-    let mut request_headers = vec![ApiHeaderValue {
-        name: "Host".into(),
-        value: host_header(&built.url.base),
-        off: false,
-    }];
-    request_headers.extend(built.headers.iter().map(|(name, value)| ApiHeaderValue {
-        name: name.clone(),
-        value: mask(value, &built.secrets),
-        off: false,
-    }));
+    let shown = Shown::of(&method, &built);
+    let first = first.unwrap_or_else(|| shown.clone());
     let mut out = ApiSendOutput {
         status: answer.status,
         reason: answer.reason.clone(),
@@ -1380,7 +1662,7 @@ async fn send_noted(
             decoded: answer.decoded.clone(),
             response_id,
         },
-        url: masked_url,
+        url: shown.url,
         environment: env.id.clone(),
         credential: ApiCredentialUsed {
             whose: built.applied.whose.as_str().to_owned(),
@@ -1395,8 +1677,9 @@ async fn send_noted(
         check: None,
         rules: Vec::new(),
         timeline: ApiTimeline {
-            request_line,
-            request_headers,
+            request_line: shown.line,
+            request_headers: shown.headers,
+            redirects: followed,
             bytes_out,
             response_line: format!("HTTP/1.1 {} {}", answer.status, answer.reason)
                 .trim_end()
@@ -1427,7 +1710,12 @@ async fn send_noted(
 
     // The answer against the spec (§3.8.5), and its differences counted for the drift report
     // (§3.17.9): a failure to count never fails the send.
-    if let Some(spec) = mine.spec.clone().filter(|_| !built.endpoint.is_empty()) {
+    if let Some(spec) = mine
+        .spec
+        .clone()
+        // After a redirect another endpoint answered.
+        .filter(|_| !built.endpoint.is_empty() && out.timeline.redirects.is_empty())
+    {
         let (body, endpoint, status, cut, head) = (
             Arc::clone(&body),
             built.endpoint.clone(),
@@ -1532,13 +1820,13 @@ async fn send_noted(
             id: String::new(),
             at: sent_at,
             environment: env.id.clone(),
-            method: method.clone(),
-            url: out.url.clone(),
+            method: draft.method.clone().unwrap_or_default(),
+            url: first.url,
             endpoint: (!built.endpoint.is_empty()).then(|| built.endpoint.clone()),
             status: out.status,
             reason: out.reason.clone(),
             total_ms: answer.total_ms,
-            bytes_out,
+            bytes_out: bytes_sent,
             bytes_in: answer.bytes_in,
             credential: out.credential.clone(),
             has_response: false,
@@ -1547,16 +1835,16 @@ async fn send_noted(
             body: draft.body.map(super::requests::ApiBody::without_uploads),
             ..draft
         },
-        request_line: out.timeline.request_line.clone(),
-        request_headers: super::history::kept_headers(&out.timeline.request_headers),
+        request_line: first.line,
+        request_headers: super::history::kept_headers(&first.headers),
         response_headers: Vec::new(),
         body_base64: None,
     };
     let response = mine.prefs.history_bodies.then(|| {
-        let mut hide = built.secrets.clone();
         // shortcut: a jar cookie value under 8 bytes is left in a kept body so it stays readable;
         // session ids are longer.
-        hide.extend(jar.iter().map(|(_, v)| v.clone()).filter(|v| v.len() >= 8));
+        hide.retain(|v: &String| v.len() >= 8);
+        hide.extend(built.secrets.clone());
         hide.sort_by_key(|s| std::cmp::Reverse(s.len()));
         let headers = super::history::kept_headers(&out.headers)
             .into_iter()
@@ -1608,7 +1896,47 @@ impl ApiSendApi {
         send(&self.0, &self.1, &ctx, input, false).await
     }
 
-    /// Sends a `POST`, `PUT`, `PATCH` or `DELETE` (DOC-30 §3.9.3): no typed confirmation; a
+    /// The headers a send would add now, with where each comes from; nothing is sent and no login
+    /// is asked for. Secrets are masked as in the timeline.
+    #[rpc::query(
+        perm = "api.read",
+        risk = Risk::Read,
+        redact = [
+            "request.headers.value",
+            "request.params[in=header|cookie].value",
+            "request.body.text",
+            "request.body.form.value",
+            "request.body.graphql.query",
+            "request.body.graphql.variables",
+        ],
+    )]
+    async fn preview(&self, ctx: Ctx, input: ApiSendPreviewInput) -> ToolResult<ApiSendPreview> {
+        let handle = conn(&self.0, &ctx, &input.conn_id)?;
+        let draft = input.request;
+        let ready = ready(
+            &self.0,
+            &self.1,
+            &ctx,
+            &input.conn_id,
+            &handle.value.profile_id,
+            &input.environment,
+            &draft,
+        )
+        .await?;
+        let use_jar = draft.settings.as_ref().and_then(|s| s.cookies);
+        let jar = match use_jar.unwrap_or(true) {
+            true => handle
+                .value
+                .cookies
+                .pairs(&ready.env.id, &ready.built.url.url()),
+            false => Vec::new(),
+        };
+        Ok(ApiSendPreview {
+            added: added_headers(&draft, &ready.built, &jar),
+        })
+    }
+
+    /// Sends a `POST`, `PUT`, `PATCH`, `DELETE` or a custom method (DOC-30 §3.9.3): no typed confirmation; a
     /// protected environment needs `protectedConfirmed`.
     #[rpc::mutation(
         perm = "api.write",

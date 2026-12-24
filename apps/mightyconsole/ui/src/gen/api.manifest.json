@@ -477,6 +477,28 @@
       ],
       "type": "object"
     },
+    "ApiAddedHeader": {
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/ApiHeaderFrom"
+        },
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "description": "Secrets masked; none when it is known only once sent (a signature's date).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "from"
+      ],
+      "type": "object"
+    },
     "ApiAfterRule": {
       "description": "A rule run after the answer.",
       "oneOf": [
@@ -1660,6 +1682,41 @@
       ],
       "type": "object"
     },
+    "ApiFollowed": {
+      "description": "A redirect the server followed (OQ of 2026-12-24): what was answered, and where the send went\nnext. Secrets masked.",
+      "properties": {
+        "location": {
+          "description": "The `Location` it gave.",
+          "type": "string"
+        },
+        "method": {
+          "description": "The method and URL that answered it.",
+          "type": "string"
+        },
+        "status": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "totalMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "method",
+        "url",
+        "location",
+        "totalMs"
+      ],
+      "type": "object"
+    },
     "ApiFormField": {
       "description": "A field of a form body.",
       "properties": {
@@ -1817,6 +1874,36 @@
         "variables"
       ],
       "type": "object"
+    },
+    "ApiHeaderFrom": {
+      "description": "Where a header the server adds comes from.",
+      "oneOf": [
+        {
+          "const": "folder",
+          "description": "A folder the request is in.",
+          "type": "string"
+        },
+        {
+          "const": "credential",
+          "description": "The credential chosen on Auth.",
+          "type": "string"
+        },
+        {
+          "const": "body",
+          "description": "The body's media type.",
+          "type": "string"
+        },
+        {
+          "const": "cookies",
+          "description": "The cookie jar.",
+          "type": "string"
+        },
+        {
+          "const": "server",
+          "description": "Every request has it.",
+          "type": "string"
+        }
+      ]
     },
     "ApiHeaderValue": {
       "description": "A header the spec does not declare, or one a folder adds to what it holds.",
@@ -2481,6 +2568,16 @@
             "null"
           ]
         },
+        "settings": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiRequestSettings"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "timeoutMs": {
           "format": "uint64",
           "minimum": 0,
@@ -2601,6 +2698,17 @@
             "null"
           ]
         },
+        "settings": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiRequestSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "timeoutMs": {
           "default": null,
           "format": "uint64",
@@ -2712,6 +2820,17 @@
             "null"
           ]
         },
+        "settings": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiRequestSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "timeoutMs": {
           "default": null,
           "format": "uint64",
@@ -2743,6 +2862,7 @@
         "auth",
         "variables",
         "timeoutMs",
+        "settings",
         "after"
       ],
       "type": "object"
@@ -3445,6 +3565,42 @@
       ],
       "type": "object"
     },
+    "ApiRequestSettings": {
+      "description": "How one request is sent (DOC-30 §3.8, mockup p-settings). Left out: the defaults.",
+      "properties": {
+        "cookies": {
+          "description": "Send the jar's cookies and keep the ones the answer sets; on by default.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "encodeUrl": {
+          "description": "Encode the query; off sends it as typed. On by default. The path is always encoded.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "followRedirects": {
+          "description": "Follow redirects on the same origin and under the environment's base path; off by default.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "maxRedirects": {
+          "description": "Redirects followed at most, 1 to 20; 5 when left out.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "ApiRequestsListOutput": {
       "properties": {
         "items": {
@@ -3989,6 +4145,16 @@
             "null"
           ]
         },
+        "settings": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiRequestSettings"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "timeoutMs": {
           "format": "uint64",
           "minimum": 0,
@@ -4250,6 +4416,40 @@
       ],
       "type": "object"
     },
+    "ApiSendPreview": {
+      "properties": {
+        "added": {
+          "description": "The headers a send adds to the request's own, as it would send them now.",
+          "items": {
+            "$ref": "#/$defs/ApiAddedHeader"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "added"
+      ],
+      "type": "object"
+    },
+    "ApiSendPreviewInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "request": {
+          "$ref": "#/$defs/ApiItemDraft"
+        }
+      },
+      "required": [
+        "connId",
+        "environment",
+        "request"
+      ],
+      "type": "object"
+    },
     "ApiServer": {
       "description": "A server the spec lists: information only, never adopted (DOC-30 §3.9.2).",
       "properties": {
@@ -4433,6 +4633,13 @@
           },
           "type": "array"
         },
+        "redirects": {
+          "description": "The redirects followed before this exchange, in order.",
+          "items": {
+            "$ref": "#/$defs/ApiFollowed"
+          },
+          "type": "array"
+        },
         "requestHeaders": {
           "items": {
             "$ref": "#/$defs/ApiHeaderValue"
@@ -4467,6 +4674,7 @@
         "bytesOut",
         "responseLine",
         "timings",
+        "redirects",
         "hops",
         "dynamic"
       ],
@@ -35219,6 +35427,34 @@
     },
     {
       "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSendPreviewInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.send.preview",
+      "output": {
+        "$ref": "#/$defs/ApiSendPreview"
+      },
+      "perm": "api.read",
+      "redact": [
+        "request.headers.value",
+        "request.params[in=header|cookie].value",
+        "request.body.text",
+        "request.body.form.value",
+        "request.body.graphql.query",
+        "request.body.graphql.variables"
+      ],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
       "audit": "always",
       "deprecated": false,
       "error": {
@@ -43518,5 +43754,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:12bc7f604c834d5c64fb0a208347e227b73fd858264071ff65d99f52136e8e4d"
+  "schema_hash": "sha256:4bd120f10c57f6fc7172511e13d66de55073a639f43653d0578a0e67ef42fbda"
 }

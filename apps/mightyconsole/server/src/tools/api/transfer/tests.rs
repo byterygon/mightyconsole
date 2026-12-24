@@ -150,6 +150,39 @@ fn a_postman_collection_with_its_environment() {
     assert!(!format!("{:?}", all(&items)).contains("auth-secret"));
 }
 
+#[test]
+fn a_file_field_with_several_files_keeps_them_all() {
+    let collection = json!({
+        "info": { "name": "p", "schema": "…/v2.1.0/collection.json" },
+        "item": [{ "name": "Up", "request": { "method": "POST", "url": "{{baseUrl}}/files",
+            "body": { "mode": "formdata", "formdata": [
+                { "key": "docs", "type": "file", "src": ["/tmp/a.pdf", "/tmp/b.pdf"] },
+                { "key": "one", "type": "file", "src": "/tmp/c.pdf" },
+                { "key": "note", "value": "x" }] } } }],
+    });
+    let (items, applied) = import(read_postman(&collection.to_string(), None, None).unwrap());
+    assert_eq!(applied.output.dropped.files, 3);
+    let form = named(&items, "Up").body.unwrap().form;
+    let rows: Vec<_> = form
+        .iter()
+        .map(|f| {
+            (
+                f.name.as_str(),
+                f.file.as_ref().map(|f| f.file_name.as_str()),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("docs", Some("a.pdf")),
+            ("docs", Some("b.pdf")),
+            ("one", Some("c.pdf")),
+            ("note", None)
+        ]
+    );
+}
+
 /// A row that is off is kept, so its token must go to the secret store as any other does.
 #[test]
 fn a_token_in_a_row_that_is_off_is_no_plain_text() {

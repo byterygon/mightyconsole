@@ -531,7 +531,7 @@ pub struct SigV4 {
     service: String,
     key_id: String,
     secret: String,
-    token: Option<String>,
+    pub token: Option<String>,
 }
 
 /// Headers a proxy or the client may change on the way: not signed (as AWS's own SDKs do).

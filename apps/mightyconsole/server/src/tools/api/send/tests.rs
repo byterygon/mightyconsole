@@ -81,6 +81,7 @@ fn draft() -> ApiItemDraft {
         auth: ApiAuthChoice::Inherit,
         variables: BTreeMap::new(),
         timeout_ms: None,
+        settings: None,
         after: None,
     }
 }
@@ -492,6 +493,7 @@ fn a_moved_endpoint_is_sent_to_its_new_path() {
         auth: ApiAuthChoice::Inherit,
         variables: BTreeMap::new(),
         timeout_ms: None,
+        settings: None,
         after: Vec::new(),
         basis: None,
         etag: String::new(),
@@ -583,4 +585,94 @@ fn an_extra_scheme_hides_the_spec_scheme_of_its_name_and_owns_its_dotted_names()
     assert!(built.sign.is_some());
     assert_eq!(header(&built, "authorization"), None);
     assert!(built.secrets.contains(&"id-1".to_owned()));
+}
+
+#[test]
+fn the_headers_a_send_adds_are_told_masked_and_with_where_they_come_from() {
+    let mut mine = mine();
+    let folder = ApiItem {
+        id: "f".into(),
+        kind: ApiItemKind::Folder,
+        name: "f".into(),
+        parent: None,
+        endpoint: None,
+        method: None,
+        path: None,
+        params: Vec::new(),
+        headers: vec![ApiHeaderValue {
+            name: "X-Team".into(),
+            value: "{{s}}!".into(),
+            off: false,
+        }],
+        body: None,
+        auth: ApiAuthChoice::Inherit,
+        variables: BTreeMap::new(),
+        timeout_ms: None,
+        settings: None,
+        after: Vec::new(),
+        basis: None,
+        etag: String::new(),
+        created_at: 0,
+        updated_at: 0,
+    };
+    mine.items.insert("f".into(), folder);
+    mine.variables.insert("s".into(), "my-secret".into());
+    let mut d = draft();
+    d.parent = Some("f".into());
+    d.headers.push(ApiHeaderValue {
+        name: "X-Own".into(),
+        value: "1".into(),
+        off: false,
+    });
+    d.body = Some(ApiBody {
+        media_type: "text/plain".into(),
+        text: "abc".into(),
+        form: Vec::new(),
+        file: None,
+        graphql: None,
+    });
+    let built = build_request(&d, &env(), &mine).unwrap();
+    let jar = [("sid".to_owned(), "1".to_owned())];
+    let added = added_headers(&d, &built, &jar);
+    let mut rows: Vec<_> = added
+        .iter()
+        .map(|h| (h.name.as_str(), h.value.as_deref().unwrap_or("?"), h.from))
+        .collect();
+    rows.sort_by_key(|r| r.0);
+    let version = concat!("Mightyconsole/", env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        rows,
+        [
+            ("Authorization", MASK, ApiHeaderFrom::Credential),
+            ("Content-Length", "3", ApiHeaderFrom::Server),
+            ("Content-Type", "text/plain", ApiHeaderFrom::Body),
+            ("Cookie", "sid=1", ApiHeaderFrom::Cookies),
+            ("Host", "api.example", ApiHeaderFrom::Server),
+            ("User-Agent", version, ApiHeaderFrom::Server),
+            ("X-Team", "•••!", ApiHeaderFrom::Folder),
+        ]
+    );
+}
+
+#[test]
+fn a_secret_in_a_typed_path_or_a_query_as_typed_is_masked() {
+    let mut mine = mine();
+    mine.variables.insert("s".into(), "a b/ç".into());
+    let mut d = draft();
+    (d.endpoint, d.path) = (None, Some("/x/{{s}}".into()));
+    d.params = vec![param(ApiParamIn::Query, "q", "{{s}}")];
+    d.settings = Some(crate::tools::api::requests::ApiRequestSettings {
+        encode_url: Some(false),
+        ..Default::default()
+    });
+    let built = build_request(&d, &env(), &mine).unwrap();
+    assert_eq!(built.url.path_query, "/v1/x/a%20b%2F%C3%A7?q=a%20b/%C3%A7");
+    assert_eq!(built.endpoint, "/x/{{s}}", "the audit keeps the name");
+    assert_eq!(
+        Shown::of("GET", &built).line,
+        "GET /v1/x/•••?q=••• HTTP/1.1"
+    );
+    d.settings.as_mut().unwrap().max_redirects = Some(21);
+    let refused = build_request(&d, &env(), &mine).err().unwrap();
+    assert_eq!(refused.field, "request.settings.maxRedirects");
 }
