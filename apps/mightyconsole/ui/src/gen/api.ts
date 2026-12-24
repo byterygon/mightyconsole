@@ -478,7 +478,7 @@ export type ApiFit = { match: ApiMatch, marks: Array<ApiMark>,
 more: boolean, };
 
 /**
- * A redirect the server followed (OQ of 2026-12-24): what was answered, and where the send went
+ * A redirect the server followed (§3.8.5): what was answered, and where the send went
  * next. Secrets masked.
  */
 export type ApiFollowed = { status: number, 

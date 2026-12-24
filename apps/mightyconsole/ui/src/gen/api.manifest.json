@@ -1683,7 +1683,7 @@
       "type": "object"
     },
     "ApiFollowed": {
-      "description": "A redirect the server followed (OQ of 2026-12-24): what was answered, and where the send went\nnext. Secrets masked.",
+      "description": "A redirect the server followed (§3.8.5): what was answered, and where the send went\nnext. Secrets masked.",
       "properties": {
         "location": {
           "description": "The `Location` it gave.",
