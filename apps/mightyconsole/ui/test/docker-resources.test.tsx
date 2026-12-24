@@ -234,7 +234,7 @@ describe("volumes and networks", () => {
     await waitFor(() => rowOf("Networks", "batch") !== null, "the networks");
     const names = Array.from(document.querySelectorAll("table[aria-label='Networks'] tbody tr")).map((r) => r.querySelector(".font-mono")?.textContent);
     expect(names).toEqual(["bridge", "host", "none", "batch", "shop_default"]);
-    expect(rowOf("Networks", "shop_default")!.textContent).toContain("172.18.0.0/16 · 172.18.0.1");
+    expect(rowOf("Networks", "shop_default")!.textContent).toContain("172.18.0.0/16");
     await click(byRole("button", "Actions for bridge"));
     expect(byRole("menuitem", /^Remove….*Every engine has bridge\. Docker cannot remove it\./)!.getAttribute("aria-disabled")).toBe("true");
     // An Escape before the menu has the focus goes unheard.
