@@ -131,7 +131,6 @@ export function StatsPanel({ client, connId, note, onLive, useTabActions, contai
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageBar aria-label={t(($) => $.stats.options)} className="pb-stack-sm">
-        <span className="text-body-1 text-fg-muted">{t(($) => $.stats.intro)}</span>
         <span className="flex-1" />
         {live ? <LiveBadge live={live} unit={t(($) => $.stats.unit)} /> : null}
         <ToggleButton size="small" appearance="outline" pressed={table} onPressedChange={setTable} className={chipClass}>

@@ -22,7 +22,8 @@ import { ArrowDownload, Document, Folder, Link } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import type { DescribedError, TabProps } from "../types";
-import { formatBytes, formatCreated } from "./format";
+import { formatBytes } from "./format";
+import { When } from "./parts";
 
 /** `/app/media` + `logo.png`. */
 export function joinPath(dir: string, name: string): string {
@@ -273,7 +274,9 @@ export function FilesPanel({ client, connId, note, useTabActions, container, tab
                         {entry.kind === "dir" ? <span className="text-fg-muted">—</span> : formatBytes(entry.size)}
                       </TableCell>
                       <TableCell className="font-mono text-code text-fg-muted">{modeText(entry.kind, entry.mode)}</TableCell>
-                      <TableCell className="whitespace-nowrap text-fg-muted">{formatCreated(entry.mtimeMs / 1000)}</TableCell>
+                      <TableCell className="whitespace-nowrap text-fg-muted">
+                        <When ms={entry.mtimeMs} many />
+                      </TableCell>
                       <TableCell align="end">
                         {entry.kind === "file" ? (
                           <IconButton size="small" appearance="subtle" aria-label={t(($) => $.files.download, { name: entry.name })} title={t(($) => $.files.downloadTar, { name: entry.name })} disabled={downloading !== null} onClick={() => void download(full)}>
@@ -292,10 +295,6 @@ export function FilesPanel({ client, connId, note, useTabActions, container, tab
               {list ? t(($) => $.files.entries, { count: entries.length }) : ""}
               {list?.truncated === "entries" ? ` · ${t(($) => $.files.stoppedEntries)}` : list?.truncated === "bytes" ? ` · ${t(($) => $.files.stoppedBytes)}` : ""}
               {list?.truncated && sort.active ? ` · ${t(($) => $.table.sortedLoadedOnly, { ns: "common" })}` : ""}
-            </span>
-            <span className="flex-1" />
-            <span className="truncate" title={t(($) => $.files.tarTitle)}>
-              {t(($) => $.files.tarNote)}
             </span>
           </PageFooter>
         </div>

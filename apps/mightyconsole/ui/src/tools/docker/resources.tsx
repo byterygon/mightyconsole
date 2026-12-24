@@ -2,27 +2,28 @@
 // mockup frames docker-images and docker-volumes): a list loaded once and again after the host's
 // events of its kind (and the container events that change what uses an item), the "Used by" cell
 // (running containers first, each a link to its container), the Inspect sheet (`docker inspect` in
-// the JsonViewer) and the toast after a remove. Each list it loads gives the tree its count.
-import { useCallback, useEffect, useRef, useState } from "react";
+// the JsonViewer) and the row's ⋯ menu. Each list it loads gives the tree its count.
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { JsonView } from "@/app/json-view";
 import { i18n } from "@/i18n/i18n";
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { MightyClient } from "@/app/client";
 import { LinkButton } from "@/app/page";
 import { ErrorState, LoadingRows } from "@/app/states";
 import type { ContainerUse } from "@/gen/api";
-import { Code, Delete } from "@/lib/icons";
+import { Code, Delete, MoreHorizontal } from "@/lib/icons";
 import type { DescribedError, LinkEvent } from "../types";
-import { type DockerEvent, changesRows, fmt, verbDone, verbFailed } from "./format";
+import { type DockerEvent, changesRows, fmt } from "./format";
 import { type EventsState, useDockerEvents } from "./live";
 import { setTreeCount } from "./tree-data";
-import { Gated } from "@/app/access-ui";
+import { deniedItem } from "@/app/access-ui";
 import type { Refusal } from "@/app/access";
+import { FullText } from "./parts";
 import { containerPlace } from "./places";
 
 const TREE_COUNT = { image: "images", volume: "volumes", network: "networks" } as const;
@@ -104,8 +105,9 @@ export function UsedBy({ list, onOpen }: { list: readonly ContainerUse[]; onOpen
   if (list.length === 0) return <span className="text-fg-muted">—</span>;
   const shown = list.slice(0, USED_BY_SHOWN);
   const rest = list.length - shown.length;
+  const every = list.map((u) => `${u.name} (${u.state})`).join(", ");
   return (
-    <span className="flex min-w-0 items-center gap-inline-md whitespace-nowrap" title={list.map((u) => `${u.name} (${u.state})`).join(", ")}>
+    <span className="flex min-w-0 items-center gap-inline-md whitespace-nowrap" {...(rest > 0 ? {} : { title: every })}>
       {shown.map((u) => (
         <Badge key={u.name} appearance="dot" size="sm" variant={u.state === "running" ? "success" : "neutral"}>
           <LinkButton place={containerPlace(u.name)} onOpen={(e) => onOpen(u.name, e)} aria-label={`${u.name}, ${u.state}`}>
@@ -113,7 +115,7 @@ export function UsedBy({ list, onOpen }: { list: readonly ContainerUse[]; onOpen
           </LinkButton>
         </Badge>
       ))}
-      {rest > 0 ? <span className="text-fg-muted">{t(($) => $.resources.more, { n: rest })}</span> : null}
+      {rest > 0 ? <FullText text={every} className="text-fg-muted">{t(($) => $.resources.more, { n: rest })}</FullText> : null}
     </span>
   );
 }
@@ -128,6 +130,11 @@ export function namesText(list: readonly ContainerUse[]): string {
   const names = list.map((u) => u.name);
   if (names.length <= 3) return fmt().list(names);
   return i18n.t(($) => $.resources.andMore, { ns: "docker", names: names.slice(0, 2).join(", "), n: names.length - 2 });
+}
+
+/** Every name: the reason Remove is off is where a keyboard or a screen reader finds the ones "+n more" hides. */
+export function allNames(list: readonly ContainerUse[]): string {
+  return fmt().list(list.map((u) => u.name));
 }
 
 /** What `docker inspect` of an item shows in the sheet. */
@@ -185,41 +192,32 @@ export function InspectSheet({ target, host, note, onClose }: { target: InspectT
   );
 }
 
-/** A toast's sentences after a remove: `Removed old-cache`, `Could not remove shop_data: …`. */
-export function removeOutcome(what: "image" | "volume" | "network", done: readonly string[], failed: readonly { name: string; error: string }[]): { title: string; description?: string; type: "success" | "warning" } {
-  const many = (count: number) => (what === "image" ? i18n.t(($) => $.count.image, { ns: "docker", count }) : what === "volume" ? i18n.t(($) => $.count.volume, { ns: "docker", count }) : i18n.t(($) => $.count.network, { ns: "docker", count }));
-  if (failed.length === 0) return { title: verbDone("remove", done.length === 1 ? done[0]! : many(done.length)), type: "success" };
-  const first = failed[0]!;
-  return {
-    title: done.length > 0 ? i18n.t(($) => $.toast.partly, { ns: "docker", done: verbDone("remove", many(done.length)), failed: failed.length }) : verbFailed("remove", failed.length === 1 ? first.name : many(failed.length)),
-    description: failed.length === 1 ? first.error : failed.map((f) => `${f.name}: ${f.error}`).join("\n"),
-    type: "warning",
-  };
-}
-
-/** A row's Inspect and Remove as icon buttons with tooltips; Remove is off with the reason in its tooltip (and its name). */
-export function RowActions({ name, onInspect, onRemove, refusal, denied = null }: { name: string; onInspect(): void; onRemove(): void; refusal: string | null; denied?: Refusal | null }) {
+/**
+ * A row's ⋯ menu: Inspect, `children` (more items of its own), then Remove…. While Remove is off its
+ * reason is written in the item, so the arrow keys and a screen reader reach it.
+ */
+export function RowMenu({ name, onInspect, onRemove, refusal, denied = null, children }: { name: string; onInspect(): void; onRemove(): void; refusal: string | null; denied?: Refusal | null; children?: ReactNode }) {
   const { t } = useTranslation("docker");
+  const reason = deniedItem(denied).title ?? refusal;
   return (
-    <span className="flex items-center justify-end gap-inline-xs">
-      <Tooltip>
-        <TooltipTrigger render={<IconButton size="small" appearance="subtle" onClick={onInspect} aria-label={t(($) => $.resources.inspectName, { name })} />}>
-          <Icon icon={Code} />
-        </TooltipTrigger>
-        <TooltipContent>{t(($) => $.action.inspect)}</TooltipContent>
-      </Tooltip>
-      {denied ? (
-        <Gated refusal={denied}>
-          <IconButton size="small" appearance="subtle" aria-label={t(($) => $.resources.removeName, { name })} />
-        </Gated>
-      ) : (
-              <Tooltip>
-          <TooltipTrigger render={refusal === null ? <IconButton size="small" appearance="subtle" onClick={onRemove} aria-label={t(($) => $.resources.removeName, { name })} /> : <IconButton size="small" appearance="subtle" disabled focusableWhenDisabled aria-label={t(($) => $.resources.removeRefused, { name, reason: refusal })} />}>
-            <Icon icon={Delete} />
-          </TooltipTrigger>
-          <TooltipContent>{refusal ?? t(($) => $.action.remove)}</TooltipContent>
-        </Tooltip>
-      )}
-    </span>
+    <DropdownMenu>
+      <DropdownMenuTrigger render={<IconButton size="small" appearance="subtle" aria-label={t(($) => $.images.actionsFor, { name })} />}>
+        <Icon icon={MoreHorizontal} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="max-w-panel-xs">
+        <DropdownMenuItem onClick={onInspect}>
+          <Icon icon={Code} /> {t(($) => $.action.inspect)}
+        </DropdownMenuItem>
+        {children}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem danger disabled={reason !== null} onClick={onRemove}>
+          <Icon icon={Delete} />
+          <span className="flex flex-col gap-stack-xs py-stack-xs">
+            {t(($) => $.action.remove)}
+            {reason !== null ? <span className="text-caption-1 text-fg-muted">{reason}</span> : null}
+          </span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

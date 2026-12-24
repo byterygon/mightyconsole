@@ -14,7 +14,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
-import { NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, chipClass, gutterTable } from "@/app/page";
+import { NoticeContext, Page, PageBar, PageHeader, PageRegion, chipClass, gutterTable } from "@/app/page";
 import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { i18n } from "@/i18n/i18n";
@@ -22,8 +22,10 @@ import type { NetworkRow } from "@/gen/api";
 import { ArrowClockwise, Globe } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { LinkEvent, TabProps } from "../types";
-import { type InspectTarget, InspectSheet, RowActions, UsedBy, namesText, removeOutcome, runningUsers, useDockerList } from "./resources";
+import { type InspectTarget, InspectSheet, RowMenu, UsedBy, allNames, namesText, runningUsers, useDockerList } from "./resources";
 import { useGateFor } from "@/app/access-ui";
+import { verbDone } from "./format";
+import { FailureAlert, FullText, useDockerAction } from "./parts";
 import { containerPlace } from "./places";
 
 type NetworkFilter = "all" | "unused";
@@ -38,7 +40,7 @@ export function matchesNetwork(row: NetworkRow, search: string): boolean {
 export function networkRefusal(row: NetworkRow): string | null {
   if (row.builtIn) return i18n.t(($) => $.networks.builtIn, { ns: "docker", name: row.name });
   const running = runningUsers(row.usedBy);
-  if (running.length > 0) return i18n.t(($) => $.networks.attached, { ns: "docker", count: running.length, names: namesText(running) });
+  if (running.length > 0) return i18n.t(($) => $.networks.attached, { ns: "docker", count: running.length, names: allNames(running) });
   return null;
 }
 
@@ -58,7 +60,8 @@ export function NetworksTab({ tab, navigate, profile, connId, client, useTabActi
   const [filter, setFilter] = useState<NetworkFilter>("all");
   const [inspect, setInspect] = useState<InspectTarget | null>(null);
   const [confirm, setConfirm] = useState<NetworkRow | null>(null);
-  const [busy, setBusy] = useState(false);
+  const removing = useDockerAction(note);
+  const busy = removing.busy !== null;
   useTabActions({ refresh: list.reload });
 
   // The predefined networks first, then by name.
@@ -69,19 +72,17 @@ export function NetworksTab({ tab, navigate, profile, connId, client, useTabActi
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const openContainer = (name: string, event?: LinkEvent) => go(containerPlace(name), event);
 
+  const close = () => {
+    removing.clear();
+    setConfirm(null);
+  };
   const remove = async (row: NetworkRow) => {
-    setBusy(true);
-    try {
-      const [result] = await client.docker.networks.remove({ connId, ids: [row.id] });
-      notify(result?.error !== undefined ? removeOutcome("network", [], [{ name: row.name, error: result.error }]) : removeOutcome("network", [row.name], []));
+    const out = await removing.run("remove", [{ id: row.id, name: row.name }], () => client.docker.networks.remove({ connId, ids: [row.id] }));
+    if (out && out.failed.length === 0) {
+      notify({ title: verbDone("remove", row.name), type: "success" });
       setConfirm(null);
-    } catch (e) {
-      const d = note(e);
-      notify({ title: d.title, ...(d.description ? { description: d.description } : {}), type: "warning" });
-    } finally {
-      setBusy(false);
-      list.reload();
     }
+    list.reload();
   };
 
   const stopped = confirm ? confirm.usedBy.filter((u) => u.state !== "running") : [];
@@ -152,16 +153,16 @@ export function NetworksTab({ tab, navigate, profile, connId, client, useTabActi
             <TableBody>
               {shown.map((row) => (
                 <TableRow key={row.id}>
-                  <TableCell className="max-w-panel-xs" title={row.id}>
+                  <TableCell className="max-w-panel-xs">
                     <span className="flex min-w-0 items-center gap-inline-sm">
-                      <span className="truncate font-mono text-code">{row.name}</span>
+                      <FullText text={row.name} className="font-mono text-code" />
                       {row.builtIn ? (
-                        <Badge size="sm" variant="neutral">
+                        <Badge size="sm" variant="neutral" className="shrink-0">
                           {t(($) => $.networks.predefined)}
                         </Badge>
                       ) : null}
                       {row.internal ? (
-                        <Badge size="sm" variant="info">
+                        <Badge size="sm" variant="info" className="shrink-0">
                           {t(($) => $.networks.internal)}
                         </Badge>
                       ) : null}
@@ -184,19 +185,16 @@ export function NetworksTab({ tab, navigate, profile, connId, client, useTabActi
                     <UsedBy list={row.usedBy} onOpen={openContainer} />
                   </TableCell>
                   <TableCell align="end">
-                    <RowActions name={row.name} denied={removeGate} refusal={networkRefusal(row)} onInspect={() => setInspect({ what: "network", name: row.name, load: () => client.docker.networks.inspect({ connId, id: row.id }) })} onRemove={() => setConfirm(row)} />
+                    <RowMenu name={row.name} denied={removeGate} refusal={networkRefusal(row)} onInspect={() => setInspect({ what: "network", name: row.name, load: () => client.docker.networks.inspect({ connId, id: row.id }) })} onRemove={() => setConfirm(row)} />
                   </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
         ) : null}
-        <PageFooter>
-          <span>{t(($) => $.networks.footer)}</span>
-        </PageFooter>
       </PageRegion>
       <InspectSheet target={inspect} host={profile.name} note={note} onClose={() => setInspect(null)} />
-      <AlertDialog open={confirm !== null} onOpenChange={(o) => !o && !busy && setConfirm(null)}>
+      <AlertDialog open={confirm !== null} onOpenChange={(o) => !o && !busy && close()}>
         <AlertDialogContent>
           {confirm ? (
             <AlertDialogHeader>
@@ -209,6 +207,7 @@ export function NetworksTab({ tab, navigate, profile, connId, client, useTabActi
               </AlertDialogDescription>
             </AlertDialogHeader>
           ) : null}
+          <FailureAlert failure={removing.failure} onClose={removing.clear} />
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
             {confirm ? (

@@ -319,11 +319,9 @@ export function ProjectLogs({ client, connId, note, onLive, useTabActions, activ
       />
       <div className="flex shrink-0 items-center gap-inline-md border-t border-border-subtle px-inset-lg py-stack-sm text-caption-1 text-fg-muted">
         <span>
-          {following.length > 0 ? t(($) => $.projectLogs.following, { following: following.length, count: labels.size }) : t(($) => $.projectLogs.notFollowing, { count: labels.size })} · {t(($) => $.projectLogs.ordered)}
+          {following.length > 0 ? t(($) => $.projectLogs.following, { following: following.length, count: labels.size }) : t(($) => $.projectLogs.notFollowing, { count: labels.size })}
           {events.live ? "" : ` · ${t(($) => $.projectLogs.eventsNotLive)}`}
         </span>
-        <span className="flex-1" />
-        <span>{t(($) => $.projectLogs.footer)}</span>
       </div>
     </div>
   );

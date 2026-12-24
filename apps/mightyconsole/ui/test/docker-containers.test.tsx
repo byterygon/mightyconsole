@@ -5,6 +5,8 @@
 // selected, Remove's options, a project's restart asked once, an event that reloads the list), and
 // a container's Overview (environment hidden until shown), Logs (stderr apart, followed lines) and
 // Inspect. Axe on each screen.
+import { RpcError } from "@byterygon/ambidex";
+import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { describeError } from "@/app/messages";
 import type { MightyClient } from "@/app/client";
@@ -142,7 +144,7 @@ describe("Containers", () => {
     const groups = () => {
       const out: string[][] = [];
       for (const tr of document.querySelectorAll("table[aria-label='Containers'] tbody tr")) {
-        if (tr.querySelector("td:first-child [aria-expanded]")) out.push([]);
+        if (tr.querySelector("[aria-label^=Hide]")) out.push([]);
         else out.at(-1)!.push(tr.querySelector("td:nth-child(2) button")!.textContent!);
       }
       return out;
@@ -206,8 +208,9 @@ describe("Containers", () => {
 
     await click(checkboxOf("Select tty"));
     await click(byRole("button", "Restart"));
-    await waitFor(() => notices.length === 2, "the refusal");
-    expect(notices[1]).toMatchObject({ title: "Unable to restart tty", description: "cannot start: the image is gone", type: "warning" });
+    await waitFor(() => byText("Unable to restart tty") !== null, "the refusal on the page");
+    expect(document.querySelector("[role=alert]")!.textContent).toContain("cannot start: the image is gone");
+    expect(notices).toHaveLength(1);
     expect(checkboxOf("Select tty")!.getAttribute("aria-checked")).toBe("true");
 
     const lists = calls(fake, "docker.containers.list").length;
@@ -215,7 +218,7 @@ describe("Containers", () => {
       for (const push of fake.server.dockerPush.events) push([{ kind: "container", action: "die", id: "x", name: "tty", attributes: {}, timeMs: Date.now() }]);
     });
     await waitFor(() => calls(fake, "docker.containers.list").length > lists, "the reload after the event");
-    await waitFor(() => byText(/last event .* \(tty die\)/) !== null, "the footer's last event");
+    await waitFor(() => byText(/^Last event/) !== null && byText(/\(tty die\)$/) !== null, "the footer's last event");
   });
 
   test("Remove asks with the options; a project's restart asks once", async () => {
@@ -243,6 +246,237 @@ describe("Containers", () => {
     await click(byRole("button", "Restart 2 containers"));
     await waitFor(() => calls(fake, "docker.containers.restart").length === 1, "one restart call");
     expect((calls(fake, "docker.containers.restart")[0]!["ids"] as string[]).length).toBe(2);
+  });
+});
+
+const off = (el: HTMLElement | null) => el!.hasAttribute("disabled") || el!.getAttribute("aria-disabled") === "true";
+
+describe("the project row, failures and Remove (TSK-370)", () => {
+  async function open() {
+    const { fake, connId } = await connected();
+    const notices: Notice[] = [];
+    const { p } = props(fake, connId, { kind: "docker.containers", params: {} });
+    render(withNotices(<ContainersTab {...p} />, notices));
+    await waitFor(() => rowOf("stopped") !== null, "the containers");
+    return { fake, notices };
+  }
+  const id = (name: string) => fakeContainers().find((c) => c.name === name)!.id;
+
+  test("the tick box is in the first cell and the menu stays at the window's end; Down and Clean up are apart, in danger", async () => {
+    await open();
+    const box = checkboxOf("Select the containers of shop")!;
+    const row = box.closest("tr")!;
+    expect(box.closest("td")).toBe(row.cells[0]);
+    const last = row.cells[row.cells.length - 1]!;
+    expect(last.classList.contains("sticky")).toBe(true);
+    expect(Array.from(row.cells).reduce((n, c) => n + c.colSpan, 0)).toBe(8);
+    await click(byRole("button", "Actions for project shop", last));
+    const items = Array.from(document.querySelectorAll("[role=menu] [role=menuitem], [role=menu] [role=separator]"));
+    expect(items.map((i) => (i.getAttribute("role") === "separator" ? "-" : i.textContent!.trim()))).toEqual(["Start all", "Stop all…", "Restart all…", "Up…", "-", "Down…", "Clean up…"]);
+    expect(items.filter((i) => i.hasAttribute("data-danger")).map((i) => i.textContent!.trim())).toEqual(["Down…", "Clean up…"]);
+  });
+
+  test("a partly failed action names each container and its reason; Dismiss and the next try clear it", async () => {
+    const { fake, notices } = await open();
+    fake.server.dockerRefuse.set(id("tty"), "cannot stop tty: denied");
+    fake.server.dockerRefuse.set(id("shop-web-1"), "cannot stop web: timeout");
+    await click(checkboxOf("Select every container shown"));
+    await click(byRole("button", "Restart"));
+    await waitFor(() => byText("Restarted 2 containers, 2 failed") !== null, "the result");
+    expect(Array.from(document.querySelectorAll("[role=alert] li")).map((li) => li.textContent).sort()).toEqual(["shop-web-1: cannot stop web: timeout", "tty: cannot stop tty: denied"]);
+    expect(notices).toHaveLength(0);
+    expect(byText("2 selected")).not.toBeNull();
+    expect(await axeViolations()).toEqual([]);
+    await click(byRole("button", "Dismiss", document.querySelector("[role=alert]")!));
+    expect(document.querySelector("[role=alert]")).toBeNull();
+
+    await click(byRole("button", "Restart"));
+    await waitFor(() => byText("Unable to restart 2 containers") !== null, "both failed");
+    fake.server.dockerRefuse.clear();
+    await click(byRole("button", "Restart"));
+    await waitFor(() => notices.length === 1, "the success toast");
+    expect(document.querySelector("[role=alert]")).toBeNull();
+  });
+
+  test("a call that fails says so on the page, not in a toast", async () => {
+    const { fake, notices } = await open();
+    fake.server.dockerProfiles.clear();
+    await click(checkboxOf("Select tty"));
+    await click(byRole("button", "Restart"));
+    await waitFor(() => byText("Unable to restart tty") !== null, "the failure");
+    expect(byText(/this connection is closed/)).not.toBeNull();
+    expect(notices).toHaveLength(0);
+  });
+
+  test("Remove: Cancel has the focus, a running one needs Force, a failure stays in the dialog with what is left", async () => {
+    const { fake, notices } = await open();
+    await click(checkboxOf("Select tty"));
+    await click(byRole("button", "Remove…"));
+    await waitFor(() => document.activeElement === byRole("button", "Cancel"), "the focus on Cancel");
+    expect(off(byRole("button", "Remove 1 container"))).toBe(true);
+    expect(byText("Docker refuses to remove a running container without Force.")).not.toBeNull();
+    await click(byRole("button", "Cancel"));
+    await waitFor(() => byRole("alertdialog") === null, "the dialog closed");
+
+    // With a stopped one too, the running one is refused and the other goes.
+    await click(checkboxOf("Select stopped"));
+    await click(byRole("button", "Remove…"));
+    await waitFor(() => byRole("alertdialog") !== null, "the dialog");
+    expect(byText(/The others are removed\./)).not.toBeNull();
+    fake.server.dockerRefuse.set(id("tty"), "container is running");
+    await click(byRole("button", "Remove 2 containers"));
+    await waitFor(() => byText("Removed 1 container, 1 failed", byRole("alertdialog")!) !== null, "the result in the dialog");
+    expect(byText("Remove tty?")).not.toBeNull();
+    expect(off(byRole("button", "Remove 1 container"))).toBe(true);
+    expect(notices).toHaveLength(0);
+    fake.server.dockerRefuse.clear();
+    await click(byRole("checkbox", /Force/));
+    await click(byRole("button", "Remove 1 container"));
+    await waitFor(() => byRole("alertdialog") === null, "the dialog closed");
+    expect(calls(fake, "docker.containers.remove").at(-1)).toMatchObject({ ids: [id("tty")], force: true });
+    expect(notices.map((n) => n.title)).toEqual(["Removed 1 container"]);
+  });
+
+  test("Created is relative, with the year and the zone in its text; a cut name has the whole one in a tooltip", async () => {
+    const wide = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(100);
+    try {
+      await open();
+      const time = rowOf("tty")!.querySelector("time")!;
+      expect(time.getAttribute("datetime")).toBe(new Date(fakeContainers().find((c) => c.name === "tty")!.created * 1000).toISOString());
+      expect(time.textContent).toMatch(/20\d\d.*(UTC|GMT|[A-Z]{3,4})/);
+      expect(time.tabIndex).toBe(0);
+      await act(async () => rowOf("tty")!.querySelector<HTMLElement>("button")!.focus());
+      await waitFor(() => document.querySelector("[data-slot=tooltip-content]")?.textContent === "tty", "the whole name on focus", 3000);
+      const image = Array.from(rowOf("tty")!.querySelectorAll<HTMLElement>("span[tabindex='0']")).find((e) => e.textContent!.includes("busybox"));
+      await act(async () => image!.focus());
+      await waitFor(() => document.querySelector("[data-slot=tooltip-content]")?.textContent?.includes("busybox") === true, "the whole image on focus", 3000);
+    } finally {
+      wide.mockRestore();
+    }
+  });
+});
+
+describe("a container that goes (TSK-370)", () => {
+  async function open(name: string) {
+    const { fake, connId } = await connected();
+    const notices: Notice[] = [];
+    const { p, go } = props(fake, connId, { kind: "docker.container", params: { id: name, view: "overview" }, title: name });
+    render(withNotices(<ContainerTab {...p} />, notices));
+    await waitFor(() => byRole("tablist") !== null, "the container");
+    return { fake, notices, go, connId };
+  }
+  const expectGone = async (name: string) => {
+    await waitFor(() => byText(`${name} no longer exists`) !== null, "the gone state");
+    for (const label of ["Start", "Stop", "Restart", "More actions"]) expect(byRole("button", label)).toBeNull();
+    expect(byRole("tablist")).toBeNull();
+    expect(byRole("button", "Refresh")).toBeNull();
+    expect(await axeViolations()).toEqual([]);
+  };
+  const push = (fake: Fake, action: string, name: string) =>
+    act(async () => {
+      for (const p of fake.server.dockerPush.events) p([{ kind: "container", action, id: "x", name, attributes: {}, timeMs: Date.now() }]);
+    });
+
+  test("removed from this page: the way back to Containers", async () => {
+    const { notices, go } = await open("stopped");
+    await click(byRole("button", "More actions"));
+    expect(byRole("menuitem", /^Remove/)!.hasAttribute("data-danger")).toBe(true);
+    // The menu takes focus a moment after it shows; before that it would take it from the dialog.
+    await waitFor(() => document.activeElement?.closest("[role=menu]") !== null, "the focus in the menu");
+    await click(byRole("menuitem", /^Remove/));
+    await waitFor(() => document.activeElement === byRole("button", "Cancel"), "the focus on Cancel");
+    await click(byRole("button", "Remove container"));
+    await expectGone("stopped");
+    expect(notices.map((n) => n.title)).toEqual(["Removed stopped"]);
+    await waitFor(() => document.activeElement === byRole("button", "Back to Containers"), "the focus on the way back");
+    await click(byRole("button", "Back to Containers"));
+    expect(go).toHaveBeenCalledWith(expect.objectContaining({ kind: "docker.containers" }), expect.anything());
+  });
+
+  test("removed elsewhere while open, and back when it is made again", async () => {
+    const { fake } = await open("tty");
+    const rows = fake.server.dockerContainers;
+    fake.server.dockerContainers = rows.filter((r) => r.name !== "tty");
+    await push(fake, "destroy", "tty");
+    await expectGone("tty");
+    fake.server.dockerContainers = rows;
+    await push(fake, "start", "tty");
+    await waitFor(() => byRole("tablist") !== null, "the container again");
+  });
+
+  test("another container in the same tab keeps nothing of the last one", async () => {
+    const { fake, connId } = await connected();
+    const at = (name: string) => props(fake, connId, { kind: "docker.container", params: { id: name, view: "overview" }, title: name }).p;
+    let show = (_: string) => {};
+    function Tab() {
+      const [name, setName] = useState("tty");
+      show = setName;
+      return <ContainerTab {...at(name)} />;
+    }
+    render(<Tab />);
+    await waitFor(() => byRole("tablist") !== null, "the container");
+    fake.server.dockerRefuse.set(fakeContainers().find((c) => c.name === "tty")!.id, "permission denied");
+    await click(byRole("button", "Stop"));
+    await waitFor(() => byText("Unable to stop tty") !== null, "the failure");
+    await act(async () => show("removed-one"));
+    expect(byText("Unable to stop tty")).toBeNull();
+    await waitFor(() => byText("removed-one no longer exists") !== null, "the gone state");
+    act(() => show("stopped"));
+    expect(byText(/no longer exists/)).toBeNull();
+    await waitFor(() => byRole("tablist") !== null, "the other container");
+  });
+
+  test("reading a gone container again shows no loading rows beside the gone state", async () => {
+    const { fake } = await open("tty");
+    fake.server.dockerContainers = fake.server.dockerContainers.filter((r) => r.name !== "tty");
+    await push(fake, "destroy", "tty");
+    await expectGone("tty");
+    const containers = fake.services.client.docker.containers;
+    const held = vi.spyOn(containers, "inspect").mockReturnValue(new Promise(() => {}) as never);
+    await push(fake, "destroy", "tty");
+    await waitFor(() => held.mock.calls.length > 0, "the container read again");
+    expect(byText("tty no longer exists")).not.toBeNull();
+    expect(document.querySelector("[data-slot=skeleton]")).toBeNull();
+  });
+
+  test("closing the server's typed confirmation is not a failure", async () => {
+    const { fake, notices } = await open("stopped");
+    const refused = new RpcError("ApprovalRequired", "approval required", { details: { approval_id: "apr_1" } });
+    const remove = vi.spyOn(fake.services.client.docker.containers, "remove").mockRejectedValue(refused);
+    await click(byRole("button", "More actions"));
+    await waitFor(() => document.activeElement?.closest("[role=menu]") !== null, "the focus in the menu");
+    await click(byRole("menuitem", /^Remove/));
+    await waitFor(() => byRole("alertdialog") !== null, "the dialog");
+    await click(byRole("button", "Remove container"));
+    await waitFor(() => remove.mock.calls.length === 1 && !off(byRole("button", "Remove container")), "the dialog ready again");
+    expect(byRole("alertdialog")!.querySelector("[role=alert]")).toBeNull();
+    expect(notices).toHaveLength(0);
+  });
+
+  test("a closed connection is an error, not a gone container", async () => {
+    const { fake } = await open("tty");
+    fake.server.dockerProfiles.clear();
+    await push(fake, "die", "tty");
+    await waitFor(() => byText(/this connection is closed/) !== null, "the error");
+    expect(byText(/no longer exists/)).toBeNull();
+  });
+
+  test("a refused Stop shows on the page; a refused Remove in its dialog", async () => {
+    const { fake, notices } = await open("tty");
+    fake.server.dockerRefuse.set(fakeContainers().find((c) => c.name === "tty")!.id, "permission denied");
+    await click(byRole("button", "Stop"));
+    await waitFor(() => byText("Unable to stop tty") !== null, "the failure");
+    await click(byRole("button", "More actions"));
+    await click(byRole("menuitem", /^Remove/));
+    await waitFor(() => byRole("alertdialog") !== null, "the dialog");
+    await click(byRole("checkbox", /Force/));
+    await click(byRole("button", "Remove container"));
+    await waitFor(() => byText("Unable to remove tty", byRole("alertdialog")!) !== null, "the failure in the dialog");
+    expect(byText("Unable to stop tty")).toBeNull();
+    // Force stays ticked for the next try.
+    expect(byRole("checkbox", /Force/)!.getAttribute("aria-checked")).toBe("true");
+    expect(byRole("button", "Remove container")!.hasAttribute("disabled")).toBe(false);
+    expect(notices).toHaveLength(0);
   });
 });
 

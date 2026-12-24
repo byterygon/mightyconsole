@@ -60,9 +60,9 @@ const remove = {
     await click($("tbody [role=checkbox][aria-label*='shop-web-1']"));
     await click(all("button").find((b) => b.textContent?.includes("…"))!);
   },
-  volume: async () => click(all("tbody tr td:last-child button:last-of-type").find((b) => !b.hasAttribute("disabled") && b.getAttribute("aria-disabled") !== "true")!),
-  image: async () => {
-    await click(all("tbody tr td:last-child button")[0]!);
+  /** The row whose Remove… is on: named, as most rows of the fixtures have it off. */
+  row: (name: string) => async () => {
+    await click($(`tbody button[aria-haspopup=menu][aria-label*='${name}']`));
     await waitFor(() => all("[role=menuitem]").length > 0, "the row's menu");
     await click(all("[role=menuitem]").at(-1)!);
   },
@@ -80,11 +80,11 @@ const SCREENS: [string, (p: Props) => ReactNode, string, (() => Promise<unknown>
   ["a container's Inspect", container("inspect"), '[data-slot="json-viewer-tree"]'],
   ["a project's logs", (p) => <ProjectTab {...p("docker.project", { project: "shop", view: "logs" })} />, '[data-slot="log-viewer"]'],
   ["Images", (p) => <ImagesTab {...p("docker.images")} />, "tbody tr"],
-  ["the remove image dialog", (p) => <ImagesTab {...p("docker.images")} />, "tbody tr", remove.image],
+  ["the remove image dialog", (p) => <ImagesTab {...p("docker.images")} />, "tbody tr", remove.row("alpine")],
   ["Volumes", (p) => <VolumesTab {...p("docker.volumes")} />, "tbody tr"],
-  ["the remove volume dialog", (p) => <VolumesTab {...p("docker.volumes")} />, "tbody tr", remove.volume],
+  ["the remove volume dialog", (p) => <VolumesTab {...p("docker.volumes")} />, "tbody tr", remove.row("old-cache")],
   ["Networks", (p) => <NetworksTab {...p("docker.networks")} />, "tbody tr"],
-  ["the remove network dialog", (p) => <NetworksTab {...p("docker.networks")} />, "tbody tr", remove.volume],
+  ["the remove network dialog", (p) => <NetworksTab {...p("docker.networks")} />, "tbody tr", remove.row("batch")],
   ["Host", (p) => <HostTab {...p("docker.host")} />, "table tbody tr"],
   ["the socket form", () => form(schema.defaults().fields), "input"],
   ["the TLS form", () => form({ transport: "tcp", host: "docker.lan", tls: { enabled: true } }), "textarea"],
@@ -111,8 +111,8 @@ const DOCKER_DATA: string[] = [
   "Docker", "Debian", "GNU", "Linux", "bookworm", "amd64", "x86_64", "apparmor", "seccomp", "systemd", "containerd", "json-file", "v2", "ED25519",
   // Docker's own words: status lines, states, health, drivers, restart policy, mount kinds, streams.
   "Up", "Exited", "Restarting", "running", "exited", "healthy", "ago", "hours", "seconds", "unless-stopped", "volume", "rw", "tcp", "bridge", "host", "none", "null", "stdout", "stderr", "drwxr-xr-x",
-  // Units, the English month of a pseudo (en) date, TCP, the default command and examples in empty fields.
-  "B", "MB", "GB", "GiB", "Nov", "TCP", "command", "exec", "dev", "v", "BEGIN", "CERTIFICATE-----", "docker.example.internal",
+  // Units, Intl's English words and zone in a pseudo (en) date, TCP, the default command and examples in empty fields.
+  "B", "MB", "GB", "GiB", "Nov", "last", "mo", "yr", "GMT", "UTC", "TCP", "command", "exec", "dev", "v", "BEGIN", "CERTIFICATE-----", "docker.example.internal",
 ];
 
 describe("Docker in Vietnamese", () => {

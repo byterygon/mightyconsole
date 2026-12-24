@@ -33,6 +33,7 @@ import { cn } from "@/lib/cn";
 import { UsageMeter } from "../k8s/TopTab";
 import type { DescribedError, LinkEvent, TabProps } from "../types";
 import { type StatsFrame, type StatsNow, type StatsRow, clockText, fixed, formatMiB, formatRate, parseLines, stateLabel } from "./format";
+import { FullText } from "./parts";
 import { containerPlace, projectPlace } from "./places";
 
 /** The server's cap: past it, the busiest only (DOC-21 Open question 114). */
@@ -195,6 +196,7 @@ export function StatsView({ client, connId, note, active, profile, useTabActions
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   if (refusal) return <AccessPage refusal={refusal} title={t(($) => $.watch.mayNot, { host: profile.name })} />;
 
+  const waiting = frame === null && !paused && watch.error === null;
   const stale = watch.error !== null && frame !== null;
   const empty = frame !== null && frame.running === 0 && frame.containers.length === 0;
   const loading = frame !== null && frame.containers.every((r) => !r.sample) && !stale;
@@ -270,28 +272,36 @@ export function StatsView({ client, connId, note, active, profile, useTabActions
   const cols = second ? 8 : 7;
   const cells = (s: { cpu: number; memory: number; rx: number; tx: number; read: number; write: number; pids: number }, limit: ReactNode) => (
     <>
-      <TableCell className="tabular-nums">{percentText(s.cpu)}</TableCell>
-      <TableCell className="tabular-nums">{formatMiB(s.memory)}</TableCell>
+      <TableCell align="end">{percentText(s.cpu)}</TableCell>
+      <TableCell align="end">{formatMiB(s.memory)}</TableCell>
       <TableCell>{limit}</TableCell>
-      <TableCell className="whitespace-nowrap tabular-nums">
+      <TableCell align="end">
         {formatRate(s.rx)} <span className="text-fg-muted">/</span> {formatRate(s.tx)}
       </TableCell>
-      <TableCell className="whitespace-nowrap tabular-nums">
+      <TableCell align="end">
         {formatRate(s.read)} <span className="text-fg-muted">/</span> {formatRate(s.write)}
       </TableCell>
       <TableCell align="end">{s.pids}</TableCell>
     </>
   );
+  /** CPU to PIDs before a sample; the third is the bar of its limit. */
+  const blanks = Array.from({ length: 6 }, (_, i) => (
+    <TableCell key={i} align={i === 2 ? "start" : "end"}>
+      <Skeleton variant="text" className={i === 2 ? "w-field" : "ms-auto w-inline-xl"} />
+    </TableCell>
+  ));
   const row = (r: StatsRow) => {
     const s = r.sample;
     const open = (e?: LinkEvent) => go(containerPlace(r.name), e);
     return (
       <TableRow key={r.id} className={cn(stale && "opacity-55")}>
         <TableCell className={cn(byGroup && "ps-inset-xl")}>
-          <span className="flex items-center gap-inline-sm">
-            <LinkButton className="font-mono" place={containerPlace(r.name)} onOpen={open}>
-              {r.name}
-            </LinkButton>
+          <span className="flex min-w-0 items-center gap-inline-sm">
+            <FullText text={r.name} link className="font-mono">
+              <LinkButton className="max-w-full truncate font-mono" place={containerPlace(r.name)} onOpen={open}>
+                {r.name}
+              </LinkButton>
+            </FullText>
             {r.state !== "running" ? (
               <Badge appearance="dot" size="sm" variant={r.state === "restarting" ? "warning" : "neutral"}>
                 {stateLabel(r.state)}
@@ -305,11 +315,7 @@ export function StatsView({ client, connId, note, active, profile, useTabActions
             {t(($) => $.watch.restartingRow)}
           </TableCell>
         ) : !s ? (
-          Array.from({ length: 6 }, (_, i) => (
-            <TableCell key={i}>
-              <Skeleton variant="text" className={i === 2 ? "w-field" : "w-inline-xl"} />
-            </TableCell>
-          ))
+          blanks
         ) : (
           cells({ cpu: s.cpuPercent, memory: s.memoryUsed, rx: s.rxRate, tx: s.txRate, read: s.readRate, write: s.writeRate, pids: s.pids }, s.memoryLimit ? <UsageMeter pct={Math.round((s.memoryUsed / s.memoryLimit) * 100)} label={t(($) => $.watch.ofLimitOf, { name: r.name })} /> : <span className="text-fg-muted">{t(($) => $.stats.noLimit)}</span>)
         )}
@@ -329,7 +335,7 @@ export function StatsView({ client, connId, note, active, profile, useTabActions
         ) : null}
         <span className="flex-1" />
         <span className="whitespace-nowrap text-body-1 text-fg-muted">
-          {frame === null ? null : stale ? t(($) => $.watch.lastAt, { time }) : loading ? t(($) => $.watch.waiting, { count: frame.containers.length }) : paused ? t(($) => $.watch.lastAt, { time }) : t(($) => $.watch.sampledAt, { time, n: 2 })}
+          {frame === null ? (waiting ? t(($) => $.stats.waiting) : null) : stale ? t(($) => $.watch.lastAt, { time }) : loading ? t(($) => $.watch.waiting, { count: frame.containers.length }) : paused ? t(($) => $.watch.lastAt, { time }) : t(($) => $.watch.sampledAt, { time, n: 2 })}
         </span>
       </PageBar>
       {watch.error ? (
@@ -350,9 +356,9 @@ export function StatsView({ client, connId, note, active, profile, useTabActions
         </Alert>
       ) : null}
       <PageRegion>
-        {frame === null ? null : (
+        {frame === null && !waiting ? null : (
           <>
-            {capped ? null : (
+            {frame === null || capped ? null : (
               <div role="group" aria-label={t(($) => $.watch.totals)} className="grid grid-cols-2 gap-inline-md px-inset-lg py-stack-md md:grid-cols-3 xl:grid-cols-5">
                 <Stat size="sm" className={tile}>
                   <StatLabel>{t(($) => $.column.cpu)}</StatLabel>
@@ -381,21 +387,36 @@ export function StatsView({ client, connId, note, active, profile, useTabActions
                 </Stat>
               </div>
             )}
-            <Table key={second ?? "plain"} aria-label={t(($) => $.watch.title)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths(`docker.stats.${second ?? "plain"}`)}>
+            <Table key={second ?? "plain"} aria-label={t(($) => $.watch.title)} aria-busy={waiting} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths(`docker.stats.${second ?? "plain"}`)}>
               <TableHeader>
                 <TableRow>
                   {head("name", t(($) => $.watch.container))}
                   {second ? head("second", second === "service" ? t(($) => $.column.service) : t(($) => $.nav.project)) : null}
-                  {head("cpu", t(($) => $.column.cpuPercent))}
-                  {head("memory", t(($) => $.column.memory))}
+                  {head("cpu", t(($) => $.column.cpuPercent), "end")}
+                  {head("memory", t(($) => $.column.memory), "end")}
                   {head("limit", t(($) => $.watch.ofLimit))}
-                  {head("network", t(($) => $.watch.network))}
-                  {head("block", t(($) => $.watch.block))}
+                  {head("network", t(($) => $.watch.network), "end")}
+                  {head("block", t(($) => $.watch.block), "end")}
                   {head("pids", t(($) => $.column.pids), "end")}
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {rows.length === 0 ? (
+                {waiting
+                  ? [0, 1, 2].map((i) => (
+                      <TableRow key={i}>
+                        <TableCell>
+                          <Skeleton variant="text" className="w-field" />
+                        </TableCell>
+                        {second ? (
+                          <TableCell>
+                            <Skeleton variant="text" className="w-inline-xl" />
+                          </TableCell>
+                        ) : null}
+                        {blanks}
+                      </TableRow>
+                    ))
+                  : null}
+                {rows.length === 0 && !waiting ? (
                   <TableRow>
                     <TableCell colSpan={cols} className="text-fg-muted">
                       {t(($) => $.watch.noMatch, { filter: search.trim() })}
@@ -466,14 +487,10 @@ export function StatsView({ client, connId, note, active, profile, useTabActions
               ? null
               : capped
                 ? t(($) => $.watch.cappedTotal, { n: all.sampled, cpu: percentText(all.cpu), percent: percentText(cpus ? all.cpu / cpus : 0), count: cpus, memory: formatMiB(all.memory) })
-                : host
-                  ? frame.notRunning > 0
-                    ? t(($) => $.watch.footer, { n: frame.running, stopped: frame.notRunning, names: frame.notRunningNames.join(", ") + (frame.notRunning > frame.notRunningNames.length ? ", …" : "") })
-                    : t(($) => $.watch.footerAll, { n: frame.running })
-                  : t(($) => $.watch.footerProject, { project })}
+                : frame.notRunning > 0
+                  ? t(($) => $.watch.footer, { n: frame.running, stopped: frame.notRunning, names: frame.notRunningNames.join(", ") + (frame.notRunning > frame.notRunningNames.length ? ", …" : "") })
+                  : t(($) => $.watch.footerAll, { n: frame.running })}
           </span>
-          <span className="flex-1" />
-          <span className="font-mono text-code">{project === undefined ? "docker.stats.watch" : `docker.stats.watch { project: "${project}" }`}</span>
         </PageFooter>
       </PageRegion>
     </Page>

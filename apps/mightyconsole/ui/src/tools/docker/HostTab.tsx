@@ -7,7 +7,7 @@
 // newest first, kept while the tab is open. Container events that change the counts load the facts
 // again; the disk usage only on Refresh, because Docker sizes every volume for it.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -336,13 +336,10 @@ export function HostTab({ profile, connId, client, useTabActions, note, active }
                 </Badge>
               ) : null}
             </h3>
-            <p className="text-caption-1 text-fg-muted">
-              <Trans t={t} i18nKey={($) => $.host.eventsFrom} components={{ code: <span className="font-mono" /> }} />
-              {live.error ? ` · ${t(($) => $.host.retrying, { error: live.error })}` : ""}
-            </p>
+            {live.error ? <p className="text-caption-1 text-fg-muted">{t(($) => $.host.retrying, { error: live.error })}</p> : null}
           </div>
           {events.length === 0 ? (
-            <p className="px-inset-md text-body-1 text-fg-muted">{t(($) => $.host.noneYet)}</p>
+            <p className="px-inset-md text-body-1 text-fg-muted">{t(($) => $.event.none)}</p>
           ) : (
             <ol aria-label={t(($) => $.host.events)} className="flex flex-col">
               {events.map((e, i) => {

@@ -94,7 +94,7 @@ describe("the project tab", () => {
     ]);
     // The service column names each line's service.
     expect(byText("worker")).not.toBeNull();
-    expect(byText("Following 2 of 2 containers · ordered by Docker's timestamps")).not.toBeNull();
+    expect(byText("Following 2 of 2 containers")).not.toBeNull();
     expect(byText("build-host · 2 containers · 1 running · 1 restarting · /srv/shop")).not.toBeNull();
     expect(await axeViolations(container)).toEqual([]);
 
