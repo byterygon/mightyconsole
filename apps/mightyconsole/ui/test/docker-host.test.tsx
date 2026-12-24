@@ -215,6 +215,18 @@ describe("the Host page", () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  test("a pulled image reads the counts again; a volume's event does not", async () => {
+    const { fake, connId } = await connected();
+    render(<HostTab {...props(fake, connId, { kind: "docker.host", params: {} })} />);
+    await waitFor(() => kernel() && fake.server.dockerPush.events.length > 0, "the host");
+    const before = infos(fake);
+    await act(async () => push(fake, { kind: "volume", action: "create", id: "v", name: "v" }));
+    await act(async () => void (await new Promise((r) => setTimeout(r, 350))));
+    expect(infos(fake)).toBe(before);
+    await act(async () => push(fake, { kind: "image", action: "pull", id: "alpine:3.21", name: "alpine:3.21" }));
+    await waitFor(() => infos(fake) === before + 1, "read again");
+  });
+
   test("Live is beside the tabs on Events, only while the stream runs", async () => {
     let end!: (e: unknown) => void;
     await open("events", (f) => {

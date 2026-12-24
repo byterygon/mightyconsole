@@ -108,8 +108,9 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
   const [recent, setRecent] = useState<DockerEvent[]>([]);
   const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
-    if (missing) setGoneAt(Date.now());
-  }, [missing]);
+    // Not the time now: a read that finds it again may have begun already.
+    if (missing) setGoneAt(read.at ?? 0);
+  }, [missing, read.at]);
   useEffect(() => {
     if (!gone) return;
     setRemoving(null);
@@ -193,7 +194,7 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
         }
         subtitle={
           o ? (
-            <FullText text={[runningFor(o), profile.name, shortId(o.id), o.project, o.service, o.image].filter(Boolean).join(" · ")} link>
+            <FullText text={[runningFor(o), profile.name, shortId(o.id), o.project, o.service, o.image].filter(Boolean).join(" · ")} link {...(imageLabel(o.image) === o.image ? {} : { more: "focus" })}>
               {runningFor(o)} · {profile.name} · <span className={mono}>{shortId(o.id)}</span>
               {o.project ? (
                 <>
@@ -245,6 +246,7 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
                     onClick={() => {
                       setForce(false);
                       setRemoveVolumes(true);
+                      confirmed.clear();
                       setRemoving(o.id);
                     }}
                   >
@@ -363,8 +365,8 @@ function Overview({ o, networkIds, connId, recent, go }: { o: ContainerOverview;
   );
   const lines = (rows: React.ReactNode[]) => (rows.length === 0 ? none : <div className="flex w-full min-w-0 flex-col">{rows}</div>);
   return (
-    <div className="@container flex min-h-0 flex-1">
-      <div className="min-w-0 flex-1 overflow-auto px-inset-lg py-inset-md">
+    <div className="flex min-h-0 flex-1">
+      <div className="@container min-w-0 flex-1 overflow-auto px-inset-lg py-inset-md">
         <ReadingFrame className="gap-stack-lg">
           <dl aria-label={t(($) => $.overview.facts)} className="m-0 flex flex-wrap gap-x-inline-xl gap-y-stack-sm">
             <Fact term={t(($) => $.overview.created)}>
@@ -383,7 +385,6 @@ function Overview({ o, networkIds, connId, recent, go }: { o: ContainerOverview;
               {o.error ? <span lang="en">{o.error}</span> : null}
             </p>
           ) : null}
-          {/* The width is the whole view's, with the aside. */}
           <FactColumns className="@3xl:grid-cols-1 @5xl:grid-cols-2">
             <Facts
               label={t(($) => $.overview.process)}
@@ -424,7 +425,7 @@ function Overview({ o, networkIds, connId, recent, go }: { o: ContainerOverview;
                       <span key={m.destination} className={line}>
                         {m.kind === "volume" && m.name ? link(m.name, volumePlace(m.name)) : <FullText text={m.name ?? m.source} className={mono} />}
                         <span className="shrink-0 text-fg-muted">→</span>
-                        <FullText text={m.destination} className={cn(mono, "text-fg-muted")} />
+                        <FullText text={m.destination} className={cn(mono, "max-w-1/2 shrink-0 text-fg-muted")} />
                         <span className="shrink-0 text-fg-muted">
                           · {m.kind}, {m.readWrite ? "rw" : "ro"}
                         </span>

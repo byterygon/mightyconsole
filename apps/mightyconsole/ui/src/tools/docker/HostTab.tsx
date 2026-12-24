@@ -249,7 +249,7 @@ function HostPage({ tab, profile, connId, client, useTabActions, note, active, n
     onEvent: (event) => {
       const n = ++received.current;
       setEvents((list) => [{ ...event, n }, ...list].slice(0, HOST_EVENTS_KEPT));
-      if (!changesRows(event)) return;
+      if (!changesRows(event) && event.kind !== "image") return;
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(info.reload, RELOAD_DEBOUNCE_MS);
     },

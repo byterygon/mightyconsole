@@ -69,8 +69,9 @@ export function ResourcePage<D, T>({ page, kind, name, load, inspect, removeGate
   const read = list.at !== null && list.at > goneAt ? (list.data?.thing ?? null) : null;
   const gone = missing || (list.at !== null && read === null && list.error === null);
   useEffect(() => {
-    if (missing) setGoneAt(Date.now());
-  }, [missing]);
+    // Not the time now: a read that finds it again may have begun already.
+    if (missing) setGoneAt(list.at ?? 0);
+  }, [missing, list.at]);
   useReloadWhenShown(gone, active, async () => list.reload());
   useTabActions({ refresh: list.reload });
   const shown = read === null || gone ? null : view(read, go);

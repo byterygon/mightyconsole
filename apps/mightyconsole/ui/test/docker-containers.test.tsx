@@ -386,6 +386,15 @@ describe("a container's Overview (mockup docker-guidelines o-list to o-stale)", 
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  test("an image's digest, which the header leaves out, is in the subtitle's tooltip", async () => {
+    const image = `busybox:1.37@sha256:${"ab".padEnd(64, "0")}`;
+    await open("stopped", (o) => ({ ...o, image }));
+    await shown();
+    expect(document.querySelector("header")!.textContent).not.toContain("sha256");
+    await act(async () => byText("busybox:1.37", document.querySelector("header")!)!.focus());
+    await waitFor(() => document.querySelector("[data-slot=tooltip-content]")?.textContent?.includes(image) === true, "the whole name");
+  });
+
   test("the health is in the person's language", async () => {
     await useLanguage("vi");
     try {
@@ -557,6 +566,45 @@ describe("a container that goes (TSK-370)", () => {
     await waitFor(() => byRole("alertdialog") === null, "the dialog closed");
     expect(byText(/no longer exists/)).toBeNull();
     expect(calls(fake, "docker.containers.remove")).toHaveLength(0);
+  });
+
+  test("a Remove… for the new container does not show the failure of the old one", async () => {
+    const { fake } = await open("stopped");
+    fake.server.dockerRefuse.set(fake.server.dockerContainers.find((r) => r.name === "stopped")!.id, "device or resource busy");
+    const ask = async () => {
+      await click(byRole("button", "More actions"));
+      await waitFor(() => document.activeElement?.closest("[role=menu]") !== null, "the focus in the menu");
+      await click(byRole("menuitem", /^Remove/));
+      await waitFor(() => byRole("alertdialog") !== null, "the dialog");
+    };
+    await ask();
+    await click(byRole("button", "Remove container"));
+    await waitFor(() => byText("Unable to remove stopped", byRole("alertdialog")!) !== null, "the failure");
+    fake.server.dockerContainers = fake.server.dockerContainers.map((r) => (r.name === "stopped" ? { ...r, id: "ee".padEnd(64, "0") } : r));
+    await push(fake, "start", "stopped");
+    await waitFor(() => byRole("alertdialog") === null, "the dialog closed");
+    await ask();
+    expect(byText("Unable to remove stopped")).toBeNull();
+  });
+
+  test("recreated while the read that misses it is under way: the read after it shows it", async () => {
+    const { fake } = await open("stopped");
+    const containers = fake.services.client.docker.containers;
+    const inspect = containers.inspect.bind(containers);
+    const answers: (() => void)[] = [];
+    vi.spyOn(containers, "inspect").mockImplementation(async (input) => {
+      const id = answers.length === 0 ? "none" : input.id;
+      await new Promise<void>((r) => answers.push(r));
+      return inspect({ ...input, id });
+    });
+    await push(fake, "destroy", "stopped");
+    await waitFor(() => answers.length === 1, "the read");
+    await push(fake, "start", "stopped");
+    await act(async () => void (await new Promise((r) => setTimeout(r, 350))));
+    await act(async () => answers[0]!());
+    await waitFor(() => answers.length === 2 && byText("stopped no longer exists") !== null, "gone, and the next read");
+    await act(async () => answers[1]!());
+    await waitFor(() => byRole("tablist") !== null, "the container again");
   });
 
   test("a closed connection is an error, not a gone container", async () => {
