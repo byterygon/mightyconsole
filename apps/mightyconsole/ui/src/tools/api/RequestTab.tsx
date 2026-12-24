@@ -24,7 +24,7 @@ import { KeyValueEditor } from "@/components/ui/key-value-editor";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ApiAuthChoice, ApiMineSecret, ApiEndpointDetail, ApiFinding, ApiFit, ApiInherited, ApiItem, ApiItemDraft, ApiMark, ApiParamValue, ApiSendOutput } from "@/gen/api";
+import type { ApiAuthChoice, ApiMineSecret, ApiEndpointDetail, ApiFinding, ApiFit, ApiHistoryEntry, ApiInherited, ApiItem, ApiItemDraft, ApiMark, ApiParamValue, ApiSendOutput } from "@/gen/api";
 import { usePlaceLinks } from "@/app/place-link";
 import { BoxMultiple, Code, Link, LockClosed, MoreHorizontal, Save, Send, Shield, Star, Warning } from "@/lib/icons";
 import { useValueQuery } from "@/messaging/query";
@@ -41,6 +41,7 @@ import { ENV_TEXT, type Environment, afterOf, envColor, environmentsOf, setupOf 
 import { progressOf } from "./SetupList";
 import { SpecBanner } from "./SpecBanner";
 import { NotesPanel } from "./NotesPanel";
+import { RequestHistory } from "./RequestHistory";
 import { ResponsePane, type Shown } from "./ResponsePane";
 import { PublishDialog } from "./PublishDialog";
 import { Rows, RowsText, TextSwitch } from "./Rows";
@@ -254,7 +255,8 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     (async () => {
       const got = params.request ? await client.api.requests.get({ connId, id: params.request }) : null;
       const item = got?.request ?? null;
-      const sent = !item && params.history ? (await client.api.history.get({ connId, id: params.history })).request : null;
+      const past = !item && params.history ? await client.api.history.get({ connId, id: params.history }) : null;
+      const sent = past?.request ?? null;
       // A moved request is read from the endpoint it was found at now.
       const key = (item ? (got?.fit.match.key ?? item.endpoint) : null) ?? sent?.endpoint ?? params.endpoint ?? null;
       const detail = key ? await client.api.spec.endpoint({ connId, key, version: null }).catch(() => null) : null;
@@ -277,6 +279,8 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       // Opening it puts it first among my recent ones (§3.17.4).
       const recent = item?.id ?? (!sent ? params.endpoint : undefined);
       if (recent) void touchRecent(client, connId, recent).catch(() => undefined);
+      // The response as it was; Send again shows the new one.
+      if (past && !params.again) setShown({ kind: "kept", detail: past });
       setDraft(d);
       setStart(d);
       setSaved(item ? d : null);
@@ -412,6 +416,10 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     }
   };
   sendNow.current = () => send();
+  const openPast = (e: ApiHistoryEntry) => {
+    const name = `${e.method} ${draft.path ?? ""}`;
+    openTab({ kind: "api.request", params: { history: e.id, name }, title: name });
+  };
   const onKeyDown = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
@@ -811,7 +819,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
           <ResizableHandle />
           <ResizablePanel defaultSize={50} minSize={25} className="flex min-h-0 min-w-0 flex-col" id="api-response">
             <section aria-label={t(($) => $.response.region)} className="flex min-h-0 flex-1 flex-col">
-              <ResponsePane beside={beside} onBeside={setBeside} shown={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", ...redirectOf(path), body: null })} />
+              <ResponsePane beside={beside} onBeside={setBeside} shown={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", ...redirectOf(path), body: null })} onClear={() => setShown({ kind: "none" })} history={<RequestHistory client={client} connId={connId} draft={draft} sent={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} onOpen={openPast} note={note} />} />
             </section>
           </ResizablePanel>
           </Resizable>

@@ -704,7 +704,7 @@ async fn the_cookie_jar_and_history_are_the_senders_own() {
     let conn = bob.result(10).await["connId"].clone();
     let get = |path: &str| {
         json!({ "connId": conn, "environment": "dev", "request": {
-            "kind": "request", "name": "r", "method": "GET", "path": path, "params": [],
+            "id": "01SAVED", "kind": "request", "name": "r", "method": "GET", "path": path, "params": [],
             "headers": [], "auth": { "kind": "none" }, "variables": {} } })
     };
 
@@ -751,6 +751,8 @@ async fn the_cookie_jar_and_history_are_the_senders_own() {
     )
     .await;
     let sent = bob.result(16).await;
+    // The saved request a send came from.
+    assert_eq!(list[0]["request"], "01SAVED", "{list}");
     assert_eq!(sent["request"]["path"], "/echo/1");
     let cookie = sent["requestHeaders"]
         .as_array()

@@ -1,5 +1,5 @@
 // Sending a request and reading its answer (DOC-30 §3.8, §3.9.3): which procedure a method needs,
-// the body read in parts when it is large, and how the body is shown (never rendered).
+// and the body read in parts when it is large. How it is shown is in formats.ts.
 import type { MightyClient } from "@/app/client";
 import type { ApiHeaderValue, ApiParamValue, ApiResponseBody } from "@/gen/api";
 
@@ -53,36 +53,6 @@ export const redirectOf = (follow: string): { path: string; params: ApiParamValu
   return { path, params: [...new URLSearchParams(query)].map(([name, value]) => ({ in: "query", name, value, sendAnyway: true })) };
 };
 
-export type BodyView = "json" | "text" | "hex" | "empty";
-
-const header = (headers: readonly ApiHeaderValue[], name: string) => headers.find((h) => h.name.toLowerCase() === name)?.value ?? "";
-
-/** JSON in the JSON view, text kinds in a read-only editor, anything else as hex. */
-export function viewOf(headers: readonly ApiHeaderValue[], bytes: Uint8Array): { view: BodyView; text: string; language: string } {
-  if (bytes.length === 0) return { view: "empty", text: "", language: "plaintext" };
-  const type = header(headers, "content-type").toLowerCase();
-  const decode = () => {
-    try {
-      return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      return null;
-    }
-  };
-  if (type.includes("json")) {
-    const text = decode();
-    if (text !== null) {
-      try {
-        return { view: "json", text: JSON.stringify(JSON.parse(text), null, 2), language: "json" };
-      } catch {
-        return { view: "text", text, language: "plaintext" };
-      }
-    }
-  }
-  if (type.startsWith("text/") || type.includes("xml") || type.includes("html") || type.includes("javascript") || type === "") {
-    const text = decode();
-    if (text !== null) return { view: "text", text, language: type.includes("xml") || type.includes("html") ? "xml" : "plaintext" };
-  }
-  return { view: "hex", text: "", language: "plaintext" };
-}
+export const header = (headers: readonly ApiHeaderValue[], name: string) => headers.find((h) => h.name.toLowerCase() === name)?.value ?? "";
 
 export const toneOf = (status: number): "success" | "info" | "warning" | "danger" => (status >= 500 ? "danger" : status >= 400 ? "warning" : status >= 300 ? "info" : "success");

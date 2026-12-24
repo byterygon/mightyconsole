@@ -35,6 +35,7 @@ async fn every_answer_carries_the_browser_rules() {
     for part in [
         "script-src 'self'",
         "object-src 'none'",
+        "frame-src 'none'",
         "base-uri 'none'",
         "form-action 'none'",
     ] {

@@ -28,7 +28,9 @@
 //   - Monaco (TSK-93: every query, JSON and jq input) is in chunks of its own that the page loads
 //     on demand, and the report gives their size and the time to the first keystroke in the
 //     Messages tab's jq editor (median of three cold loads), as packages/ui's check does for
-//     SqlEditor.
+//     SqlEditor;
+//   - the API client's HTML preview (security, DOC-30 OQ 92): under the server's own policy, a
+//     hostile page in its frame shows, runs nothing and gets no answer from any address.
 //
 //   node scripts/browser-check.ts
 //
@@ -47,6 +49,7 @@ import { gzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { build } from "vite";
 import { findBrowser } from "../../../../packages/ui/scripts/browser-check.ts";
+import { previewDocument } from "../src/tools/api/preview.ts";
 import { type Cdp, type Page, freePort, launchBrowser, openPage, run, signIn, sleep, waitForLine, waitUntil } from "./cdp.ts";
 
 const APP = fileURLToPath(new URL("..", import.meta.url));
@@ -132,6 +135,29 @@ async function pasteInEditor(page: Page, label: string, text: string): Promise<b
 /** The visible element of `selector` whose text is `label` (or contains it, with `contains`). */
 const visible = (selector: string, label: string, contains = false) =>
   `[...document.querySelectorAll(${JSON.stringify(selector)})].find((e) => e.checkVisibility() && (${contains ? `e.textContent.includes(${JSON.stringify(label)})` : `e.textContent.trim() === ${JSON.stringify(label)} || e.getAttribute("aria-label") === ${JSON.stringify(label)}`}))`;
+
+/** A hostile page in the API client's preview frame, on a page the real server sent with its policy. */
+async function hostilePreview(cdp: Cdp, page: Page): Promise<void> {
+  const answered: string[] = [];
+  cdp.on((m) => {
+    const url = (m.params as { response?: { url?: string } } | undefined)?.response?.url;
+    if (m.method === "Network.responseReceived" && url?.includes("/preview-")) answered.push(url);
+  });
+  const origin = await page.evaluate<string>("location.origin");
+  const link = (top: number, target: string) => `<a style="position:absolute;left:0;top:${top}px;width:200px;height:20px" ${target} href="${origin}/preview-link">link</a>`;
+  const html = `<meta http-equiv="refresh" content="0;url=${origin}/preview-refresh"><h1>Receipt</h1><script>parent.postMessage("ran", "*")</script><img src="${origin}/preview-image" onerror="parent.postMessage('ran', '*')"><link rel="stylesheet" href="${origin}/preview-style"><iframe src="${origin}/preview-frame"></iframe>${link(0, "")}${link(30, 'target="_top"')}${link(60, 'target="_blank"')}`;
+  await run(page, `(() => { window.__ran = false; addEventListener("message", (e) => { if (e.data === "ran") window.__ran = true; }); const f = document.createElement("iframe"); f.id = "hostile"; f.setAttribute("sandbox", ""); f.style.cssText = "position:fixed;left:0;top:0;width:400px;height:300px;z-index:9999"; f.srcdoc = ${JSON.stringify(previewDocument(html))}; f.onload = () => { window.__shown = true; }; document.body.append(f); return true; })()`);
+  await until(page, "window.__shown === true", "the preview's frame");
+  const before = await page.evaluate<string>("location.href");
+  for (const y of [10, 40, 70]) {
+    for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x: 50, y, button: "left", clickCount: 1 });
+    await sleep(300);
+  }
+  check(answered.length === 0, `the HTML preview got answers from: ${answered.join(", ")}`);
+  check((await page.evaluate<boolean>("window.__ran")) === false, "the HTML preview ran a script");
+  check((await page.evaluate<string>("location.href")) === before, "a link in the HTML preview moved the page");
+  await run(page, `(document.getElementById("hostile").remove(), true)`);
+}
 
 /** Monaco's share of the built UI: its chunks, workers and CSS, and whether the page loads any of it up front. */
 function monacoBundle(dist: string) {
@@ -772,6 +798,8 @@ async function main(): Promise<number> {
     const outside = hashRequests.filter((url) => url.startsWith(`${hashOrigin}/`) && url !== `${hashOrigin}/` && !url.startsWith(`${hashOrigin}/tools/mc/`));
     check(outside.length === 0, `hash mode: requests outside the base path: ${outside.join(", ")}`);
     check(page.errors.length === errorsBefore, `hash mode: errors in the page:\n  ${page.errors.slice(errorsBefore).join("\n  ")}`);
+    // Last: what the frame is refused is logged as the page's errors.
+    await hostilePreview(cdp, page);
   } finally {
     hashServer?.kill();
     cdp?.close();

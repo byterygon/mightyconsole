@@ -35,6 +35,10 @@ pub struct ApiHistoryEntry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub endpoint: Option<String>,
+    /// My saved request it was sent from; none when it was not saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub request: Option<String>,
     pub status: u16,
     pub reason: String,
     pub total_ms: u64,
@@ -220,7 +224,9 @@ impl ApiHistoryApi {
             let entries = rows
                 .into_iter()
                 .map(|(_, row, has_response)| {
-                    let mut entry = decode(&row)?.entry;
+                    let detail = decode(&row)?;
+                    let mut entry = detail.entry;
+                    entry.request = detail.request.id;
                     entry.has_response = has_response;
                     Ok(entry)
                 })
@@ -254,6 +260,7 @@ impl ApiHistoryApi {
                 .map_err(mine_error)?
                 .and_then(|r| serde_json::from_slice::<KeptResponse>(&r).ok());
             detail.entry.has_response = response.is_some();
+            detail.entry.request = detail.request.id.clone();
             if let Some(r) = response {
                 detail.response_headers = r.headers;
                 detail.body_base64 = r.body_base64;

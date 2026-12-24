@@ -1831,6 +1831,8 @@ async fn send_noted(
             method: draft.method.clone().unwrap_or_default(),
             url: first.url,
             endpoint: (!built.endpoint.is_empty()).then(|| built.endpoint.clone()),
+            // Read from the kept request when it is listed.
+            request: None,
             status: out.status,
             reason: out.reason.clone(),
             total_ms: answer.total_ms,
