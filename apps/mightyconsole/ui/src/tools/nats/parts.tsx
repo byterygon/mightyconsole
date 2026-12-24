@@ -11,11 +11,14 @@ import { EmptyState, EmptyStateActions, EmptyStateDescription, EmptyStateIcon, E
 import { Icon } from "@/components/ui/icon";
 import { Meter } from "@/components/ui/meter";
 import { RelativeTime } from "@/components/ui/relative-time";
+import { Stat, StatDescription, StatLabel, StatValue } from "@/components/ui/stat";
 import { TableHead } from "@/components/ui/table";
+import { LinkButton } from "@/app/page";
 import { cn } from "@/lib/cn";
-import { ArrowSortDown, ErrorCircle, type IconDefinition, Search, Warning } from "@/lib/icons";
+import { focusRing } from "@/lib/control";
+import { ArrowSortDown, ChevronRight, ErrorCircle, type IconDefinition, Search, Warning } from "@/lib/icons";
 import { useTranslation } from "react-i18next";
-import type { DescribedError, LinkEvent } from "@/tools/types";
+import type { DescribedError, LinkEvent, TabPlace } from "@/tools/types";
 import { formatPercent, formatUs } from "./format";
 import type { NearLimit } from "./monitor/rules";
 
@@ -213,6 +216,30 @@ export function Usage({ label, used, limit, format, near, aging = false }: { lab
         </>
       ) : null}
     </div>
+  );
+}
+
+/** One number of a thing; with `open` the card is the way to the list of them: a tab of this page, or a `place`. */
+export function SummaryCard({ label, value, full, caption, captionFull, open }: { label: string; value: ReactNode; full?: string | undefined; caption?: string | undefined; captionFull?: string | undefined; open?: { title: string; run(event: LinkEvent): void; place?: TabPlace } }) {
+  return (
+    <Stat
+      size="sm"
+      className={cn("rounded-lg border border-border-subtle bg-surface px-inset-sm py-inset-sm text-start", open && cn("cursor-pointer hover:bg-layer-alt", focusRing), open?.place && "flex text-fg hover:no-underline")}
+      {...(open ? { render: open.place ? <LinkButton place={open.place} onOpen={open.run} title={open.title} /> : <button type="button" onClick={open.run} title={open.title} /> } : {})}
+    >
+      <StatLabel render={<span />} className="flex items-center gap-inline-xs text-caption-1">
+        <span className="min-w-0 truncate">{label}</span>
+        {open ? <Icon icon={ChevronRight} size="xs" className="ms-auto shrink-0" /> : null}
+      </StatLabel>
+      <StatValue render={<span />} title={full}>
+        {value}
+      </StatValue>
+      {caption ? (
+        <StatDescription render={<span />} className="truncate" title={captionFull ?? caption}>
+          {caption}
+        </StatDescription>
+      ) : null}
+    </Stat>
   );
 }
 

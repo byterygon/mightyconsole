@@ -39,21 +39,25 @@ export function changesUsers(event: DockerEvent): boolean {
   return event.kind === "container" && changesRows(event);
 }
 
-export interface DockerList<T> {
+/** A read of the connection, and the last good answer. */
+export interface Read<T> {
   data: T | null;
   /** When the read that gave `data` began. */
   at: number | null;
   error: DescribedError | null;
   loading: boolean;
   reload(): void;
+}
+
+export interface DockerList<T> extends Read<T> {
   events: EventsState;
 }
 
 /**
- * Loads a list while connected and again after the host's events of `kind` or a container's that
- * changes what uses it, one read at a time: what is asked for during a read is one more read after it.
+ * Reads once connected and `when` it is wanted, then on `reload`, one read at a time: what is asked
+ * for during a read is one more read after it. A failure keeps the last good answer.
  */
-export function useDockerList<T>({ client, connId, note, kind, load, count, active }: { /** The tab is shown (TSK-107). */ active: boolean; client: MightyClient; connId: string | null; note(e: unknown): DescribedError; kind: "image" | "volume" | "network"; load(connId: string): Promise<T>; count(data: T): number }): DockerList<T> {
+export function useRead<T>({ connId, note, load, onRead, when = true }: { connId: string | null; note(e: unknown): DescribedError; load(connId: string): Promise<T>; onRead?(connId: string, data: T): void; when?: boolean }): Read<T> {
   const [data, setData] = useState<T | null>(null);
   const [at, setAt] = useState<number | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
@@ -61,11 +65,8 @@ export function useDockerList<T>({ client, connId, note, kind, load, count, acti
   const generation = useRef(0);
   const running = useRef(false);
   const again = useRef(false);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const loader = useRef(load);
-  loader.current = load;
-  const counter = useRef(count);
-  counter.current = count;
+  const latest = useRef({ load, onRead });
+  latest.current = { load, onRead };
 
   const reload = useCallback(async () => {
     if (connId === null) return;
@@ -78,12 +79,12 @@ export function useDockerList<T>({ client, connId, note, kind, load, count, acti
       again.current = false;
       const began = Date.now();
       try {
-        const next = await loader.current(connId);
+        const next = await latest.current.load(connId);
         if (mine !== generation.current) return;
         setData(next);
         setAt(began);
         setError(null);
-        setTreeCount(connId, TREE_COUNT[kind], counter.current(next));
+        latest.current.onRead?.(connId, next);
       } catch (e) {
         if (mine !== generation.current) return;
         setError(note(e));
@@ -93,14 +94,28 @@ export function useDockerList<T>({ client, connId, note, kind, load, count, acti
     setLoading(false);
   }, [connId, note]);
 
-  useEffect(() => {
-    void reload();
-    return () => {
+  useEffect(
+    () => () => {
       // Another connection starts at once, and the answer for this one is dropped.
       generation.current += 1;
       running.current = false;
-    };
-  }, [reload]);
+    },
+    [reload],
+  );
+  useEffect(() => {
+    if (when && !running.current) void reload();
+  }, [when, reload]);
+
+  // A timer set before a reconnect reads the connection there is now.
+  const newest = useRef(reload);
+  newest.current = reload;
+  return { data, at, error, loading, reload: useCallback(() => void newest.current(), []) };
+}
+
+/** Loads a list while connected and again after the host's events of `kind` or a container's that changes what uses it. */
+export function useDockerList<T>({ client, connId, note, kind, load, count, active }: { /** The tab is shown (TSK-107). */ active: boolean; client: MightyClient; connId: string | null; note(e: unknown): DescribedError; kind: "image" | "volume" | "network"; load(connId: string): Promise<T>; count(data: T): number }): DockerList<T> {
+  const read = useRead({ connId, note, load, onRead: (conn, data) => setTreeCount(conn, TREE_COUNT[kind], count(data)) });
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
 
   const events = useDockerEvents({
@@ -111,11 +126,11 @@ export function useDockerList<T>({ client, connId, note, kind, load, count, acti
     onEvent: (event) => {
       if (event.kind !== kind && !changesUsers(event)) return;
       if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => void reload(), RELOAD_DEBOUNCE_MS);
+      timer.current = setTimeout(read.reload, RELOAD_DEBOUNCE_MS);
     },
   });
 
-  return { data, at, error, loading, reload: () => void reload(), events };
+  return { ...read, events };
 }
 
 /** `shop-api-1, shop-api-2` with a dot per container (green while running); a link to each. `narrow`: one name when there are more than two. */

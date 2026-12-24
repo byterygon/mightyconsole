@@ -150,8 +150,8 @@ export function ResourcePage<D, T>({ page, kind, name, load, inspect, removeGate
 }
 
 /** Two lists of facts side by side, one under the other where the page is narrow. */
-export function FactColumns({ children }: { children: ReactNode }) {
-  return <div className="grid grid-cols-1 items-start gap-x-[calc(2*var(--by-space-inline-xl))] @3xl:grid-cols-2">{children}</div>;
+export function FactColumns({ className, children }: { className?: string; children: ReactNode }) {
+  return <div className={cn("grid grid-cols-1 items-start gap-x-[calc(2*var(--by-space-inline-xl))] @3xl:grid-cols-2", className)}>{children}</div>;
 }
 
 /** The Compose project that made it, a link to its page. */
