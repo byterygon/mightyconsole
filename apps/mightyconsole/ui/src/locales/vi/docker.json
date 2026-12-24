@@ -201,10 +201,10 @@
   },
   "container": {
     "back": "Về Container",
-    "envIncluded": "<code>docker inspect {{name}}</code> · gồm cả giá trị biến môi trường",
     "exitedAgo": "đã thoát ({{code}}) {{span}} trước",
     "force": "Force: dừng trước",
     "id": "container ID",
+    "inspectCommand": "<code>docker inspect {{name}}</code>",
     "isNotRunning": "không chạy",
     "isRunning": "đang chạy",
     "loading": "Đang tải container",
@@ -609,11 +609,15 @@
   },
   "resources": {
     "andMore": "{{names}} và {{n}} container nữa",
+    "hideValues": "Ẩn giá trị",
     "inspectCommand": "<code>{{command}}</code> trên {{host}}",
     "loading": "Đang tải {{command}}",
     "more": "+{{n}} nữa",
     "scope": "Phạm vi",
-    "unused": "Không container nào dùng."
+    "showValues": "Hiện giá trị",
+    "unused": "Không container nào dùng.",
+    "valuesHidden": "Giá trị biến môi trường và tuỳ chọn driver đang bị ẩn.",
+    "valuesShown": "Đang hiện giá trị biến môi trường và tuỳ chọn driver."
   },
   "siblings": {
     "allContainers": "Tất cả container…",

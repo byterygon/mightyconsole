@@ -17,7 +17,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { ReadingFrame } from "@/components/ui/reading-frame";
-import { JsonView } from "@/app/json-view";
 import { i18n } from "@/i18n/i18n";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CopyButton, LinkButton, NoticeContext, Page, PageHeader, PageRegion } from "@/app/page";
@@ -40,7 +39,7 @@ import { Facts, HiddenValues, Labels } from "./detail";
 import { FailureAlert, FullText, ReadError, When, useDockerAction } from "./parts";
 import { imagePlace, networkPlace, volumePlace } from "./places";
 import { FactColumns } from "./ResourcePage";
-import { RELOAD_DEBOUNCE_MS, useRead } from "./resources";
+import { InspectJson, RELOAD_DEBOUNCE_MS, useRead } from "./resources";
 
 /** The container's views, the last word of its URL (DOC-21 §3.7). */
 export const CONTAINER_VIEWS = ["overview", "logs", "stats", "terminal", "files", "inspect"] as const;
@@ -296,12 +295,14 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
             {view === "files" ? <FilesPanel tab={tab} navigate={navigate} client={client} connId={connId} note={note} useTabActions={useTabActions} container={o.name || o.id} /> : null}
           </TabsContent>
           <TabsContent value="inspect" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
-            <div className="flex items-center gap-inline-sm px-inset-lg py-stack-sm text-body-1 text-fg-muted">
-              <span className="flex-1">
-                <Trans t={t} i18nKey={($) => $.container.envIncluded} values={{ name: o.name }} components={{ code: <span className={mono} /> }} />
-              </span>
-            </div>
-            <JsonView modeKey="docker.container.inspect" value={data.inspect} aria-label={`docker inspect ${o.name}`} defaultExpandDepth={1} className="min-h-0 flex-1" />
+            <InspectJson
+              key={`${connId}/${o.id}`}
+              modeKey="docker.container.inspect"
+              value={data.inspect}
+              command={`docker inspect ${o.name}`}
+              lead={<Trans t={t} i18nKey={($) => $.container.inspectCommand} values={{ name: o.name }} components={{ code: <span className={mono} /> }} />}
+              barClassName="px-inset-lg py-stack-sm"
+            />
           </TabsContent>
         </Tabs>
       ) : null}

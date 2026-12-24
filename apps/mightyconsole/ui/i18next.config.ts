@@ -317,6 +317,7 @@ export default defineConfig({
       "db:query.explainAnalyze",
       "docker:form.host",
       "docker:container.id",
+      "docker:container.inspectCommand",
       "docker:container.projectService",
       "docker:container.project",
       // Compose's own words, kept in Vietnamese as the mockup does (TSK-245).
