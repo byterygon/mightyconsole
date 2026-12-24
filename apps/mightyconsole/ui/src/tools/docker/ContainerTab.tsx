@@ -1,33 +1,33 @@
 // `docker.container { id, view }` (Mightyconsole spec §10.4, TSK-81 mockup frames docker-overview,
-// docker-logs): one container. The header names it with its state and health, the host, the short
-// id, the project and service, the image and how long it has run; Start or Stop, Restart, and
+// docker-logs): one container. The header names it with its state and health, how long it has run, the
+// host, the short id, the project and service, and the image; Start or Stop, Restart, and
 // Remove behind More. Views: Overview (facts, command, networks, ports, mounts, the environment
 // with values hidden until shown in the browser, labels folded; beside it the health check's last
 // results and the container's recent events), Logs (LogsPanel), Stats (StatsPanel), Terminal
 // (TerminalPanel, an exec), Files (FilesPanel, read only, batch 4c) and Inspect (the JsonViewer of
 // `docker inspect`). The header follows the container's events, so a restart or a health change
 // shows without a refresh; removed, here or elsewhere, the tab says so with the way back.
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
+import { ReadingFrame } from "@/components/ui/reading-frame";
 import { JsonView } from "@/app/json-view";
 import { i18n } from "@/i18n/i18n";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CopyButton, LinkButton, NoticeContext, Page, PageHeader } from "@/app/page";
-import { DisconnectedState, EmptyPart, ErrorState, LoadingRows } from "@/app/states";
-import type { ContainerInspectOutput, ContainerOverview } from "@/gen/api";
-import { ArrowClockwise, CheckmarkCircle, Delete, ErrorCircle, List, MoreHorizontal, Play, Stop, WindowConsole } from "@/lib/icons";
+import { CopyButton, LinkButton, NoticeContext, Page, PageHeader, PageRegion } from "@/app/page";
+import { DisconnectedState, EmptyPart, LoadingRows } from "@/app/states";
+import type { ContainerOverview } from "@/gen/api";
+import { ArrowClockwise, CheckmarkCircle, Delete, ErrorCircle, History, List, MoreHorizontal, Play, Stop } from "@/lib/icons";
 import { cn } from "@/lib/cn";
-import type { DescribedError, LinkEvent, TabPlace, TabProps } from "../types";
+import type { LinkEvent, TabPlace, TabProps } from "../types";
 import { StateBadge } from "./ContainersTab";
-import { type ContainerVerb, type DockerEvent, changesRows, clockText, commandLine, fmt, imageLabel, shortId, spanWords, verbDone } from "./format";
+import { type ContainerVerb, type DockerEvent, changesRows, clockText, commandLine, fmt, healthLabel, imageLabel, shortId, spanWords, verbDone } from "./format";
 import { useDockerEvents } from "./live";
 import { FilesPanel } from "./FilesPanel";
 import { LogsPanel } from "./LogsPanel";
@@ -35,10 +35,12 @@ import { StatsPanel } from "./StatsPanel";
 import { TerminalPanel } from "./TerminalPanel";
 import { deniedItem, useGateFor } from "@/app/access-ui";
 import { linkTo, useTabView } from "@/app/tab-view";
-import { Gone, isMissing, useReloadWhenShown } from "../nats/parts";
-import { HiddenValues, Labels } from "./detail";
-import { FailureAlert, FullText, When, useDockerAction } from "./parts";
+import { Gone, Section, isMissing, useReloadWhenShown } from "../nats/parts";
+import { Facts, HiddenValues, Labels } from "./detail";
+import { FailureAlert, FullText, ReadError, When, useDockerAction } from "./parts";
 import { imagePlace, networkPlace, volumePlace } from "./places";
+import { FactColumns } from "./ResourcePage";
+import { RELOAD_DEBOUNCE_MS, useRead } from "./resources";
 
 /** The container's views, the last word of its URL (DOC-21 §3.7). */
 export const CONTAINER_VIEWS = ["overview", "logs", "stats", "terminal", "files", "inspect"] as const;
@@ -74,15 +76,6 @@ function Fact({ term, children }: { term: string; children: React.ReactNode }) {
   );
 }
 
-function Pair({ term, children }: { term: string; children: React.ReactNode }) {
-  return (
-    <DescriptionListItem>
-      <DescriptionListTerm>{term}</DescriptionListTerm>
-      <DescriptionListDetails>{children}</DescriptionListDetails>
-    </DescriptionListItem>
-  );
-}
-
 const mono = "font-mono text-code";
 
 /** Another container in the same tab starts afresh: no state, failure or answer of the last one stays. */
@@ -96,57 +89,36 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
   const notify = useContext(NoticeContext);
   const id = typeof tab.params["id"] === "string" ? tab.params["id"] : "";
   const [view, setView] = useTabView({ tab, navigate }, CONTAINER_VIEWS, "overview");
-  const [data, setData] = useState<ContainerInspectOutput | null>(null);
-  const [error, setError] = useState<DescribedError | null>(null);
-  const [loading, setLoading] = useState(false);
+  const read = useRead({ connId: id === "" ? null : connId, note, load: (conn) => client.docker.containers.inspect({ connId: conn, id }) });
   // The header's Start, Stop and Restart, and the Remove dialog's: a failure stays where it happened.
   const direct = useDockerAction(note);
   const confirmed = useDockerAction(note);
   const busy = direct.busy ?? confirmed.busy;
   const cancel = useRef<HTMLButtonElement>(null);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
-  const gone = isMissing(error, "container");
-  const [removing, setRemoving] = useState(false);
+  // When it was last known to be gone: what was read before that is not shown again.
+  const [goneAt, setGoneAt] = useState(0);
+  const missing = isMissing(read.error, "container");
+  const data = !missing && read.at !== null && read.at > goneAt ? read.data : null;
+  const gone = missing || (read.at !== null && data === null && read.error === null);
+  /** The ID of the container Remove… asks about: another one made under the same name closes the dialog. */
+  const [removing, setRemoving] = useState<string | null>(null);
   const [removeVolumes, setRemoveVolumes] = useState(true);
   const [force, setForce] = useState(false);
   const [recent, setRecent] = useState<DockerEvent[]>([]);
-  const generation = useRef(0);
   const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  /** The container is gone: nothing of it stays on, and an answer on its way is dropped. */
-  const markGone = useCallback((missing: DescribedError) => {
-    generation.current++;
-    setLoading(false);
-    setData(null);
-    setRemoving(false);
-    setRecent([]);
-    setError(missing);
-  }, []);
-
-  const load = useCallback(async () => {
-    if (connId === null || id === "") return;
-    const mine = ++generation.current;
-    setLoading(true);
-    try {
-      const out = await client.docker.containers.inspect({ connId, id });
-      if (mine !== generation.current) return;
-      setData(out);
-      setError(null);
-    } catch (e) {
-      if (mine !== generation.current) return;
-      const described = note(e);
-      if (isMissing(described, "container")) markGone(described);
-      else setError(described);
-    } finally {
-      if (mine === generation.current) setLoading(false);
-    }
-  }, [client, connId, id, note, markGone]);
-  useReloadWhenShown(gone, active, load);
   useEffect(() => {
-    void load();
-  }, [load]);
+    // Not the time now: a read that finds it again may have begun already.
+    if (missing) setGoneAt(read.at ?? 0);
+  }, [missing, read.at]);
+  useEffect(() => {
+    if (!gone) return;
+    setRemoving(null);
+    setRecent([]);
+  }, [gone]);
+  useReloadWhenShown(gone, active, async () => read.reload());
   useEffect(() => () => void (reloadTimer.current && clearTimeout(reloadTimer.current)), []);
-  useTabActions(!gone && (view === "logs" || view === "stats" || view === "files") ? {} : { refresh: () => void load() });
+  useTabActions(!gone && (view === "logs" || view === "stats" || view === "files") ? {} : { refresh: read.reload });
   // The tag the container was made from, once Docker says it is still on the image the container runs.
   const [ran, setRan] = useState<{ imageId: string; tag: string } | null>(null);
   useEffect(() => {
@@ -181,7 +153,7 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
       setRecent((r) => [event, ...r].slice(0, RECENT_EVENTS));
       if (!changesRows(event)) return;
       if (reloadTimer.current) clearTimeout(reloadTimer.current);
-      reloadTimer.current = setTimeout(() => void load(), 300);
+      reloadTimer.current = setTimeout(read.reload, RELOAD_DEBOUNCE_MS);
     },
   });
 
@@ -195,11 +167,12 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
     const out = await (verb === "remove" ? confirmed : direct).run(verb, [o], () => (verb === "remove" ? client.docker.containers.remove({ connId, ids: [o.id], force, volumes: removeVolumes }) : client.docker.containers[verb]({ connId, ids: [o.id], timeoutSec: null })));
     if (out && out.failed.length === 0) {
       notify({ title: verbDone(verb, o.name), type: "success" });
-      if (verb === "remove") return markGone({ title: `No such container: ${id}`, kind: "NotFound", resource: "container" });
+      if (verb === "remove") return setGoneAt(Date.now());
     }
-    void load();
+    read.reload();
   };
 
+  const error = read.error ? <ReadError error={read.error} title={t(($) => $.container.unreadable, { name: id })} host={profile.name} at={data ? read.at : null} onRetry={read.reload} /> : null;
   const stoppable = o !== undefined && (o.running || o.restarting || o.paused);
   const health = o?.health?.status;
   return (
@@ -210,10 +183,10 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
           o ? (
             <>
               <CopyButton value={o.id} what={t(($) => $.container.id)} />
-              <StateBadge row={{ state: o.state, exitCode: o.exitCode, health }} />
+              <StateBadge row={{ state: o.state, exitCode: o.exitCode, health }} className="shrink-0" />
               {health && health !== "none" ? (
-                <Badge appearance="tint" size="sm" variant={health === "healthy" ? "success" : health === "unhealthy" ? "danger" : "warning"}>
-                  {health}
+                <Badge appearance="tint" size="sm" variant={health === "healthy" ? "success" : health === "unhealthy" ? "danger" : "warning"} className="shrink-0">
+                  {healthLabel(health)}
                 </Badge>
               ) : null}
             </>
@@ -221,8 +194,8 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
         }
         subtitle={
           o ? (
-            <>
-              {profile.name} · <span className={mono}>{shortId(o.id)}</span>
+            <FullText text={[runningFor(o), profile.name, shortId(o.id), o.project, o.service, o.image].filter(Boolean).join(" · ")} link {...(imageLabel(o.image) === o.image ? {} : { more: "focus" })}>
+              {runningFor(o)} · {profile.name} · <span className={mono}>{shortId(o.id)}</span>
               {o.project ? (
                 <>
                   {" · "}
@@ -235,11 +208,10 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
                 </>
               ) : null}
               {" · "}
-              <LinkButton className={mono} place={image} onOpen={(e) => go(image, e)} title={o.image}>
+              <LinkButton className={cn(mono, "inline")} place={image} onOpen={(e) => go(image, e)}>
                 {imageLabel(o.image)}
-              </LinkButton>{" "}
-              · {runningFor(o)}
-            </>
+              </LinkButton>
+            </FullText>
           ) : (
             profile.name
           )
@@ -259,15 +231,12 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
               <Button appearance="secondary" loading={busy === "restart"} disabled={busy !== null} onClick={() => void act("restart")}>
                 <Icon icon={ArrowClockwise} /> {t(($) => $.action.restart, { ns: "common" })}
               </Button>
-              <Button appearance="subtle" disabled={!o.running} onClick={() => setView("terminal")}>
-                <Icon icon={WindowConsole} /> {t(($) => $.view.terminal)}
-              </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger render={<IconButton appearance="subtle" aria-label={t(($) => $.action.more)} />}>
                   <Icon icon={MoreHorizontal} />
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => void load()}>
+                  <DropdownMenuItem onClick={read.reload}>
                     <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
@@ -277,7 +246,8 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
                     onClick={() => {
                       setForce(false);
                       setRemoveVolumes(true);
-                      setRemoving(true);
+                      confirmed.clear();
+                      setRemoving(o.id);
                     }}
                   >
                     <Icon icon={Delete} /> {t(($) => $.action.remove)}
@@ -295,12 +265,9 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
       ) : null}
       {gone ? (
         <Gone name={id} back={t(($) => $.container.back)} onBack={(e) => go({ kind: "docker.containers", params: {}, title: t(($) => $.nav.containersOn, { profile: profile.name }) }, e)} />
-      ) : error ? (
-        <div className="px-inset-lg pt-stack-md">
-          <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} />
-        </div>
+      ) : data === null ? (
+        <PageRegion>{error ?? <LoadingRows label={t(($) => $.container.loading)} />}</PageRegion>
       ) : null}
-      {loading && data === null && !gone ? <LoadingRows label={t(($) => $.container.loading)} /> : null}
       {data && o ? (
         <Tabs value={view} onValueChange={(v) => setView(v as ContainerView)} className="mt-stack-md flex min-h-0 flex-1 flex-col gap-0">
           <TabsList aria-label={t(($) => $.container.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
@@ -311,7 +278,8 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
             <TabsTrigger value="files">{t(($) => $.view.files)}</TabsTrigger>
             <TabsTrigger value="inspect">{t(($) => $.view.inspect)}</TabsTrigger>
           </TabsList>
-          <TabsContent value="overview" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+          {error}
+          <TabsContent value="overview" className="flex min-h-0 flex-1 flex-col">
             <Overview o={o} networkIds={networkIds(data.inspect)} connId={connId} recent={recent} go={go} />
           </TabsContent>
           <TabsContent value="logs" className="flex min-h-0 flex-1 flex-col">
@@ -338,11 +306,11 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
         </Tabs>
       ) : null}
       <AlertDialog
-        open={removing}
+        open={removing !== null && removing === o?.id}
         onOpenChange={(open) => {
           if (open || busy !== null) return;
           confirmed.clear();
-          setRemoving(false);
+          setRemoving(null);
         }}
       >
         <AlertDialogContent initialFocus={cancel}>
@@ -381,99 +349,106 @@ function networkIds(inspect: Record<string, unknown>): Record<string, string | u
   return Object.fromEntries(Object.entries(Networks ?? {}).map(([name, n]) => [name, n.NetworkID]));
 }
 
+/** What stands on one line of a fact: each text is cut on its own. */
+const line = "flex w-full min-w-0 items-center gap-inline-xs";
+
 function Overview({ o, networkIds, connId, recent, go }: { o: ContainerOverview; networkIds: Record<string, string | undefined>; connId: string; recent: readonly DockerEvent[]; go(place: TabPlace, event?: LinkEvent): void }) {
   const health = o.health;
   const { t } = useTranslation("docker");
+  const none = t(($) => $.container.none);
+  const link = (name: string, place: TabPlace) => (
+    <FullText text={name} link className="font-mono text-code">
+      <LinkButton className={mono} place={place} onOpen={(e) => go(place, e)}>
+        {name}
+      </LinkButton>
+    </FullText>
+  );
+  const lines = (rows: React.ReactNode[]) => (rows.length === 0 ? none : <div className="flex w-full min-w-0 flex-col">{rows}</div>);
   return (
     <div className="flex min-h-0 flex-1">
-      <div className="flex min-w-0 flex-1 flex-col gap-stack-lg overflow-auto px-inset-lg py-inset-md">
-        <dl aria-label={t(($) => $.overview.facts)} className="m-0 flex flex-wrap gap-x-inline-xl gap-y-stack-sm">
-          <Fact term={t(($) => $.overview.created)}>
-            <When ms={Date.parse(o.created)} />
-          </Fact>
-          <Fact term={t(($) => $.overview.started)}>
-            {o.startedAt ? <When ms={Date.parse(o.startedAt)} /> : t(($) => $.overview.never)} · {t(($) => $.overview.restarts, { count: o.restartCount })}
-          </Fact>
-          <Fact term={t(($) => $.overview.restartPolicy)}>{o.restartPolicy}</Fact>
-          <Fact term={t(($) => $.overview.health)}>{health ? (health.intervalSec ? t(($) => $.overview.every, { status: health.status, n: health.intervalSec }) : health.status) : t(($) => $.overview.noCheck)}</Fact>
-          <Fact term={t(($) => $.overview.limits)}>{limitsText(o)}</Fact>
-          <Fact term={t(($) => $.overview.user)}>{o.user ? <span className={mono}>{o.user}</span> : t(($) => $.overview.imageDefault)}</Fact>
-        </dl>
-        {o.error || o.oomKilled ? (
-          <p className="text-body-1 text-danger-fg">
-            {o.oomKilled ? `${t(($) => $.overview.oom)} ` : ""}
-            {o.error}
-          </p>
-        ) : null}
-        <div className="flex flex-wrap gap-inline-xl">
-          <DescriptionList aria-label={t(($) => $.overview.process)} className="min-w-0 flex-1">
-            <Pair term={t(($) => $.overview.command)}>{o.command.length > 0 ? <span className={cn(mono, "break-words")}>{commandLine(o.command)}</span> : t(($) => $.overview.imageDefault)}</Pair>
-            <Pair term={t(($) => $.overview.entrypoint)}>{o.entrypoint.length > 0 ? <span className={cn(mono, "break-words")}>{commandLine(o.entrypoint)}</span> : t(($) => $.container.none)}</Pair>
-            <Pair term={t(($) => $.overview.workingDir)}>{o.workingDir ? <span className={mono}>{o.workingDir}</span> : "/"}</Pair>
-            <Pair term={t(($) => $.overview.tty)}>{o.tty ? t(($) => $.overview.yes) : t(($) => $.overview.no)}</Pair>
-          </DescriptionList>
-          <DescriptionList aria-label={t(($) => $.overview.connections)} className="min-w-0 flex-1">
-            <Pair term={t(($) => $.overview.networks)}>
-              {o.networks.length === 0
-                ? t(($) => $.container.none)
-                : o.networks.map((n) => (
-                    <span key={n.name} className="flex flex-wrap items-center gap-inline-xs">
-                      <LinkButton className={mono} place={networkPlace({ name: n.name, id: networkIds[n.name] })} onOpen={(e) => go(networkPlace({ name: n.name, id: networkIds[n.name] }), e)} title={n.name}>
-                        {n.name}
-                      </LinkButton>
-                      {n.ipAddress ? (
-                        <>
-                          {" · "}
-                          {n.ipAddress}
-                          <CopyButton value={n.ipAddress} what={t(($) => $.overview.ipAddress)} />
-                        </>
-                      ) : null}
-                    </span>
-                  ))}
-            </Pair>
-            <Pair term={t(($) => $.overview.ports)}>
-              {o.ports.length === 0
-                ? t(($) => $.container.none)
-                : o.ports.map((p) => (
-                    <span key={p.port} className={cn(mono, "block")}>
-                      {p.published.length > 0 ? `${p.published.join(", ")} → ${p.port}` : t(($) => $.overview.notPublished, { port: p.port })}
-                    </span>
-                  ))}
-            </Pair>
-            <Pair term={t(($) => $.overview.mounts)}>
-              {o.mounts.length === 0
-                ? t(($) => $.container.none)
-                : o.mounts.map((m) => (
-                    <span key={m.destination} className="block">
-                      {m.kind === "volume" && m.name ? (
-                        <LinkButton className={mono} place={volumePlace(m.name)} onOpen={(e) => go(volumePlace(m.name!), e)} title={m.name}>
-                          {m.name}
-                        </LinkButton>
-                      ) : (
-                        <span className={mono}>{m.name ?? m.source}</span>
-                      )}{" "}
-                      → <span className={mono}>{m.destination}</span>{" "}
-                      <span className="text-fg-muted">
-                        {m.kind}, {m.readWrite ? "rw" : "ro"}
+      <div className="@container min-w-0 flex-1 overflow-auto px-inset-lg py-inset-md">
+        <ReadingFrame className="gap-stack-lg">
+          <dl aria-label={t(($) => $.overview.facts)} className="m-0 flex flex-wrap gap-x-inline-xl gap-y-stack-sm">
+            <Fact term={t(($) => $.overview.created)}>
+              <When ms={Date.parse(o.created)} />
+            </Fact>
+            <Fact term={t(($) => $.overview.started)}>
+              {o.startedAt ? <When ms={Date.parse(o.startedAt)} /> : t(($) => $.overview.never)} · {t(($) => $.overview.restarts, { count: o.restartCount })}
+            </Fact>
+            <Fact term={t(($) => $.overview.restartPolicy)}>{o.restartPolicy}</Fact>
+            <Fact term={t(($) => $.overview.limits)}>{limitsText(o)}</Fact>
+            <Fact term={t(($) => $.overview.user)}>{o.user ? <span className={mono}>{o.user}</span> : t(($) => $.overview.imageDefault)}</Fact>
+          </dl>
+          {o.error || o.oomKilled ? (
+            <p className="text-body-1 text-danger-fg wrap-anywhere">
+              {o.oomKilled ? `${t(($) => $.overview.oom)} ` : ""}
+              {o.error ? <span lang="en">{o.error}</span> : null}
+            </p>
+          ) : null}
+          <FactColumns className="@3xl:grid-cols-1 @5xl:grid-cols-2">
+            <Facts
+              label={t(($) => $.overview.process)}
+              items={[
+                { term: t(($) => $.overview.command), ...(o.command.length > 0 ? { value: commandLine(o.command), mono: true } : { value: t(($) => $.overview.imageDefault) }) },
+                { term: t(($) => $.overview.entrypoint), ...(o.entrypoint.length > 0 ? { value: commandLine(o.entrypoint), mono: true } : { value: none }) },
+                { term: t(($) => $.overview.workingDir), value: o.workingDir || "/", mono: true },
+                { term: t(($) => $.overview.tty), value: o.tty ? t(($) => $.overview.yes) : t(($) => $.overview.no) },
+              ]}
+            />
+            <Facts
+              label={t(($) => $.overview.connections)}
+              items={[
+                {
+                  term: t(($) => $.overview.networks),
+                  value: lines(
+                    o.networks.map((n) => (
+                      <span key={n.name} className={line}>
+                        {link(n.name, networkPlace({ name: n.name, id: networkIds[n.name] }))}
+                        {n.ipAddress ? (
+                          <>
+                            <span className="shrink-0 text-fg-muted">· {n.ipAddress}</span>
+                            <CopyButton value={n.ipAddress} what={t(($) => $.overview.ipAddress)} className="shrink-0" />
+                          </>
+                        ) : null}
                       </span>
-                    </span>
-                  ))}
-            </Pair>
-          </DescriptionList>
-        </div>
-        <HiddenValues
-          key={`${connId}/${o.id}`}
-          title={t(($) => $.overview.environment)}
-          label={t(($) => $.overview.envTable)}
-          count={t(($) => $.overview.variables, { count: o.env.length })}
-          values={o.env}
-          empty={<EmptyPart icon={List} title={t(($) => $.overview.noEnv)} />}
-        />
-        <Labels labels={o.labels} />
+                    )),
+                  ),
+                },
+                {
+                  term: t(($) => $.overview.ports),
+                  value: lines(o.ports.map((p) => <FullText key={p.port} className={mono} text={p.published.length > 0 ? `${p.published.join(", ")} → ${p.port}` : t(($) => $.overview.notPublished, { port: p.port })} />)),
+                },
+                {
+                  term: t(($) => $.overview.mounts),
+                  value: lines(
+                    o.mounts.map((m) => (
+                      <span key={m.destination} className={line}>
+                        {m.kind === "volume" && m.name ? link(m.name, volumePlace(m.name)) : <FullText text={m.name ?? m.source} className={mono} />}
+                        <span className="shrink-0 text-fg-muted">→</span>
+                        <FullText text={m.destination} className={cn(mono, "max-w-1/2 shrink-0 text-fg-muted")} />
+                        <span className="shrink-0 text-fg-muted">
+                          · {m.kind}, {m.readWrite ? "rw" : "ro"}
+                        </span>
+                      </span>
+                    )),
+                  ),
+                },
+              ]}
+            />
+          </FactColumns>
+          <HiddenValues
+            key={`${connId}/${o.id}`}
+            title={t(($) => $.overview.environment)}
+            label={t(($) => $.overview.envTable)}
+            count={t(($) => $.overview.variables, { count: o.env.length })}
+            values={o.env}
+            empty={<EmptyPart icon={List} title={t(($) => $.overview.noEnv)} className="px-[var(--by-border-width-0)]" />}
+          />
+          <Labels labels={o.labels} />
+        </ReadingFrame>
       </div>
       <aside aria-label={t(($) => $.overview.aside)} className="flex w-panel-sm shrink-0 flex-col gap-stack-md overflow-auto border-s border-border-subtle px-inset-md py-inset-md">
-        <section className="flex flex-col gap-stack-sm">
-          <h3 className="text-body-1-strong text-fg">{t(($) => $.overview.healthCheck)}</h3>
+        <Section title={t(($) => $.overview.healthCheck)} note={health?.intervalSec ? t(($) => $.overview.every, { n: health.intervalSec }) : undefined}>
           {health ? (
             <>
               <p className={cn(mono, "break-all text-fg-muted")}>{health.test.filter((x) => x !== "CMD" && x !== "CMD-SHELL").join(" ") || t(($) => $.overview.imagesCheck)}</p>
@@ -482,37 +457,33 @@ function Overview({ o, networkIds, connId, recent, go }: { o: ContainerOverview;
               ) : (
                 <ol className="flex flex-col gap-stack-xs">
                   {[...health.log].reverse().map((r) => (
-                    <li key={r.start} className="flex items-start gap-inline-sm text-body-1">
+                    <li key={r.start} className="flex items-center gap-inline-sm text-body-1">
                       <Icon icon={r.exitCode === 0 ? CheckmarkCircle : ErrorCircle} className={r.exitCode === 0 ? "text-success-fg" : "text-danger-fg"} />
                       <span className={mono}>{clockText(Date.parse(r.start))}</span>
-                      <span className="min-w-0 truncate text-fg-muted" title={r.output}>
-                        {t(($) => $.event.exit, { code: r.exitCode })}
-                        {r.output.trim() ? ` · ${r.output.trim()}` : ""}
-                      </span>
+                      <FullText className="text-fg-muted" text={[t(($) => $.event.exit, { code: r.exitCode }), r.output.trim()].filter(Boolean).join(" · ")} />
                     </li>
                   ))}
                 </ol>
               )}
             </>
           ) : (
-            <p className="text-body-1 text-fg-muted">{t(($) => $.overview.noHealth)}</p>
+            <EmptyPart icon={CheckmarkCircle} title={t(($) => $.overview.noHealth)} className="px-[var(--by-border-width-0)]" />
           )}
-        </section>
-        <section className="flex flex-col gap-stack-sm">
-          <h3 className="text-body-1-strong text-fg">{t(($) => $.overview.recent)}</h3>
+        </Section>
+        <Section title={t(($) => $.overview.recent)}>
           {recent.length === 0 ? (
-            <p className="text-body-1 text-fg-muted">{t(($) => $.event.none)}</p>
+            <EmptyPart icon={History} title={t(($) => $.event.none)} className="px-[var(--by-border-width-0)]" />
           ) : (
             <ol className="flex flex-col gap-stack-xs">
               {recent.map((e) => (
                 <li key={`${e.timeMs}-${e.action}`} className="flex items-baseline gap-inline-sm text-body-1">
                   <span className={mono}>{clockText(e.timeMs)}</span>
-                  <span className="min-w-0 truncate">{e.action}</span>
+                  <FullText text={e.action} />
                 </li>
               ))}
             </ol>
           )}
-        </section>
+        </Section>
       </aside>
     </div>
   );

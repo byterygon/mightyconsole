@@ -163,8 +163,8 @@ describe("the form", () => {
 describe("the Host page", () => {
   test("the subtitle says the transport; the banner of an unencrypted profile has no Dismiss", async () => {
     const ssh = fakeHostInfo({ name: "lab", host: "build-host.lan", username: "deploy" } as never);
-    expect(hostSubtitle({ ...ssh, transport: "tcp", endpoint: "10.40.3.8:2375", tls: false, unencrypted: true, ssh: undefined } as never)).toBe(`tcp://10.40.3.8:2375 · no TLS · ping ${ssh.pingMs} ms`);
-    expect(hostSubtitle({ ...ssh, transport: "socket", endpoint: "/var/run/docker.sock", ssh: undefined } as never)).toBe(`local socket /var/run/docker.sock · ping ${ssh.pingMs} ms`);
+    expect(hostSubtitle({ ...ssh, transport: "tcp", endpoint: "10.40.3.8:2375", tls: false, unencrypted: true, ssh: undefined } as never)).toBe("tcp://10.40.3.8:2375 · no TLS");
+    expect(hostSubtitle({ ...ssh, transport: "socket", endpoint: "/var/run/docker.sock", ssh: undefined } as never)).toBe("local socket /var/run/docker.sock");
     render(<UnencryptedBanner endpoint="10.40.3.8:2375" acceptedAt="2026-11-24T09:00:00Z" />);
     await settle();
     expect(byText(/This connection is not encrypted/)).not.toBeNull();

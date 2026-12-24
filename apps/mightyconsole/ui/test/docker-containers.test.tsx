@@ -11,7 +11,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { describeError } from "@/app/messages";
 import type { MightyClient } from "@/app/client";
 import { NoticeContext, type Notice } from "@/app/page";
-import type { ContainerRow } from "@/gen/api";
+import type { ContainerOverview, ContainerRow } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { ContainerTab, limitsText, runningFor } from "@/tools/docker/ContainerTab";
 import { ContainersTab } from "@/tools/docker/ContainersTab";
@@ -27,7 +27,7 @@ import { profile as schema } from "@/tools/docker/profile";
 import { treeContainersOf } from "@/tools/docker/tree-data";
 import type { TabProps, TabView } from "@/tools/types";
 import { createFakeServices, fakeContainer, fakeContainers, fakeInspect } from "./support/fake-services";
-import { act, axeViolations, byRole, byText, cleanup, click, render, settle, waitFor } from "./support/render";
+import { act, axeViolations, byRole, byText, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
 
 afterEach(cleanup);
 
@@ -356,6 +356,108 @@ describe("the project row, failures and Remove (TSK-370)", () => {
   });
 });
 
+describe("a container's Overview (mockup docker-guidelines o-list to o-stale)", () => {
+  async function open(name: string, change: (o: ContainerOverview) => ContainerOverview = (o) => o) {
+    const { fake, connId } = await connected();
+    const containers = fake.services.client.docker.containers;
+    const read = containers.inspect.bind(containers);
+    const inspect = vi.spyOn(containers, "inspect").mockImplementation(async (input) => {
+      const out = await read(input);
+      return { ...out, overview: change(out.overview) };
+    });
+    const { p } = props(fake, connId, { kind: "docker.container", params: { id: name, view: "overview" }, title: name });
+    let actions: { refresh?: () => void } = {};
+    const { container } = render(<ContainerTab {...p} useTabActions={(a) => void (actions = a)} />);
+    return { fake, inspect, read, container, refresh: () => act(async () => actions.refresh!()) };
+  }
+  const shown = () => waitFor(() => byRole("tablist") !== null, "the container");
+  const failure = () => new RpcError("Unavailable", "Docker did not answer within 30 s", { details: { kind: "Connect", system: "docker", message: "Docker did not answer within 30 s", retryable: true } });
+
+  test("the health is in the header only, the run time first in the subtitle, Terminal only a tab", async () => {
+    const { container } = await open("shop-web-1");
+    await shown();
+    const header = document.querySelector("header")!;
+    expect(byText("healthy", header)).not.toBeNull();
+    expect(Array.from(document.querySelectorAll("dt")).map((d) => d.textContent)).not.toContain("Health");
+    expect(document.querySelector("aside")!.textContent).toContain("Health checkevery 10 s");
+    expect(header.textContent).toMatch(/up \d+ [a-z]+ · build-host/);
+    expect(byText("Terminal", header)).toBeNull();
+    expect(byRole("tab", "Terminal")).not.toBeNull();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  test("an image's digest, which the header leaves out, is in the subtitle's tooltip", async () => {
+    const image = `busybox:1.37@sha256:${"ab".padEnd(64, "0")}`;
+    await open("stopped", (o) => ({ ...o, image }));
+    await shown();
+    expect(document.querySelector("header")!.textContent).not.toContain("sha256");
+    await act(async () => byText("busybox:1.37", document.querySelector("header")!)!.focus());
+    await waitFor(() => document.querySelector("[data-slot=tooltip-content]")?.textContent?.includes(image) === true, "the whole name");
+  });
+
+  test("the health is in the person's language", async () => {
+    await useLanguage("vi");
+    try {
+      await open("shop-web-1");
+      await shown();
+      expect(byText("khoẻ", document.querySelector("header")!)).not.toBeNull();
+      expect(byText("healthy", document.querySelector("header")!)).toBeNull();
+    } finally {
+      await useLanguage("en");
+    }
+  });
+
+  test("out of memory and Docker's error are both said; no environment has no count", async () => {
+    await open("stopped", (o) => ({ ...o, oomKilled: true, error: "OCI runtime create failed", env: [] }));
+    await shown();
+    expect(document.body.textContent).toContain("Killed for running out of memory. OCI runtime create failed");
+    expect(byText("No environment variables.")).not.toBeNull();
+    expect(document.body.textContent).not.toContain("0 variables");
+  });
+
+  test("a failed first read says so, and Retry reads it", async () => {
+    const { inspect, read } = await open("shop-web-1", () => {
+      throw failure();
+    });
+    await waitFor(() => byText("Unable to read the container shop-web-1") !== null, "the failure");
+    expect(byRole("tablist")).toBeNull();
+    inspect.mockImplementation(read);
+    await click(byRole("button", "Retry"));
+    await shown();
+    expect(byRole("alert")).toBeNull();
+  });
+
+  test("a failed refresh keeps what was read", async () => {
+    const { inspect, refresh } = await open("shop-web-1");
+    await shown();
+    inspect.mockRejectedValue(failure());
+    await refresh();
+    await waitFor(() => byText(/Unable to update/) !== null, "the failed refresh");
+    expect(byText("Environment")).not.toBeNull();
+  });
+
+  test("one read at a time: what is asked during a read is one more read after it", async () => {
+    const { inspect, read, refresh } = await open("shop-web-1");
+    await shown();
+    const answers: (() => void)[] = [];
+    inspect.mockClear().mockImplementation(async (input) => {
+      const out = await read(input);
+      await new Promise<void>((r) => answers.push(r));
+      return out;
+    });
+    await refresh();
+    await refresh();
+    await refresh();
+    expect(inspect).toHaveBeenCalledTimes(1);
+    await waitFor(() => answers.length === 1, "the read");
+    await act(async () => answers[0]!());
+    await waitFor(() => answers.length === 2, "the one after");
+    await act(async () => answers[1]!());
+    await settle();
+    expect(inspect).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("a container that goes (TSK-370)", () => {
   async function open(name: string) {
     const { fake, connId } = await connected();
@@ -451,6 +553,58 @@ describe("a container that goes (TSK-370)", () => {
     await waitFor(() => remove.mock.calls.length === 1 && !off(byRole("button", "Remove container")), "the dialog ready again");
     expect(byRole("alertdialog")!.querySelector("[role=alert]")).toBeNull();
     expect(notices).toHaveLength(0);
+  });
+
+  test("the Remove dialog closes when another container has taken the name", async () => {
+    const { fake } = await open("stopped");
+    await click(byRole("button", "More actions"));
+    await waitFor(() => document.activeElement?.closest("[role=menu]") !== null, "the focus in the menu");
+    await click(byRole("menuitem", /^Remove/));
+    await waitFor(() => byRole("alertdialog") !== null, "the dialog");
+    fake.server.dockerContainers = fake.server.dockerContainers.map((r) => (r.name === "stopped" ? { ...r, id: "ee".padEnd(64, "0") } : r));
+    await push(fake, "start", "stopped");
+    await waitFor(() => byRole("alertdialog") === null, "the dialog closed");
+    expect(byText(/no longer exists/)).toBeNull();
+    expect(calls(fake, "docker.containers.remove")).toHaveLength(0);
+  });
+
+  test("a Remove… for the new container does not show the failure of the old one", async () => {
+    const { fake } = await open("stopped");
+    fake.server.dockerRefuse.set(fake.server.dockerContainers.find((r) => r.name === "stopped")!.id, "device or resource busy");
+    const ask = async () => {
+      await click(byRole("button", "More actions"));
+      await waitFor(() => document.activeElement?.closest("[role=menu]") !== null, "the focus in the menu");
+      await click(byRole("menuitem", /^Remove/));
+      await waitFor(() => byRole("alertdialog") !== null, "the dialog");
+    };
+    await ask();
+    await click(byRole("button", "Remove container"));
+    await waitFor(() => byText("Unable to remove stopped", byRole("alertdialog")!) !== null, "the failure");
+    fake.server.dockerContainers = fake.server.dockerContainers.map((r) => (r.name === "stopped" ? { ...r, id: "ee".padEnd(64, "0") } : r));
+    await push(fake, "start", "stopped");
+    await waitFor(() => byRole("alertdialog") === null, "the dialog closed");
+    await ask();
+    expect(byText("Unable to remove stopped")).toBeNull();
+  });
+
+  test("recreated while the read that misses it is under way: the read after it shows it", async () => {
+    const { fake } = await open("stopped");
+    const containers = fake.services.client.docker.containers;
+    const inspect = containers.inspect.bind(containers);
+    const answers: (() => void)[] = [];
+    vi.spyOn(containers, "inspect").mockImplementation(async (input) => {
+      const id = answers.length === 0 ? "none" : input.id;
+      await new Promise<void>((r) => answers.push(r));
+      return inspect({ ...input, id });
+    });
+    await push(fake, "destroy", "stopped");
+    await waitFor(() => answers.length === 1, "the read");
+    await push(fake, "start", "stopped");
+    await act(async () => void (await new Promise((r) => setTimeout(r, 350))));
+    await act(async () => answers[0]!());
+    await waitFor(() => answers.length === 2 && byText("stopped no longer exists") !== null, "gone, and the next read");
+    await act(async () => answers[1]!());
+    await waitFor(() => byRole("tablist") !== null, "the container again");
   });
 
   test("a closed connection is an error, not a gone container", async () => {
@@ -639,7 +793,6 @@ describe("stats and the terminal", () => {
     const { p } = props(fake, connId, { kind: "docker.container", params: { id: "stopped", view: "terminal" }, title: "stopped" });
     render(<ContainerTab {...p} />);
     await waitFor(() => byText(/stopped is not running\. Start it to open a terminal/) !== null, "not running");
-    expect(byRole("button", "Terminal")?.hasAttribute("disabled") || byRole("button", "Terminal")?.getAttribute("aria-disabled") === "true").toBe(true);
   });
 });
 

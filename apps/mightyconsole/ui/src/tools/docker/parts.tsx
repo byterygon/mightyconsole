@@ -1,6 +1,6 @@
 // Small parts the Docker screens share: an action whose failure stays on the page or in the dialog
 // that sent it (guidelines §4.9), a time (§4.12) and a text that may be cut (§4.4).
-import { useCallback, useState, type ReactElement, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AccessNotice, useRefusals } from "@/app/access-ui";
 import { approvalIdOf } from "@/app/confirmations";
@@ -126,8 +126,23 @@ export function ReadError({ error, title, host, at, onRetry }: { error: Describe
   const { t: te } = useTranslation("errors");
   const f = useFormat();
   const advice = readAdvice(error, host);
+  const box = useRef<HTMLDivElement>(null);
+  // Retry worked and is gone: the focus goes to the screen's selected tab, or to the panel this stood in.
+  useLayoutEffect(() => {
+    const own = box.current!;
+    return () => {
+      if (!own.contains(document.activeElement)) return;
+      const around: HTMLElement[] = [];
+      for (let e = own.parentElement; e; e = e.matches("[role=tabpanel]") ? null : e.parentElement) around.push(e);
+      queueMicrotask(() => {
+        if (document.activeElement !== document.body || !around.at(-1)?.isConnected) return;
+        const tab = around.filter((e) => e.isConnected).map((e) => e.querySelector<HTMLElement>("[role=tab][aria-selected=true]")).find((e) => e !== null);
+        (tab ?? around.at(-1))?.focus();
+      });
+    };
+  }, []);
   return (
-    <div className="shrink-0 px-inset-lg pt-stack-md">
+    <div ref={box} className="shrink-0 px-inset-lg pt-stack-md">
       {at === null || error.denied ? (
         <ErrorState error={error} onRetry={onRetry} {...(advice === null ? {} : { title, advice })} />
       ) : (

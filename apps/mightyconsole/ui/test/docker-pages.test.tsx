@@ -199,6 +199,28 @@ describe("what was read before it was gone does not come back when a later read 
 });
 
 describe("reads", () => {
+  test("made again while the read that misses it is under way: the read after it shows it", async () => {
+    const { fake } = await open(VolumeTab, "docker.volume", "old-cache");
+    await live(fake);
+    const volumes = fake.services.client.docker.volumes;
+    const inspect = volumes.inspect.bind(volumes);
+    const answers: (() => void)[] = [];
+    vi.spyOn(volumes, "inspect").mockImplementation((async (input: Parameters<typeof inspect>[0]) => {
+      const first = answers.length === 0;
+      await new Promise<void>((r) => answers.push(r));
+      if (first) throw new RpcError("NotFound", "no such volume", { details: { kind: "NotFound", system: "docker", message: "no such volume", retryable: false, resource: "volume" } });
+      return inspect(input);
+    }) as never);
+    await event(fake, "volume", "destroy", "old-cache");
+    await waitFor(() => answers.length === 1, "the read");
+    await event(fake, "volume", "create", "old-cache");
+    await act(async () => void (await new Promise((r) => setTimeout(r, 350))));
+    await act(async () => answers[0]!());
+    await waitFor(() => answers.length === 2 && byText(/no longer exists/) !== null, "gone, and the next read");
+    await act(async () => answers[1]!());
+    await waitFor(() => byText("Used by") !== null, "the page again");
+  });
+
   test("a read begun before Remove does not bring the thing back", async () => {
     const { fake } = await open(VolumeTab, "docker.volume", "old-cache");
     await live(fake);

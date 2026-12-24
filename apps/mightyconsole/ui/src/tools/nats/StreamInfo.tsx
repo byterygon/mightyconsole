@@ -6,43 +6,15 @@ import { useTranslation } from "react-i18next";
 import { LinkButton } from "@/app/page";
 import { EmptyPart } from "@/app/states";
 import { Button } from "@/components/ui/button";
-import { Icon } from "@/components/ui/icon";
 import { ReadingFrame } from "@/components/ui/reading-frame";
-import { Stat, StatDescription, StatLabel, StatValue } from "@/components/ui/stat";
 import type { NatsSourceState, NatsStreamInfo } from "@/gen/api";
-import { focusRing } from "@/lib/control";
 import { cn } from "@/lib/cn";
-import { ChevronRight, Stream } from "@/lib/icons";
-import type { ReactNode } from "react";
+import { Stream } from "@/lib/icons";
 import { ClusterPart, type ClusterPartProps } from "./ClusterPart";
 import { formatCount, formatDuration, formatLongCount, formatShortCount, formatSize } from "./format";
 import type { NearLimit } from "./monitor/rules";
-import { Ago, Section, SectionRow, Usage } from "./parts";
+import { Ago, Section, SectionRow, SummaryCard, Usage } from "./parts";
 import { discardLine } from "./stream-form";
-
-/** One number of the stream; with `open` the card is the way to the tab that lists it. */
-function Card({ label, value, full, caption, captionFull, open }: { label: string; value: ReactNode; full?: string | undefined; caption?: string | undefined; captionFull?: string | undefined; open?: { title: string; run(): void } }) {
-  return (
-    <Stat
-      size="sm"
-      className={cn("rounded-lg border border-border-subtle bg-surface px-inset-sm py-inset-sm text-start", open && cn("cursor-pointer hover:bg-layer-alt", focusRing))}
-      {...(open ? { render: <button type="button" onClick={open.run} title={open.title} /> } : {})}
-    >
-      <StatLabel render={<span />} className="flex items-center gap-inline-xs text-caption-1">
-        <span className="min-w-0 truncate">{label}</span>
-        {open ? <Icon icon={ChevronRight} size="xs" className="ms-auto shrink-0" /> : null}
-      </StatLabel>
-      <StatValue render={<span />} title={full}>
-        {value}
-      </StatValue>
-      {caption ? (
-        <StatDescription render={<span />} className="truncate" title={captionFull ?? caption}>
-          {caption}
-        </StatDescription>
-      ) : null}
-    </Stat>
-  );
-}
 
 function SourceRows({ sources }: { sources: NatsSourceState[] }) {
   const { t } = useTranslation("nats");
@@ -77,19 +49,19 @@ export function InfoView({ info, near, onSubject, onView, onPublish, cluster }: 
     <div className="min-h-0 flex-1 overflow-auto px-inset-lg py-inset-md">
       <ReadingFrame className="@container gap-stack-lg">
         <div role="group" aria-label={t(($) => $.stream.summary)} className="grid grid-cols-3 gap-inline-md @3xl:grid-cols-6">
-          <Card
+          <SummaryCard
             label={t(($) => $.term.messagesTitle)}
             value={formatLongCount(s.messages)}
             full={formatCount(s.messages)}
             {...(s.deleted > 0 ? { caption: deleted(formatLongCount(s.deleted, 1_000_000)), captionFull: deleted(formatCount(s.deleted)) } : {})}
             open={{ title: t(($) => $.stream.openView, { view: t(($) => $.term.messagesTitle) }), run: () => onView("messages") }}
           />
-          <Card label={t(($) => $.term.bytesTitle)} value={formatSize(s.bytes)} full={formatSize(s.bytes)} />
-          <Card label={t(($) => $.term.subjectsTitle)} value={formatLongCount(s.subjects)} full={formatCount(s.subjects)} />
-          <Card label={t(($) => $.term.consumersTitle)} value={formatLongCount(s.consumers)} full={formatCount(s.consumers)} open={{ title: t(($) => $.stream.openView, { view: t(($) => $.term.consumersTitle) }), run: () => onView("consumers") }} />
-          <Card label={t(($) => $.stream.firstMessage)} value={has && s.firstUs ? <Ago us={s.firstUs} /> : "—"} caption={has ? t(($) => $.value.seq, { sequence: String(s.firstSequence) }) : undefined} />
+          <SummaryCard label={t(($) => $.term.bytesTitle)} value={formatSize(s.bytes)} full={formatSize(s.bytes)} />
+          <SummaryCard label={t(($) => $.term.subjectsTitle)} value={formatLongCount(s.subjects)} full={formatCount(s.subjects)} />
+          <SummaryCard label={t(($) => $.term.consumersTitle)} value={formatLongCount(s.consumers)} full={formatCount(s.consumers)} open={{ title: t(($) => $.stream.openView, { view: t(($) => $.term.consumersTitle) }), run: () => onView("consumers") }} />
+          <SummaryCard label={t(($) => $.stream.firstMessage)} value={has && s.firstUs ? <Ago us={s.firstUs} /> : "—"} caption={has ? t(($) => $.value.seq, { sequence: String(s.firstSequence) }) : undefined} />
           {/* A purged stream still says where its sequence stopped. */}
-          <Card label={t(($) => $.stream.lastMessage)} value={s.lastSequence > 0 && s.lastUs ? <Ago us={s.lastUs} /> : "—"} caption={s.lastSequence > 0 ? t(($) => $.value.seq, { sequence: String(s.lastSequence) }) : undefined} />
+          <SummaryCard label={t(($) => $.stream.lastMessage)} value={s.lastSequence > 0 && s.lastUs ? <Ago us={s.lastUs} /> : "—"} caption={s.lastSequence > 0 ? t(($) => $.value.seq, { sequence: String(s.lastSequence) }) : undefined} />
         </div>
         <Section title={t(($) => $.field.limits)} note={discardLine(info)}>
           <div className="grid grid-cols-1 gap-inline-xl @xl:grid-cols-3">

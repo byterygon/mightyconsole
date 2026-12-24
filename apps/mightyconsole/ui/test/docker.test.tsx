@@ -8,7 +8,7 @@ import { ServicesContext } from "@/app/client";
 import { HostKeyDialog, hostKeyFile, keyTypeLabel } from "@/app/dialogs/HostKeyDialog";
 import { StoreProvider, loadPersisted } from "@/app/store";
 import type { ProfileRecord } from "@/profiles/record";
-import { containerCounts, formatMemory, hostSubtitle } from "@/tools/docker/HostTab";
+import { containerStates, formatMemory, hostSubtitle } from "@/tools/docker/HostTab";
 import { reloadSshHosts, resetSshHosts } from "@/profiles/ssh-hosts";
 import { HostsSection } from "@/app/ssh-hosts/HostsSection";
 import { profile, targetOf } from "@/tools/docker/profile";
@@ -63,9 +63,9 @@ describe("profile", () => {
 describe("host page helpers", () => {
   test("counts, memory and the subtitle read as the mockup's", () => {
     const host = fakeHostInfo({ name: "build-host", host: "build-host.lan", port: 22, username: "deploy", auth: "privateKey", hostKey: FAKE_HOST_KEY, socketPath: "/var/run/docker.sock" });
-    expect(containerCounts(host)).toBe("11 · 7 running · 4 stopped");
+    expect(containerStates(host)).toBe("7 running · 4 stopped");
     expect(formatMemory(33_600_000_000)).toBe("31.3 GiB");
-    expect(hostSubtitle(host)).toBe("deploy@build-host.lan:22 · private key · ED25519 host key trusted · socket /var/run/docker.sock · ping 3 ms");
+    expect(hostSubtitle(host)).toBe("deploy@build-host.lan:22 · socket /var/run/docker.sock");
   });
 });
 
@@ -145,7 +145,7 @@ describe("trust on first use in the shell", () => {
     await waitFor(() => treeItem("Host") !== null, "the resource tree");
     await connectHostTab();
     await waitFor(() => byText("build-host") !== null && byText(/Debian GNU\/Linux 12/) !== null, "the Host page");
-    expect(byText("11 · 7 running · 4 stopped")).not.toBeNull();
+    expect(byText("7 running · 4 stopped")).not.toBeNull();
     expect(byText(/overlay2 on extfs/)).not.toBeNull();
   });
 
