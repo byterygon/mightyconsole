@@ -61,18 +61,14 @@ async function labTree({ lab, until, run, shot }: Pick<BrowserContext, "lab" | "
  * key, trusted at Test, then the connection `lab-ssh` reached from it, connected. Compose Up runs
  * only on such a connection.
  */
-async function labSshTree({ lab, until, run, shot }: Pick<BrowserContext, "lab" | "until" | "run" | "shot">): Promise<void> {
+async function labSshTree({ page, origin, lab, until, run, shot }: Pick<BrowserContext, "page" | "origin" | "lab" | "until" | "run" | "shot">): Promise<void> {
   const docker = (lab?.["docker"] ?? null) as { host: string; port: number; user: string; keyFile: string } | null;
   if (!docker) throw new Error("the lab's docker credentials are missing (run `lab up docker`)");
   const key = readFileSync(join(LAB_GENERATED, docker.keyFile), "utf8");
   const inDialog = (selector: string, label: string) => `[...document.querySelectorAll("[role=dialog] ${selector}")].find((el) => el.textContent.trim() === ${JSON.stringify(label)})`;
   const option = (text: string) => `[...document.querySelectorAll("[role=option]")].find((o) => o.textContent.trim().startsWith(${JSON.stringify(text)}))`;
-  // Settings is a tab (TSK-304): its sections are tabs of the page.
-  const section = (label: string) => `[...document.querySelectorAll("[data-testid=settings-page] [role=tab]")].find((el) => el.textContent.trim() === ${JSON.stringify(label)})`;
-  await until(`__mc.button("Settings")`, "the settings button");
-  await run(`__mc.click(__mc.button("Settings"))`);
-  await until(section("Network"), "the settings");
-  await run(`__mc.click(${section("Network")})`);
+  // By its address: beside the tree the page has no room for its section tabs (TSK-308).
+  await page.navigate(`${origin}/settings/network`);
   await until(`__mc.button("SSH host")`, "the network map");
   await run(`__mc.click(__mc.button("SSH host"))`);
   // "Private key" is also the authentication choice's label.
@@ -282,11 +278,11 @@ export default {
             await shot("images, not found");
             throw new Error(`${(e as Error).message}: ${await run<string>(`[...document.querySelectorAll("[role=tabpanel]:not([hidden])")].map((p) => p.textContent.slice(0, 600)).join(" | ") || document.querySelector("main")?.textContent.slice(0, 600)`)}`);
           }
-          // Used by names two, the rest in its title.
-          await until(`${row("Images", "busybox")}.innerHTML.includes("tty (running)")`, "busybox used by tty");
           await shot("images");
           await run(`__mc.click(${row("Images", "busybox")}.querySelector("button[aria-label^='Actions for']"))`);
           await until(`[...document.querySelectorAll("[role=menuitem]")].find((m) => m.textContent.includes("Remove"))?.getAttribute("aria-disabled") === "true" && __mc.has("Docker refuses to remove an image a running container uses")`, "Remove off for an image in use");
+          // Used by names two and "+n more"; the reason names them all.
+          await until(`[...document.querySelectorAll("[role=menuitem]")].some((m) => /Remove.*\\btty\\b/.test(m.textContent))`, "tty in the reason");
           await shot("images, in-use refusal");
           await run(`__mc.click([...document.querySelectorAll("[role=menuitem]")].find((m) => m.textContent.includes("Inspect")))`);
           await until(`__mc.has("docker image inspect") && document.querySelector("[role=dialog] [aria-label^='docker image inspect']")`, "the image's inspect");
@@ -351,15 +347,18 @@ export default {
           await until(`/\\(\\d+ %\\)/.test(${row("Disk usage", "Images")}.textContent)`, "the images' reclaimable share");
           await shot("host, disk usage");
 
-          // `docker top` is a container event: the Host page, still open, lists it.
-          await run(`__mc.dblclick(__mc.item("Containers"))`);
+          // `docker top` is a container event: the Host page, still open in its own tab, lists it.
+          const tab = (title: string) => `[...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim().startsWith(${JSON.stringify(title)}) && t.offsetParent !== null)`;
+          await run(`__mc.click(__mc.item("Containers").querySelector('[aria-label="Open Containers in new tab"]'))`);
+          await until(tab("Containers"), "Containers in a tab behind");
+          await run(`__mc.click(${tab("Containers")})`);
           await until(`${visible("shop-worker-1")}`, "the containers");
           await run(`__mc.click(${visible("shop-worker-1")})`);
           await until(`__mc.has("Environment")`, "the worker's overview");
           await run(`__mc.click([...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim() === "Stats" && t.offsetParent !== null))`);
           await until(`location.pathname.endsWith("/shop-worker-1/stats") && document.querySelectorAll("[role=tabpanel]:not([hidden]) table[aria-label='Processes'] tbody tr").length > 0`, "the worker's processes");
           await shot("stats, processes");
-          await run(`__mc.dblclick(__mc.item("Host"))`);
+          await run(`__mc.click(${tab("Host")})`);
           await until(`location.pathname === "/docker/lab/host" && [...document.querySelectorAll("[role=tabpanel]:not([hidden]) ol[aria-label='Events'] li")].some((li) => li.textContent.includes("container top"))`, "the top event on the Host page");
           await shot("host, events");
         }),
@@ -517,7 +516,7 @@ export default {
           const menuItem = (label: string) => `[...document.querySelectorAll("[role=menuitem]")].find((m) => m.textContent.trim() === ${JSON.stringify(label)})`;
           const dialogButton = (label: string) => `[...document.querySelectorAll("[role=dialog] button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)})`;
           await page.navigate(`${origin}/`);
-          await labSshTree({ lab: credentials, until, run, shot });
+          await labSshTree({ page, origin, lab: credentials, until, run, shot });
           await until(`__mc.item("drop")`, "the drop project in the tree");
           await run(`__mc.dblclick(__mc.item("drop"))`);
           await until(`location.pathname.startsWith("/docker/lab-ssh/projects/drop/") && [...document.querySelectorAll("header button")].find((b) => b.textContent.trim().startsWith("Compose"))`, "the project's Compose menu", 10_000);
