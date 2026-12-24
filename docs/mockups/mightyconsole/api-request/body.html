@@ -1,0 +1,50 @@
+
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-385 · DOC-30 · guidelines §1, §4.2, §4.4, §4.6, §4.10 to §4.12</p>
+    <h1>API client: a calmer request screen, with the everyday actions</h1>
+    <p class="lead">Four rows stand above a request's parts today, and five parts hide in a menu at 1280 px. Many everyday actions of Postman, Insomnia and Bruno are missing. These frames put the screen in two rows and give each missing action one place.</p>
+    <p class="lead">Example data only. Sign-in types, scripts and runs, other protocols, mock servers and team work have their own specs. The review sheet is in English; the frames are in both languages.</p>
+  </header>
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-size">Window</span><div class="seg" data-ctl="size" aria-labelledby="lbl-size"><button type="button" data-v="1280">1280 × 720</button><button type="button" data-v="1920">1920 × 1080</button></div></div>
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-lang">Language</span><div class="seg" data-ctl="lang" aria-labelledby="lbl-lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+  <div id="parts" style="display: contents"></div>
+  <section class="part" id="facts" aria-labelledby="h-facts">
+    <div class="part-head"><p class="eyebrow">F · Where each fact goes</p><h2 class="s" id="h-facts">Today's screen, and what was asked for</h2></div>
+    <table class="left">
+      <thead><tr><th>Today, or asked for in TSK-385</th><th>Goes to</th></tr></thead>
+      <tbody>
+        <tr><td>Name, Save, Code</td><td>Row 1</td></tr>
+        <tr><td>Endpoint line with the method and path, and the path again in the tab and the tree</td><td>The URL only. A request without a name of its own shows its method and path as its name.</td></tr>
+        <tr><td>Environment in the tree, base address in the URL</td><td>The picker in the URL, the address in its tooltip</td></tr>
+        <tr><td>Share, Save as, favourite, link, delete</td><td>⋯ in row 1, and the same items on the row in the tree. Save as is Duplicate.</td></tr>
+        <tr><td>"Moved", "Not in the spec any more", fields that changed</td><td>As TSK-384 leaves them, one message above the parts. Not drawn again.</td></tr>
+        <tr><td>Auth, Variables, After response, Cookies, Checks, Timeline</td><td>Stay as they are, now always in view. The scripts spec will rename After response.</td></tr>
+        <tr><td>Whose credential was used</td><td>First line of Timeline, and the Authorization row in Headers</td></tr>
+        <tr><td>Matches the spec, or not</td><td>The count on Checks</td></tr>
+        <tr><td>The seven cards of the API's page</td><td>Four summary cards and six tabs. Import and Export are in ⋯.</td></tr>
+        <tr><td>Find and replace in all requests</td><td>⋯ in the pane. Left out of the frames: it needs a preview of each change, drawn with its build task.</td></tr>
+        <tr><td>Docs and tags on a folder</td><td>The folder's page, with the same Docs part as a request. Not drawn twice.</td></tr>
+        <tr><td>Sort</td><td>By hand first. A folder's menu sorts it once by name.</td></tr>
+        <tr><td>Custom methods</td><td>Last in the method list, as a typed value. Waits for decision 6.</td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="part" id="questions" aria-labelledby="h-questions">
+    <div class="part-head"><p class="eyebrow">Q · Decisions</p><h2 class="s" id="h-questions">What is drawn, and the alternative</h2></div>
+    <ol class="choices">
+      <li><b>Where the response stands.</b> Drawn: below in a window narrower than 1600 px, beside in a wider one, and the person can change it. Alternative: always beside, as today. Why: beside it at 1280 px, five of the eight parts do not fit. Changes DOC-30 OQ 42. <span class="tagq">r-typical</span></li>
+      <li><b>Where the environment is chosen.</b> Drawn: in the URL, and gone from the tree. It still counts for the whole API, so every tab of it follows. Alternative: keep both. Why: it decides where Send goes. Changes DOC-30 OQ 43. <span class="tagq">r-env</span></li>
+      <li><b>Variables in the path</b> (security). Drawn: allowed, one path part per variable, encoded, so that a value cannot leave the environment's address. Alternative: refused, as decided in DOC-30 OQ 64. Why: all three products allow it. <span class="tagq">r-vars</span></li>
+      <li><b>Following redirects</b> (security). Drawn: off, and when on only under the environment's address. Alternative: a Follow button only, as today. Why: a chain of redirects is common in sign-in and file downloads. <span class="tagq">p-settings</span></li>
+      <li><b>Deleting.</b> Drawn: Undo, and a trash kept for 30 days. A folder is deleted with what it holds. Alternative: a full folder is refused, as decided in DOC-30 OQ 58. Why: with a way back, one click cannot lose work. <span class="tagq">t-delete</span></li>
+      <li><b>Custom methods</b> (security). Proposed: any valid name, and each one counts as Write. Alternative: the seven of today. Not drawn. DOC-30 OQ 1.</li>
+      <li><b>The colour of Send for a protected environment.</b> Drawn: accent, with the environment itself in red. Alternative: a red Send, as in the first mockup. Why: red buttons are for deleting (§2.1). <span class="tagq">r-prod</span></li>
+    </ol>
+  </section>
+</div>
