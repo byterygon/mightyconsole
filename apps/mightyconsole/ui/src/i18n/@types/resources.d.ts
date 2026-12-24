@@ -560,11 +560,10 @@ export default interface Resources {
     },
     "checks": {
       "body": "The body has {{count}} problem against the schema." | "The body has {{count}} problems against the schema.",
-      "empty": "Required and empty: {{names}}.",
+      "empty": "Enter a value. The spec requires it.",
+      "missing": "{{count}} required param is empty" | "{{count}} required params are empty",
       "notSetUp": "Not set up for {{env}}: {{names}}",
-      "notSetUpLine": "A variable with no value is never sent empty. The send is refused and names it. Set it on the Variables tab.",
-      "still": "Sending still works.",
-      "title": "Before sending: {{count}} problem" | "Before sending: {{count}} problems"
+      "notSetUpLine": "A variable with no value is never sent empty. The send is refused and names it. Set it on the Variables tab."
     },
     "cleanup": {
       "all": "Choose every request",
@@ -983,7 +982,7 @@ export default interface Resources {
       "queryParams": "Query params",
       "required": "required",
       "save": "Save",
-      "saveKeys": "Save (Ctrl+S)",
+      "saveKeys": "Save ({{keys}})",
       "untitled": "Request",
       "url": "Where it goes",
       "valueOf": "Value of {{name}}",
@@ -1025,7 +1024,7 @@ export default interface Resources {
       "moreDifferences": "More differences are not listed.",
       "name": "Name",
       "noCookies": "This response set no cookies.",
-      "noneLine": "Send the request to see its response here (Ctrl+Enter).",
+      "noneLine": "Send the request to see its response here ({{keys}}).",
       "noneTitle": "No response yet",
       "notInHistory": "Not kept in history because the history is full.",
       "notInSpec": "Not in the spec, so not checked",
@@ -1104,7 +1103,7 @@ export default interface Resources {
       "removeItem": "Remove item {{n}} of {{name}}"
     },
     "send": {
-      "keys": "Send to {{name}} (Ctrl+Enter)",
+      "keys": "Send to {{name}} ({{keys}})",
       "protectedLine": "The API's editors protect {{name}}. Every POST, PUT, PATCH and DELETE asks first.",
       "protectedTitle": "Send {{method}} {{path}} to {{name}}?",
       "refusal": "Sending a POST, PUT, PATCH or DELETE",

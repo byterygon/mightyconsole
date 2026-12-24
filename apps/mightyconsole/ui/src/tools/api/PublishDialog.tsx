@@ -101,7 +101,7 @@ export function PublishDialog({ open, onOpenChange, draft, onCheck, onMove, onPu
                       <span>{t(($) => $.publish.finding, { place: placeLabel(draft, f), why: why(f.why) })}</span>
                       <span className="flex flex-wrap gap-inline-sm">
                         {whereOf(draft, f.place) ? (
-                          <Button size="small" disabled={busy || !canMove} title={canMove ? undefined : t(($) => $.publish.noEnvironment)} onClick={() => void move(f.place)}>
+                          <Button size="small" appearance="secondary" disabled={busy || !canMove} title={canMove ? undefined : t(($) => $.publish.noEnvironment)} onClick={() => void move(f.place)}>
                             <Icon icon={LockClosed} /> {t(($) => $.publish.move)}
                           </Button>
                         ) : null}

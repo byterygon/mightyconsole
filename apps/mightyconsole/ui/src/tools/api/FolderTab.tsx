@@ -5,6 +5,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLeaveGuard } from "@/app/leave-guard";
 import { Page, PageHeader, PageRegion } from "@/app/page";
+import { displayBinding } from "@/app/shortcuts";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -95,7 +96,7 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
               <Button appearance="subtle" onClick={() => openTab({ kind: "api.request", params: { new: id, name: t(($) => $.folder.newRequest) }, title: t(($) => $.folder.newRequest) })}>
                 <Icon icon={Add} /> {t(($) => $.folder.addRequest)}
               </Button>
-              <Button appearance="subtle" loading={saving} disabled={!dirty} title={t(($) => $.request.saveKeys)} onClick={() => void save()}>
+              <Button appearance="subtle" loading={saving} disabled={!dirty} title={t(($) => $.request.saveKeys, { keys: displayBinding("Mod+S") })} onClick={() => void save()}>
                 <Icon icon={Save} /> {t(($) => $.request.save)}
               </Button>
             </>

@@ -3,11 +3,12 @@
 // active environment's base URL, set by the API's editors, then the path); Params come from the
 // spec; Headers, Auth, Body and Variables are mine. Ctrl+S saves; Send (Ctrl+Enter) goes to the
 // active environment through the server (§3.8), and the response shows beside the request.
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 import { useLeaveGuard } from "@/app/leave-guard";
 import { Page, PageHeader, PageRegion } from "@/app/page";
+import { bindingOf, displayBinding } from "@/app/shortcuts";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AlertDialog, AlertDialogCancel, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -98,6 +99,8 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const [bodyTypes, setBodyTypes] = useState<string[]>([]);
   const [operation, setOperation] = useState<ApiEndpointDetail | null>(null);
   const [bodyProblems, setBodyProblems] = useState(0);
+  // Send was pressed: only then is an empty required param marked (guidelines §4.2).
+  const [tried, setTried] = useState(false);
   // My secrets, for the set-up list: what is still missing for this environment (§3.17.8).
   const [mineSecrets, setMineSecrets] = useState<ApiMineSecret[]>([]);
   useEffect(() => {
@@ -144,6 +147,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     }
   });
   useLeaveGuard(dirty);
+  const fieldId = useId();
   // The request the first save made: the tab moves to it, and has it already.
   const justSaved = useRef<string | null>(null);
 
@@ -175,6 +179,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       const key = (item ? (got?.fit.match.key ?? item.endpoint) : null) ?? sent?.endpoint ?? params.endpoint ?? null;
       const detail = key ? await client.api.spec.endpoint({ connId, key, version: null }).catch(() => null) : null;
       if (gone) return;
+      setTried(false);
       setSpec(detail ? paramsOf(detail) : null);
       setOperation(detail);
       setFit(got?.fit ?? null);
@@ -249,9 +254,11 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const pinned = pin !== null && state.prefs?.favourites.includes(pin) === true;
   // Names `{{` offers: mine for this environment, mine for every one, and the environment's shared ones (§3.7).
   const variableNames = [...new Set([...Object.keys(state.prefs?.variables[active?.id ?? ""] ?? {}), ...Object.keys(state.prefs?.variables["*"] ?? {}), ...Object.keys(active?.variables ?? {})])];
-  // Checks before sending (§3.16): a required param with no value; the body's schema problems come from its editor. Sending is still allowed.
-  const emptyRequired = inSpec ? spec.filter((p) => p.required && valueOf(draft, p) === "") : [];
-  const checks = emptyRequired.length + bodyProblems;
+  // Checks (§3.16): a required param with no value; the body's schema problems come from its editor. Sending is still allowed.
+  const isMissing = (p: SpecParam) => tried && p.required && valueOf(draft, p) === "";
+  // Only a raw body has an editor that checks it: another kind chosen since has no problems.
+  const bodyWrong = kindOf(draft.body) === "raw" ? bodyProblems : 0;
+  const missing = inSpec ? spec.filter(isMissing).length : 0;
   // The set-up items still missing: sending says which one blocks it (§3.17.8).
   const notSetUp = active ? progressOf(setupOf(profile.fields), active, state.prefs?.variables ?? {}, mineSecrets, profile.storedSecrets ?? []).filter((x) => !x.done).map((x) => x.item.name) : [];
   /** A cURL command pasted into the URL becomes the request (§3.16); anything else pastes as text. */
@@ -268,6 +275,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   /** Sends `what` (the draft, or a redirect's GET) to the active environment; a write to a protected one asks first (§3.17.2). */
   const send = async (what: Draft = draft, confirmed = false) => {
     if (!active || shown.kind === "sending") return;
+    setTried(true);
     const procedure = procedureOf(what.method ?? "GET");
     if (procedure === "write" && active.protected && !confirmed) {
       setConfirming(true);
@@ -311,10 +319,11 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     const fresh = marks.find((m) => m.kind === "new");
     const retyped = marks.find((m) => m.kind === "retyped");
     const copyFrom = fresh?.was !== undefined ? valueOf(draft, { in: p.in, name: fresh.was }) : "";
+    const missed = !notInSpec && isMissing(p);
     const note = notInSpec ? t(($) => $.marks.removed) : fresh ? (fresh.required ? t(($) => $.marks.newRequired) : t(($) => $.marks.new)) : retyped ? t(($) => $.marks.retyped, { type: retyped.expected ?? "" }) : null;
     return (
       <Fragment key={`${p.in} ${p.name}`}>
-        <tr className={note ? "" : "border-b border-border-subtle"}>
+        <tr className={note || missed ? "" : "border-b border-border-subtle"}>
           <td className={`py-stack-xs pe-inline-md font-mono text-body-1 ${notInSpec ? "line-through" : ""}`}>
             {p.name}
             {p.required ? (
@@ -324,10 +333,18 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             ) : null}
           </td>
           <td className="py-stack-xs pe-inline-md">
-            <Input size="small" aria-label={t(($) => $.request.valueOf, { name: p.name })} className="font-mono" value={valueOf(draft, p)} placeholder={t(($) => $.request.empty)} onValueChange={(v) => setDraft(withValue(draft, p, v))} />
+            <Input size="small" aria-label={t(($) => $.request.valueOf, { name: p.name })} className="font-mono" value={valueOf(draft, p)} placeholder={t(($) => $.request.empty)} aria-invalid={missed || undefined} aria-describedby={missed ? `${fieldId}-${p.in}-${p.name}` : undefined} onValueChange={(v) => setDraft(withValue(draft, p, v))} />
           </td>
           <td className={`py-stack-xs font-mono text-caption-1 text-fg-muted ${p.deprecated ? "line-through" : ""}`}>{p.type}</td>
         </tr>
+        {missed ? (
+          <tr className={note ? "" : "border-b border-border-subtle"} data-testid="param-missing">
+            <td />
+            <td colSpan={2} id={`${fieldId}-${p.in}-${p.name}`} className="pb-stack-xs text-caption-1 text-danger-fg">
+              {t(($) => $.checks.empty)}
+            </td>
+          </tr>
+        ) : null}
         {note ? (
           <tr className="border-b border-border-subtle" data-testid="param-mark">
             <td colSpan={3} className="pb-stack-xs">
@@ -384,7 +401,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                   <Icon icon={Star} tone={pinned ? "warning" : "muted"} />
                 </IconButton>
               ) : null}
-              <Button appearance="subtle" loading={saving} disabled={!dirty && saved !== null} title={t(($) => $.request.saveKeys)} onClick={() => void save()}>
+              <Button appearance="subtle" loading={saving} disabled={!dirty && saved !== null} title={t(($) => $.request.saveKeys, { keys: displayBinding("Mod+S") })} onClick={() => void save()}>
                 <Icon icon={Save} /> {t(($) => $.request.save)}
               </Button>
               <DropdownMenu>
@@ -450,7 +467,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             </span>
           </div>
           <Gated refusal={write ? writeGate : null}>
-            <Button appearance={active?.protected ? "danger" : "primary"} disabled={sendOff} title={active ? t(($) => $.send.keys, { name: active.name }) : t(($) => $.request.noEnvironment)} onClick={() => void send()}>
+            <Button appearance={active?.protected ? "danger" : "primary"} disabled={sendOff} title={active ? t(($) => $.send.keys, { name: active.name, keys: bindingOf("primary") }) : t(($) => $.request.noEnvironment)} onClick={() => void send()}>
               <Icon icon={Send} />
               <span>
                 {t(($) => $.send.to)} <b>{active?.name ?? "—"}</b>
@@ -463,16 +480,6 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             <Alert intent="info" data-testid="not-set-up">
               <AlertTitle>{t(($) => $.checks.notSetUp, { env: active?.name ?? "", names: notSetUp.join(", ") })}</AlertTitle>
               <AlertDescription>{t(($) => $.checks.notSetUpLine)}</AlertDescription>
-            </Alert>
-          ) : null}
-          {checks > 0 ? (
-            <Alert intent="warning" data-testid="checks">
-              <AlertTitle>{t(($) => $.checks.title, { count: checks })}</AlertTitle>
-              <AlertDescription>
-                {emptyRequired.length > 0 ? <span className="block">{t(($) => $.checks.empty, { names: emptyRequired.map((p) => p.name).join(", ") })}</span> : null}
-                {bodyProblems > 0 ? <span className="block">{t(($) => $.checks.body, { count: bodyProblems })}</span> : null}
-                <span className="block">{t(($) => $.checks.still)}</span>
-              </AlertDescription>
             </Alert>
           ) : null}
           {saveError ? (
@@ -492,7 +499,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               <AlertTitle>{t(($) => $.marks.notInTitle)}</AlertTitle>
               <AlertDescription>{t(($) => $.marks.notInLine)}</AlertDescription>
               <AlertActions>
-                <Button size="small" onClick={() => setAttaching(true)}>
+                <Button size="small" appearance="secondary" onClick={() => setAttaching(true)}>
                   {t(($) => $.marks.attach)}
                 </Button>
               </AlertActions>
@@ -502,24 +509,6 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
           {published ? (
             <Alert intent="success" data-testid="published" onDismiss={() => setPublished(null)}>
               <AlertTitle>{t(($) => $.publish.done, { name: published })}</AlertTitle>
-            </Alert>
-          ) : null}
-
-          {fit?.match.state === "moved" ? (
-            <Alert intent="info" data-testid="moved-note">
-              <AlertTitle>{t(($) => $.marks.movedTitle)}</AlertTitle>
-              <AlertDescription>{t(($) => $.marks.movedLine, { was: fit.match.was ?? "" })}</AlertDescription>
-            </Alert>
-          ) : null}
-          {fit?.match.state === "notInSpec" && draft.id ? (
-            <Alert intent="warning" data-testid="not-in-spec">
-              <AlertTitle>{t(($) => $.marks.notInTitle)}</AlertTitle>
-              <AlertDescription>{t(($) => $.marks.notInLine)}</AlertDescription>
-              <AlertActions>
-                <Button size="small" onClick={() => setAttaching(true)}>
-                  {t(($) => $.marks.attach)}
-                </Button>
-              </AlertActions>
             </Alert>
           ) : null}
 
@@ -534,7 +523,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                       <li key={f.place} className="flex flex-wrap items-center gap-inline-md">
                         <span>{t(($) => $.request.findingAt, { place: placeLabel(draft, f) })}</span>
                         {whereOf(draft, f.place) && active ? (
-                          <Button size="small" onClick={() => void move(f.place)}>
+                          <Button size="small" appearance="secondary" onClick={() => void move(f.place)}>
                             <Icon icon={LockClosed} /> {t(($) => $.publish.move)}
                           </Button>
                         ) : null}
@@ -554,13 +543,13 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             <TabsList aria-label={t(($) => $.request.parts)}>
               <TabsTrigger value="params">
                 {t(($) => $.request.params)}
-                {paramMarks > 0 ? <Icon icon={Warning} size="sm" tone="warning" label={t(($) => $.tree.marks, { count: paramMarks })} /> : null}
+                {missing > 0 ? <Icon icon={Warning} size="sm" tone="danger" label={t(($) => $.checks.missing, { count: missing })} /> : paramMarks > 0 ? <Icon icon={Warning} size="sm" tone="warning" label={t(($) => $.tree.marks, { count: paramMarks })} /> : null}
               </TabsTrigger>
               <TabsTrigger value="headers">{t(($) => $.request.headers)}</TabsTrigger>
               <TabsTrigger value="auth">{t(($) => $.request.auth)}</TabsTrigger>
               <TabsTrigger value="body">
                 {t(($) => $.request.body)}
-                {bodyMarks > 0 ? <Icon icon={Warning} size="sm" tone="warning" label={t(($) => $.tree.marks, { count: bodyMarks })} /> : null}
+                {bodyWrong > 0 || bodyMarks > 0 ? <Icon icon={Warning} size="sm" tone="warning" label={bodyWrong > 0 ? t(($) => $.checks.body, { count: bodyWrong }) : t(($) => $.tree.marks, { count: bodyMarks })} /> : null}
               </TabsTrigger>
               <TabsTrigger value="variables">{t(($) => $.request.variables)}</TabsTrigger>
               <TabsTrigger value="after">

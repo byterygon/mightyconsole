@@ -152,11 +152,10 @@
   },
   "checks": {
     "body_other": "Body có {{count}} lỗi so với schema.",
-    "empty": "Bắt buộc mà còn trống: {{names}}.",
+    "empty": "Nhập giá trị. Spec yêu cầu trường này.",
+    "missing_other": "{{count}} param bắt buộc còn trống",
     "notSetUp": "Chưa thiết lập cho {{env}}: {{names}}",
-    "notSetUpLine": "Biến chưa có giá trị không bao giờ được gửi trống. Lần gửi bị từ chối và nêu tên biến. Đặt giá trị ở tab Biến.",
-    "still": "Vẫn gửi được.",
-    "title_other": "Trước khi gửi: {{count}} vấn đề"
+    "notSetUpLine": "Biến chưa có giá trị không bao giờ được gửi trống. Lần gửi bị từ chối và nêu tên biến. Đặt giá trị ở tab Biến."
   },
   "cleanup": {
     "all": "Chọn mọi request",
@@ -584,7 +583,7 @@
     "queryParams": "Query param",
     "required": "bắt buộc",
     "save": "Lưu",
-    "saveKeys": "Lưu (Ctrl+S)",
+    "saveKeys": "Lưu ({{keys}})",
     "untitled": "Request",
     "url": "Nơi gửi tới",
     "valueOf": "Giá trị của {{name}}",
@@ -626,7 +625,7 @@
     "moreDifferences": "Còn điểm khác chưa được liệt kê.",
     "name": "Tên",
     "noCookies": "Response này không đặt cookie nào.",
-    "noneLine": "Gửi request để xem response ở đây (Ctrl+Enter).",
+    "noneLine": "Gửi request để xem response ở đây ({{keys}}).",
     "noneTitle": "Chưa có response",
     "notInHistory": "Không lưu vào lịch sử vì lịch sử đã đầy.",
     "notInSpec": "Không có trong spec, nên không kiểm tra",
@@ -705,7 +704,7 @@
     "removeItem": "Bỏ mục {{n}} của {{name}}"
   },
   "send": {
-    "keys": "Gửi tới {{name}} (Ctrl+Enter)",
+    "keys": "Gửi tới {{name}} ({{keys}})",
     "protectedLine": "Người sửa API bảo vệ {{name}}. Mỗi POST, PUT, PATCH và DELETE đều hỏi trước.",
     "protectedTitle": "Gửi {{method}} {{path}} tới {{name}}?",
     "refusal": "Gửi POST, PUT, PATCH hoặc DELETE",

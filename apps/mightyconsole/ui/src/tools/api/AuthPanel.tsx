@@ -142,6 +142,7 @@ export function AuthPanel({ client, connId, profile, env, auth, onChange, inheri
                   inputLabel={t(($) => $.auth.mineValue, { scheme: part ? `${scheme}.${part}` : scheme, env: env.name })}
                   multiline={multiline === true}
                   mine={mine}
+                  apiHas={(profile.storedSecrets ?? []).includes(at)}
                   setMine={setMine}
                 />
               );
@@ -160,7 +161,7 @@ export function AuthPanel({ client, connId, profile, env, auth, onChange, inheri
 }
 
 /** One of my own values (a scheme's, or one part of an extra scheme's): set, replace or remove; never shown. */
-function MineRow({ client, connId, field, label, inputLabel, multiline, mine, setMine }: {
+function MineRow({ client, connId, field, label, inputLabel, multiline, mine, apiHas, setMine }: {
   client: MightyClient;
   connId: string;
   field: string;
@@ -169,6 +170,8 @@ function MineRow({ client, connId, field, label, inputLabel, multiline, mine, se
   inputLabel: string;
   multiline: boolean;
   mine: ApiMineSecret[] | null;
+  /** The API has its own value for this field, used when I set none. */
+  apiHas: boolean;
   setMine: (next: ApiMineSecret[]) => void;
 }) {
   const { t } = useTranslation("api");
@@ -210,7 +213,7 @@ function MineRow({ client, connId, field, label, inputLabel, multiline, mine, se
           ) : (
             <PasswordInput aria-label={inputLabel} value={typing} onValueChange={setTyping} autoComplete="off" className="w-panel-sm" />
           )}
-          <Button appearance="primary" loading={busy} disabled={typing === ""} onClick={() => void setOwn()}>
+          <Button appearance="secondary" loading={busy} disabled={typing === ""} onClick={() => void setOwn()}>
             {t(($) => $.auth.set)}
           </Button>
           <Button appearance="subtle" onClick={() => setTyping(null)}>
@@ -221,8 +224,8 @@ function MineRow({ client, connId, field, label, inputLabel, multiline, mine, se
         <div className="flex items-center gap-inline-sm rounded-md border border-border-subtle p-inline-sm text-body-1">
           <Icon icon={LockClosed} size="sm" />
           {label ? <span className="w-field shrink-0 text-body-1-strong">{label}</span> : null}
-          <span className="me-auto">{myOwn ? t(($) => $.auth.mineSet) : t(($) => $.auth.mineNotSet)}</span>
-          <Button size="small" onClick={() => setTyping("")}>
+          <span className="me-auto">{myOwn ? t(($) => $.auth.mineSet) : apiHas ? t(($) => $.auth.mineNotSet) : t(($) => $.auth.apiNotSet)}</span>
+          <Button size="small" appearance="secondary" onClick={() => setTyping("")}>
             {myOwn ? t(($) => $.auth.replace) : t(($) => $.auth.setMine)}
           </Button>
           {myOwn ? (

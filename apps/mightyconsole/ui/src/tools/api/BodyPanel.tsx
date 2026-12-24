@@ -257,7 +257,7 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
           onDiagnosticsChange={(d) => (setProblems(d), onProblems?.(d.length))}
         />
       ) : null}
-      {body && kind === "raw" && root ? (
+      {body && kind === "raw" && root && body.text.trim() !== "" ? (
         <p className={`flex items-center gap-inline-xs text-caption-1 ${problems.length === 0 ? "text-success-fg" : "text-warning-fg"}`} data-testid="schema-check">
           <Icon icon={problems.length === 0 ? Checkmark : Warning} size="sm" />
           {problems.length === 0 ? t(($) => $.fill.matches) : t(($) => $.fill.problems, { count: problems.length })}

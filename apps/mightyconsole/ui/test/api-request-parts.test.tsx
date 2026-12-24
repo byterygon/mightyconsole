@@ -123,6 +123,8 @@ describe("auth", () => {
     await settle(6);
     const source = () => document.querySelector("[data-testid=auth-source]")?.textContent;
     expect(source()).toBe("Sending to staging uses the API's value.");
+    // Send is the view's one primary (guidelines §1).
+    expect(button("Set my own…")?.getAttribute("data-appearance")).toBe("secondary");
     await click(button("Set my own…"));
     await type(document.querySelector("input[aria-label='Your bearerAuth value for staging']") as HTMLInputElement, "tok_123");
     await click(button("Set"));
@@ -181,6 +183,10 @@ describe("an extra scheme's parts", () => {
       "environments.staging.schemes.aws.sessionToken",
     ]);
     const row = document.querySelector("[data-field='environments.staging.schemes.aws.secretAccessKey']")!;
+    // Each part says whether the API's own value stands in for mine.
+    expect(row.textContent).toContain("Not set");
+    expect(row.textContent).not.toContain("so the API's value is used");
+    expect(document.querySelector("[data-field='environments.staging.schemes.aws.accessKeyId']")?.textContent).toContain("Not set, so the API's value is used");
     await click([...row.querySelectorAll("button")].find((b) => b.textContent === "Set my own…")!);
     await type(document.querySelector("input[aria-label='Your aws.secretAccessKey value for staging']") as HTMLInputElement, "s3cr3t");
     await click(button("Set"));

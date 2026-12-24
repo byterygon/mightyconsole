@@ -4,6 +4,7 @@
 // the cookies it set and the jar (values shown to their person, OQ 78), the timeline and the checks. A send that failed keeps the request in view.
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { bindingOf } from "@/app/shortcuts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -59,7 +60,7 @@ export function ResponsePane({ shown, envNameOf, client, connId, query, onCancel
           <Icon icon={Send} />
         </EmptyStateIcon>
         <EmptyStateTitle>{t(($) => $.response.noneTitle)}</EmptyStateTitle>
-        <EmptyStateDescription>{t(($) => $.response.noneLine)}</EmptyStateDescription>
+        <EmptyStateDescription>{t(($) => $.response.noneLine, { keys: bindingOf("primary") })}</EmptyStateDescription>
       </EmptyState>
     );
   if (shown.kind === "sending")
@@ -73,7 +74,7 @@ export function ResponsePane({ shown, envNameOf, client, connId, query, onCancel
         </div>
         <span className="text-body-1 text-fg-muted">{t(($) => $.response.waiting)}</span>
         <div>
-          <Button onClick={onCancel}>{t(($) => $.response.cancel)}</Button>
+          <Button appearance="secondary" onClick={onCancel}>{t(($) => $.response.cancel)}</Button>
         </div>
       </div>
     );
@@ -156,7 +157,7 @@ export function ResponsePane({ shown, envNameOf, client, connId, query, onCancel
               </AlertDescription>
               {out.redirect.follow ? (
                 <div className="pt-stack-sm">
-                  <Button size="small" onClick={() => onFollow(out.redirect!.follow!)}>
+                  <Button size="small" appearance="secondary" onClick={() => onFollow(out.redirect!.follow!)}>
                     <Icon icon={ArrowRight} /> {t(($) => $.response.follow)}
                   </Button>
                 </div>
@@ -267,7 +268,7 @@ function Body({ out, client, connId, query }: { out: ApiSendOutput; client: Migh
       <div className="flex items-center gap-inline-sm">
         <span className="text-body-1 text-fg-muted">{t(($) => $.response.asHex, { type: type || "application/octet-stream" })}</span>
         <span className="flex-1" />
-        <Button size="small" onClick={save}>
+        <Button size="small" appearance="secondary" onClick={save}>
           <Icon icon={ArrowDownload} /> {t(($) => $.response.save)}
         </Button>
       </div>

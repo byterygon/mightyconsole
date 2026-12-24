@@ -283,6 +283,7 @@ describe("a request after a sync", () => {
 
   test("a request the spec no longer has: kept, and attached to another endpoint on request", async () => {
     const { attached } = await open({ endpoint: "GET /gone", method: "GET", path: "/gone", params: [], body: null }, {}, fit("notInSpec"));
+    expect(document.querySelectorAll("[data-testid=not-in-spec]")).toHaveLength(1);
     expect(document.querySelector("[data-testid=not-in-spec]")?.textContent).toContain("Not in the spec any more");
     await click(button("Attach to another endpoint…"));
     await settle();
@@ -292,6 +293,7 @@ describe("a request after a sync", () => {
 
   test("a moved request says where it was", async () => {
     await open({ endpoint: "GET /v1/users/{}" }, {}, { match: { state: "moved", key: "POST /payments", was: "GET /v1/users/{}" }, marks: [], more: false } as never);
+    expect(document.querySelectorAll("[data-testid=moved-note]")).toHaveLength(1);
     expect(document.querySelector("[data-testid=moved-note]")?.textContent).toContain("Was GET /v1/users/{}");
   });
 });

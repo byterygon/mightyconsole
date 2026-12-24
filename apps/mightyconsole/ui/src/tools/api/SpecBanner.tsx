@@ -42,7 +42,7 @@ export function SpecBanner({ connId, client, openTab, note, className }: Pick<Ta
         {impact.notInSpec.length > 0 ? <span className="block">{t(($) => $.banner.notIn, { count: impact.notInSpec.length })}</span> : null}
       </AlertDescription>
       <AlertActions>
-        <Button size="small" onClick={open}>
+        <Button size="small" appearance="secondary" onClick={open}>
           {t(($) => $.banner.see)}
         </Button>
         <Button size="small" appearance="subtle" onClick={() => void markSeen(client, connId).catch((e: unknown) => note(e))}>

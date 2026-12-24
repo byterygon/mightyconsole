@@ -10,7 +10,7 @@ import { RequestTab } from "@/tools/api/RequestTab";
 import { LeaveGuardContext } from "@/app/leave-guard";
 import { bodySchema, exampleFromSchema, examplesOf, schemaRoot } from "@/tools/api/spec";
 import { apiTreeData, release } from "@/tools/api/state";
-import { axeViolations, byText, cleanup, click, render, settle, useLanguage } from "./support/render";
+import { axeViolations, byText, cleanup, click, render, settle, type, useLanguage } from "./support/render";
 import { DATA, leftovers } from "./support/pseudo";
 
 afterEach(async () => {
@@ -100,6 +100,16 @@ describe("the body of a request", () => {
     await settle();
     await click(button("Made from the schema: every field"));
     expect(Object.keys(JSON.parse(seen.at(-1)!.text))).toEqual(["amount", "currency", "method", "reference", "tags", "paidAt"]);
+  });
+
+  test("an empty body is not said to match the schema; a filled one is", async () => {
+    panel({ mediaType: "application/json", text: "", form: [] }, () => undefined);
+    await settle();
+    expect(document.querySelector("[data-testid=schema-check]")).toBeNull();
+    cleanup();
+    panel({ mediaType: "application/json", text: "{}", form: [] }, () => undefined);
+    await settle();
+    expect(document.querySelector("[data-testid=schema-check]")).not.toBeNull();
   });
 
   test("the form view edits the same body: a field, an enum, an array", async () => {
@@ -197,20 +207,30 @@ describe("the docs view", () => {
 
 describe("a request's docs and the checks before sending", () => {
   async function open() {
-    const client = (await loaded()) as ReturnType<typeof fakeClient>;
+    const sent: unknown[] = [];
+    const loadedClient = await loaded();
+    const write = async (input: unknown) => (sent.push(input), Promise.reject(new Error("no server")));
+    const client = { api: { ...loadedClient.api, send: { write } } };
     render(
       <LeaveGuardContext value={() => undefined}>
         <RequestTab {...props(client, { kind: "api.request", params: { endpoint: "POST /payments" } })} />
       </LeaveGuardContext>,
     );
     await settle(10);
+    return sent;
   }
-  test("a required param with no value is listed before sending, and sending is still allowed", async () => {
-    await open();
-    const checks = document.querySelector("[data-testid=checks]")!;
-    expect(checks.textContent).toContain("Before sending: 1 problem");
-    expect(checks.textContent).toContain("Required and empty: Idempotency-Key.");
-    expect(checks.textContent).toContain("Sending still works.");
+  test("a required param with no value is marked at its field once Send is pressed, not on open; the send still goes", async () => {
+    const sent = await open();
+    const input = () => document.querySelector("input[aria-label='Value of Idempotency-Key']") as HTMLInputElement;
+    expect(document.querySelector("[data-testid=param-missing]")).toBeNull();
+    expect(input().getAttribute("aria-invalid")).toBeNull();
+    await click(button(/^Send to/));
+    await settle(6);
+    expect(sent).toHaveLength(1);
+    expect(input().getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(input().getAttribute("aria-describedby")!)?.textContent).toBe("Enter a value. The spec requires it.");
+    await type(input(), "k-1");
+    expect(document.querySelector("[data-testid=param-missing]")).toBeNull();
   });
 
   test("the Docs tab shows the endpoint's description beside the request", async () => {
