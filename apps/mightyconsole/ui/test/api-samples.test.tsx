@@ -129,7 +129,7 @@ describe("the samples of an endpoint", () => {
     const { client } = await loaded({ samples: [] });
     render(<SamplesTab {...props(client, { kind: "api.samples", params: { endpoint: "POST /payments" } })} />);
     await settle(8);
-    expect(document.querySelector("[data-testid=no-samples]")?.textContent).toContain("Share menu");
+    expect(document.querySelector("[data-testid=no-samples]")?.textContent).toContain("More actions menu");
   });
 
   test("Vietnamese and pseudo-language", async () => {
@@ -233,7 +233,7 @@ describe("Publish as sample", () => {
   });
 });
 
-describe("a request: Move to a secret variable, and the Share menu", () => {
+describe("a request: Move to a secret variable, and Publish as sample", () => {
   async function open(findings: { place: string; why: string }[]) {
     const fake = await loaded();
     const api = fake.client.api as Record<string, unknown>;
@@ -276,9 +276,9 @@ describe("a request: Move to a secret variable, and the Share menu", () => {
     expect(document.querySelector("[data-testid=secret-findings]")).toBeNull();
   });
 
-  test("Share offers Publish as sample, which saves first and opens the dialog", async () => {
+  test("More actions offers Publish as sample, which saves first and opens the dialog", async () => {
     await open([]);
-    await click(button(/Share/));
+    await click(document.querySelector("button[aria-label='More actions']"));
     await settle();
     await click([...document.querySelectorAll("[role=menuitem]")].find((i) => i.textContent?.includes("Publish as sample")) ?? null);
     await settle(8);

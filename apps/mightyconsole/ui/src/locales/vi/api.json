@@ -297,6 +297,7 @@
     }
   },
   "fill": {
+    "beautify": "Làm đẹp",
     "every": "Tạo từ schema: mọi trường",
     "examples": "Từ ví dụ của spec",
     "form": "Biểu mẫu",
@@ -551,13 +552,13 @@
     "addParam": "Thêm param",
     "after": "Sau response",
     "auth": "Xác thực",
-    "baseHint": "URL gốc của {{name}}, do người sửa API đặt. Request chỉ tới được địa chỉ này và các đường dẫn bên dưới.",
     "body": "Body",
     "colName": "Tên",
     "colType": "Kiểu",
     "colValue": "Giá trị",
     "docs": "Tài liệu",
     "empty": "trống",
+    "environment": "Môi trường",
     "findingAt": "{{place}} trông như secret.",
     "findingsTitle_other": "Đã lưu. {{count}} giá trị trông như secret",
     "gone": "Không còn trong spec",
@@ -603,11 +604,9 @@
     "credApi": "thông tin xác thực của API",
     "credMine": "thông tin xác thực của bạn",
     "credNone": "không có thông tin xác thực",
-    "cut": "Cắt ở {{size}}",
     "cutLine": "Máy chủ ngừng đọc ở 32 MiB. Phần đã nhận được hiển thị, và Lưu giữ đúng phần đó.",
     "cutTitle": "Body bị cắt ở giới hạn",
     "deleteCookie": "Xoá {{name}}",
-    "differences_other": "{{count}} điểm khác spec",
     "domainPath": "Domain và path",
     "download": "Tải xuống",
     "dynamic": "Giá trị động",
@@ -632,6 +631,8 @@
     "notSent": "Chưa gửi",
     "parts": "Các phần của response",
     "path": "Path",
+    "putBelow": "Response ở dưới",
+    "putBeside": "Response ở bên cạnh",
     "readFailed": "Không đọc được body",
     "reading": "Đang đọc body…",
     "redirectLine": "Chuyển hướng được hiển thị, không tự theo. Theo sẽ gửi một GET mới, được kiểm tra như mọi lần gửi, và chỉ tới URL gốc của môi trường này và bên dưới.",
@@ -672,7 +673,7 @@
     "deleteNeeds": "Xoá request mẫu",
     "deleteTitle": "Xoá {{name}}?",
     "empty": "Chưa có request mẫu",
-    "emptyLine": "Đăng một request từ menu Chia sẻ. Người thấy API này sẽ chép được.",
+    "emptyLine": "Đăng một request từ menu Thao tác khác. Người thấy API này sẽ chép được.",
     "headers": "Header",
     "marks_other": "{{count}} dấu sau spec v{{version}}",
     "matches": "Khớp spec hiện tại.",
@@ -708,8 +709,8 @@
     "protectedLine": "Người sửa API bảo vệ {{name}}. Mỗi POST, PUT, PATCH và DELETE đều hỏi trước.",
     "protectedTitle": "Gửi {{method}} {{path}} tới {{name}}?",
     "refusal": "Gửi POST, PUT, PATCH hoặc DELETE",
+    "send": "Gửi",
     "split": "Request và response",
-    "to": "Gửi tới",
     "toProtected": "Gửi tới {{name}}"
   },
   "setup": {
@@ -737,7 +738,6 @@
   },
   "share": {
     "copyEndpoint": "Chép liên kết tới endpoint",
-    "menu": "Chia sẻ",
     "publish": "Đăng thành request mẫu…"
   },
   "snippets": {

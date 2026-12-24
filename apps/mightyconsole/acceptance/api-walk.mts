@@ -71,7 +71,7 @@ const button = (within: string, label: string) => `[...(${within})?.querySelecto
 /** A visible button or tab of the page by its text. */
 const visible = (label: string) => `[...document.querySelectorAll("button, [role=tab], [role=menuitem]")].find((b) => b.checkVisibility() && (b.textContent || "").replace(/\\s+/g, " ").trim() === ${JSON.stringify(label)})`;
 /** The Send button of the request editor on screen. */
-const SEND = `[...document.querySelectorAll("button")].find((b) => b.checkVisibility() && /^Send to /.test((b.textContent || "").trim()))`;
+const SEND = `[...document.querySelectorAll("button")].find((b) => b.checkVisibility() && (b.textContent || "").trim() === "Send" && !b.closest("[role=alertdialog]"))`;
 /** The value input of the params row `name` (the row's first cell holds the name, a star when required). */
 const param = (name: string) => `[...document.querySelectorAll("tr")].find((r) => r.checkVisibility() && (r.cells[0]?.textContent || "").trim().replace("*", "") === ${JSON.stringify(name)})?.querySelector("input")`;
 /** The panel of the request editor's open tab. */
@@ -262,9 +262,16 @@ async function main(server: string, evidence: string): Promise<number> {
     return check(await until(page, test, 20_000), what);
   };
   const response = (page: Page) => run<string>(page, `document.querySelector('[data-testid="response"]')?.innerText ?? document.querySelector('[data-testid="send-error"]')?.innerText ?? ""`);
+  /** A part of the request; its tab may end with a count. */
   const openTab = async (page: Page, label: string) => {
-    await run(page, press(visible(label)));
+    await run(page, press(`[...document.querySelectorAll("[role=tab]")].find((b) => b.checkVisibility() && !b.closest("[data-testid=response]") && new RegExp("^${label}\\\\s*\\\\d*$").test((b.textContent || "").trim()))`));
     await cdp.sleep(500);
+  };
+  /** A part of the response, opened: its text. */
+  const responsePart = async (page: Page, label: string) => {
+    await run(page, press(`[...document.querySelectorAll("[data-testid=response] [role=tab]")].find((b) => (b.textContent || "").trim().startsWith("${label}"))`));
+    await cdp.sleep(500);
+    return response(page);
   };
   /** The stand-in moves to `version`. */
   const specAt = async (version: 1 | 2 | 3) => {
@@ -412,8 +419,8 @@ async function main(server: string, evidence: string): Promise<number> {
     await openTab(bob, "Params");
     await run(bob, `__mc.type(${param("id")}, "u-1")`);
     await send(bob, "200", "Bob sends GET /users/u-1");
-    const first = await response(bob);
-    check(/Matches the spec/.test(first), "the answer matches the spec");
+    check(/Matches the spec/.test(await responsePart(bob, "Checks")), "the answer matches the spec");
+    const first = await responsePart(bob, "Timeline");
     check(/API's credential/.test(first), "the answer says the API's credential was used");
     check(!first.includes(API_TOKEN), "and never shows its value");
     await shot(bob, "bob-get");
@@ -438,7 +445,7 @@ async function main(server: string, evidence: string): Promise<number> {
     await run(bob, `__mc.type(${param("expand")}, "orders")`);
     await run(bob, `__mc.type(${param("verbose")}, "true")`);
     await send(bob, "200", "Bob sends with his own token");
-    check(/Your credential|your credential/i.test(await response(bob)), "the answer says it was his own credential");
+    check(/Your credential|your credential/i.test(await responsePart(bob, "Timeline")), "the answer says it was his own credential");
     // The response's own headers: the stand-in names the token that arrived.
     await run(bob, press(`[...document.querySelectorAll("[role=tab]")].find((t) => t.checkVisibility() && (t.textContent || "").trim().startsWith("Headers") && t.closest("[data-testid=response]"))`));
     check(await until(bob, `document.querySelector('[data-testid="response"]')?.innerText.includes(${JSON.stringify(BOB_TOKEN)}) || document.querySelector('[data-testid="response"]')?.innerText.includes("x-lab-token")`, 10_000), "the stand-in saw Bob's token, not the API's");
@@ -448,9 +455,11 @@ async function main(server: string, evidence: string): Promise<number> {
     check(await until(bob, `!document.body.innerText.includes("not saved")`, 10_000), "Bob saves the request");
 
     // Answers that differ from the spec land in the drift report.
-    for (const [value, expect, what] of [["drift", "difference", "a null name the spec does not allow"], ["teapot", "418", "a status the endpoint does not declare"], ["retype", "difference", "an id of the wrong type"]] as const) {
+    for (const [value, expect, what] of [["drift", "200", "a null name the spec does not allow"], ["teapot", "418", "a status the endpoint does not declare"], ["retype", "200", "an id of the wrong type"]] as const) {
       await run(bob, `__mc.type(${param("id")}, ${JSON.stringify(value)})`);
-      await send(bob, expect, `Bob sends ${value}: ${what} is told`);
+      await send(bob, expect, `Bob sends ${value}`);
+      await responsePart(bob, "Checks");
+      check(await until(bob, `document.querySelector('[data-testid="mismatches"] li')`, 5_000), `${value}: ${what} is told on Checks`);
     }
     await shot(bob, "bob-drift-send");
     await bob.navigate(`${ORIGIN}/api/${API}/drift`);
@@ -469,7 +478,7 @@ async function main(server: string, evidence: string): Promise<number> {
     await run(carol, press(`[...document.querySelectorAll("[role=menuitem], [role=option]")].find((o) => o.checkVisibility() && o.textContent.trim() === "example")`));
     check(await until(carol, `document.querySelector("[data-slot=code-editor] .view-lines")?.textContent.replace(/\\u00a0/g, " ").includes("Ada Lovelace")`, 10_000), "Fill from the spec puts the spec's example in the body");
     await send(carol, "201", "Carol sends POST /users");
-    check(/Matches the spec/.test(await response(carol)), "the 201 matches the spec");
+    check(/Matches the spec/.test(await responsePart(carol, "Checks")), "the 201 matches the spec");
     await shot(carol, "carol-post");
     // Typing in the body: a wrong type is marked by the schema check, {{ offers variables.
     await typeInEditor(ctx(carol), "Body text", `{"name": 7, "role": "boss"}`);
@@ -493,8 +502,8 @@ async function main(server: string, evidence: string): Promise<number> {
     await shot(carol, "carol-header");
     await run(carol, `__mc.click(__mc.button("Save"))`);
     check(await until(carol, `!document.body.innerText.includes("not saved")`, 10_000), "Carol saves the request");
-    await run(carol, press(visible("Share")));
-    must(await until(carol, `[...document.querySelectorAll("[role=menuitem]")].some((o) => o.textContent.includes("Publish as sample"))`, 10_000), "Share offers Publish as sample");
+    await run(carol, press(button("document", "More actions")));
+    must(await until(carol, `[...document.querySelectorAll("[role=menuitem]")].some((o) => o.textContent.includes("Publish as sample"))`, 10_000), "More actions offers Publish as sample");
     await run(carol, press(`[...document.querySelectorAll("[role=menuitem]")].find((o) => o.textContent.includes("Publish as sample"))`));
     must(await until(carol, field("Name", `document.querySelector("[role=dialog]")`), 10_000), "the Publish dialog");
     await run(carol, `__mc.type(${field("Name", `document.querySelector("[role=dialog]")`)}, "Ada, a new user")`);

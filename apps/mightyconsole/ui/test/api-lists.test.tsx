@@ -164,7 +164,7 @@ describe("favourites and recent", () => {
   test("pinned and recent places are rows of their own at the top, a request or an endpoint", async () => {
     await loaded({ favourites: ["r1", "POST /payments"], recent: ["r3"] });
     const tree = apiTool.sidebarTree({ profile: p, connId: "c1" });
-    expect(tree.slice(0, 5).map((n) => n.label)).toEqual(["staging", "Spec v7", "Favourites", "Recent", "payments"]);
+    expect(tree.slice(0, 4).map((n) => n.label)).toEqual(["Spec v7", "Favourites", "Recent", "payments"]);
     expect(find(tree, "01API/favourites")!.children!.map((n: { label?: string }) => n.label)).toEqual(["Card payment", "/payments"]);
     expect(find(tree, "01API/recent")!.children!.map((n: { label?: string }) => n.label)).toEqual(["Old refund"]);
     // The same request is still under its endpoint.

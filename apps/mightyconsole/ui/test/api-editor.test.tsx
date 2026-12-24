@@ -224,7 +224,7 @@ describe("a request's docs and the checks before sending", () => {
     const input = () => document.querySelector("input[aria-label='Value of Idempotency-Key']") as HTMLInputElement;
     expect(document.querySelector("[data-testid=param-missing]")).toBeNull();
     expect(input().getAttribute("aria-invalid")).toBeNull();
-    await click(button(/^Send to/));
+    await click(button(/^Send$/));
     await settle(6);
     expect(sent).toHaveLength(1);
     expect(input().getAttribute("aria-invalid")).toBe("true");

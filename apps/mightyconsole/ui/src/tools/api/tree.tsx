@@ -1,21 +1,20 @@
-// The open API's tree (DOC-30 §3.14, §3.17.4; mockup t-tree): my environment, the spec's version
+// The open API's tree (DOC-30 §3.14, §3.17.4; mockup t-tree): the spec's version
 // with Sync now, the spec's tags with their endpoints, my requests under their endpoint (the first
-// is its default), my folders, and my requests the spec no longer has. Favourites, Recent and
+// is its default), my folders with my requests outside the
+// spec, and my requests the spec no longer has. The environment is chosen in a request's URL (OQ 43). Favourites, Recent and
 // Samples are row F (TSK-269).
 import type { ReactNode } from "react";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Badge } from "@/components/ui/badge";
 import { RelativeTime } from "@/components/ui/relative-time";
 import type { ApiEndpoint, ApiItemSummary } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
-import { ArrowClockwise, BoxMultiple, ChevronDown, Clock, Document, Folder, Info, Shield, Star, Warning } from "@/lib/icons";
+import { ArrowClockwise, BoxMultiple, Clock, Document, Folder, Info, Star, Warning } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceAction, ResourceNode } from "../types";
 import { treeMarks } from "./changes";
-import { ENV_TEXT, environmentsOf, envColor } from "./profile";
-import { chooseEnvironment, clientOf, reloadItems, stateOf, syncNow, toggleFavourite } from "./state";
+import { clientOf, reloadItems, stateOf, syncNow, toggleFavourite } from "./state";
 
 const t = i18n.t;
 const METHOD_TEXT: Record<string, string> = { GET: "text-success-fg", POST: "text-info-fg", PUT: "text-warning-fg", PATCH: "text-warning-fg", DELETE: "text-danger-fg" };
@@ -27,7 +26,6 @@ export function Method({ method }: { method: string }) {
 
 /** The node ids under a profile; the tabs map back to them (`nodeOfTab`). */
 export const node = {
-  env: (p: string) => `${p}/env`,
   spec: (p: string) => `${p}/overview`,
   tag: (p: string, tag: string) => `${p}/tag/${tag}`,
   endpoint: (p: string, key: string) => `${p}/ep/${key}`,
@@ -52,54 +50,15 @@ const markBadge = (mark: "new" | "changed" | "moved"): ReactNode => (
 /** The tag an endpoint is drawn under: its first, or the group of endpoints without one. */
 export const tagOf = (e: Pick<ApiEndpoint, "tags">): string => e.tags[0] ?? "";
 
+/** Outside the spec from the start: it was made without an endpoint and is attached to none. */
+export const neverInSpec = (r: ApiItemSummary): boolean => !r.endpoint && r.fit.match.state === "notInSpec";
+
 /** A request's tab: its saved copy, or a new one filled from the endpoint (§3.5). */
 export function openRequest(item: ApiItemSummary): NonNullable<ResourceNode["open"]> {
   return { kind: "api.request", params: { request: item.id, name: item.name }, title: item.name };
 }
 export function openEndpoint(e: ApiEndpoint): NonNullable<ResourceNode["open"]> {
   return { kind: "api.request", params: { endpoint: e.key, name: `${e.method} ${e.path}` }, title: `${e.method} ${e.path}` };
-}
-
-function envNode(p: ProfileRecord, connId: string): ResourceNode {
-  const envs = environmentsOf(p.fields);
-  const active = envs.find((e) => e.id === stateOf(connId).prefs?.activeEnvironment);
-  const choose = (id: string) => {
-    const client = clientOf(connId);
-    if (client) void chooseEnvironment(client, connId, id);
-  };
-  const label = active ? active.name : t(($) => $.tree.pickEnvironment, { ns: "api" });
-  const meta: ReactNode = (
-    <span className="flex items-center gap-inline-xs">
-      {active?.protected ? <Icon icon={Shield} size="sm" aria-label={t(($) => $.env.protected, { ns: "api" })} /> : null}
-      <DropdownMenu>
-        <DropdownMenuTrigger render={<IconButton tabIndex={-1} size="small" appearance="subtle" aria-label={t(($) => $.tree.chooseEnvironment, { ns: "api" })} onClick={(e) => e.stopPropagation()} />}>
-          <Icon icon={ChevronDown} />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent aria-label={t(($) => $.tree.chooseEnvironment, { ns: "api" })}>
-          <DropdownMenuRadioGroup value={active?.id ?? ""} onValueChange={(v) => choose(String(v))}>
-            {envs.map((e) => (
-              <DropdownMenuRadioItem key={e.id} value={e.id}>
-                <span aria-hidden="true" className={ENV_TEXT[envColor(e)]}>
-                  ●
-                </span>{" "}
-                {e.name}
-                {e.protected ? <Icon icon={Shield} size="sm" /> : null}
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
-        </DropdownMenuContent>
-      </DropdownMenu>
-    </span>
-  );
-  return {
-    id: node.env(p.id),
-    label,
-    icon: active ? <span className={ENV_TEXT[envColor(active)]}>●</span> : <Icon icon={Warning} />,
-    meta,
-    open: { kind: "api.overview", params: {}, title: t(($) => $.tree.overview, { ns: "api" }) },
-    // The keyboard's way to the same choice: the row's context menu.
-    actions: envs.map((e) => ({ label: t(($) => $.tree.useEnvironment, { ns: "api", name: e.name }), run: () => choose(e.id) })),
-  };
 }
 
 function specNode(p: ProfileRecord, connId: string): ResourceNode {
@@ -153,7 +112,7 @@ function itemActions(connId: string, item: ApiItemSummary): ResourceAction[] {
   const named = (v: string) => (v.trim() === "" ? t(($) => $.tree.nameRequired, { ns: "api" }) : null);
   return [
     ...(item.kind === "request" ? [favouriteAction(connId, item.id)] : []),
-    ...(item.kind === "folder" ? [newFolder(connId, item.id)] : []),
+    ...(item.kind === "folder" ? [newRequest(item.id), newFolder(connId, item.id)] : []),
     { label: t(($) => $.tree.rename, { ns: "api" }), prompt: { title: t(($) => $.tree.renameTitle, { ns: "api", name: item.name }), label: t(($) => $.tree.name, { ns: "api" }), value: item.name, submit: t(($) => $.tree.rename, { ns: "api" }), validate: named }, run: ({ value }) => rename(value.trim()) },
     {
       label: t(($) => $.tree.delete, { ns: "api" }),
@@ -177,6 +136,14 @@ function favouriteAction(connId: string, id: string): ResourceAction {
 }
 
 /** New folder, at the top or inside a folder (§3.16). */
+/** A new request outside the spec, in `parent` or in no folder. */
+export function newRequest(parent: string | null): ResourceAction {
+  return {
+    label: t(($) => $.folder.newRequest, { ns: "api" }),
+    run: ({ openTab }) => openTab({ kind: "api.request", params: { new: parent ?? "", name: t(($) => $.folder.newRequest, { ns: "api" }) }, title: t(($) => $.folder.newRequest, { ns: "api" }) }),
+  };
+}
+
 function newFolder(connId: string, parent: string | null): ResourceAction {
   return {
     label: t(($) => $.tree.newFolder, { ns: "api" }),
@@ -204,7 +171,7 @@ const requestNode = (p: string, item: ApiItemSummary, connId: string, id: string
 export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
   const { index, items, samples, prefs, changes } = stateOf(connId);
   const marks = treeMarks(changes);
-  const rows: ResourceNode[] = [envNode(p, connId), specNode(p, connId)];
+  const rows: ResourceNode[] = [specNode(p, connId)];
   if (!index) return rows;
   const requests = items.filter((i) => i.kind === "request");
   const listed = (group: "fav" | "recent", ids: readonly string[]): ResourceNode[] =>
@@ -279,10 +246,11 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
   const folders = items.filter((i) => i.kind === "folder");
   const inFolder = (parent: string | undefined): ResourceNode[] => [
     ...folders.filter((f) => f.parent === parent).map((f) => ({ id: node.folder(p.id, f.id), label: f.name, icon: <Icon icon={Folder} />, open: { kind: "api.folder", params: { folder: f.id, name: f.name }, title: f.name }, actions: itemActions(connId, f), children: inFolder(f.id) })),
-    ...(parent ? requests.filter((r) => r.parent === parent).map((r) => requestNode(p.id, r, connId)) : []),
+    // One that was never in the spec and has no folder stands beside the folders.
+    ...requests.filter((r) => (parent ? r.parent === parent : !r.parent && neverInSpec(r))).map((r) => requestNode(p.id, r, connId)),
   ];
-  rows.push({ id: node.folders(p.id), label: t(($) => $.tree.folders, { ns: "api" }), icon: <Icon icon={Folder} />, actions: [newFolder(connId, null)], children: inFolder(undefined) });
-  const outside = requests.filter((r) => !r.parent && (!r.endpoint || r.fit.match.state === "notInSpec"));
+  rows.push({ id: node.folders(p.id), label: t(($) => $.tree.folders, { ns: "api" }), icon: <Icon icon={Folder} />, actions: [newRequest(null), newFolder(connId, null)], children: inFolder(undefined) });
+  const outside = requests.filter((r) => !r.parent && r.endpoint && r.fit.match.state === "notInSpec");
   if (outside.length > 0)
     rows.push({
       id: node.notInSpec(p.id),
@@ -310,6 +278,7 @@ export function lineageOf(p: ProfileRecord, connId: string, params: Record<strin
     if (!item) return [];
     if (item.parent) return [...folderLine(item.parent), node.request(p.id, item.id)];
     const e = item.fit.match.state === "notInSpec" ? undefined : byKey(item.fit.match.key ?? item.endpoint);
+    if (neverInSpec(item)) return [node.folders(p.id), node.request(p.id, item.id)];
     return e ? [node.tag(p.id, tagOf(e)), node.endpoint(p.id, e.key), node.request(p.id, item.id)] : [node.notInSpec(p.id), node.request(p.id, item.id)];
   }
   const e = byKey(params["endpoint"]);
