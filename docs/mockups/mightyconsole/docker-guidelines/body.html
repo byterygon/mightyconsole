@@ -1,0 +1,134 @@
+
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-371 · guidelines §2.1, §2.4, §3, §4.3 to §4.5, §4.10 to §4.12</p>
+    <h1>Docker: lists, details, the host and a container's Overview</h1>
+    <p class="lead">The Docker tool does not follow the guideline yet. The Containers table is wider than a 1280 px window. The name of an image, a volume or a network opens nothing. The Host page shows 13 facts and the host's name twice. A container's health stands in three places. Long lists draw every row. These frames settle each point, and TSK-372 builds what they show. What TSK-370 merged is drawn as it is. The Stats, Logs, Terminal and Files panels, the Up dialog, and Compose Down and Clean up with their two steps are not changed. Window, theme, density and language apply to every frame.</p>
+    <p class="lead">Example data only. Every fact in a frame comes from a call the server has today: no frame needs a server change.</p>
+  </header>
+
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-size">Window</span><div class="seg" data-ctl="size" aria-labelledby="lbl-size"><button type="button" data-v="1280">1280 × 720</button><button type="button" data-v="1920">1920 × 1080</button></div></div>
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="auto">Viewer</button><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-lang">Language</span><div class="seg" data-ctl="lang" aria-labelledby="lbl-lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+
+  <div id="parts" style="display: contents"></div>
+
+  <section class="part" id="facts" aria-labelledby="h-facts">
+    <div class="part-head">
+      <p class="eyebrow">H · Where each fact goes</p>
+      <h2 class="s" id="h-facts">Every fact and action of today's screens</h2>
+    </div>
+    <table class="nt-map">
+      <thead><tr><th>Containers today</th><th>Goes to</th></tr></thead>
+      <tbody>
+        <tr><td>Name, Image, Ports, Created, and their sorting</td><td>Stay. A long image is cut in its registry and path first, then in its name. The tag stays in view. The whole text is in the tooltip.</td></tr>
+        <tr><td>State and Status, two columns</td><td>One column, State: the state with its exit code, then health, then how long ("Exited (137) · 2 days ago"). Docker's own sentence is the tooltip. It sorts as State does today.</td></tr>
+        <tr><td>Service, and its sorting</td><td>The container's header line ("project shop, service api") and the tree. The filter finds it by its label. The sort goes.</td></tr>
+        <tr><td>"n selected", Start, Stop, Restart, Remove…</td><td>The page's header. In a project's tab too, left of Compose.</td></tr>
+        <tr><td>Filter, chips, Group by project, tick boxes, the project's link, path and ⋯, the last event, Live</td><td>Stay</td></tr>
+      </tbody>
+    </table>
+    <table class="nt-map">
+      <thead><tr><th>Images, Volumes and Networks today</th><th>Goes to</th></tr></thead>
+      <tbody>
+        <tr><td>Repository, Tag, ID with Copy, Size, Created, Used by</td><td>Stay. At 1280 px Used by shows one name when there are more than two.</td></tr>
+        <tr><td>Volume: Mountpoint, and its sorting</td><td>The volume's page, whole, with Copy. At 1280 px the column showed only the part that is the same for every volume.</td></tr>
+        <tr><td>Volume: Name, Driver, Size, Used by. Network: Name with its badges, Driver and scope, Used by</td><td>Stay</td></tr>
+        <tr><td>Network: every subnet with its gateway</td><td>The first subnet, and "+n more" whose tooltip has every subnet with its gateway. All of them are in a table on the network's page. The column still sorts by the first subnet.</td></tr>
+        <tr><td>⋯: Inspect, Copy ID, Copy docker pull name, Remove… with its reason</td><td>Stay, and are on the new page too: Inspect as a button, the rest in ⋯</td></tr>
+        <tr><td>Filters, Show dangling, Only unused, the counts, "could not measure the volumes"</td><td>Stay</td></tr>
+        <tr><td>New on the pages, from inspect</td><td>Image: digest, platform, layers, tags, what its containers run by default. Volume: scope, created, the names of its driver options with each value hidden until shown. Network: ID, created, attachable, IPv6, each container's addresses. Project and labels on a volume and a network, labels on an image. A network's options and an image's environment stay in Inspect only.</td></tr>
+      </tbody>
+    </table>
+    <table class="nt-map">
+      <thead><tr><th>Host today</th><th>Goes to</th></tr></thead>
+      <tbody>
+        <tr><td>Name, as title and as a fact</td><td>The title, with Copy</td></tr>
+        <tr><td>Containers, Images, CPUs, Memory</td><td>Four summary cards. Paused containers join the first card's caption when there are any. The first two cards open their lists.</td></tr>
+        <tr><td>Subtitle: target, sign-in, host key type, socket, ping</td><td>The target and the socket stay in the subtitle. The rest are facts in Connection.</td></tr>
+        <tr><td>Unencrypted badge and warning</td><td>The badge stays. The warning moves up, from the scrolled region to the place under the header, on every tab.</td></tr>
+        <tr><td>Engine warnings</td><td>Overview, first</td></tr>
+        <tr><td>System, Engine and Connection facts</td><td>Overview, in the same three groups. The host key keeps its type, fingerprint and Copy.</td></tr>
+        <tr><td>Disk usage: kind, items, size, share, reclaimable</td><td>The Disk usage tab. The note on "reclaimable" is an info icon in its column header.</td></tr>
+        <tr><td>Events with Live, "Trying again…"</td><td>The Events tab, whole width. The Live badge stands at the end of the tab row.</td></tr>
+        <tr><td>Refresh</td><td>Stays. It reads the host, and the disk usage only when that tab is open.</td></tr>
+      </tbody>
+    </table>
+    <table class="nt-map">
+      <thead><tr><th>Container Overview today</th><th>Goes to</th></tr></thead>
+      <tbody>
+        <tr><td>Health in the header badge</td><td>Stays. It is the one place for the state of the check.</td></tr>
+        <tr><td>Health fact: status and "every 30 s"</td><td>The status is the badge. The interval stands beside the aside's title, Health check.</td></tr>
+        <tr><td>Health check: command and last results</td><td>Stays in the aside</td></tr>
+        <tr><td>Terminal button and Terminal tab</td><td>The tab. The button goes.</td></tr>
+        <tr><td>"up 3 hours" at the end of the subtitle</td><td>First in the subtitle, so a narrow window does not cut it off</td></tr>
+        <tr><td>Image, networks and volume mounts as text</td><td>The same places, as links to their pages. A bind mount stays text.</td></tr>
+        <tr><td>Created, Started and restarts, Restart policy, Limits, User, Process, Connections, Environment, Labels, Recent events, "Killed for running out of memory." and, on the same red line, Docker's own reason a container failed to start (<code>o.error</code>)</td><td>Stay</td></tr>
+      </tbody>
+    </table>
+    <table class="nt-map">
+      <thead><tr><th>A project's merged logs today</th><th>Goes to</th></tr></thead>
+      <tbody><tr><td>The source of a line: the service, or the container's whole name when the service has more than one</td><td>The service with its number (<code>api-1</code>). The project's name is the page's title.</td></tr><tr><td>Everything else</td><td>Stays</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="part" id="questions" aria-labelledby="h-questions">
+    <div class="part-head">
+      <p class="eyebrow">Q · Decisions</p>
+      <h2 class="s" id="h-questions">What is drawn, and the alternative</h2>
+    </div>
+    <ol class="choices">
+      <li><b>The columns of Containers.</b> Drawn: Name, Image, State, Ports, Created. State and Status become one column and Service goes. Alternative: keep Status and drop Created and Ports. Why: State and Status say the same thing twice, and the container's header already names its service. <span class="tagq">c-list</span></li>
+      <li><b>Bulk actions.</b> Drawn: in the page's header. Alternative: a selection bar in place of the filter bar. Why: §4.3 puts them in the header, and the filter must stay usable while rows are selected. <span class="tagq">c-selected</span> <span class="tagq">c-project</span></li>
+      <li><b>What a name opens.</b> Drawn: a detail page in a tab, for all three kinds. Alternative: a sheet over the list. Why: a container's name opens a tab, and only a tab has an address to share and can be linked from a container. <span class="tagq">i-one</span> <span class="tagq">v-one</span> <span class="tagq">n-one</span></li>
+      <li><b>Subnets.</b> Drawn: the first one, then "+n more" that takes the focus. The gateway leaves the row. Alternative: keep the gateway beside the first subnet and cut the network's name earlier. Why: with the gateway, a name of 18 characters is already cut at 1280 px. <span class="tagq">n-more</span></li>
+      <li><b>Host.</b> Drawn: four cards, then Overview, Disk usage and Events as tabs, with the security warning above the cards. Alternative: today's single page with the events at the side. Why: the page has three parts, §4.4 asks for tabs above two, and Docker then measures the disk only for a person who asks. <span class="tagq">h-over</span> <span class="tagq">h-plain</span></li>
+      <li><b>Health and Terminal.</b> Drawn: the state in the badge, the check in the aside, Terminal as a tab. Alternative: keep the Terminal button and drop the tab. Why: Logs and Files are tabs, and a tab keeps the session while a person reads another one. <span class="tagq">o-list</span></li>
+      <li><b>Long lists.</b> Drawn: above 200 rows only the rows in view are drawn. No pages. Select all takes every row that matches the filter, and changing the filter or a chip drops the rows it hides from the selection, so no action reaches a hidden row. Above 200 selected containers the actions are off, with the reason in view. Alternative: pages of 100, where Select all takes one page. Why: the whole list is already in the browser, it is live, and pages would split a Compose project. <span class="tagq">c-many</span> <span class="tagq">c-many-selected</span></li>
+      <li><b>Colours in a merged log.</b> Drawn: chart colours 1 to 8 for the sources, always beside the name. Alternative: no colour, only the name. Why: colour helps the eye follow one source, and the name still says which one it is. It needs one change in the table of §2.1. The row "Chart colours" would say:
+        <blockquote>Charts, a person's own colour labels, and the source of each line in a merged log, where the source's name stands beside its colour</blockquote>
+        <span class="tagq">l-list</span> <span class="tagq">l-many</span></li>
+      <li><b>Mountpoint leaves the Volumes table.</b> Drawn: on the volume's page. Alternative: keep the column and show it only in a wide window. Why: at 1280 px every row read the same, <code>/var/lib/docker/volumes/…</code>. <span class="tagq">v-list</span></li>
+      <li><b>One scrolling page rather than tabs, for an image, a volume and a network.</b> Drawn: the facts, then the parts one below the other. Alternative: Overview, Tags and Labels as tabs. Why: §4.4 asks for tabs above two parts and an image has four, but each is a few lines, and all of them fit in about one window. Tabs would hide a two-line list behind a press. Labels are folded and the large part, Inspect, is a sheet. <span class="tagq">i-one</span> <span class="tagq">v-one</span> <span class="tagq">n-one</span></li>
+    </ol>
+    <div class="part-head"><h2 class="s">Questions the guideline leaves open</h2></div>
+    <ol class="choices">
+      <li><b>Select all in a virtual list, and a limit on an action.</b> §4.3 is silent. Drawn as decision 7. Proposed line for §4.3:
+        <blockquote>Select all takes every row that matches the filter, in view or not, and a row the filter hides leaves the selection. When an action has a limit, its buttons are off above it and one line over the table says the limit and what to do.</blockquote></li>
+      <li><b>A bar that compares rows.</b> The component table has none. Drawn in chart colour 1, as question 5 of the approved NATS Info mockup.</li>
+      <li><b>The words for a container's health in Vietnamese.</b> The glossary has none. Drawn, and to be added to <code>i18n/glossary.md</code> in TSK-372: healthy "khoẻ", unhealthy "không khoẻ", starting "đang kiểm tra". In events and in tooltips Docker's own words stay in English.</li>
+      <li><b>Which failure title a list shows.</b> Today it is the server's message. §4.10 asks what failed and what to do, so the frames say "Unable to read the containers" and keep the message behind Details. Build note 11 has the change for Docker. It could become the rule for every tool, in its own task.</li>
+      <li><b>The number of images.</b> The list's header, the tree and the Host card all count images, dangling ones too: 9 here. Only the rows count tags. An image with two tags has two rows, and a dangling one has none until Show dangling is on. It is so today and stays.</li>
+      <li><b>The filter row of a project's Logs.</b> With many services it takes two rows at 1280 px, as today (<code>l-many</code>). The task leaves the Logs panel as it is, but §4.3 asks for one row. A follow-up task, not TSK-372.</li>
+    </ol>
+  </section>
+
+  <section class="part" id="build" aria-labelledby="h-build">
+    <div class="part-head">
+      <p class="eyebrow">B · Build notes</p>
+      <h2 class="s" id="h-build">For TSK-372</h2>
+    </div>
+    <ol class="choices">
+      <li><b>PR 1, the lists.</b> <code>ContainersTab.tsx</code>, <code>ImagesTab.tsx</code>, <code>VolumesTab.tsx</code>, <code>NetworksTab.tsx</code>, <code>ProjectTab.tsx</code>, <code>format.ts</code>, <code>project-logs.ts</code>, <code>ProjectLogs.tsx</code>. Columns, bulk actions in the header, <code>TableVirtualBody</code> above 200 rows (<code>rows.length &gt; 200</code>, as <code>KvTab.tsx</code>), "+n more" for subnets, the limit of 200, the log labels of note 8. Until PR 2 the names of images, volumes and networks stay text.</li>
+      <li><b>State's text.</b> One pure function in <code>format.ts</code> takes the state, health, exit code and Docker's sentence, and gives the parts to translate. The forms: Running · 3 hours. Running · starting · 9 seconds. Running · healthy · 3 hours. Running · unhealthy · 3 hours. Paused · 3 hours. Restarting (1) · 12 seconds ago. Exited (137) · 2 days ago. Created, Dead and Removing stand alone. A state Docker adds later is shown as it came. The server fills <code>exitCode</code> only for "Exited (…)" (<code>exit_code_of</code> in <code>containers.rs</code>), so a restarting container's code is read from the sentence, "Restarting (1) 12 seconds ago". The time comes from the sentence too. Docker writes "About an hour", "Less than a second" and "2 weeks": where it cannot be read, the cell shows Docker's words. Tones stay as <code>stateTone</code> has them.</li>
+      <li><b>State's width.</b> At 1280 px State is 288 px, Image 196, Ports 104, Created 134, the tick box 48, and Name takes the rest (148 px), the same in both languages. The longest form, "Đang khởi động lại (137) · 12 giây trước", fits. Image and Ports use <code>text-code-sm</code>. The image is three parts: path, name, tag. The path shrinks first, then the name, never the tag. The State cell is a <code>FullText</code> whose text is Docker's sentence: when a person makes the column narrower and the text is cut, the cell takes the keyboard focus and shows it. Today <code>FullText</code> has a tooltip only when its text is cut, so it needs one more prop to show the sentence on hover of a cell that is not cut. Such a cell is not a tab stop.</li>
+      <li><b>Stored widths and sorts.</b> <code>columnWidths</code> saves widths by position, so old widths would land on other columns. The containers table takes the new id <code>docker.containers.v2</code> and the volumes table <code>docker.volumes.v2</code>. Images and networks keep their columns and their ids. A stored sort by a column that is gone (<code>service</code> in containers, <code>mountpoint</code> in volumes) is dropped: <code>sortOf</code> in <code>table-prefs.ts</code> ignores a column the table has no value for, and the list is in its own order, with no arrow.</li>
+      <li><b>The selection.</b> Only rows the filter and the chip show can be selected. Changing either drops the rows it hides, and widening it again does not bring them back. A row that an event moves out of the chip leaves the selection as well. A failed action keeps its failed rows only if they are still shown, and the alert names them all. Rows in a folded group and rows a virtual list has not drawn count as selected. The actions are off above 200 selected containers, the server's <code>MAX_IDS</code>. The same limit holds for Start all, Stop all and Restart all in a project's ⋯ menu: an item that would send more than 200 containers is off, with the same reason under it. Start is off when no selected container is stopped or paused, Stop when none is running, restarting or paused, as today.</li>
+      <li><b>Who owns the selection.</b> <code>ContainersTab</code> does, in a project too, with the confirm dialogs and the failure alert. In a project's tab the header belongs to <code>ProjectTab</code>, so it gives <code>ContainersTab</code> the element left of the Compose button, and <code>ContainersTab</code> draws its bulk actions there with a portal. Leaving the Containers view clears the selection, because the view unmounts, and the buttons go with it. When an action clears the selection and its buttons go away, the focus moves to the tick box "Select every container shown", or to the filter when no row is left. The Remove dialog returns the focus to the same place. When something failed, the buttons stay and so does the focus.</li>
+      <li><b>Virtual rows and groups.</b> Group rows are rows of the same virtual list, at the same height. The column widths are fixed, so they do not jump while scrolling. A selected row that is out of view stays selected.</li>
+      <li><b>A project's logs, in PR 1.</b> The colours stay as built. <code>serviceLabels</code> in <code>project-logs.ts</code> names a replica <code>api-1</code> and not <code>shop-api-1</code>, taking the project's prefix off when the name has it. The same function names a container that starts later (<code>ProjectLogs.tsx</code>, the <code>start</code> event at about line 212, which uses the bare service or the whole name today): when its service already has a source, it gets its number, so two containers never share a label. If decision 8 is approved, its sentence goes into <code>docs/design/guidelines.md</code> §2.1 in PR 1.</li>
+      <li><b>PR 2, the three pages.</b> New tab kinds <code>docker.image</code>, <code>docker.volume</code>, <code>docker.network</code> in <code>index.tsx</code> and <code>places.ts</code>. Each reads the list (Used by, size) and inspect (the rest). Refresh reads both, and an event for that thing or for a container that uses it reads them again. The header has the lists' Live badge, from the same <code>events.live</code>, and it goes when the stream stops. When inspect answers "not found", the Gone state shows. The names in the lists and in the links on Overview are <code>LinkButton</code> with a place, and each list name has <code>PlaceRowButton</code> (Open in new tab), as a container's name has. <code>UsedBy</code>, <code>InspectSheet</code>, <code>RowMenu</code> and <code>FullText</code> are used as they are. The remove dialogs move out of the list tabs so both places open the same one.</li>
+      <li><b>Which image a page shows.</b> The tab has one parameter, <code>id</code>: the tag for a row with a tag (<code>postgres:17.2</code>), else the whole image ID (<code>sha256:…</code>), for <code>&lt;none&gt;</code> and for an image known only by a digest. It is <code>ref</code> of <code>ImageLine</code>. The address is one segment, encoded by <code>path()</code>: <code>/docker/&lt;profile&gt;/images/registry.example%3A5000%2Fci%2Fnode%3A22.12</code>, <code>/docker/&lt;profile&gt;/images/sha256%3A5d0a…</code>. A <code>/</code>, <code>:</code> or <code>@</code> in it is never a separator. The title of the page and the tab: the tag, <code>acme/tool@sha256:3267c505060a…</code> for a digest only, and the short ID for <code>&lt;none&gt;</code>. The title's Copy takes the whole value. A page opened by its tag follows the tag, a page opened by its ID stays on that image. <b>From a container</b> the link opens the image it runs: Overview asks <code>docker.images.inspect</code> for <code>overview.image</code>, and links by the tag when the answer's ID is <code>overview.imageId</code>. When the tag has moved, is gone, or the answer is not there yet, it links by <code>imageId</code>. A volume's <code>id</code> is its name. A network's is its name too, or its ID when two networks of the host share the name.</li>
+      <li><b>Failures.</b> <code>ErrorState</code> in <code>app/states.tsx</code> shows the server's message as title in English and a general headline in Vietnamese, and its Details hold only the code and the correlation ID. It gets two optional props, <code>title</code> and <code>advice</code>. With <code>title</code>: the title is that text in both languages, <code>advice</code> is the line under it, Details holds the code, the server's message (<code>lang="en"</code>) and the correlation ID, and Retry shows whenever <code>onRetry</code> is given. Today a refusal has no button. Without <code>title</code> nothing changes, so no other tool changes. One function in Docker's <code>parts.tsx</code> picks the advice. "Check that Docker is running on …" for <code>Connect</code>. "Docker on … is slow to answer" for a <code>Connect</code> whose message ends in "within 30 s" or another number of seconds, because the server has no kind of its own for a timeout: test it with the server's texts. "The account … is not allowed to use Docker" for <code>Forbidden</code>, with Details open, because the message there has the fix. For every other kind (<code>Auth</code>, <code>Tls</code>, <code>HostKey</code>, <code>Remote</code>), for an error with a <code>hop</code> and for a refusal by Mightyconsole itself, <code>ErrorState</code> stays as it is today. A read that fails after a good one is an <code>Alert</code> with <code>autoRefresh.failed</code> ("Unable to update, showing …"), the message and Retry.</li>
+      <li><b>Values that can hold secrets.</b> A volume's driver options can hold a password under any name, in <code>o</code> (<code>username=…,password=…</code>) and in <code>device</code> (<code>//user:pass@host</code>). The page lists the option names. Every value is hidden until shown, with the same eye, Show all and Copy as a container's Environment: one component for both. No list of names decides what to hide. While hidden, the value is not in the page at all: not in a tooltip, <code>title</code>, <code>aria-label</code> or text. A shown value wraps and is not a <code>FullText</code>. The shown names are the component's own state, keyed by connection and volume, never in the tab's parameters or the browser's storage, so all values hide again for another volume and in a reopened tab. <b>Copy.</b> <code>CopyButton</code> in <code>app/page.tsx</code> puts the first characters of what it copied into its toast. It gets a <code>secret</code> prop that leaves the toast's description out: "Copied the value of o". Environment on Overview uses it too, because it has the same fault today. An image's environment and a network's options are not on the page, only in Inspect as today. Labels stay folded, as on a container.</li>
+      <li><b>PR 3, Host and Overview.</b> <code>HostTab.tsx</code> and <code>ContainerTab.tsx</code>. <code>UnencryptedBanner</code> keeps its component, words and test id, and moves above the tabs. The view joins the Host tab's address. Disk usage is read when its tab opens. The events keep collecting while another tab is shown. The Live badge stands at the end of the tab row on Events, outside the <code>tablist</code>, while the stream runs. Overview keeps <code>o.error</code> beside the out-of-memory line.</li>
+      <li><b>Overview at a narrow width.</b> Process and Connections stand in one column when the region is narrower than 64 rem, else in two.</li>
+      <li><b>Server and shared parts.</b> No server change and no new procedure. Overview makes one more call than today, <code>docker.images.inspect</code>. Nothing in <code>packages/ui</code>. Three shared files of the app change, each by an addition: <code>app/states.tsx</code>, <code>app/page.tsx</code> (<code>CopyButton</code>), <code>app/table-prefs.ts</code>. New words go into both <code>docker.json</code> catalogues, and the three health words into the glossary.</li>
+      <li><b>Tests.</b> Columns, and a stored sort of a removed column. Every state form of note 2, in both languages. Select all with a filter, with folded groups and with 201 rows. A selected row that a filter, a chip or an event hides is not sent to the server, and does not come back selected. A project's menu with 201 containers. In a project: the header's buttons act on the list's selection, leaving the view clears it, and the focus lands as in note 6. The three pages with their empty, failed, stale and gone states. An image address with <code>/</code>, <code>:</code> and <code>@</code> there and back. A container whose tag has moved opens the image it runs. The advice for each cause of failure. <b>Driver options:</b> with every value hidden the page's HTML holds none of them, one eye shows one value, Copy's toast does not hold the value (for Environment too), and another volume starts hidden. The unencrypted warning on each Host tab. The label of a second replica that starts later. The lab's Docker walk opens an image, a volume and a network from a container. The lab scope is <code>docker</code>.</li>
+    </ol>
+  </section>
+</div>
