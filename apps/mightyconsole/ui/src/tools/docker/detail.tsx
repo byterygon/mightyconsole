@@ -97,7 +97,7 @@ export function HiddenValues({ title, label = title, count, values, empty }: { t
   return (
     <Section
       title={title}
-      note={count}
+      note={values.length > 0 ? count : undefined}
       action={
         values.length > 0 ? (
           <Button appearance="subtle" size="small" onClick={() => setShown(new Set(allShown ? [] : values.map((v) => v.name)))}>

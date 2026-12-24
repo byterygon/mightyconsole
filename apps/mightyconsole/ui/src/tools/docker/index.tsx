@@ -20,7 +20,7 @@ import { CONTAINER_VIEWS, ContainerTab } from "./ContainerTab";
 import { ContainersTab } from "./ContainersTab";
 import { ConnectionForm } from "./ConnectionForm";
 import { byStateThenName, groupByProject, imageTitle, stateLabel } from "./format";
-import { HostTab } from "./HostTab";
+import { HOST_VIEWS, HostTab } from "./HostTab";
 import { ImagesTab } from "./ImagesTab";
 import { ImageTab } from "./ImageTab";
 import { NetworksTab } from "./NetworksTab";
@@ -178,7 +178,7 @@ export const dockerTool: ToolModule = {
   sidebarData: dockerTreeData,
   // DOC-21 §3.7: /docker/<profile>/stats, …/containers, …/containers/<name>/<view>,
   // …/projects/<project>/<view>, …/images, …/images/<tag or id>, …/volumes, …/volumes/<name>,
-  // …/networks, …/networks/<name or id>, …/host.
+  // …/networks, …/networks/<name or id>, …/host, …/host/disk-usage, …/host/events.
   // The tree that follows the tab (DOC-21 §3.2.1): a container wherever the tree draws it (under
   // its Compose project or not; the shell finds it), a project under Containers.
   nodeOfTab: ({ kind, params }, p) => {
@@ -261,7 +261,10 @@ export const dockerTool: ToolModule = {
     "docker.host": {
       title: () => i18n.t(($) => $.nav.host, { ns: "docker" }),
       Component: HostTab,
-      href: () => ({ path: "host" }),
+      href: (params) => {
+        const view = viewOf(params, HOST_VIEWS, "overview");
+        return { path: view === "overview" ? "host" : path("host", view) };
+      },
     },
   },
   routes: (parent: AnyRoute) => [
@@ -298,7 +301,12 @@ export const dockerTool: ToolModule = {
     placeRoute(parent, "networks", () => i18n.t(($) => $.nav.networks, { ns: "docker" }), () => ({ kind: "docker.networks", params: {} }), {
       children: (networks) => [placeRoute(networks, "$network", (p) => p["network"] ?? "", (p) => ({ kind: "docker.network", params: { id: p["network"] ?? "" } }))],
     }),
-    placeRoute(parent, "host", () => i18n.t(($) => $.nav.host, { ns: "docker" }), () => ({ kind: "docker.host", params: {} })),
+    placeRoute(parent, "host", () => i18n.t(($) => $.nav.host, { ns: "docker" }), () => ({ kind: "docker.host", params: {} }), {
+      children: (host) => [
+        placeRoute(host, "disk-usage", () => i18n.t(($) => $.host.disk, { ns: "docker" }), () => ({ kind: "docker.host", params: { view: "disk-usage" } })),
+        placeRoute(host, "events", () => i18n.t(($) => $.host.events, { ns: "docker" }), () => ({ kind: "docker.host", params: { view: "events" } })),
+      ],
+    }),
   ],
   actions: [],
   async connect(client, record) {

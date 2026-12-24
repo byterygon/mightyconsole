@@ -1,9 +1,11 @@
 // The Docker tool's extras on the Host page and in Stats, TSK-81 batch 4a (DOC-21 Open question
 // 45 q, mockup frames docker-host and docker-stats): the helpers (an event as the list says it,
-// the columns of `docker top` per host, a reclaimable share), the Host page's disk usage and its
-// live events (a container event loads the facts again), a container's Processes asked every 5 s
-// and kept still while the page is hidden, and the tree's counts from `docker.host.counts` and
+// the columns of `docker top` per host, a reclaimable share), the Host page (mockup docker-guidelines
+// h-over to h-stale: its cards and views, the warning of an unencrypted connection over each view, a
+// disk usage read only when asked for, events kept behind another view), a container's Processes asked
+// every 5 s and kept still while the page is hidden, and the tree's counts from `docker.host.counts` and
 // the tabs' lists. Axe on the Host page and the Stats view.
+import { RpcError } from "@byterygon/ambidex";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { describeError } from "@/app/messages";
 import type { MightyClient } from "@/app/client";
@@ -17,11 +19,12 @@ import { profile as schema } from "@/tools/docker/profile";
 import { VolumesTab } from "@/tools/docker/VolumesTab";
 import type { TabProps, TabView } from "@/tools/types";
 import { createFakeServices } from "./support/fake-services";
-import { act, axeViolations, byText, cleanup, render, waitFor } from "./support/render";
+import { act, axeViolations, byRole, byText, cleanup, click, render, settle, waitFor } from "./support/render";
 
 afterEach(() => {
   vi.useRealTimers();
   cleanup();
+  vi.restoreAllMocks();
 });
 
 type Fake = ReturnType<typeof createFakeServices>;
@@ -66,38 +69,201 @@ describe("helpers", () => {
   });
 });
 
+const df = (fake: Fake) => calls(fake, "docker.host.df").length;
+const infos = (fake: Fake) => calls(fake, "docker.host.info").length;
+const kernel = () => byText("Kernel") !== null;
+const failure = () => new RpcError("Unavailable", "Docker did not answer within 30 s", { details: { kind: "Connect", system: "docker", message: "Docker did not answer within 30 s", retryable: true } });
+const inTabs = (name: string) => byRole("tab", name, byRole("tablist", "Host views")!);
+const VIEWS = ["Overview", "Disk usage", "Events"] as const;
+
 describe("the Host page", () => {
-  test("disk usage per kind, events newest first, the facts loaded again after a container event; no axe violations", async () => {
+  async function open(view?: string, before: (fake: Fake) => void = () => {}) {
     const { fake, connId } = await connected();
-    const { container } = render(<HostTab {...props(fake, connId, { kind: "docker.host", params: {} })} />);
+    before(fake);
+    const p = props(fake, connId, { kind: "docker.host", params: view === undefined ? {} : { view } });
+    const { container } = render(<HostTab {...p} />);
+    return { fake, p, container };
+  }
+  const unencrypted = (fake: Fake) => {
+    const host = fake.services.client.docker.host;
+    const info = host.info.bind(host);
+    return vi.spyOn(host, "info").mockImplementation(async (input) => {
+      const { ssh: _, ...facts } = await info(input);
+      return { ...facts, transport: "tcp", endpoint: "10.40.3.8:2375", tls: false, unencrypted: true };
+    });
+  };
+
+  test("four cards, two of them the way to a list, over the facts; no axe violations", async () => {
+    const { p, container } = await open();
+    await waitFor(kernel, "the facts");
+    const cards = byRole("group", "Counts")!;
+    expect(Array.from(cards.children).map((c) => c.textContent)).toEqual(["Containers117 running · 4 stopped", "Images14", "CPUs8", "Memory31.3 GiB"]);
+    await click(byRole("button", /^Containers/, cards));
+    expect(p.go).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "docker.containers" }), expect.anything());
+    await click(byRole("button", /^Images/, cards));
+    expect(p.go).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "docker.images" }), expect.anything());
+    expect(byText("Signs in with")).not.toBeNull();
+    expect(byText("3 ms")).not.toBeNull();
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  test("the view is in the tab's place", async () => {
+    const { p } = await open();
+    await waitFor(kernel, "the facts");
+    await click(inTabs("Events"));
+    expect(p.navigate).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "docker.host", params: { view: "events" } }), { replace: true });
+  });
+
+  test("the warning of an unencrypted connection is over every view, also after a failed refresh, with no way to dismiss it", async () => {
+    let info!: ReturnType<typeof unencrypted>;
+    await open(undefined, (fake) => (info = unencrypted(fake)));
+    await waitFor(kernel, "the facts");
+    const check = () => {
+      const banner = document.querySelector<HTMLElement>("[data-testid=unencrypted-banner]")!;
+      expect(banner.textContent).toContain("This connection is not encrypted.");
+      expect(banner.textContent).toContain("10.40.3.8:2375");
+      expect(banner.querySelector("button")).toBeNull();
+      expect(banner.closest("[hidden]")).toBeNull();
+      expect(banner.compareDocumentPosition(byRole("tablist", "Host views")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    };
+    for (const view of VIEWS) {
+      await click(inTabs(view));
+      expect(inTabs(view)!.getAttribute("aria-selected")).toBe("true");
+      check();
+    }
+    info.mockRejectedValue(failure());
+    await click(byRole("button", "Refresh"));
+    await waitFor(() => byText(/Unable to update/) !== null, "the failed refresh");
+    for (const view of VIEWS) {
+      await click(inTabs(view));
+      check();
+    }
+  });
+
+  test("the disk usage is read when its view opens and by its Refresh, never twice at once", async () => {
+    const answers: (() => void)[] = [];
+    const { fake } = await open(undefined, (f) => {
+      const host = f.services.client.docker.host;
+      const read = host.df.bind(host);
+      vi.spyOn(host, "df").mockImplementation(async (input) => {
+        const out = await read(input);
+        await new Promise<void>((r) => answers.push(r));
+        return out;
+      });
+    });
+    await waitFor(kernel, "the facts");
+    await click(byRole("button", "Refresh"));
+    await waitFor(() => infos(fake) === 2, "the facts again");
+    expect(df(fake)).toBe(0);
+
+    await click(inTabs("Disk usage"));
+    await waitFor(() => df(fake) === 1, "the disk usage asked");
+    expect(byText("Reading the disk usage while Docker sizes every volume")).not.toBeNull();
+    await click(inTabs("Overview"));
+    await click(inTabs("Disk usage"));
+    await settle();
+    expect(df(fake)).toBe(1);
+    await act(async () => answers.shift()!());
     await waitFor(() => rowOf("Disk usage", "Volumes") !== null, "the disk usage");
+    await settle();
+    expect(df(fake)).toBe(1);
     expect(rowOf("Disk usage", "Images")!.textContent).toContain("3.1 GB");
     expect(rowOf("Disk usage", "Images")!.textContent).toContain("1.2 GB (39 %)");
     expect(rowOf("Disk usage", "Volumes")!.textContent).toContain("12.5 GB");
     expect(rowOf("Disk usage", "Containers")!.textContent).toMatch(/running/);
     expect(rowOf("Disk usage", "Build cache")!.textContent).toContain("0 B");
-    expect(byText("No events since this tab opened")).not.toBeNull();
-    await waitFor(() => fake.server.dockerPush.events.length > 0, "the events stream");
-    const infos = calls(fake, "docker.host.info").length;
+    expect(await axeViolations()).toEqual([]);
+
+    await click(byRole("button", "Refresh"));
+    await waitFor(() => df(fake) === 2, "the disk usage again");
+    expect(rowOf("Disk usage", "Volumes")).not.toBeNull();
+  });
+
+  test("a disk usage Docker cannot read says why on its view only, and Retry reads it", async () => {
+    let read!: { mockRestore(): void };
+    await open("disk-usage", (f) => (read = vi.spyOn(f.services.client.docker.host, "df").mockRejectedValue(failure())));
+    await waitFor(() => byText("Unable to read the disk usage") !== null, "the error");
+    expect(document.body.textContent).toContain("Docker on build-host is slow to answer.");
+    expect(document.querySelector("table[aria-label='Disk usage']")).toBeNull();
+    await click(inTabs("Overview"));
+    expect(kernel()).toBe(true);
+    expect(byText("Unable to read the disk usage")).toBeNull();
+    await click(inTabs("Disk usage"));
+    await waitFor(() => byText("Unable to read the disk usage") !== null, "the error again");
+    read.mockRestore();
+    await click(byRole("button", "Retry"));
+    await waitFor(() => rowOf("Disk usage", "Volumes") !== null, "the disk usage");
+    expect(byRole("alert")).toBeNull();
+  });
+
+  test("events come while another view is shown, newest first, and a container's reads the facts again; no axe violations", async () => {
+    const { fake, container } = await open("events");
+    await waitFor(() => byText("No events since this tab opened") !== null && fake.server.dockerPush.events.length > 0, "the events stream");
+    await click(inTabs("Overview"));
+    const before = infos(fake);
     await act(async () => {
       push(fake, { kind: "network", action: "connect", id: "n1", attributes: { name: "shop_default" } });
       push(fake, { kind: "container", action: "die", id: "aaa", name: "shop-worker-1", attributes: { exitCode: "1" }, timeMs: Date.parse("2026-11-21T10:44:02Z") });
     });
+    await waitFor(() => infos(fake) > before, "the facts again");
+    await click(inTabs("Events"));
     await waitFor(() => eventOf("shop-worker-1 · exit 1") !== null, "the die event");
     const rows = Array.from(document.querySelectorAll("ol[aria-label='Events'] li")).map((r) => r.textContent);
     expect(rows[0]).toContain("container die");
     expect(rows[1]).toContain("network connect");
-    await waitFor(() => calls(fake, "docker.host.info").length > infos, "the facts again");
+    expect(df(fake)).toBe(0);
     expect(await axeViolations(container)).toEqual([]);
   });
 
-  test("a disk usage Docker cannot read says why and the facts stay", async () => {
-    const { fake, connId } = await connected();
-    fake.server.dockerDfError = "Docker did not answer /system/df within 30 s";
-    render(<HostTab {...props(fake, connId, { kind: "docker.host", params: {} })} />);
-    await waitFor(() => byText("Kernel") !== null, "the facts");
-    await waitFor(() => document.body.textContent?.includes("/system/df within 30 s") === true, "the error");
-    expect(document.querySelector("table[aria-label='Disk usage']")).toBeNull();
+  test("Live is beside the tabs on Events, only while the stream runs", async () => {
+    let end!: (e: unknown) => void;
+    await open("events", (f) => {
+      vi.spyOn(f.services.client.docker, "events").mockReturnValue({
+        cancel() {},
+        // eslint-disable-next-line require-yield -- it only fails
+        async *chunks() {
+          await new Promise((_, reject) => (end = reject));
+        },
+      } as never);
+    });
+    await waitFor(() => byText("Live") !== null, "Live");
+    expect(byText("Live")!.closest("[role=tablist]")).toBeNull();
+    await click(inTabs("Overview"));
+    expect(byText("Live")).toBeNull();
+    await click(inTabs("Events"));
+    expect(byText("Live")).not.toBeNull();
+    await act(async () => end(failure()));
+    await waitFor(() => byText("Live") === null, "no Live");
+  });
+
+  test("a failed first read says so, and Retry reads it", async () => {
+    let info!: { mockRestore(): void };
+    const { container } = await open(undefined, (f) => (info = vi.spyOn(f.services.client.docker.host, "info").mockRejectedValue(failure())));
+    await waitFor(() => byText("Unable to read the host") !== null, "the failure");
+    expect(byText("Connected")).toBeNull();
+    expect(byRole("tablist")).toBeNull();
+    expect(await axeViolations(container)).toEqual([]);
+    info.mockRestore();
+    await click(byRole("button", "Retry"));
+    await waitFor(kernel, "the facts");
+    expect(byText("Connected")).not.toBeNull();
+    expect(byRole("alert")).toBeNull();
+  });
+
+  test("a failed refresh keeps the facts without Connected, and a Retry that works gives the focus to the tab", async () => {
+    let info!: { mockRestore(): void };
+    const { fake } = await open();
+    await waitFor(kernel, "the facts");
+    info = vi.spyOn(fake.services.client.docker.host, "info").mockRejectedValue(failure());
+    await click(byRole("button", "Refresh"));
+    await waitFor(() => byText(/Unable to update/) !== null, "the failure");
+    expect(kernel()).toBe(true);
+    expect(byText("Connected")).toBeNull();
+    info.mockRestore();
+    await act(async () => byRole("button", "Retry")!.focus());
+    await click(byRole("button", "Retry"));
+    await waitFor(() => byText("Connected") !== null, "connected again");
+    await waitFor(() => document.activeElement === inTabs("Overview"), "the focus on the tab");
   });
 });
 

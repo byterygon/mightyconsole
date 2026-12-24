@@ -90,6 +90,8 @@ describe("URLs (DOC-21 §3.7)", () => {
     { tool: "kafka", place: { kind: "kafka.group", params: { groupId: "billing/eu.v2" } }, href: "/kafka/prod.eu%2F1/groups/billing%2Feu.v2/offsets" },
     { tool: "kafka", place: { kind: "kafka.topic", params: { topic: "orders", view: "consumers" } }, href: "/kafka/prod.eu%2F1/topics/orders/consumers" },
     { tool: "docker", place: { kind: "docker.host", params: {} }, href: "/docker/prod.eu%2F1/host" },
+    { tool: "docker", place: { kind: "docker.host", params: { view: "disk-usage" } }, href: "/docker/prod.eu%2F1/host/disk-usage" },
+    { tool: "docker", place: { kind: "docker.host", params: { view: "events" } }, href: "/docker/prod.eu%2F1/host/events" },
     { tool: "docker", place: { kind: "docker.containers", params: {} }, href: "/docker/prod.eu%2F1/containers" },
     { tool: "docker", place: { kind: "docker.container", params: { id: "shop-web-1", view: "logs" } }, href: "/docker/prod.eu%2F1/containers/shop-web-1/logs" },
     { tool: "docker", place: { kind: "docker.container", params: { id: "web.v2_a-b", view: "inspect" } }, href: "/docker/prod.eu%2F1/containers/web.v2_a-b/inspect" },

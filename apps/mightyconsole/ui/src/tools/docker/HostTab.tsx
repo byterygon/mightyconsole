@@ -1,31 +1,42 @@
-// `docker.host {}` (Mightyconsole spec §10.4 "Host", TSK-81 mockup frame docker-host): the
-// engine's `/info` and `/version` with the connection's SSH facts. The title is the host's name;
-// the subtitle says who is logged in where, with which trusted key, on which socket, and the
-// round trip; the facts row counts containers and images; two lists give the system and the
-// engine. Batch 4 (DOC-21 Open question 45 q): disk usage per kind from `docker.host.df`, with what
-// a prune could free (prune stays "Later"), and beside it the host's events from `docker.events`,
-// newest first, kept while the tab is open. Container events that change the counts load the facts
-// again; the disk usage only on Refresh, because Docker sizes every volume for it.
-import { useCallback, useEffect, useRef, useState } from "react";
+// `docker.host { view }` (Mightyconsole spec §10.4 "Host", mockup docker-guidelines h-over, h-disk,
+// h-events): the engine's `/info` and `/version` with the connection's facts. The title is the host's
+// name; the subtitle says who is logged in where, on which socket. Under it, on every view, the
+// warning of an unencrypted connection and four cards. Views: Overview (what the engine warns about
+// and the facts), Disk usage per kind from `docker.host.df`, with what a prune could free, and Events,
+// the host's `docker.events`, newest first, kept while the tab is open. Container events that change
+// the counts read the facts again; the disk usage is read only when its view opens and on its
+// Refresh, because Docker sizes every volume for it.
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Code } from "@/components/ui/code";
-import { DescriptionList, DescriptionListDetails, DescriptionListItem, DescriptionListTerm } from "@/components/ui/description-list";
 import { Icon } from "@/components/ui/icon";
+import { InfoHint } from "@/components/ui/info-hint";
+import { ReadingFrame } from "@/components/ui/reading-frame";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CopyButton, Page, PageHeader, PageRegion } from "@/app/page";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CopyButton, Page, PageHeader, PageRegion, gutterTable } from "@/app/page";
 import { i18n } from "@/i18n/i18n";
-import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
+import { DisconnectedState, LoadingRows } from "@/app/states";
 import { keyTypeLabel } from "@/app/dialogs/HostKeyDialog";
+import { linkTo, useTabView } from "@/app/tab-view";
 import type { DiskUsage, DiskUsageKind, HostInfo } from "@/gen/api";
-import { ArrowClockwise, Warning } from "@/lib/icons";
-import type { DescribedError, TabProps } from "../types";
+import { cn } from "@/lib/cn";
+import { ArrowClockwise, History, Warning } from "@/lib/icons";
+import { FirstUse, Section, SummaryCard } from "../nats/parts";
+import type { TabPlace, TabProps } from "../types";
+import { Facts } from "./detail";
 import { type DockerEvent, changesRows, clockText, eventText, fixed, fmt, formatBytes } from "./format";
 import { useDockerEvents } from "./live";
+import { FullText, ReadError } from "./parts";
 import { acceptanceOf } from "./profile";
-import { RELOAD_DEBOUNCE_MS } from "./resources";
+import { FactColumns } from "./ResourcePage";
+import { RELOAD_DEBOUNCE_MS, useRead } from "./resources";
+
+/** The Host tab's views, the last word of its URL; Overview has none. */
+export const HOST_VIEWS = ["overview", "disk-usage", "events"] as const;
+type HostView = (typeof HOST_VIEWS)[number];
 
 /** Events the page keeps, newest first. */
 export const HOST_EVENTS_KEPT = 200;
@@ -51,26 +62,22 @@ export function formatMemory(bytes: number): string {
   return `${unit === 0 ? value : fixed(value, 1)} ${units[unit]}`;
 }
 
-/** "11 · 7 running · 3 stopped" (paused only when there are some). */
-export function containerCounts(host: HostInfo): string {
-  const parts = [fmt().count(host.containers), i18n.t(($) => $.count.running, { ns: "docker", n: host.containersRunning })];
+/** "7 running · 3 stopped" (paused only when there are some). */
+export function containerStates(host: HostInfo): string {
+  const parts: string[] = [i18n.t(($) => $.count.running, { ns: "docker", n: host.containersRunning })];
   if (host.containersPaused > 0) parts.push(i18n.t(($) => $.count.paused, { ns: "docker", n: host.containersPaused }));
   parts.push(i18n.t(($) => $.count.stopped, { ns: "docker", n: host.containersStopped }));
   return parts.join(" · ");
 }
 
 /**
- * The subtitle: `deploy@build-host.lan:22 · ED25519 key · socket /var/run/docker.sock · 3 ms` over SSH,
- * `local socket /var/run/docker.sock · ping 1 ms`, `tcp://docker.prod:2376 · TLS · ping 4 ms` or `tcp://… · no TLS`.
+ * The subtitle: `deploy@build-host.lan:22 · socket /var/run/docker.sock` over SSH,
+ * `local socket /var/run/docker.sock`, `tcp://docker.prod:2376 · TLS` or `tcp://… · no TLS`.
  */
 export function hostSubtitle(host: HostInfo): string {
-  const ssh = host.ssh;
-  if (ssh) {
-    const how = ssh.auth === "password" ? i18n.t(($) => $.host.password, { ns: "docker" }) : ssh.auth === "agent" ? i18n.t(($) => $.host.sshAgent, { ns: "docker" }) : i18n.t(($) => $.host.privateKey, { ns: "docker" });
-    return i18n.t(($) => $.host.sshLine, { ns: "docker", target: ssh.target, how, keyType: keyTypeLabel(ssh.hostKey.algorithm), socket: ssh.socketPath, ms: host.pingMs });
-  }
-  if (host.transport === "socket") return i18n.t(($) => $.host.localLine, { ns: "docker", endpoint: host.endpoint, ms: host.pingMs });
-  return host.tls ? i18n.t(($) => $.host.tlsLine, { ns: "docker", endpoint: host.endpoint, ms: host.pingMs }) : i18n.t(($) => $.host.plainLine, { ns: "docker", endpoint: host.endpoint, ms: host.pingMs });
+  if (host.ssh) return i18n.t(($) => $.host.sshLine, { ns: "docker", target: host.ssh.target, socket: host.ssh.socketPath });
+  if (host.transport === "socket") return i18n.t(($) => $.host.localLine, { ns: "docker", endpoint: host.endpoint });
+  return host.tls ? i18n.t(($) => $.host.tlsLine, { ns: "docker", endpoint: host.endpoint }) : i18n.t(($) => $.host.plainLine, { ns: "docker", endpoint: host.endpoint });
 }
 
 /**
@@ -89,32 +96,13 @@ export function UnencryptedBanner({ endpoint, acceptedAt }: { endpoint: string; 
   );
 }
 
-/** A fact of the header row, as the Workflow tab's. */
-function HeaderFact({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-stack-xs">
-      <dt className="text-caption-1 text-fg-muted">{label}</dt>
-      <dd className="m-0 text-body-1 text-fg">{children}</dd>
-    </div>
-  );
-}
-
-function Fact({ term, children }: { term: string; children: React.ReactNode }) {
-  return (
-    <DescriptionListItem>
-      <DescriptionListTerm>{term}</DescriptionListTerm>
-      <DescriptionListDetails>{children}</DescriptionListDetails>
-    </DescriptionListItem>
-  );
-}
-
 /** The disk usage table: a row per kind with its items, size (a bar against the largest) and reclaimable. */
 function DiskUsageTable({ usage }: { usage: DiskUsage }) {
   const largest = Math.max(1, ...DISK_KINDS.map((key) => usage[key].size));
   const { t } = useTranslation("docker");
   const labels = { images: t(($) => $.host.images), containers: t(($) => $.host.containers), volumes: t(($) => $.host.volumes), buildCache: t(($) => $.host.buildCache) };
   return (
-    <Table aria-label={t(($) => $.host.disk)} size="small">
+    <Table aria-label={t(($) => $.host.disk)} className={cn("max-w-reading", gutterTable)}>
       <TableHeader>
         <TableRow>
           <TableHead>{t(($) => $.column.kind)}</TableHead>
@@ -123,7 +111,12 @@ function DiskUsageTable({ usage }: { usage: DiskUsage }) {
           <TableHead>
             <span className="sr-only">{t(($) => $.column.share)}</span>
           </TableHead>
-          <TableHead align="end">{t(($) => $.column.reclaimable)}</TableHead>
+          <TableHead align="end">
+            <span className="inline-flex items-center gap-inline-xs">
+              {t(($) => $.column.reclaimable)}
+              <InfoHint label={t(($) => $.host.aboutReclaimable)}>{t(($) => $.host.reclaimableHint)}</InfoHint>
+            </span>
+          </TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -139,9 +132,9 @@ function DiskUsageTable({ usage }: { usage: DiskUsage }) {
                 {formatBytes(kind.size)}
               </TableCell>
               <TableCell className="w-full">
-                {/* Decorative: the size is in the cell before. */}
-                <span aria-hidden="true" className="block h-track overflow-hidden rounded-full bg-inset">
-                  <span className="block h-full rounded-full bg-accent-compound" style={{ width: `${(kind.size / largest) * 100}%` }} />
+                {/* It compares the kinds with each other: the size is in the cell before. */}
+                <span aria-hidden="true" className="block h-track">
+                  <span className="block h-full rounded-e-sm bg-chart-1" style={{ width: `${(kind.size / largest) * 100}%` }} />
                 </span>
               </TableCell>
               <TableCell align="end" className="whitespace-nowrap text-fg-muted tabular-nums">
@@ -155,212 +148,219 @@ function DiskUsageTable({ usage }: { usage: DiskUsage }) {
   );
 }
 
-export function HostTab({ profile, connId, client, useTabActions, note, active }: TabProps) {
-  const [host, setHost] = useState<HostInfo | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<DescribedError | null>(null);
-  const [usage, setUsage] = useState<DiskUsage | null>(null);
-  const [usageLoading, setUsageLoading] = useState(false);
-  const [usageError, setUsageError] = useState<DescribedError | null>(null);
-  const [events, setEvents] = useState<DockerEvent[]>([]);
-  const generation = useRef(0);
-  const usageGeneration = useRef(0);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+/** What the engine warns about, and the facts. */
+function HostOverview({ host }: { host: HostInfo }) {
   const { t } = useTranslation("docker");
+  const { ssh } = host;
+  const words = { system: t(($) => $.host.system), engine: t(($) => $.host.engine), connection: t(($) => $.host.connection) };
+  return (
+    <ReadingFrame className="@container gap-stack-lg">
+      {host.warnings.length > 0 ? (
+        <Alert intent="warning">
+          <AlertTitle>{t(($) => $.host.warnings, { count: host.warnings.length })}</AlertTitle>
+          <AlertDescription>
+            <ul lang="en" className="wrap-anywhere">
+              {host.warnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      <FactColumns className="gap-y-stack-lg">
+        <Section title={words.system}>
+          <Facts
+            label={words.system}
+            items={[
+              { term: t(($) => $.host.os), value: host.operatingSystem },
+              { term: t(($) => $.host.kernel), value: host.kernelVersion, mono: true },
+              { term: t(($) => $.host.architecture), value: host.architecture },
+              { term: t(($) => $.host.cgroups), value: [host.cgroupVersion ? `v${host.cgroupVersion}` : "", host.cgroupDriver].filter(Boolean).join(", ") },
+              { term: t(($) => $.host.security), value: host.securityOptions.join(", ") },
+            ]}
+          />
+        </Section>
+        <Section title={words.engine}>
+          <Facts
+            label={words.engine}
+            items={[
+              { term: "Docker", value: [host.serverVersion, host.containerdVersion ? `containerd ${host.containerdVersion}` : ""].filter(Boolean).join(" · ") },
+              { term: t(($) => $.host.api), value: host.serverApiVersion !== host.apiVersion ? t(($) => $.host.apiHost, { version: host.apiVersion, server: host.serverApiVersion }) : t(($) => $.host.apiNegotiated, { version: host.apiVersion }) },
+              { term: t(($) => $.host.storageDriver), value: host.storageBackingFilesystem ? t(($) => $.host.storageOn, { driver: host.storageDriver, filesystem: host.storageBackingFilesystem }) : host.storageDriver },
+              { term: t(($) => $.host.loggingDriver), value: host.loggingDriver },
+              { term: t(($) => $.host.rootDir), value: host.dockerRootDir, mono: true, copy: t(($) => $.host.rootDir) },
+              { term: t(($) => $.host.rootless), value: host.rootless ? t(($) => $.host.yes) : t(($) => $.host.no) },
+            ]}
+          />
+        </Section>
+        <Section title={words.connection}>
+          <Facts
+            label={words.connection}
+            items={[
+              ...(ssh
+                ? [
+                    { term: t(($) => $.host.signsIn), value: ssh.auth === "password" ? t(($) => $.host.password) : ssh.auth === "agent" ? t(($) => $.host.sshAgent) : t(($) => $.host.privateKey) },
+                    {
+                      term: t(($) => $.host.hostKey),
+                      value: (
+                        <>
+                          <FullText text={`${keyTypeLabel(ssh.hostKey.algorithm)} · ${ssh.hostKey.fingerprintSha256}`} className="font-mono text-code" />
+                          <CopyButton value={ssh.hostKey.fingerprintSha256} what={t(($) => $.host.fingerprint)} className="shrink-0" />
+                        </>
+                      ),
+                    },
+                  ]
+                : []),
+              { term: t(($) => $.host.ping), value: t(($) => $.host.pingMs, { ms: host.pingMs }) },
+            ]}
+          />
+        </Section>
+      </FactColumns>
+    </ReadingFrame>
+  );
+}
 
-  const loadInfo = useCallback(async () => {
-    if (connId === null) return;
-    const mine = ++generation.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const info = await client.docker.host.info({ connId });
-      if (mine === generation.current) setHost(info);
-    } catch (e) {
-      if (mine === generation.current) setError(note(e));
-    } finally {
-      if (mine === generation.current) setLoading(false);
-    }
-  }, [client, connId, note]);
+/** Another connection in the same tab starts afresh: its warning and its facts are its own. */
+export function HostTab(props: TabProps) {
+  return <HostPage key={props.profile.id} {...props} />;
+}
 
-  const loadUsage = useCallback(async () => {
-    if (connId === null) return;
-    const mine = ++usageGeneration.current;
-    setUsageLoading(true);
-    setUsageError(null);
-    try {
-      const df = await client.docker.host.df({ connId });
-      if (mine === usageGeneration.current) setUsage(df);
-    } catch (e) {
-      if (mine === usageGeneration.current) setUsageError(note(e));
-    } finally {
-      if (mine === usageGeneration.current) setUsageLoading(false);
-    }
-  }, [client, connId, note]);
+function HostPage({ tab, profile, connId, client, useTabActions, note, active, navigate, openTab, go: goProp }: TabProps) {
+  const { t } = useTranslation("docker");
+  const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
+  const [view, setView] = useTabView({ tab, navigate }, HOST_VIEWS, "overview");
+  const info = useRead({ connId, note, load: (id) => client.docker.host.info({ connId: id }) });
+  const usage = useRead({ connId, note, load: (id) => client.docker.host.df({ connId: id }), when: view === "disk-usage" });
+  const [events, setEvents] = useState<(DockerEvent & { n: number })[]>([]);
+  const received = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refresh = () => {
+    info.reload();
+    if (view === "disk-usage") usage.reload();
+  };
 
-  const load = useCallback(() => {
-    void loadInfo();
-    void loadUsage();
-  }, [loadInfo, loadUsage]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
-  useTabActions({ refresh: load });
+  useTabActions({ refresh });
 
   const live = useDockerEvents({
     client,
     connId,
     active,
     onEvent: (event) => {
-      setEvents((list) => [event, ...list].slice(0, HOST_EVENTS_KEPT));
+      const n = ++received.current;
+      setEvents((list) => [{ ...event, n }, ...list].slice(0, HOST_EVENTS_KEPT));
       if (!changesRows(event)) return;
       if (timer.current) clearTimeout(timer.current);
-      timer.current = setTimeout(() => void loadInfo(), RELOAD_DEBOUNCE_MS);
+      timer.current = setTimeout(info.reload, RELOAD_DEBOUNCE_MS);
     },
   });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
-  const cgroups = host ? [host.cgroupVersion ? `v${host.cgroupVersion}` : "", host.cgroupDriver ?? ""].filter(Boolean).join(", ") : "";
+  const host = info.data;
+  const title = host?.name || profile.name;
+  const list = (place: TabPlace, name: string) => ({ title: t(($) => $.host.open, { list: name }), run: (e: Parameters<typeof go>[1]) => go(place, e), place });
+  const error = info.error ? <ReadError error={info.error} title={t(($) => $.host.unreadable)} host={profile.name} at={info.at} onRetry={info.reload} /> : null;
   return (
     <Page>
       <PageHeader
-        title={host?.name || profile.name}
+        title={<FullText text={title} />}
         adornment={
           host ? (
             <>
               <CopyButton value={host.name} what={t(($) => $.host.hostName)} />
-              <Badge appearance="tint" variant="success">
-                {t(($) => $.host.connected)}
-              </Badge>
+              {info.error ? null : (
+                <Badge appearance="tint" variant="success" className="shrink-0">
+                  {t(($) => $.host.connected)}
+                </Badge>
+              )}
               {host.unencrypted ? (
-                <Badge appearance="tint" variant="warning">
+                <Badge appearance="tint" variant="warning" className="shrink-0">
                   <Icon icon={Warning} /> {t(($) => $.tool.unencrypted)}
                 </Badge>
               ) : null}
             </>
           ) : null
         }
-        subtitle={host ? hostSubtitle(host) : profile.name}
+        subtitle={host ? <FullText text={hostSubtitle(host)} /> : profile.name}
         actions={
-          <Button appearance="subtle" onClick={load} loading={(loading && host !== null) || (usageLoading && usage !== null)}>
-            <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
-          </Button>
+          host ? (
+            <Button appearance="subtle" onClick={refresh} loading={info.loading || (view === "disk-usage" && usage.loading && usage.data !== null)}>
+              <Icon icon={ArrowClockwise} /> {t(($) => $.action.refresh)}
+            </Button>
+          ) : null
         }
       >
         {host ? (
-          <dl aria-label={t(($) => $.host.counts)} className="m-0 flex flex-wrap gap-x-inline-xl gap-y-stack-sm">
-            <HeaderFact label={t(($) => $.host.containers)}>{containerCounts(host)}</HeaderFact>
-            <HeaderFact label={t(($) => $.host.images)}>{fmt().count(host.images)}</HeaderFact>
-            <HeaderFact label={t(($) => $.host.cpus)}>{fmt().count(host.cpus)}</HeaderFact>
-            <HeaderFact label={t(($) => $.host.memory)}>{formatMemory(host.memoryBytes)}</HeaderFact>
-          </dl>
+          <>
+            {host.unencrypted ? <UnencryptedBanner endpoint={host.endpoint} acceptedAt={acceptanceOf(profile.fields)?.at ?? null} /> : null}
+            <div className="@container max-w-reading">
+              <div role="group" aria-label={t(($) => $.host.counts)} className="grid grid-cols-2 gap-inline-md @xl:grid-cols-4">
+                <SummaryCard
+                  label={t(($) => $.host.containers)}
+                  value={fmt().count(host.containers)}
+                  caption={containerStates(host)}
+                  open={list({ kind: "docker.containers", params: {}, title: t(($) => $.nav.containersOn, { profile: profile.name }) }, t(($) => $.host.containers))}
+                />
+                <SummaryCard label={t(($) => $.host.images)} value={fmt().count(host.images)} open={list({ kind: "docker.images", params: {}, title: t(($) => $.nav.imagesOn, { profile: profile.name }) }, t(($) => $.host.images))} />
+                <SummaryCard label={t(($) => $.host.cpus)} value={fmt().count(host.cpus)} />
+                <SummaryCard label={t(($) => $.host.memory)} value={formatMemory(host.memoryBytes)} />
+              </div>
+            </div>
+          </>
         ) : null}
       </PageHeader>
-      <PageRegion className="flex-row">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
-          {error ? <ErrorState error={error} onRetry={() => void loadInfo()} /> : null}
-          {loading && host === null ? <LoadingRows label={t(($) => $.host.loading)} /> : null}
-          {host ? (
-            <div className="flex flex-col gap-stack-lg px-inset-lg py-inset-md">
-              {host.unencrypted ? <UnencryptedBanner endpoint={host.endpoint} acceptedAt={acceptanceOf(profile.fields)?.at ?? null} /> : null}
-              {host.warnings.length > 0 ? (
-                <Alert intent="warning">
-                  <AlertTitle>{t(($) => $.host.warnings, { count: host.warnings.length })}</AlertTitle>
-                  <AlertDescription>
-                    <ul className="list-disc ps-inset-md">
-                      {host.warnings.map((w) => (
-                        <li key={w}>{w}</li>
-                      ))}
-                    </ul>
-                  </AlertDescription>
-                </Alert>
-              ) : null}
-              <div className="flex flex-wrap gap-x-inline-xl gap-y-stack-lg">
-                <DescriptionList aria-label={t(($) => $.host.system)} className="min-w-panel-sm flex-1">
-                  <Fact term={t(($) => $.host.name)}>{host.name}</Fact>
-                  <Fact term={t(($) => $.host.os)}>{host.operatingSystem}</Fact>
-                  <Fact term={t(($) => $.host.kernel)}>
-                    <Code>{host.kernelVersion}</Code>
-                  </Fact>
-                  <Fact term={t(($) => $.host.architecture)}>{host.architecture}</Fact>
-                  {cgroups ? <Fact term={t(($) => $.host.cgroups)}>{cgroups}</Fact> : null}
-                  {host.securityOptions.length > 0 ? <Fact term={t(($) => $.host.security)}>{host.securityOptions.join(", ")}</Fact> : null}
-                </DescriptionList>
-                <DescriptionList aria-label={t(($) => $.host.engine)} className="min-w-panel-sm flex-1">
-                  <Fact term={"Docker"}>{[host.serverVersion, host.containerdVersion ? `containerd ${host.containerdVersion}` : ""].filter(Boolean).join(" · ")}</Fact>
-                  <Fact term={t(($) => $.host.api)}>
-                    {host.serverApiVersion !== host.apiVersion ? t(($) => $.host.apiHost, { version: host.apiVersion, server: host.serverApiVersion }) : t(($) => $.host.apiNegotiated, { version: host.apiVersion })}
-                  </Fact>
-                  <Fact term={t(($) => $.host.storageDriver)}>{host.storageBackingFilesystem ? t(($) => $.host.storageOn, { driver: host.storageDriver, filesystem: host.storageBackingFilesystem }) : host.storageDriver}</Fact>
-                  <Fact term={t(($) => $.host.loggingDriver)}>{host.loggingDriver}</Fact>
-                  <Fact term={t(($) => $.host.rootDir)}>
-                    <Code>{host.dockerRootDir}</Code>
-                  </Fact>
-                  <Fact term={t(($) => $.host.rootless)}>{host.rootless ? t(($) => $.host.yes) : t(($) => $.host.no)}</Fact>
-                </DescriptionList>
-              </div>
-              {host.ssh ? (
-                <DescriptionList aria-label={t(($) => $.host.connection)}>
-                  <Fact term={t(($) => $.host.hostKey)}>
-                    <span className="flex min-w-0 items-center gap-inline-xs">
-                      <Code className="break-all">
-                        {keyTypeLabel(host.ssh.hostKey.algorithm)} · {host.ssh.hostKey.fingerprintSha256}
-                      </Code>
-                      <CopyButton value={host.ssh.hostKey.fingerprintSha256} what={t(($) => $.host.fingerprint)} />
-                    </span>
-                  </Fact>
-                </DescriptionList>
-              ) : null}
-            </div>
-          ) : null}
-          <section aria-label={t(($) => $.host.disk)} className="flex max-w-panel-xl flex-col gap-stack-sm px-inset-lg pb-inset-lg">
-            <h3 className="text-body-1-strong text-fg">
-              {t(($) => $.host.disk)} <span className="text-caption-1 text-fg-muted">{t(($) => $.host.diskNote)}</span>
-            </h3>
-            {usageError ? <ErrorState error={usageError} onRetry={() => void loadUsage()} /> : null}
-            {usageLoading && usage === null ? <LoadingRows label={t(($) => $.host.diskLoading)} /> : null}
-            {usage ? <DiskUsageTable usage={usage} /> : null}
-          </section>
-        </div>
-        <aside aria-label={t(($) => $.host.events)} className="flex w-panel-sm max-w-1/2 min-w-0 shrink-0 flex-col gap-stack-sm overflow-auto border-s border-border-subtle py-inset-md">
-          <div className="flex flex-col gap-stack-xs px-inset-md">
-            <h3 className="flex items-center gap-inline-sm text-body-1-strong text-fg">
-              {t(($) => $.host.events)}
-              {live.live ? (
-                <Badge appearance="tint" variant="success">
-                  {t(($) => $.host.live)}
-                </Badge>
-              ) : null}
-            </h3>
-            {live.error ? <p className="text-caption-1 text-fg-muted">{t(($) => $.host.retrying, { error: live.error })}</p> : null}
+      {host === null ? (
+        <PageRegion>{error ?? <LoadingRows label={t(($) => $.host.loading)} />}</PageRegion>
+      ) : (
+        <Tabs value={view} onValueChange={(v) => setView(v as HostView)} className="mt-stack-md flex min-h-0 flex-1 flex-col gap-0">
+          <div className="relative">
+            <TabsList aria-label={t(($) => $.host.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">
+              <TabsTrigger value="overview">{t(($) => $.view.overview)}</TabsTrigger>
+              <TabsTrigger value="disk-usage">{t(($) => $.host.disk)}</TabsTrigger>
+              <TabsTrigger value="events">{t(($) => $.host.events)}</TabsTrigger>
+            </TabsList>
+            {view === "events" && live.live ? (
+              <Badge appearance="tint" variant="success" className="absolute end-inset-lg top-1/2 -translate-y-1/2">
+                {t(($) => $.host.live)}
+              </Badge>
+            ) : null}
           </div>
-          {events.length === 0 ? (
-            <p className="px-inset-md text-body-1 text-fg-muted">{t(($) => $.event.none)}</p>
-          ) : (
-            <ol aria-label={t(($) => $.host.events)} className="flex flex-col">
-              {events.map((e, i) => {
-                const { action, detail } = eventText(e);
-                return (
-                  <li key={`${e.timeMs}-${e.kind}-${e.action}-${e.id}-${i}`} className="flex items-baseline gap-inline-md border-b border-border-subtle px-inset-md py-stack-xs text-body-1">
-                    <span className="shrink-0 font-mono text-code text-fg-muted">{clockText(e.timeMs)}</span>
-                    <span className="flex min-w-0 flex-col">
-                      <span>
-                        {e.kind} <span className="text-body-1-strong">{action}</span>
-                      </span>
-                      <span className="truncate text-fg-muted" title={detail}>
-                        {detail}
-                      </span>
-                    </span>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
-        </aside>
-      </PageRegion>
+          {view === "disk-usage" && usage.error ? <ReadError error={usage.error} title={t(($) => $.host.diskUnreadable)} host={profile.name} at={usage.at} onRetry={usage.reload} /> : error}
+          <TabsContent value="overview" className="min-h-0 flex-1 overflow-auto px-inset-lg py-inset-md">
+            <HostOverview host={host} />
+          </TabsContent>
+          <TabsContent value="disk-usage" className="min-h-0 flex-1 overflow-auto">
+            {usage.data ? (
+              <DiskUsageTable usage={usage.data} />
+            ) : usage.error ? null : (
+              <div className="flex flex-col gap-stack-sm px-inset-lg py-stack-sm">
+                <p className="text-body-1 text-fg-muted">{t(($) => $.host.diskLoading)}</p>
+                <LoadingRows label={t(($) => $.host.diskLoading)} />
+              </div>
+            )}
+          </TabsContent>
+          <TabsContent value="events" className="flex min-h-0 flex-1 flex-col overflow-auto">
+            {live.error ? <p className="px-inset-lg py-stack-sm text-body-1 text-fg-muted">{t(($) => $.host.retrying, { error: live.error })}</p> : null}
+            {events.length === 0 ? (
+              <FirstUse icon={History} title={t(($) => $.event.none)} />
+            ) : (
+              <ol aria-label={t(($) => $.host.events)}>
+                {events.map((e) => {
+                  const { action, detail } = eventText(e);
+                  return (
+                    <li key={e.n} className="flex min-h-control-sm items-center gap-inline-md border-b border-border-subtle px-inset-lg text-body-1">
+                      <span className="shrink-0 font-mono text-code text-fg-muted">{clockText(e.timeMs)}</span> <FullText text={e.kind} className="w-[calc(var(--by-size-field)/2)] shrink-0 text-fg-muted" />{" "}
+                      <FullText text={action} className="w-field shrink-0" />{" "}
+                      <FullText text={detail} className="flex-1" />
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </TabsContent>
+        </Tabs>
+      )}
     </Page>
   );
 }
