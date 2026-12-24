@@ -13,10 +13,13 @@ import { ContainerTab } from "@/tools/docker/ContainerTab";
 import { ContainersTab } from "@/tools/docker/ContainersTab";
 import { formatBytes, spanWords, stateLabel } from "@/tools/docker/format";
 import { HostTab } from "@/tools/docker/HostTab";
+import { ImageTab } from "@/tools/docker/ImageTab";
 import { ImagesTab } from "@/tools/docker/ImagesTab";
+import { NetworkTab } from "@/tools/docker/NetworkTab";
 import { NetworksTab } from "@/tools/docker/NetworksTab";
 import { profile as schema } from "@/tools/docker/profile";
 import { ProjectTab } from "@/tools/docker/ProjectTab";
+import { VolumeTab } from "@/tools/docker/VolumeTab";
 import { VolumesTab } from "@/tools/docker/VolumesTab";
 import type { TabProps } from "@/tools/types";
 import { createFakeServices } from "./support/fake-services";
@@ -31,6 +34,7 @@ async function connected() {
   const fake = createFakeServices();
   const profileId = await fake.storeProfile("docker", "build-host", { host: "h", username: "u", hostKey: { algorithm: "ssh-ed25519", fingerprintSha256: "SHA256:q7Lw3Gm0bX9yT2vR8cKpN5sUe1JhAa4FzQ6dWiYoV0E" } });
   const out = await fake.services.client.docker.connect({ profileId });
+  fake.server.dockerInspect["shop_pgdata"] = { Options: { device: "tmpfs" } };
   const props = (kind: string, params: Record<string, unknown> = {}): TabProps => ({
     tab: { id: "t", tool: "docker", profileId: "01D", title: "t", pinned: false, kind, params },
     profile: record(),
@@ -85,6 +89,13 @@ const SCREENS: [string, (p: Props) => ReactNode, string, (() => Promise<unknown>
   ["the remove volume dialog", (p) => <VolumesTab {...p("docker.volumes")} />, "tbody tr", remove.row("old-cache")],
   ["Networks", (p) => <NetworksTab {...p("docker.networks")} />, "tbody tr"],
   ["the remove network dialog", (p) => <NetworksTab {...p("docker.networks")} />, "tbody tr", remove.row("batch")],
+  ["an image", (p) => <ImageTab {...p("docker.image", { id: "alpine:3.21" })} />, "dl"],
+  ["an image without a tag", (p) => <ImageTab {...p("docker.image", { id: `sha256:${"d4".padEnd(64, "0")}` })} />, "dl"],
+  ["an image that is gone", (p) => <ImageTab {...p("docker.image", { id: "gone" })} />, "[data-slot=button]"],
+  ["a volume", (p) => <VolumeTab {...p("docker.volume", { id: "shop_pgdata" })} />, "dl"],
+  ["a volume that is gone", (p) => <VolumeTab {...p("docker.volume", { id: "gone" })} />, "[data-slot=button]"],
+  ["a network", (p) => <NetworkTab {...p("docker.network", { id: "shop_default" })} />, "dl"],
+  ["a network that is gone", (p) => <NetworkTab {...p("docker.network", { id: "gone" })} tab={{ ...p("docker.network", { id: "gone" }).tab, title: "gone" }} />, "[data-slot=button]"],
   ["Host", (p) => <HostTab {...p("docker.host")} />, "table tbody tr"],
   ["the socket form", () => form(schema.defaults().fields), "input"],
   ["the TLS form", () => form({ transport: "tcp", host: "docker.lan", tls: { enabled: true } }), "textarea"],
@@ -105,7 +116,7 @@ async function show([, screen, ready, then]: (typeof SCREENS)[number]) {
 /** The fixtures' names and values, Docker's own words, units and examples in empty fields. */
 const DOCKER_DATA: string[] = [
   // The fixtures' names, ids, images, paths, environment, commands and processes.
-  "build-host", "shop", "shop-web-1", "shop-worker-1", "shop-api", "shop-api-1", "shop-db-1", "shop_default", "shop_media", "shop_pgdata", "shopweb10000", "web", "worker", "tty", "stopped", "busybox", "alpine", "acme", "ghcr.io", "registry.lan", "tools", "latest", "migrate-7f3a", "nightly-backup", "backup-cache", "old-cache", "batch", "batch-id", "bridge-id", "host-id", "none-id", "shop_default-id", "srv", "app", "bin", "usr", "etc", "var", "lib", "run", "data", "media", "big", "local", "localhost", "LOG_LEVEL", "STRIPE_API_KEY", "sh", "bash", "c", "hi", "ok", "sleep", "wget", "qO-", "gunicorn", "python", "shop.wsgi", "volumes", "docker", "docker.sock",
+  "build-host", "shop", "shop-web-1", "shop-worker-1", "shop-api", "shop-api-1", "shop-db-1", "shop_default", "shop_media", "shop_pgdata", "shopweb10000", "web", "worker", "tty", "stopped", "busybox", "alpine", "acme", "ghcr.io", "registry.lan", "tools", "latest", "migrate-7f3a", "nightly-backup", "backup-cache", "old-cache", "batch", "batch-id", "a7db", "device", "gone", "bridge-id", "host-id", "none-id", "shop_default-id", "srv", "app", "bin", "usr", "etc", "var", "lib", "run", "data", "media", "big", "local", "localhost", "LOG_LEVEL", "STRIPE_API_KEY", "sh", "bash", "c", "hi", "ok", "sleep", "wget", "qO-", "gunicorn", "python", "shop.wsgi", "volumes", "docker", "docker.sock",
   "a10000000000", "b20000000000", "c30000000000", "d40000000000", "a100000000000000000000000000000000000000000000000000000000000000", "b200000000000000000000000000000000000000000000000000000000000000", "c300000000000000000000000000000000000000000000000000000000000000", "d400000000000000000000000000000000000000000000000000000000000000", "sha256", "SHA256", "q7Lw3Gm0bX9yT2vR8cKpN5sUe1JhAa4FzQ6dWiYoV0E",
   // The host's facts.
   "Docker", "Debian", "GNU", "Linux", "bookworm", "amd64", "x86_64", "apparmor", "seccomp", "systemd", "containerd", "json-file", "v2", "ED25519",
