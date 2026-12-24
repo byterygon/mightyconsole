@@ -225,7 +225,7 @@ export default {
         vitest("test/api-after.test.tsx", "every language makes its own call"),
         vitest("test/api-history.test.tsx", "my sends, newest first"),
         vitest("test/api-send.test.tsx", "cookies"),
-        vitest("test/api-editor.test.tsx", "a required param with no value is listed before sending"),
+        vitest("test/api-editor.test.tsx", "a required param with no value is marked at its field once Send is pressed, not on open; the send still goes"),
         vitest("test/api-editor.test.tsx", "the Docs tab shows the endpoint's description"),
         vitest("test/api-transfer.test.tsx", "a cURL command is pasted"),
         cargo("a_har_keeps_no_session_or_token_in_plain_text"),
