@@ -86,7 +86,7 @@ export function HeadersPanel({ client, connId, profile, env, headers, onChange, 
           <tbody>
             {added.map((h) => (
               <tr key={`${h.from} ${h.name}`} className="border-b border-border-subtle text-body-1">
-                <td className="py-stack-xs pe-inline-sm">
+                <td className="py-stack-xs pe-inline-sm align-middle leading-none">
                   {h.folder ? <Checkbox checked aria-label={t(($) => $.rows.send, { name: h.name })} onCheckedChange={() => onChange([...headers, { ...h.folder!, off: true }])} /> : null}
                 </td>
                 <td className="py-stack-xs pe-inline-md font-mono wrap-anywhere">{h.name}</td>

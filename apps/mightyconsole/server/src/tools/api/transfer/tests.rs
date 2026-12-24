@@ -150,6 +150,21 @@ fn a_postman_collection_with_its_environment() {
     assert!(!format!("{:?}", all(&items)).contains("auth-secret"));
 }
 
+/// A row that is off is kept, so its token must go to the secret store as any other does.
+#[test]
+fn a_token_in_a_row_that_is_off_is_no_plain_text() {
+    let collection = json!({
+        "info": { "name": "p", "schema": "…/v2.1.0/collection.json" },
+        "item": [{ "name": "Get", "request": { "method": "GET", "url": "{{baseUrl}}/users/1",
+            "header": [{ "key": "Authorization", "value": format!("Bearer {JWT}"), "disabled": true }] } }],
+    });
+    let (items, applied) = import(read_postman(&collection.to_string(), None, None).unwrap());
+    assert_eq!(secret(&applied, "Authorization").as_deref(), Some(JWT));
+    let get = named(&items, "Get");
+    assert!(get.headers[0].off);
+    assert_eq!(get.headers[0].value, "Bearer {{Authorization}}");
+}
+
 #[test]
 fn a_har_keeps_no_session_or_token_in_plain_text() {
     let request = |url: &str| {

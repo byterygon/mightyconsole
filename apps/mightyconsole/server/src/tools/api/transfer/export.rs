@@ -13,7 +13,9 @@ use ts_rs::TS;
 use super::super::ApiEnvironmentTarget;
 use super::super::detect::{self, ApiFindingWhy};
 use super::super::prefs::EVERY_ENVIRONMENT;
-use super::super::requests::{ApiBody, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, ApiParamValue, inherited};
+use super::super::requests::{
+    ApiBody, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, ApiParamValue, inherited,
+};
 use super::native;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, TS, JsonSchema)]

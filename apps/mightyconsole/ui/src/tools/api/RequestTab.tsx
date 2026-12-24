@@ -192,8 +192,8 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const [notSecret, setNotSecret] = useState<string[]>([]);
   const [beside, setBeside] = useBeside();
   // The URL as it is being typed; the draft follows it while the path is the endpoint's.
-  const [typedUrl, setTypedUrl] = useState<string | null>(null);
-  const [wrongPath, setWrongPath] = useState(false);
+  // `gives` is the URL it made of the draft: once a row changes that, the draft's URL shows again.
+  const [typedUrl, setTypedUrl] = useState<{ text: string; gives: string; wrong: boolean } | null>(null);
   const [paramsText, setParamsText] = useState(false);
   const jq = useValueQuery({ client, profile, updateProfile });
   useEffect(() => () => sending.current?.abort(), []);
@@ -380,7 +380,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       void save();
     } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
-      if (!sendOff) void send();
+      if (!sendOff && !wrongPath) void send();
     }
   };
   const bodyMarks = (fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field)).length;
@@ -398,7 +398,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     return (
       <Fragment key={`${p.in} ${p.name}`}>
         <tr className={note || missed ? "" : "border-b border-border-subtle"}>
-          <td className="py-stack-xs pe-inline-sm">
+          <td className="py-stack-xs pe-inline-sm align-middle leading-none">
             {notInSpec || p.in === "path" ? null : <Checkbox checked={typed !== undefined && !typed.off} aria-label={t(($) => $.rows.send, { name: p.name })} onCheckedChange={(on) => setDraft(withParam(p, { off: !on }))} />}
           </td>
           <td className={`py-stack-xs pe-inline-md font-mono text-body-1 ${notInSpec ? "line-through" : ""}`} title={p.description || undefined}>
@@ -452,6 +452,8 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     );
   };
   const url = urlOf(path, draft, known);
+  const typing = typedUrl?.gives === url ? typedUrl : null;
+  const wrongPath = typing?.wrong === true;
   const countOf = (n: number) => (n > 0 ? <span className="ps-inline-xs text-caption-1 text-fg-muted">{n}</span> : null);
   const groups: { in: SpecParam["in"]; label: string }[] = [
     { in: "path", label: t(($) => $.request.inPath) },
@@ -526,18 +528,17 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               aria-label={t(($) => $.request.path)}
               className="min-w-0 flex-1 font-mono"
               title={shapeOf(draft, active?.baseUrl ?? "").url}
-              value={typedUrl ?? url}
+              value={typing?.text ?? url}
               aria-invalid={wrongPath || undefined}
               aria-describedby={wrongPath ? `${fieldId}-url` : undefined}
               onValueChange={(text) => {
                 // A whole address of this environment is its path.
                 const base = active?.baseUrl.replace(/\/+$/, "");
                 const next = withUrl(draft, base && text.startsWith(`${base}/`) ? text.slice(base.length) : text, path, known);
-                setTypedUrl(text);
-                setWrongPath(next === null);
+                setTypedUrl({ text, gives: next ? urlOf(specPath ?? next.path ?? "", next, known) : url, wrong: next === null });
                 if (next) setDraft(next);
               }}
-              onBlur={() => (setTypedUrl(null), setWrongPath(false))}
+              onBlur={() => setTypedUrl(null)}
               onPaste={(e) => pasteCurl(e.clipboardData.getData("text"), () => e.preventDefault())}
             />
           </div>

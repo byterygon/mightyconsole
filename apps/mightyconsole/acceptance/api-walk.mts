@@ -72,8 +72,8 @@ const button = (within: string, label: string) => `[...(${within})?.querySelecto
 const visible = (label: string) => `[...document.querySelectorAll("button, [role=tab], [role=menuitem]")].find((b) => b.checkVisibility() && (b.textContent || "").replace(/\\s+/g, " ").trim() === ${JSON.stringify(label)})`;
 /** The Send button of the request editor on screen. */
 const SEND = `[...document.querySelectorAll("button")].find((b) => b.checkVisibility() && (b.textContent || "").trim() === "Send" && !b.closest("[role=alertdialog]"))`;
-/** The value input of the params row `name` (the row's first cell holds the name, a star when required). */
-const param = (name: string) => `[...document.querySelectorAll("tr")].find((r) => r.checkVisibility() && (r.cells[0]?.textContent || "").trim().replace("*", "") === ${JSON.stringify(name)})?.querySelector("input")`;
+/** The value input of the params row `name` (the first cell is its tick, the second its name, a star when required). */
+const param = (name: string) => `[...document.querySelectorAll("tr")].find((r) => r.checkVisibility() && (r.cells[1]?.textContent || "").trim().replace("*", "") === ${JSON.stringify(name)})?.querySelector("input:not([type=checkbox])")`;
 /** The panel of the request editor's open tab. */
 const PANEL = `[...document.querySelectorAll("[role=tabpanel]")].find((p) => p.checkVisibility() && p.querySelector("[data-slot=code-editor], table, input, select, button"))`;
 /** An endpoint's place in the URL. */

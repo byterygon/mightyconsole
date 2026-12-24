@@ -1824,6 +1824,10 @@
         "name": {
           "type": "string"
         },
+        "off": {
+          "description": "Kept with its value and not sent. A header that is off also leaves out the folders' of its name.",
+          "type": "boolean"
+        },
         "value": {
           "type": "string"
         }
@@ -3172,6 +3176,10 @@
         },
         "name": {
           "type": "string"
+        },
+        "off": {
+          "description": "Kept with its value and not sent. A header that is off also leaves out the folders' of its name.",
+          "type": "boolean"
         },
         "sendAnyway": {
           "description": "Sent although the spec no longer has it (DOC-30 §3.5, OQ 9).",
@@ -43510,5 +43518,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:f5e9bcadbc70c79120c661dcbe1389c1c8b62a8d09c86dde72b4f8881ba0aff2"
+  "schema_hash": "sha256:12bc7f604c834d5c64fb0a208347e227b73fd858264071ff65d99f52136e8e4d"
 }

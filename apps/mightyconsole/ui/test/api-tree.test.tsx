@@ -187,6 +187,10 @@ describe("a request", () => {
     expect([value("paymentId"), value("expand")]).toEqual(["p/1", "events"]);
     const mine = document.querySelector("[role=group][aria-label='Not in the spec']")!;
     expect([...mine.querySelectorAll("input:not([type=checkbox])")].map((i) => (i as HTMLInputElement).value)).toEqual(["trace", "1"]);
+    // The field still has the focus: a row that changes shows in it at once.
+    await type(document.querySelector("input[aria-label='Value of expand']") as HTMLInputElement, "all");
+    expect(url().value).toBe("/payments/p%2F1?expand=all&trace=1");
+    await type(document.querySelector("input[aria-label='Value of expand']") as HTMLInputElement, "events");
     await type(url(), "/refunds");
     expect(document.querySelector("[data-testid=wrong-path]")?.textContent).toContain("/payments/{paymentId}");
     expect(value("paymentId")).toBe("p/1");
@@ -209,6 +213,7 @@ describe("a request", () => {
 
   test("Headers lists what a send adds; a folder's header left out becomes my own row, off", async () => {
     await open({ new: "f1" }, (c) => {
+      (c.api.spec as unknown as Record<string, unknown>)["schema"] = async () => ({ value: null });
       (c.api.requests as unknown as Record<string, unknown>)["get"] = async () => ({
         request: { id: "f1", kind: "folder", name: "Checkout flow", params: [], headers: [{ name: "X-Team", value: "checkout" }], auth: { kind: "inherit" }, variables: {}, after: [], etag: "e" },
         inherited: { auth: { kind: "inherit" }, headers: [], variables: {} },

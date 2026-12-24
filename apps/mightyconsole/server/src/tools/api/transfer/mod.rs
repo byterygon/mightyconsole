@@ -531,7 +531,11 @@ fn tidy(draft: &mut ApiItemDraft) {
     });
     let Some(body) = &mut draft.body else { return };
     let content_type = |name: &str| name.eq_ignore_ascii_case("content-type");
-    if let Some(h) = draft.headers.iter().find(|h| !h.off && content_type(&h.name)) {
+    if let Some(h) = draft
+        .headers
+        .iter()
+        .find(|h| !h.off && content_type(&h.name))
+    {
         body.media_type.clone_from(&h.value);
     }
     draft.headers.retain(|h| h.off || !content_type(&h.name));
