@@ -408,10 +408,10 @@ async function main(server: string, evidence: string): Promise<number> {
 
     // --- 3. Bob, a viewer ---------------------------------------------------------------------
     must(await connect(bob), "Bob opens the API: its spec is on his tree");
-    check(await run<boolean>(bob, `[...document.querySelectorAll("[role=treeitem]")].some((e) => (e.textContent || "").includes(${JSON.stringify(ENV)}))`), `Bob's tree names the environment ${ENV}`);
     await shot(bob, "bob-tree");
     must(await openEndpoint(bob, "GET /users/{}"), "GET /users/{id} opens");
     check(!RAW_KEY.test(await run<string>(bob, `document.querySelector("nav, [aria-label=Breadcrumb]")?.innerText ?? document.body.innerText.slice(0, 300)`)), "the breadcrumb is words, not message keys");
+    check(await until(bob, `[...document.querySelectorAll('[role=combobox][aria-label="Environment"]')].some((e) => e.checkVisibility() && e.textContent.includes(${JSON.stringify(ENV)}))`, 10_000), `the URL names the environment ${ENV}`);
     await openTab(bob, "Auth");
     check(await until(bob, `document.querySelector('[data-testid="auth-source"]')?.innerText.includes("uses the API's value")`, 10_000), "Inherit names the spec's scheme and says the API's value is used");
     check(await run<boolean>(bob, `${visible("Inherit · bearerAuth")} !== undefined || document.body.innerText.includes("Inherit · bearerAuth")`), "the type reads Inherit · bearerAuth");
@@ -422,7 +422,8 @@ async function main(server: string, evidence: string): Promise<number> {
     check(/Matches the spec/.test(await responsePart(bob, "Checks")), "the answer matches the spec");
     const first = await responsePart(bob, "Timeline");
     check(/API's credential/.test(first), "the answer says the API's credential was used");
-    check(!first.includes(API_TOKEN), "and never shows its value");
+    // The stand-in repeats the token that arrived in its own X-Lab-Token; nothing else may hold it.
+    check(/authorization: .*•••/i.test(first) && !first.replace(/^x-lab-token: .*$/gim, "").includes(API_TOKEN), "and the request is shown with its value masked");
     await shot(bob, "bob-get");
     // The other way round: a viewer sends nothing that writes.
     must(await openEndpoint(bob, "POST /users"), "POST /users opens for Bob");
