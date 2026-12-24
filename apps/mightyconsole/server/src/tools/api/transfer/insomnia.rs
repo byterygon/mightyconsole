@@ -50,8 +50,9 @@ fn request(out: &mut Imported, node: &Value, parent: Option<&str>) {
     let from = &node["body"];
     let media = text(&from["mimeType"]);
     let mut made = body(&media);
-    for p in rows(&from["params"]).filter(on) {
+    for p in rows(&from["params"]) {
         let mut one = field(&text(&p["name"]), text(&p["value"]));
+        one.off = !on(&p);
         if p["type"] == "file" {
             one.value = String::new();
             one.file = Some(file_ref(&text(&p["fileName"])));

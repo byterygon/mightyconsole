@@ -116,8 +116,9 @@ fn request_body(out: &mut Imported, draft: &mut ApiItemDraft, from: &Value) {
             } else {
                 "multipart/form-data"
             });
-            for f in rows(&from[mode]).filter(enabled) {
-                let one = field(&text(&f["key"]), text(&f["value"]));
+            for f in rows(&from[mode]) {
+                let mut one = field(&text(&f["key"]), text(&f["value"]));
+                one.off = !enabled(&f);
                 if f["type"] == "file" {
                     let files = file_fields(one, &f["src"]);
                     out.dropped.files += files.len() as u32;

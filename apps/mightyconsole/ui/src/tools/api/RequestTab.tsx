@@ -3,7 +3,7 @@
 // mockup api-request): its name, then the method, the environment, the URL and Send. Params come from the
 // spec; Headers, Auth, Body and Variables are mine. Ctrl+S saves; Send (Ctrl+Enter) goes to the
 // active environment through the server (§3.8), and the response shows below the request, or beside it.
-import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 import { useLeaveGuard } from "@/app/leave-guard";
@@ -15,6 +15,7 @@ import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/
 import { AlertDialog, AlertDialogCancel, AlertDialogAction, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Combobox, ComboboxItem } from "@/components/ui/combobox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
@@ -23,10 +24,11 @@ import { KeyValueEditor } from "@/components/ui/key-value-editor";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ApiAuthChoice, ApiMineSecret, ApiEndpointDetail, ApiFinding, ApiFit, ApiInherited, ApiItem, ApiItemDraft, ApiMark, ApiParamValue } from "@/gen/api";
+import type { ApiAuthChoice, ApiMineSecret, ApiEndpointDetail, ApiFinding, ApiFit, ApiInherited, ApiItem, ApiItemDraft, ApiMark, ApiParamValue, ApiSendOutput } from "@/gen/api";
 import { usePlaceLinks } from "@/app/place-link";
 import { BoxMultiple, Code, Link, LockClosed, MoreHorizontal, Save, Send, Shield, Star, Warning } from "@/lib/icons";
 import { useValueQuery } from "@/messaging/query";
+import { download } from "../db/download";
 import type { DescribedError, TabProps } from "../types";
 import { AfterPanel } from "./AfterPanel";
 import { AttachDialog } from "./AttachDialog";
@@ -38,22 +40,33 @@ import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
 import { ENV_TEXT, type Environment, afterOf, envColor, environmentsOf, setupOf } from "./profile";
 import { progressOf } from "./SetupList";
 import { SpecBanner } from "./SpecBanner";
+import { NotesPanel } from "./NotesPanel";
 import { ResponsePane, type Shown } from "./ResponsePane";
 import { PublishDialog } from "./PublishDialog";
 import { Rows, RowsText, TextSwitch } from "./Rows";
 import { isSent, paramsOfRows, urlOf, withUrl, withoutBlank } from "./row-text";
 import { SaveAsDialog, findTwin } from "./SaveAsDialog";
+import { SendButton, usePlan } from "./SendButton";
+import { SettingsPanel } from "./SettingsPanel";
+import { hasSettings } from "./settings";
 import { SnippetsDialog } from "./SnippetsDialog";
 import { shapeOf } from "./snippets";
 import { moveToSecret, placeLabel, whereOf } from "./secrets";
-import { procedureOf, redirectOf } from "./send";
+import { fileNameOf, procedureOf, readBody, redirectOf } from "./send";
 import { chooseEnvironment, reloadItems, reloadSamples, toggleFavourite, touchRecent, useApiState } from "./state";
 import { Method } from "./tree";
+import { VariableSuggest } from "./VariableSuggest";
+import { variablesOf } from "./variables";
 import { VariablesPanel } from "./VariablesPanel";
 
 type Draft = ApiItemDraft & { etag?: string };
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+/** A method as typed: one of the known ones in capitals, any other as written. */
+const methodOf = (typed: string) => {
+  const name = typed.trim();
+  return METHODS.includes(name.toUpperCase()) ? name.toUpperCase() : name;
+};
 
 const blank = (key: string, method: string, path: string, name: string): Draft => ({
   kind: "request",
@@ -198,12 +211,19 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const jq = useValueQuery({ client, profile, updateProfile });
   useEffect(() => () => sending.current?.abort(), []);
   // Send again from History: once, when the request and my environment are known.
-  const sendNow = useRef<(() => void) | null>(null);
+  const sendNow = useRef<() => Promise<boolean>>(async () => false);
+  const { plan, setPlan, count: sentCount } = usePlan(sendNow);
+  // The answer of the send under way goes to a file too.
+  const toFile = useRef(false);
+  // What a delay or a repeat was started for: another environment, or a write that must ask, ends it.
+  const activeId = state.prefs?.activeEnvironment;
+  const asksFirst = procedureOf(draft?.method ?? "GET") === "write" && environmentsOf(profile.fields).find((e) => e.id === activeId)?.protected === true;
+  useEffect(() => setPlan(null), [activeId, asksFirst, setPlan]);
   const sentAgain = useRef(false);
   useEffect(() => {
     if (params.again && draft && state.prefs && !sentAgain.current) {
       sentAgain.current = true;
-      sendNow.current?.();
+      void sendNow.current();
     }
   });
   useLeaveGuard(dirty);
@@ -267,6 +287,12 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t only names a new request
   }, [client, connId, params.request, params.endpoint, params.new, params.history, reloadKey]);
 
+  // What `{{` offers in every field of the request (§3.7).
+  const variables = useMemo(
+    () => variablesOf({ env: environmentsOf(profile.fields).find((e) => e.id === activeId), mine: state.prefs?.variables ?? {}, folder: inherited?.variables ?? {}, mineSecrets, storedSecrets: profile.storedSecrets ?? [] }),
+    [profile, activeId, state.prefs?.variables, inherited?.variables, mineSecrets],
+  );
+
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   if (error) return <ErrorState error={note(error)} />;
   if (!draft) return <LoadingRows label={t(($) => $.request.loading)} />;
@@ -327,8 +353,6 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   // What the star pins: my saved request, or the endpoint of one not saved yet.
   const pin = draft.id ?? (!params.history ? draft.endpoint : null) ?? null;
   const pinned = pin !== null && state.prefs?.favourites.includes(pin) === true;
-  // Names `{{` offers: mine for this environment, mine for every one, the folders', and the environment's shared ones (§3.7).
-  const variableNames = [...new Set([...Object.keys(state.prefs?.variables[active?.id ?? ""] ?? {}), ...Object.keys(state.prefs?.variables["*"] ?? {}), ...Object.keys(inherited?.variables ?? {}), ...Object.keys(active?.variables ?? {})])];
   // Checks (§3.16): a required param with no value; the body's schema problems come from its editor. Sending is still allowed.
   const isMissing = (p: SpecParam) => tried && p.required && !draft.params.some((v) => v.in === p.in && v.name === p.name && v.value !== "");
   // Only a raw body has an editor that checks it: another kind chosen since has no problems.
@@ -348,13 +372,13 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const write = procedureOf(method) === "write";
   const sendOff = !active || shown.kind === "sending" || (write && writeGate !== null);
   /** Sends `what` (the draft, or a redirect's GET) to the active environment; a write to a protected one asks first (§3.17.2). */
-  const send = async (what: Draft = draft, confirmed = false) => {
-    if (!active || shown.kind === "sending") return;
+  const send = async (what: Draft = draft, confirmed = false): Promise<boolean> => {
+    if (!active || shown.kind === "sending") return false;
     setTried(true);
     const procedure = procedureOf(what.method ?? "GET");
     if (procedure === "write" && active.protected && !confirmed) {
       setConfirming(true);
-      return;
+      return false;
     }
     setConfirming(false);
     const controller = new AbortController();
@@ -367,20 +391,34 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       // The server's own limit is 300 s; the call waits a little longer for its answer.
       const out = await client.api.send[procedure](input, { signal: controller.signal, timeoutMs: 310_000 });
       setShown({ kind: "done", out });
+      if (toFile.current) await saveBody(out, controller.signal);
+      return true;
     } catch (e) {
       setShown(controller.signal.aborted ? { kind: "none" } : { kind: "error", error: note(e), env });
     } finally {
+      toFile.current = false;
       if (sending.current === controller) sending.current = null;
     }
+    return false;
   };
-  sendNow.current = () => void send();
+  /** The whole body as a download: a cut or an expired one says so and saves nothing. */
+  const saveBody = async (out: ApiSendOutput, signal: AbortSignal) => {
+    try {
+      const bytes = await readBody(client, connId, out.body, signal);
+      const type = out.headers.find((h) => h.name.toLowerCase() === "content-type")?.value;
+      download([bytes as BlobPart], fileNameOf(out.url, out.headers), type || "application/octet-stream");
+    } catch (e) {
+      setSaveError(note(e));
+    }
+  };
+  sendNow.current = () => send();
   const onKeyDown = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
       void save();
     } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
-      if (!sendOff && !wrongPath) void send();
+      if (!sendOff && !wrongPath && !plan) void send();
     }
   };
   const bodyMarks = (fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field)).length;
@@ -514,15 +552,26 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             {draft.endpoint ? (
               <Method method={method} />
             ) : (
-              <Select size="small" aria-label={t(($) => $.request.method)} className="w-field shrink-0" items={METHODS.map((m) => ({ value: m, label: m }))} value={method} onValueChange={(m) => setDraft({ ...draft, method: String(m) })}>
-                {METHODS.map((m) => (
-                  <SelectItem key={m} value={m}>
+              <Combobox<string>
+                size="small"
+                aria-label={t(($) => $.request.method)}
+                className="w-field shrink-0 font-mono"
+                items={METHODS}
+                value={METHODS.includes(method) ? method : null}
+                inputValue={method}
+                // Leaving the field clears a text that is not in the list; only typing may.
+                onInputValueChange={(typed, { reason }) => (typed !== "" || reason === "input-change") && setDraft({ ...draft, method: methodOf(typed) })}
+                emptyMessage={t(($) => $.request.customMethod)}
+              >
+                {(m: string) => (
+                  <ComboboxItem key={m} value={m}>
                     <Method method={m} />
-                  </SelectItem>
-                ))}
-              </Select>
+                  </ComboboxItem>
+                )}
+              </Combobox>
             )}
             <EnvironmentPicker envs={envs} active={active} onChoose={(id) => void chooseEnvironment(client, connId, id).catch((e: unknown) => note(e))} />
+            <VariableSuggest variables={variables}>
             <Input
               size="small"
               aria-label={t(($) => $.request.path)}
@@ -541,12 +590,30 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               onBlur={() => setTypedUrl(null)}
               onPaste={(e) => pasteCurl(e.clipboardData.getData("text"), () => e.preventDefault())}
             />
+            </VariableSuggest>
           </div>
-          <Gated refusal={write ? writeGate : null}>
-            <Button appearance="primary" disabled={sendOff} aria-label={active ? t(($) => $.send.toProtected, { name: active.name }) : undefined} title={active ? t(($) => $.send.keys, { name: active.name, keys: bindingOf("primary") }) : t(($) => $.request.noEnvironment)} onClick={() => void send()}>
-              <Icon icon={Send} /> {t(($) => $.send.send)}
-            </Button>
-          </Gated>
+          {write && writeGate ? (
+            <Gated refusal={writeGate}>
+              <Button appearance="primary">
+                <Icon icon={Send} /> {t(($) => $.send.send)}
+              </Button>
+            </Gated>
+          ) : (
+            <SendButton
+              off={sendOff}
+              name={active?.name}
+              title={active ? t(($) => $.send.keys, { name: active.name, keys: bindingOf("primary") }) : t(($) => $.request.noEnvironment)}
+              plan={plan}
+              count={sentCount}
+              onPlan={setPlan}
+              onSend={() => void send()}
+              onSendToFile={() => {
+                toFile.current = true;
+                void send();
+              }}
+              noRepeat={asksFirst ? t(($) => $.send.noRepeat, { name: active?.name ?? "" }) : null}
+            />
+          )}
           </div>
           {wrongPath ? (
             <p id={`${fieldId}-url`} className="text-caption-1 text-danger-fg" data-testid="wrong-path">
@@ -635,7 +702,16 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                 {countOf(draft.after?.length ?? 0)}
               </TabsTrigger>
               <TabsTrigger value="docs">{t(($) => $.request.docs)}</TabsTrigger>
+              <TabsTrigger value="settings">
+                {t(($) => $.request.settings)}
+                {hasSettings(draft) ? (
+                  <span role="img" aria-label={t(($) => $.settings.changed)} title={t(($) => $.settings.changed)} className="ps-inline-xs text-accent-subtle-fg">
+                    ●
+                  </span>
+                ) : null}
+              </TabsTrigger>
             </TabsList>
+            <VariableSuggest variables={variables}>
             <TabsContent value="params" className="flex flex-col gap-stack-sm pt-stack-md">
               {known ? (
                 <>
@@ -701,22 +777,34 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               <p className="text-caption-1 text-fg-muted">{known ? t(($) => $.request.paramsNote) : t(($) => $.request.outsideNote)}</p>
             </TabsContent>
             <TabsContent value="headers" className="pt-stack-md">
-              <HeadersPanel client={client} connId={connId} profile={profile} env={active} headers={draft.headers} onChange={(headers) => setDraft({ ...draft, headers })} folder={inherited?.headers ?? []} body={draft.body} auth={draft.auth} inheritedAuth={inherited?.auth} operation={operation?.operation} mine={mineSecrets} />
+              <HeadersPanel client={client} connId={connId} env={active?.id} variables={variables} draft={draft} onChange={setDraft} folder={inherited?.headers ?? []} note={note} />
             </TabsContent>
             <TabsContent value="auth" className="pt-stack-md">
-              <AuthPanel client={client} connId={connId} profile={profile} env={active} auth={draft.auth} inherited={inherited?.auth} operation={operation?.operation} onChange={(auth) => setDraft({ ...draft, auth })} />
+              <AuthPanel client={client} connId={connId} profile={profile} env={active} auth={draft.auth} inherited={inherited?.auth} operation={operation?.operation} onChange={(auth) => setDraft({ ...draft, auth })} onSecrets={setMineSecrets} />
             </TabsContent>
             <TabsContent value="body" className="pt-stack-md">
-              <BodyPanel client={client} connId={connId} detail={operation} variables={variableNames} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} onChange={(body) => setDraft({ ...draft, body })} />
+              <BodyPanel client={client} connId={connId} detail={operation} variables={variables} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} onChange={(body) => setDraft({ ...draft, body })} />
             </TabsContent>
+            </VariableSuggest>
             <TabsContent value="after" className="pt-stack-md">
               <AfterPanel rules={draft.after ?? []} onChange={(after) => setDraft({ ...draft, after })} inherited={afterOf(profile.fields).length} />
             </TabsContent>
-            <TabsContent value="docs" className="pt-stack-md">
-              {operation ? <EndpointDocs detail={operation} /> : <p className="text-body-1 text-fg-muted">{t(($) => $.request.noDocs)}</p>}
+            <TabsContent value="docs" className="flex flex-col gap-stack-lg pt-stack-md">
+              <NotesPanel draft={draft} onChange={setDraft} />
+              {operation ? (
+                <section aria-label={t(($) => $.notes.fromSpec)} className="flex flex-col gap-stack-sm">
+                  <h3 className="text-body-1-strong">{t(($) => $.notes.fromSpec)}</h3>
+                  <EndpointDocs detail={operation} />
+                </section>
+              ) : (
+                <p className="text-body-1 text-fg-muted">{t(($) => $.request.noDocs)}</p>
+              )}
+            </TabsContent>
+            <TabsContent value="settings" className="pt-stack-md">
+              <SettingsPanel draft={draft} onChange={setDraft} envName={active?.name} />
             </TabsContent>
             <TabsContent value="variables" className="pt-stack-md">
-              <VariablesPanel client={client} connId={connId} env={active} profile={profile} folder={inherited?.variables ?? {}} />
+              <VariablesPanel client={client} connId={connId} env={active} profile={profile} folder={inherited?.variables ?? {}} onSecrets={setMineSecrets} />
             </TabsContent>
           </Tabs>
           </ResizablePanel>
@@ -763,7 +851,11 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
           setPublished(out.sample.name);
         }}
       />
-      <AlertDialog open={confirming} onOpenChange={(open) => !open && setConfirming(false)}>
+      <AlertDialog open={confirming} onOpenChange={(open) => {
+        if (open) return;
+        toFile.current = false;
+        setConfirming(false);
+      }}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t(($) => $.send.protectedTitle, { method, path: draft.endpoint ? path : path || "/", name: active?.name ?? "" })}</AlertDialogTitle>

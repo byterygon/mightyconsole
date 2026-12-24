@@ -27,6 +27,7 @@ export function shapeOf(draft: ApiItemDraft, base: string, inherited: readonly {
   const path = (draft.path ?? "").replace(/\{([^}]+)\}/g, (all, name: string) => draft.params.find((p) => p.in === "path" && p.name === name)?.value || all);
   const query = draft.params.filter((p) => p.in === "query" && !p.off && p.value !== "").map((p) => `${encodeURIComponent(p.name)}=${p.value}`);
   const headers: [string, string][] = [];
+  const left = (draft.settings?.leaveOut ?? []).map((n) => n.toLowerCase());
   const add = (name: string, value: string) => {
     if (!headers.some(([n]) => n.toLowerCase() === name.toLowerCase())) headers.push([name, value]);
   };
@@ -40,24 +41,26 @@ export function shapeOf(draft: ApiItemDraft, base: string, inherited: readonly {
   }
   if (hasAuth(draft.auth)) add("Authorization", "Bearer <token>");
   const body: ApiBody | null | undefined = draft.body;
+  const media = (type: string) => void (left.includes("content-type") || add("Content-Type", type));
+  const form = body?.form.filter((f) => !f.off) ?? [];
   let text: string | null = null;
   let parts: Shape["parts"] = null;
   if (body) {
     if (body.graphql) {
       text = JSON.stringify({ query: body.graphql.query, variables: body.graphql.variables.trim() === "" ? {} : safeJson(body.graphql.variables) });
-      add("Content-Type", "application/json");
+      media("application/json");
     } else if (body.mediaType.startsWith("multipart/")) {
-      parts = body.form.map((f) => ({ name: f.name, value: f.file !== undefined ? (f.file?.fileName ?? "file") : f.value, file: f.file !== undefined }));
+      parts = form.map((f) => ({ name: f.name, value: f.file !== undefined ? (f.file?.fileName ?? "file") : f.value, file: f.file !== undefined }));
       text = parts.map((p) => `${p.name}=${p.file ? `@${p.value}` : p.value}`).join("\n");
     } else if (body.mediaType === "application/x-www-form-urlencoded") {
-      text = body.form.map((f) => `${encodeURIComponent(f.name)}=${f.value}`).join("&");
-      add("Content-Type", body.mediaType);
+      text = form.map((f) => `${encodeURIComponent(f.name)}=${f.value}`).join("&");
+      media(body.mediaType);
     } else if (body.file !== undefined) {
       text = `@${body.file?.fileName ?? "file"}`;
-      add("Content-Type", body.mediaType);
+      media(body.mediaType);
     } else if (body.text !== "") {
       text = body.text;
-      add("Content-Type", body.mediaType);
+      media(body.mediaType);
     }
   }
   return { method, url: `${base.replace(/\/+$/, "")}${path}${query.length > 0 ? `?${query.join("&")}` : ""}`, headers, body: text, parts };

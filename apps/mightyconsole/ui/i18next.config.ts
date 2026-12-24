@@ -58,6 +58,7 @@ export default defineConfig({
       "api:routes.endpoints",
       "api:setup.scheme",
       "api:vars.asSecret",
+      "api:vars.secret",
       "api:import.bruno",
       "api:import.cardLine",
       "api:import.curl",

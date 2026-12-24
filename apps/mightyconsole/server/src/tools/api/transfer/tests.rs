@@ -555,3 +555,22 @@ fn the_environment_wins_over_the_collection_and_globals() {
     assert_eq!(applied.variables["stg"]["a"], "e");
     assert_eq!(applied.variables["*"]["a"], "c");
 }
+
+#[test]
+fn a_form_row_that_is_off_stays_off_both_ways() {
+    let rows = json!([{ "key": "a", "value": "1", "type": "text" },
+                      { "key": "b", "value": "2", "type": "text", "disabled": true }]);
+    let collection = json!({
+        "info": { "name": "p", "schema": "…/v2.1.0/collection.json" },
+        "item": [{ "name": "Pay", "request": { "method": "POST", "url": "{{baseUrl}}/payments",
+            "body": { "mode": "urlencoded", "urlencoded": rows } } }],
+    });
+    let (items, _) = import(read_postman(&collection.to_string(), None, None).unwrap());
+    let pay = named(&items, "Pay");
+    let body = pay.body.as_ref().unwrap();
+    assert_eq!(
+        body.form.iter().map(|f| f.off).collect::<Vec<_>>(),
+        [false, true]
+    );
+    assert_eq!(super::export::postman_body(body).0["urlencoded"], rows);
+}

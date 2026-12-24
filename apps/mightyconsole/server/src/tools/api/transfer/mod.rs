@@ -140,6 +140,7 @@ pub fn field(name: &str, value: String) -> ApiFormField {
         name: name.to_owned(),
         value,
         file: None,
+        off: false,
     }
 }
 

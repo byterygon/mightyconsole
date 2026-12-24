@@ -330,6 +330,7 @@ fn bodies_carry_their_media_type() {
         media_type: "application/x-www-form-urlencoded".into(),
         text: String::new(),
         form: vec![ApiFormField {
+            off: false,
             file: None,
             name: "a".into(),
             value: "1 2".into(),
@@ -391,11 +392,13 @@ fn files_and_graphql_bodies_are_built_and_a_gone_file_is_refused() {
         text: String::new(),
         form: vec![
             ApiFormField {
+                off: false,
                 name: "who".into(),
                 value: "{{user}}".into(),
                 file: None,
             },
             ApiFormField {
+                off: false,
                 name: "pic".into(),
                 value: String::new(),
                 file: Some(file("u1")),
@@ -460,6 +463,7 @@ fn a_saved_body_keeps_no_upload_id() {
         media_type: "multipart/form-data".into(),
         text: String::new(),
         form: vec![ApiFormField {
+            off: false,
             name: "a".into(),
             value: String::new(),
             file: Some(f.clone()),
@@ -683,4 +687,46 @@ fn a_secret_in_a_typed_path_or_a_query_as_typed_is_masked() {
     d.settings.as_mut().unwrap().max_redirects = Some(21);
     let refused = build_request(&d, &env(), &mine).err().unwrap();
     assert_eq!(refused.field, "request.settings.maxRedirects");
+}
+
+#[test]
+fn a_form_row_that_is_off_and_a_header_left_out_are_not_sent() {
+    use crate::tools::api::requests::ApiRequestSettings;
+    let row = |name: &str, off| ApiFormField {
+        name: name.into(),
+        value: "1".into(),
+        file: None,
+        off,
+    };
+    let mut d = draft();
+    d.body = Some(ApiBody {
+        media_type: "application/x-www-form-urlencoded".into(),
+        text: String::new(),
+        form: vec![row("a", false), row("b", true)],
+        file: None,
+        graphql: None,
+    });
+    let leave = |names: &[&str]| {
+        Some(ApiRequestSettings {
+            leave_out: Some(names.iter().map(|n| n.to_string()).collect()),
+            ..Default::default()
+        })
+    };
+    d.settings = leave(&["content-type", "User-Agent"]);
+    let built = build_request(&d, &env(), &mine()).unwrap();
+    assert_eq!(built.body, [Piece::Bytes(b"a=1".to_vec())]);
+    assert_eq!(header(&built, "content-type"), None);
+    assert_eq!(header(&built, "user-agent"), None);
+    d.body.as_mut().unwrap().media_type = "multipart/form-data".into();
+    let built = build_request(&d, &env(), &mine()).unwrap();
+    let [Piece::Bytes(sent)] = &built.body[..] else {
+        panic!("one piece of text")
+    };
+    assert!(!String::from_utf8_lossy(sent).contains("name=\"b\""));
+    // The credential is chosen on Auth, and HTTP needs the others.
+    for name in ["Authorization", "Host", "Content-Length"] {
+        d.settings = leave(&[name]);
+        let refused = build_request(&d, &env(), &mine()).err().unwrap();
+        assert_eq!(refused.field, "request.settings.leaveOut", "{name}");
+    }
 }

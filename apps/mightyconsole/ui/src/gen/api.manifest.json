@@ -1734,6 +1734,10 @@
         "name": {
           "type": "string"
         },
+        "off": {
+          "description": "Kept with its value and not sent.",
+          "type": "boolean"
+        },
         "value": {
           "type": "string"
         }
@@ -3705,6 +3709,16 @@
           "description": "Follow redirects on the same origin and under the environment's base path; off by default.",
           "type": [
             "boolean",
+            "null"
+          ]
+        },
+        "leaveOut": {
+          "description": "Headers the server adds that this request goes without: `Content-Type`, `User-Agent`.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
             "null"
           ]
         },
@@ -44224,5 +44238,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:d2e7f97eebf1521fa2b9720f69449d34fb5ae383dfc9dbfd50f501f4397be5bc"
+  "schema_hash": "sha256:f3c9a2b07dd792f33fa78cacb457366c60c1b9bcfcd1060f164b3d47aa512f89"
 }

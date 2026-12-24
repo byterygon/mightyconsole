@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:d2e7f97eebf1521fa2b9720f69449d34fb5ae383dfc9dbfd50f501f4397be5bc";
+export const SCHEMA_HASH = "sha256:f3c9a2b07dd792f33fa78cacb457366c60c1b9bcfcd1060f164b3d47aa512f89";
 
 // ---- Types
 
@@ -498,7 +498,11 @@ export type ApiFormField = { name: string, value: string,
 /**
  * A file part of a `multipart/form-data` body; `value` is then not sent.
  */
-file?: ApiFileRef | null, };
+file?: ApiFileRef | null, 
+/**
+ * Kept with its value and not sent.
+ */
+off?: boolean, };
 
 /**
  * The spec the add form's Test found.
@@ -1017,7 +1021,11 @@ encodeUrl?: boolean | null,
 /**
  * Send the jar's cookies and keep the ones the answer sets; on by default.
  */
-cookies?: boolean | null, };
+cookies?: boolean | null, 
+/**
+ * Headers the server adds that this request goes without: `Content-Type`, `User-Agent`.
+ */
+leaveOut?: Array<string> | null, };
 
 export type ApiRequestsListOutput = { items: Array<ApiItemSummary>, };
 
