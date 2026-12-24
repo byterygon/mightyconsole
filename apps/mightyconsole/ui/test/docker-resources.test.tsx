@@ -237,6 +237,8 @@ describe("volumes and networks", () => {
     expect(rowOf("Networks", "shop_default")!.textContent).toContain("172.18.0.0/16 · 172.18.0.1");
     await click(byRole("button", "Actions for bridge"));
     expect(byRole("menuitem", /^Remove….*Every engine has bridge\. Docker cannot remove it\./)!.getAttribute("aria-disabled")).toBe("true");
+    // An Escape before the menu has the focus goes unheard.
+    await waitFor(() => document.activeElement?.closest("[role=menu]") !== null, "the focus in the menu");
     await key("Escape");
     await waitFor(() => byRole("menuitem") === null, "the menu closed");
     expect(byText(/build-host · 5 networks · 1 unused/)).toBeNull();
