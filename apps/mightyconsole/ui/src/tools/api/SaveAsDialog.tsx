@@ -71,7 +71,7 @@ export function SaveAsDialog({ open, onOpenChange, name: initial, onCheck, onSav
               <AlertTitle>{t(($) => $.saveAs.twinTitle)}</AlertTitle>
               <AlertDescription>{t(($) => $.saveAs.twinLine, { name: twin.name })}</AlertDescription>
               <AlertActions>
-                <Button size="small" onClick={() => (onOpen(twin), onOpenChange(false))}>
+                <Button size="small" appearance="secondary" onClick={() => (onOpen(twin), onOpenChange(false))}>
                   {t(($) => $.saveAs.openIt, { name: twin.name })}
                 </Button>
               </AlertActions>

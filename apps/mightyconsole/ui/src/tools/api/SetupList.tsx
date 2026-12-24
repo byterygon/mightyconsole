@@ -85,7 +85,7 @@ export function SetupList({ client, connId, env, items, fields, mine, apiHas, on
                   </Button>
                 </span>
               ) : (
-                <Button size="small" onClick={() => setSecret({ field, value: "" })}>
+                <Button size="small" appearance="secondary" onClick={() => setSecret({ field, value: "" })}>
                   <Icon icon={item.kind === "secret" ? LockClosed : Key} /> {ok ? t(($) => $.auth.replace) : item.kind === "secret" ? t(($) => $.setup.setSecret) : t(($) => $.auth.setMine)}
                 </Button>
               )}
