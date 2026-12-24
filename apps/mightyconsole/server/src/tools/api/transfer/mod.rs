@@ -112,6 +112,8 @@ pub fn blank(name: &str) -> ApiItemDraft {
         timeout_ms: None,
         settings: None,
         after: None,
+        notes: None,
+        tags: None,
     }
 }
 
@@ -597,6 +599,9 @@ pub fn apply(
         .into_values()
         .map(|i| (i.parent, i.name))
         .collect();
+    // The file's order holds in the folders it brings, and at the top when I keep nothing there.
+    let by_name_at_top = names.iter().any(|(parent, _)| parent.is_none());
+    let mut place = 0;
     // The file's folder ids: where their content goes, its name prefix and depth.
     let mut folders: HashMap<String, (Option<String>, String, usize)> = HashMap::new();
     let mut moved = HashMap::new();
@@ -670,6 +675,10 @@ pub fn apply(
             }
         } else {
             keep.move_secrets(&mut saved, &mut moved)?;
+        }
+        if parent.is_some() || !by_name_at_top {
+            saved.position = Some(place);
+            place += 1;
         }
         items.insert(saved.id.clone(), requests::encode(&saved)?);
         names.insert((parent, name));

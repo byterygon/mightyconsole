@@ -112,7 +112,7 @@ describe("the tree's actions", () => {
     expect(calls.at(-1)).toEqual(["save", expect.objectContaining({ request: expect.objectContaining({ id: "f1", name: "Checkout" }), etag: "e1" })]);
     expect(folder.actions![3]!.confirm?.title).toBe("Delete Checkout flow?");
     await folder.actions![3]!.run({ value: "", updateProfile: async () => undefined, openTab: () => undefined });
-    expect(calls.at(-1)).toEqual(["delete", { connId: "c1", id: "f1" }]);
+    expect(calls.at(-1)).toEqual(["delete", { connId: "c1", ids: ["f1"] }]);
   });
 });
 

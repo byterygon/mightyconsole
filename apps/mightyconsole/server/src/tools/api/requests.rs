@@ -20,17 +20,20 @@ use serde_json::Value;
 
 use super::marks::{self, ApiBasis, ApiFit};
 use super::{TOOL, blocking, conn, document_of, store_error, store_of};
-use crate::core::{Empty, Hub, ToolError, ToolErrorKind, ToolResult, random_id};
+use crate::core::{Hub, ToolError, ToolErrorKind, ToolResult, random_id};
 use crate::profiles::api_tool::is_variable;
 use crate::store::Store;
 use crate::store::api_mine::{Items, MineError};
 
 /// How deep folders nest.
 pub const MAX_DEPTH: usize = 4;
-const MAX_NAME: usize = 200;
+pub(super) const MAX_NAME: usize = 200;
 const MAX_PATH: usize = 2048;
 const MAX_PARAMS: usize = 500;
 const MAX_VARIABLES: usize = 200;
+const MAX_NOTES: usize = 10_000;
+const MAX_TAGS: usize = 20;
+const MAX_TAG: usize = 50;
 /// The whole call, as the send procedures take it (DOC-30 §3.8.3).
 const MAX_TIMEOUT_MS: u64 = 300_000;
 /// Redirects followed for one send, at most.
@@ -248,6 +251,13 @@ pub struct ApiItemDraft {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub after: Option<Vec<super::rules::ApiAfterRule>>,
+    /// My own words about it, plain text. Never sent, and never in a sample.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub notes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub tags: Option<Vec<String>>,
 }
 
 /// A request or folder as kept.
@@ -288,6 +298,16 @@ pub struct ApiItem {
     pub settings: Option<ApiRequestSettings>,
     #[serde(default)]
     pub after: Vec<super::rules::ApiAfterRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub notes: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub tags: Vec<String>,
+    /// Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub position: Option<u32>,
     /// The types it was saved against, set by the server (DOC-30 §3.5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -333,6 +353,13 @@ pub struct ApiItemSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub path: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub tags: Vec<String>,
+    /// Its place in its folder; without one it comes after those that have one, by name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub position: Option<u32>,
     pub updated_at: u64,
     /// How it fits the current spec.
     pub fit: ApiFit,
@@ -407,14 +434,14 @@ pub(super) fn mine_error(e: MineError) -> ToolError {
     }
 }
 
-fn invalid(field: &str, message: impl Into<String>) -> MineError {
+pub(super) fn invalid(field: &str, message: impl Into<String>) -> MineError {
     MineError::Invalid {
         field: field.to_owned(),
         message: message.into(),
     }
 }
 
-fn check_text(field: &str, text: &str, max: usize) -> Result<(), MineError> {
+pub(super) fn check_text(field: &str, text: &str, max: usize) -> Result<(), MineError> {
     if text.trim().is_empty() || text.chars().count() > max {
         return Err(invalid(field, format!("1 to {max} characters")));
     }
@@ -448,6 +475,14 @@ pub fn decode_all(items: &Items) -> Result<BTreeMap<String, ApiItem>, MineError>
         .iter()
         .map(|(id, bytes)| Ok((id.clone(), decode(id, bytes)?)))
         .collect()
+}
+
+/// `all` as the lists and files show it: in each folder what was ordered by hand by its place,
+/// then the rest by name.
+pub fn in_order(all: &BTreeMap<String, ApiItem>) -> Vec<&ApiItem> {
+    let mut out: Vec<&ApiItem> = all.values().collect();
+    out.sort_by_cached_key(|i| (i.position.unwrap_or(u32::MAX), i.name.to_lowercase()));
+    out
 }
 
 /// The folders from `item`'s parent to the top, nearest first. A missing parent or a loop ends
@@ -510,12 +545,12 @@ pub fn folder_rules(all: &BTreeMap<String, ApiItem>, item: &ApiItem) -> Vec<supe
 }
 
 /// How deep `folder` is: 1 at the top.
-fn depth(all: &BTreeMap<String, ApiItem>, folder: &ApiItem) -> usize {
+pub(super) fn depth(all: &BTreeMap<String, ApiItem>, folder: &ApiItem) -> usize {
     1 + ancestors(all, folder).len()
 }
 
 /// The deepest folder level under `folder` (0 when it holds no folder).
-fn levels_below(all: &BTreeMap<String, ApiItem>, folder: &str) -> usize {
+pub(super) fn levels_below(all: &BTreeMap<String, ApiItem>, folder: &str) -> usize {
     all.values()
         .filter(|i| i.kind == ApiItemKind::Folder && i.parent.as_deref() == Some(folder))
         .map(|f| 1 + levels_below(all, &f.id))
@@ -553,6 +588,23 @@ fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
                 "at most {MAX_VARIABLES}; a name is a letter or _ and up to 63 letters, digits, _ . -"
             ),
         ));
+    }
+    if draft
+        .notes
+        .as_ref()
+        .is_some_and(|n| n.chars().count() > MAX_NOTES)
+    {
+        return Err(invalid(
+            "request.notes",
+            format!("at most {MAX_NOTES} characters"),
+        ));
+    }
+    let tags = draft.tags.as_deref().unwrap_or_default();
+    if tags.len() > MAX_TAGS {
+        return Err(invalid("request.tags", format!("at most {MAX_TAGS}")));
+    }
+    for tag in tags {
+        check_text("request.tags", tag, MAX_TAG)?;
     }
     match draft.kind {
         ApiItemKind::Folder => {
@@ -630,6 +682,18 @@ pub fn check_settings(settings: Option<&ApiRequestSettings>) -> Result<(), MineE
     Ok(())
 }
 
+/// `tags` trimmed, each once whatever its case.
+fn tidy_tags(tags: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for tag in tags {
+        let tag = tag.trim();
+        if !out.iter().any(|t| t.to_lowercase() == tag.to_lowercase()) {
+            out.push(tag.to_owned());
+        }
+    }
+    out
+}
+
 /// Saves `draft` into `items` (the caller's rows of one API): a new row when it has no id, else
 /// the row with its id when `etag` matches. Folders: the parent is a folder of mine, at most
 /// [`MAX_DEPTH`] deep, never inside itself.
@@ -663,6 +727,11 @@ pub fn save(
         }
         None => None,
     };
+    // In another folder it has no place yet.
+    let position = before
+        .as_ref()
+        .filter(|b| b.parent == draft.parent)
+        .and_then(|b| b.position);
     let item = ApiItem {
         id: draft.id.clone().unwrap_or_else(random_id),
         kind: draft.kind,
@@ -681,6 +750,9 @@ pub fn save(
             .settings
             .filter(|s| *s != ApiRequestSettings::default()),
         after: draft.after.unwrap_or_default(),
+        notes: draft.notes.filter(|n| !n.trim().is_empty()),
+        tags: tidy_tags(draft.tags.unwrap_or_default()),
+        position,
         basis: before.as_ref().and_then(|b| b.basis.clone()),
         etag: random_id(),
         created_at: before.as_ref().map_or(now, |b| b.created_at),
@@ -719,21 +791,6 @@ pub fn save(
     }
     items.insert(item.id.clone(), encode(&item)?);
     Ok(item)
-}
-
-/// Deletes one of my requests, or an empty folder of mine.
-pub fn delete(items: &mut Items, id: &str) -> Result<(), MineError> {
-    let all = decode_all(items)?;
-    if !all.contains_key(id) {
-        return Err(MineError::NotFound(format!("you have no request {id}")));
-    }
-    if all.values().any(|i| i.parent.as_deref() == Some(id)) {
-        return Err(MineError::Conflict(
-            "this folder is not empty: move or delete what it holds first".into(),
-        ));
-    }
-    items.remove(id);
-    Ok(())
 }
 
 /// Attaches my request `id` to the endpoint `key` of `spec` by hand (DOC-30 §3.5): its method
@@ -799,6 +856,8 @@ fn summary(item: &ApiItem, spec: Option<&Value>) -> ApiItemSummary {
         endpoint: item.endpoint.clone(),
         method: item.method.clone(),
         path: item.path.clone(),
+        tags: item.tags.clone(),
+        position: item.position,
         updated_at: item.updated_at,
         fit: marks::fit(spec, item),
     }
@@ -827,7 +886,10 @@ impl ApiRequestsApi {
                 .map_err(mine_error)?;
             let spec = current_spec(&store, &profile)?;
             Ok(ApiRequestsListOutput {
-                items: all.values().map(|i| summary(i, spec.as_deref())).collect(),
+                items: in_order(&all)
+                    .into_iter()
+                    .map(|i| summary(i, spec.as_deref()))
+                    .collect(),
             })
         })
         .await?)
@@ -932,31 +994,13 @@ impl ApiRequestsApi {
             .add(&ctx, vec![("request", out.request.id.clone())]);
         Ok(out)
     }
-
-    /// Deletes one of my requests, or an empty folder of mine.
-    #[rpc::mutation(perm = "api.read", risk = Risk::Write)]
-    async fn delete(&self, ctx: Ctx, input: ApiRequestIdInput) -> ToolResult<Empty> {
-        let profile = conn(&self.0, &ctx, &input.conn_id)?
-            .value
-            .profile_id
-            .clone();
-        let store = store_of(&self.0)?;
-        let user = ctx.principal().id.clone();
-        blocking(move || {
-            store
-                .change_api_items(&profile, &user, |items| delete(items, &input.id))
-                .map_err(mine_error)
-        })
-        .await?;
-        Ok(Empty {})
-    }
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn draft(kind: ApiItemKind, name: &str, parent: Option<&str>) -> ApiItemDraft {
+    pub(crate) fn draft(kind: ApiItemKind, name: &str, parent: Option<&str>) -> ApiItemDraft {
         let request = kind == ApiItemKind::Request;
         ApiItemDraft {
             id: None,
@@ -974,6 +1018,8 @@ mod tests {
             timeout_ms: None,
             settings: None,
             after: None,
+            notes: None,
+            tags: None,
         }
     }
 
@@ -1069,7 +1115,7 @@ mod tests {
     }
 
     #[test]
-    fn a_save_with_an_old_etag_is_refused_and_a_folder_with_items_is_not_deleted() {
+    fn a_save_with_an_old_etag_is_refused() {
         let mut items = Items::new();
         let folder = save(
             &mut items,
@@ -1094,17 +1140,6 @@ mod tests {
         assert!(matches!(
             save(&mut items, again, Some(&req.etag), 6, None),
             Err(MineError::Conflict(_))
-        ));
-        assert!(matches!(
-            delete(&mut items, &folder.id),
-            Err(MineError::Conflict(_))
-        ));
-        delete(&mut items, &req.id).unwrap();
-        delete(&mut items, &folder.id).unwrap();
-        assert!(items.is_empty());
-        assert!(matches!(
-            delete(&mut items, "nope"),
-            Err(MineError::NotFound(_))
         ));
     }
 

@@ -154,7 +154,7 @@ describe("clean up", () => {
     await settle();
     await click([...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.textContent === "Delete 1") ?? null);
     await settle(8);
-    expect(calls["deleted"]).toEqual([{ connId: "c1", id: "r3" }]);
+    expect(calls["deleted"]).toEqual([{ connId: "c1", ids: ["r3"] }]);
     expect(document.body.textContent).toContain("Only your own requests");
     expect(await axeViolations(document.body)).toEqual([]);
   });

@@ -350,6 +350,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "api.requests.duplicate",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        (
             "api.requests.export",
             Query,
             "api.read",
@@ -373,6 +380,13 @@ fn the_procedures_of_the_spec() {
         ),
         ("api.requests.list", Query, "api.read", Risk::Read, defaults),
         (
+            "api.requests.move",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        (
             "api.requests.parseCurl",
             Mutation,
             "api.read",
@@ -384,6 +398,13 @@ fn the_procedures_of_the_spec() {
             Mutation,
             "api.read",
             Risk::Write,
+            defaults,
+        ),
+        (
+            "api.requests.search",
+            Query,
+            "api.read",
+            Risk::Read,
             defaults,
         ),
         // A large response body in parts (TSK-266).
@@ -459,6 +480,22 @@ fn the_procedures_of_the_spec() {
                 Some(Duration::from_secs(120)),
                 Some(Duration::from_secs(300)),
             ),
+        ),
+        // My trash: my own deleted requests (TSK-395).
+        (
+            "api.trash.delete",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        ("api.trash.list", Query, "api.read", Risk::Read, defaults),
+        (
+            "api.trash.restore",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
         ),
         // Files for request bodies: write only (DOC-30 OQ 68).
         (

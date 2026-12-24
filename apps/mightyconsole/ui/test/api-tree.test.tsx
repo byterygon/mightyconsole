@@ -106,7 +106,7 @@ describe("the tree", () => {
     expect(labels(find(tree, "01API/folders")!.children!)).toEqual(["Checkout flow", "Close test account"]);
     expect(labels(find(tree, "01API/fd/f1")!.children!)).toEqual(["Log in as Carol"]);
     // The server refuses a folder that holds something (OQ 58, as built until the trash is).
-    expect(find(tree, "01API/fd/f1")!.actions!.find((a) => a.danger)!.confirm!.description).toBe("Only an empty folder can be deleted. Delete what it holds first.");
+    expect(find(tree, "01API/fd/f1")!.actions!.find((a) => a.danger)!.confirm!.description).toBe("Everything in the folder is deleted with it. It is kept for 30 days, then deleted for good.");
     // One that was never in the spec stands with the folders; only one whose endpoint is gone is here.
     expect(labels(find(tree, "01API/notin")!.children!)).toEqual(["Old payout"]);
     expect(find(tree, "01API/folders")!.actions!.map((a) => a.label)).toEqual(["New request", "New folder"]);

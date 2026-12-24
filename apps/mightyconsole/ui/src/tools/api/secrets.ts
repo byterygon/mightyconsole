@@ -46,8 +46,8 @@ export function whereOf(draft: ApiItemDraft, place: string): Where | null {
 /** The place of a finding in words, for a finding with no field of its own (`body.text`). */
 export const placeLabel = (draft: ApiItemDraft, f: ApiFinding): string => whereOf(draft, f.place)?.label ?? f.place;
 
-/** Findings that would stop a publish: not on a field a sample leaves out. */
-export const blocking = (draft: ApiItemDraft, findings: readonly ApiFinding[]): ApiFinding[] => findings.filter((f) => !whereOf(draft, f.place)?.leftOut);
+/** Findings that would stop a publish: not on a field a sample leaves out, as my notes. */
+export const blocking = (draft: ApiItemDraft, findings: readonly ApiFinding[]): ApiFinding[] => findings.filter((f) => f.place !== "notes" && !whereOf(draft, f.place)?.leftOut);
 
 /** The secret's field in my store for an environment (VariablesPanel's). */
 export const secretField = (env: string, name: string) => `environments.${env}.variables.${name}`;
