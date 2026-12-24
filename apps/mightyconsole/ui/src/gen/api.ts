@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:f5e9bcadbc70c79120c661dcbe1389c1c8b62a8d09c86dde72b4f8881ba0aff2";
+export const SCHEMA_HASH = "sha256:12bc7f604c834d5c64fb0a208347e227b73fd858264071ff65d99f52136e8e4d";
 
 // ---- Types
 
@@ -521,7 +521,11 @@ variables: string, };
 /**
  * A header the spec does not declare, or one a folder adds to what it holds.
  */
-export type ApiHeaderValue = { name: string, value: string, };
+export type ApiHeaderValue = { name: string, value: string, 
+/**
+ * Kept with its value and not sent. A header that is off also leaves out the folders' of its name.
+ */
+off?: boolean, };
 
 /**
  * One send to delete, or all of mine for the API with no id.
@@ -867,7 +871,11 @@ export type ApiParamValue = { in: ApiParamIn, name: string, value: string,
 /**
  * Sent although the spec no longer has it (DOC-30 §3.5, OQ 9).
  */
-sendAnyway: boolean, };
+sendAnyway: boolean, 
+/**
+ * Kept with its value and not sent. A header that is off also leaves out the folders' of its name.
+ */
+off?: boolean, };
 
 export type ApiPeopleInput = { 
 /**

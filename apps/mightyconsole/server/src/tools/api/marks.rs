@@ -423,7 +423,15 @@ pub fn fit(root: Option<&Value>, item: &ApiItem) -> ApiFit {
             ..mark(field.clone(), ApiMarkKind::New)
         });
     }
-    for field in typed.keys().filter(|f| !spec.contains_key(*f)) {
+    // A parameter I added to the endpoint was never the spec's: nothing was removed.
+    let added = |field: &str| {
+        !basis.fields.contains_key(field)
+            && item
+                .params
+                .iter()
+                .any(|p| p.send_anyway && format!("{}:{}", p.location.as_str(), p.name) == field)
+    };
+    for field in typed.keys().filter(|f| !spec.contains_key(*f) && !added(f)) {
         marks.push(mark(field.clone(), ApiMarkKind::Removed));
     }
 
@@ -531,6 +539,7 @@ mod tests {
             name: name.into(),
             value: value.into(),
             send_anyway: false,
+            off: false,
         }
     }
 
@@ -672,6 +681,11 @@ mod tests {
             [mark("query:limit".into(), ApiMarkKind::Removed)]
         );
         assert_eq!(item.params.len(), 2, "nothing typed is dropped");
+        // One I added to the endpoint was never the spec's: nothing to mark.
+        let mut mine = typed();
+        mine.params.push(param(ApiParamIn::Query, "trace", "1"));
+        mine.params.last_mut().unwrap().send_anyway = true;
+        assert_eq!(fit_after(&v1(), &v1(), mine).marks, []);
     }
 
     #[test]

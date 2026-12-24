@@ -125,7 +125,11 @@ fn a_postman_collection_with_its_environment() {
         .iter()
         .map(|p| (p.name.as_str(), p.value.as_str()))
         .collect();
-    assert_eq!(params, [("id", "42"), ("page", "{{page}}")]);
+    assert_eq!(params, [("id", "42"), ("page", "{{page}}"), ("off", "1")]);
+    assert_eq!(
+        get.params.iter().map(|p| p.off).collect::<Vec<_>>(),
+        [false, false, true]
+    );
     let headers: Vec<_> = get
         .headers
         .iter()
@@ -133,12 +137,32 @@ fn a_postman_collection_with_its_environment() {
         .collect();
     assert_eq!(
         headers,
-        [("X-Api-Key", "{{X-Api-Key}}"), ("X-Id", "{{$uuid}}")]
+        [
+            ("X-Api-Key", "{{X-Api-Key}}"),
+            ("X-Off", "1"),
+            ("X-Id", "{{$uuid}}")
+        ]
     );
+    assert!(get.headers[1].off, "a row that is off stays off");
     let pay = named(&items, "Pay");
     assert!(pay.headers.is_empty(), "the type is the body's");
     assert_eq!(pay.body.unwrap().media_type, "application/json");
     assert!(!format!("{:?}", all(&items)).contains("auth-secret"));
+}
+
+/// A row that is off is kept, so its token must go to the secret store as any other does.
+#[test]
+fn a_token_in_a_row_that_is_off_is_no_plain_text() {
+    let collection = json!({
+        "info": { "name": "p", "schema": "…/v2.1.0/collection.json" },
+        "item": [{ "name": "Get", "request": { "method": "GET", "url": "{{baseUrl}}/users/1",
+            "header": [{ "key": "Authorization", "value": format!("Bearer {JWT}"), "disabled": true }] } }],
+    });
+    let (items, applied) = import(read_postman(&collection.to_string(), None, None).unwrap());
+    assert_eq!(secret(&applied, "Authorization").as_deref(), Some(JWT));
+    let get = named(&items, "Get");
+    assert!(get.headers[0].off);
+    assert_eq!(get.headers[0].value, "Bearer {{Authorization}}");
 }
 
 #[test]
@@ -200,6 +224,7 @@ fn insomnia_v4_and_v5() {
     assert_eq!(applied.variables["stg"]["n"], "3");
     let get = named(&items, "Get");
     assert_eq!(get.params[0].value, "{{id}}");
+    assert!(!get.params[1].off && get.params[2].off);
     assert!(get.parent.is_some());
 
     let v5 = "type: collection.insomnia.rest/5.0\nname: w\ncollection:\n  - name: Users\n    \
@@ -240,7 +265,7 @@ fn a_bruno_collection() {
     assert_eq!(applied.variables["stg"]["region2"], "eu");
     let get = named(&items, "Get");
     assert_eq!(get.params.len(), 2);
-    assert!(get.headers.is_empty());
+    assert!(get.headers[0].off);
 }
 
 #[test]
@@ -350,7 +375,12 @@ fn an_export_imports_back_the_same() {
         param(ApiParamIn::Path, "id", "a b".into()),
         param(ApiParamIn::Query, "q", "{{q}}".into()),
     ];
-    get.headers = vec![header("Authorization", "Bearer {{token}}".into())];
+    get.params[1].off = true;
+    get.headers = vec![
+        header("Authorization", "Bearer {{token}}".into()),
+        header("X-Off", "1".into()),
+    ];
+    get.headers[1].off = true;
     save(&mut items, get);
     let mut pay = blank("Pay");
     pay.method = Some("POST".into());

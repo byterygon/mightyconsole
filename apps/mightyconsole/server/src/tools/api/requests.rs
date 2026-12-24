@@ -87,6 +87,10 @@ pub struct ApiParamValue {
     pub value: String,
     /// Sent although the spec no longer has it (DOC-30 §3.5, OQ 9).
     pub send_anyway: bool,
+    /// Kept with its value and not sent. A header that is off also leaves out the folders' of its name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub off: bool,
 }
 
 /// A header the spec does not declare, or one a folder adds to what it holds.
@@ -95,6 +99,10 @@ pub struct ApiParamValue {
 pub struct ApiHeaderValue {
     pub name: String,
     pub value: String,
+    /// Kept with its value and not sent. A header that is off also leaves out the folders' of its name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub off: bool,
 }
 
 /// A field of a form body.
@@ -441,7 +449,9 @@ pub fn inherited(all: &BTreeMap<String, ApiItem>, item: &ApiItem) -> ApiInherite
         for header in &folder.headers {
             out.headers
                 .retain(|h| !h.name.eq_ignore_ascii_case(&header.name));
-            out.headers.push(header.clone());
+            if !header.off {
+                out.headers.push(header.clone());
+            }
         }
         out.variables.extend(folder.variables.clone());
     }
@@ -923,6 +933,7 @@ mod tests {
         ApiHeaderValue {
             name: name.into(),
             value: value.into(),
+            off: false,
         }
     }
 
@@ -1084,6 +1095,14 @@ mod tests {
             got.variables,
             BTreeMap::from([("a".into(), "1".into()), ("b".into(), "2".into())])
         );
+        // A header that is off leaves out the folder's of its name, on the request and on a folder.
+        let mut without = req.clone();
+        without.headers = vec![header("X-Team", "")];
+        without.headers[0].off = true;
+        assert_eq!(inherited(&all, &without).headers, [header("X-Trace", "1")]);
+        let mut folders = all.clone();
+        folders.get_mut(&inner.id).unwrap().headers[0].off = true;
+        assert_eq!(inherited(&folders, &req).headers, []);
         // No folder: Inherit, which means the endpoint's security.
         let top = save(
             &mut items,
@@ -1126,6 +1145,7 @@ mod tests {
             name: "X-A\n".into(),
             value: String::new(),
             send_anyway: false,
+            off: false,
         });
         assert!(save(&mut items, bad, None, 1, None).is_err());
         let mut bad = draft(ApiItemKind::Request, "r", None);

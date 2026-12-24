@@ -19,7 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
-import { KeyValueEditor, type KeyValueEntry } from "@/components/ui/key-value-editor";
+import { KeyValueEditor } from "@/components/ui/key-value-editor";
 import { Resizable, ResizableHandle, ResizablePanel } from "@/components/ui/resizable";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -33,12 +33,15 @@ import { AttachDialog } from "./AttachDialog";
 import { AuthPanel } from "./AuthPanel";
 import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
 import { EndpointDocs } from "./EndpointDocs";
+import { HeadersPanel } from "./HeadersPanel";
 import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
 import { ENV_TEXT, type Environment, afterOf, envColor, environmentsOf, setupOf } from "./profile";
 import { progressOf } from "./SetupList";
 import { SpecBanner } from "./SpecBanner";
 import { ResponsePane, type Shown } from "./ResponsePane";
 import { PublishDialog } from "./PublishDialog";
+import { Rows, RowsText, TextSwitch } from "./Rows";
+import { isSent, paramsOfRows, urlOf, withUrl, withoutBlank } from "./row-text";
 import { SaveAsDialog, findTwin } from "./SaveAsDialog";
 import { SnippetsDialog } from "./SnippetsDialog";
 import { shapeOf } from "./snippets";
@@ -136,18 +139,6 @@ function EnvironmentPicker({ envs, active, onChoose }: { envs: readonly Environm
   );
 }
 
-/** The value of a param in the draft, "" when none. */
-const valueOf = (d: Draft, p: Pick<ApiParamValue, "in" | "name">) => d.params.find((v) => v.in === p.in && v.name === p.name)?.value ?? "";
-
-function withValue(d: Draft, p: Pick<ApiParamValue, "in" | "name">, value: string): Draft {
-  const rest = d.params.filter((v) => !(v.in === p.in && v.name === p.name));
-  const kept = d.params.find((v) => v.in === p.in && v.name === p.name)?.sendAnyway ?? false;
-  return { ...d, params: value === "" && !kept ? rest : [...rest, { in: p.in, name: p.name, value, sendAnyway: kept }] };
-}
-
-/** The path with each `{name}` replaced by its value, kept as `{name}` when empty. */
-const filled = (path: string, d: Draft) => path.replace(/\{([^}]+)\}/g, (all, name: string) => valueOf(d, { in: "path", name }) || all);
-
 export function RequestTab({ profile, connId, client, tab, note, navigate, openTab, updateProfile }: TabProps) {
   const { t } = useTranslation("api");
   const state = useApiState(connId);
@@ -200,6 +191,10 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const [published, setPublished] = useState<string | null>(null);
   const [notSecret, setNotSecret] = useState<string[]>([]);
   const [beside, setBeside] = useBeside();
+  // The URL as it is being typed; the draft follows it while the path is the endpoint's.
+  // `gives` is the URL it made of the draft: once a row changes that, the draft's URL shows again.
+  const [typedUrl, setTypedUrl] = useState<{ text: string; gives: string; wrong: boolean } | null>(null);
+  const [paramsText, setParamsText] = useState(false);
   const jq = useValueQuery({ client, profile, updateProfile });
   useEffect(() => () => sending.current?.abort(), []);
   // Send again from History: once, when the request and my environment are known.
@@ -281,15 +276,27 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const method = draft.method ?? "GET";
   const path = specPath ?? draft.path ?? "";
   const inSpec = spec !== null && draft.endpoint;
-  const query = draft.params.filter((p) => p.in === "query" && p.value !== "");
-  const gone = inSpec ? draft.params.filter((v) => !spec.some((p) => p.in === v.in && p.name === v.name)) : [];
+  const known = inSpec ? spec : null;
+  // A query param I added to the endpoint, or a second value of one of its own; not one the last sync removed.
+  const isMine = (v: ApiParamValue) => v.in === "query" && v.sendAnyway && !(fit?.marks ?? []).some((m) => m.kind === "removed" && m.field === `query:${v.name}`);
+  const gone = known ? draft.params.filter((v) => !isMine(v) && !known.some((p) => p.in === v.in && p.name === v.name)) : [];
+  const indexOf = (p: Pick<ApiParamValue, "in" | "name">) => draft.params.findIndex((v) => v.in === p.in && v.name === p.name && !isMine(v));
+  const valueOf = (p: Pick<ApiParamValue, "in" | "name">) => draft.params[indexOf(p)]?.value ?? "";
+  /** The draft with a param changed in its place, or added; one with no value, not kept by a tick, goes. */
+  const withParam = (p: Pick<ApiParamValue, "in" | "name">, patch: Partial<ApiParamValue>): Draft => {
+    const at = indexOf(p);
+    const next = { ...(draft.params[at] ?? { in: p.in, name: p.name, value: "", sendAnyway: false }), ...patch };
+    if (!next.off) delete next.off;
+    if (patch.value === "" && !next.sendAnyway) return { ...draft, params: draft.params.filter((_, i) => i !== at) };
+    return { ...draft, params: at < 0 ? [...draft.params, next] : draft.params.map((v, i) => (i === at ? next : v)) };
+  };
 
   const save = async (what: Draft = draft): Promise<{ findings: ApiFinding[]; next: Draft } | null> => {
     if (saving) return null;
     setSaving(true);
     setSaveError(null);
     try {
-      const { etag, ...request } = what;
+      const { etag, ...request } = withoutBlank(what);
       const out = await client.api.requests.save({ connId, request, etag: etag ?? null });
       const next = fromItem({ ...out, kind: out.kind });
       setFindings(out.findings);
@@ -323,7 +330,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   // Names `{{` offers: mine for this environment, mine for every one, the folders', and the environment's shared ones (§3.7).
   const variableNames = [...new Set([...Object.keys(state.prefs?.variables[active?.id ?? ""] ?? {}), ...Object.keys(state.prefs?.variables["*"] ?? {}), ...Object.keys(inherited?.variables ?? {}), ...Object.keys(active?.variables ?? {})])];
   // Checks (§3.16): a required param with no value; the body's schema problems come from its editor. Sending is still allowed.
-  const isMissing = (p: SpecParam) => tried && p.required && valueOf(draft, p) === "";
+  const isMissing = (p: SpecParam) => tried && p.required && !draft.params.some((v) => v.in === p.in && v.name === p.name && v.value !== "");
   // Only a raw body has an editor that checks it: another kind chosen since has no problems.
   const bodyWrong = kindOf(draft.body) === "raw" ? bodyProblems : 0;
   const missing = inSpec ? spec.filter(isMissing).length : 0;
@@ -354,7 +361,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     sending.current = controller;
     const env = active.id;
     setShown({ kind: "sending", since: Date.now(), env });
-    const { etag: _etag, ...request } = what;
+    const { etag: _etag, ...request } = withoutBlank(what);
     try {
       const input = { connId, environment: env, request, timeoutMs: null, protectedConfirmed: confirmed ? true : null };
       // The server's own limit is 300 s; the call waits a little longer for its answer.
@@ -373,26 +380,28 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       void save();
     } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
-      if (!sendOff) void send();
+      if (!sendOff && !wrongPath) void send();
     }
   };
   const bodyMarks = (fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field)).length;
   const paramMarks = (fit?.marks.length ?? 0) - bodyMarks;
   const marksOf = (p: Pick<SpecParam, "in" | "name">): ApiMark[] => (fit?.marks ?? []).filter((m) => m.field === `${p.in}:${p.name}`);
-  const setSendAnyway = (p: Pick<ApiParamValue, "in" | "name">, on: boolean) => setDraft({ ...draft, params: draft.params.map((v) => (v.in === p.in && v.name === p.name ? { ...v, sendAnyway: on } : v)) });
   /** A param's row, and under it what the last sync made of it (§3.5, mockup c-params, c-moved). */
   const row = (p: SpecParam, notInSpec = false) => {
     const marks = marksOf(p);
-    const sendAnyway = draft.params.find((v) => v.in === p.in && v.name === p.name)?.sendAnyway ?? false;
+    const typed = draft.params[indexOf(p)];
     const fresh = marks.find((m) => m.kind === "new");
     const retyped = marks.find((m) => m.kind === "retyped");
-    const copyFrom = fresh?.was !== undefined ? valueOf(draft, { in: p.in, name: fresh.was }) : "";
+    const copyFrom = fresh?.was !== undefined ? valueOf({ in: p.in, name: fresh.was }) : "";
     const missed = !notInSpec && isMissing(p);
     const note = notInSpec ? t(($) => $.marks.removed) : fresh ? (fresh.required ? t(($) => $.marks.newRequired) : t(($) => $.marks.new)) : retyped ? t(($) => $.marks.retyped, { type: retyped.expected ?? "" }) : null;
     return (
       <Fragment key={`${p.in} ${p.name}`}>
         <tr className={note || missed ? "" : "border-b border-border-subtle"}>
-          <td className={`py-stack-xs pe-inline-md font-mono text-body-1 ${notInSpec ? "line-through" : ""}`}>
+          <td className="py-stack-xs pe-inline-sm align-middle leading-none">
+            {notInSpec || p.in === "path" ? null : <Checkbox checked={typed !== undefined && !typed.off} aria-label={t(($) => $.rows.send, { name: p.name })} onCheckedChange={(on) => setDraft(withParam(p, { off: !on }))} />}
+          </td>
+          <td className={`py-stack-xs pe-inline-md font-mono text-body-1 ${notInSpec ? "line-through" : ""}`} title={p.description || undefined}>
             {p.name}
             {p.required ? (
               <span className="text-danger-fg" title={t(($) => $.request.required)}>
@@ -401,13 +410,13 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             ) : null}
           </td>
           <td className="py-stack-xs pe-inline-md">
-            <Input size="small" aria-label={t(($) => $.request.valueOf, { name: p.name })} className="font-mono" value={valueOf(draft, p)} placeholder={t(($) => $.request.empty)} aria-invalid={missed || undefined} aria-describedby={missed ? `${fieldId}-${p.in}-${p.name}` : undefined} onValueChange={(v) => setDraft(withValue(draft, p, v))} />
+            <Input size="small" aria-label={t(($) => $.request.valueOf, { name: p.name })} className={`font-mono ${typed?.off ? "text-fg-muted" : ""}`} value={valueOf(p)} placeholder={t(($) => $.request.empty)} aria-invalid={missed || undefined} aria-describedby={missed ? `${fieldId}-${p.in}-${p.name}` : undefined} onValueChange={(v) => setDraft(withParam(p, { value: v }))} />
           </td>
           <td className={`py-stack-xs font-mono text-caption-1 text-fg-muted ${p.deprecated ? "line-through" : ""}`}>{p.type}</td>
         </tr>
         {missed ? (
           <tr className={note ? "" : "border-b border-border-subtle"} data-testid="param-missing">
-            <td />
+            <td colSpan={2} />
             <td colSpan={2} id={`${fieldId}-${p.in}-${p.name}`} className="pb-stack-xs text-caption-1 text-danger-fg">
               {t(($) => $.checks.empty)}
             </td>
@@ -415,22 +424,23 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
         ) : null}
         {note ? (
           <tr className="border-b border-border-subtle" data-testid="param-mark">
+            <td />
             <td colSpan={3} className="pb-stack-xs">
               <span className="flex flex-wrap items-center gap-inline-md text-caption-1 text-warning-fg">
                 <Icon icon={Warning} size="sm" /> {note}
                 {notInSpec ? (
                   <label className="flex items-center gap-inline-xs text-fg">
-                    <Checkbox checked={sendAnyway} onCheckedChange={(v) => setSendAnyway(p, v === true)} aria-label={t(($) => $.marks.sendAnywayOf, { name: p.name })} />
+                    <Checkbox checked={typed?.sendAnyway === true && !typed.off} onCheckedChange={(v) => setDraft(withParam(p, { sendAnyway: v, off: false }))} aria-label={t(($) => $.marks.sendAnywayOf, { name: p.name })} />
                     {t(($) => $.marks.sendAnyway)}
                   </label>
                 ) : null}
                 {fresh && fresh.was !== undefined && copyFrom !== "" ? (
-                  <Button size="small" appearance="subtle" onClick={() => setDraft(withValue(draft, p, copyFrom))}>
+                  <Button size="small" appearance="subtle" onClick={() => setDraft(withParam(p, { value: copyFrom }))}>
                     {t(($) => $.marks.copyValue, { was: fresh.was! })}
                   </Button>
                 ) : null}
-                {fresh && p.type.includes("uuid") && valueOf(draft, p) === "" ? (
-                  <Button size="small" appearance="subtle" onClick={() => setDraft(withValue(draft, p, "{{$uuid}}"))}>
+                {fresh && p.type.includes("uuid") && valueOf(p) === "" ? (
+                  <Button size="small" appearance="subtle" onClick={() => setDraft(withParam(p, { value: "{{$uuid}}" }))}>
                     {t(($) => $.marks.useValue, { value: "{{$uuid}}" })}
                   </Button>
                 ) : null}
@@ -441,6 +451,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       </Fragment>
     );
   };
+  const url = urlOf(path, draft, known);
+  const typing = typedUrl?.gives === url ? typedUrl : null;
+  const wrongPath = typing?.wrong === true;
   const countOf = (n: number) => (n > 0 ? <span className="ps-inline-xs text-caption-1 text-fg-muted">{n}</span> : null);
   const groups: { in: SpecParam["in"]; label: string }[] = [
     { in: "path", label: t(($) => $.request.inPath) },
@@ -510,11 +523,24 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               </Select>
             )}
             <EnvironmentPicker envs={envs} active={active} onChoose={(id) => void chooseEnvironment(client, connId, id).catch((e: unknown) => note(e))} />
-            {draft.endpoint ? null : <Input size="small" aria-label={t(($) => $.request.path)} className="min-w-0 flex-1 font-mono" value={path} onValueChange={(p) => setDraft({ ...draft, path: p })} onPaste={(e) => pasteCurl(e.clipboardData.getData("text"), () => e.preventDefault())} />}
-            <span className={`truncate ${draft.endpoint ? "min-w-0" : "max-w-panel-xs"}`} title={shapeOf(draft, active?.baseUrl ?? "").url}>
-              {draft.endpoint ? filled(path, draft) : ""}
-              {query.length > 0 ? `?${query.map((q) => `${q.name}=${q.value}`).join("&")}` : ""}
-            </span>
+            <Input
+              size="small"
+              aria-label={t(($) => $.request.path)}
+              className="min-w-0 flex-1 font-mono"
+              title={shapeOf(draft, active?.baseUrl ?? "").url}
+              value={typing?.text ?? url}
+              aria-invalid={wrongPath || undefined}
+              aria-describedby={wrongPath ? `${fieldId}-url` : undefined}
+              onValueChange={(text) => {
+                // A whole address of this environment is its path.
+                const base = active?.baseUrl.replace(/\/+$/, "");
+                const next = withUrl(draft, base && text.startsWith(`${base}/`) ? text.slice(base.length) : text, path, known);
+                setTypedUrl({ text, gives: next ? urlOf(specPath ?? next.path ?? "", next, known) : url, wrong: next === null });
+                if (next) setDraft(next);
+              }}
+              onBlur={() => setTypedUrl(null)}
+              onPaste={(e) => pasteCurl(e.clipboardData.getData("text"), () => e.preventDefault())}
+            />
           </div>
           <Gated refusal={write ? writeGate : null}>
             <Button appearance="primary" disabled={sendOff} aria-label={active ? t(($) => $.send.toProtected, { name: active.name }) : undefined} title={active ? t(($) => $.send.keys, { name: active.name, keys: bindingOf("primary") }) : t(($) => $.request.noEnvironment)} onClick={() => void send()}>
@@ -522,6 +548,11 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             </Button>
           </Gated>
           </div>
+          {wrongPath ? (
+            <p id={`${fieldId}-url`} className="text-caption-1 text-danger-fg" data-testid="wrong-path">
+              {t(($) => $.rows.wrongPath, { path })}
+            </p>
+          ) : null}
           {notSetUp.length > 0 ? (
             <Alert intent="info" data-testid="not-set-up">
               <AlertTitle>{t(($) => $.checks.notSetUp, { env: active?.name ?? "", names: notSetUp.join(", ") })}</AlertTitle>
@@ -589,7 +620,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             <TabsList aria-label={t(($) => $.request.parts)}>
               <TabsTrigger value="params">
                 {t(($) => $.request.params)}
-                {countOf(draft.params.filter((p) => p.value !== "").length)}
+                {countOf(draft.params.filter((p) => p.name !== "" && isSent(p, known)).length)}
                 {missing > 0 ? <Icon icon={Warning} size="sm" tone="danger" label={t(($) => $.checks.missing, { count: missing })} /> : paramMarks > 0 ? <Icon icon={Warning} size="sm" tone="warning" label={t(($) => $.tree.marks, { count: paramMarks })} /> : null}
               </TabsTrigger>
               <TabsTrigger value="body">
@@ -597,7 +628,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                 {bodyWrong > 0 || bodyMarks > 0 ? <Icon icon={Warning} size="sm" tone="warning" label={bodyWrong > 0 ? t(($) => $.checks.body, { count: bodyWrong }) : t(($) => $.tree.marks, { count: bodyMarks })} /> : null}
               </TabsTrigger>
               <TabsTrigger value="auth">{t(($) => $.request.auth)}</TabsTrigger>
-              <TabsTrigger value="headers">{t(($) => $.request.headers)}{countOf(draft.headers.length)}</TabsTrigger>
+              <TabsTrigger value="headers">{t(($) => $.request.headers)}{countOf(draft.headers.filter((h) => !h.off && h.name !== "").length)}</TabsTrigger>
               <TabsTrigger value="variables">{t(($) => $.request.variables)}</TabsTrigger>
               <TabsTrigger value="after">
                 {t(($) => $.request.after)}
@@ -605,25 +636,32 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               </TabsTrigger>
               <TabsTrigger value="docs">{t(($) => $.request.docs)}</TabsTrigger>
             </TabsList>
-            <TabsContent value="params" className="pt-stack-md">
-              {inSpec ? (
-                spec.length === 0 && gone.length === 0 ? (
-                  <p className="text-body-1 text-fg-muted">{t(($) => $.request.noParams)}</p>
-                ) : (
+            <TabsContent value="params" className="flex flex-col gap-stack-sm pt-stack-md">
+              {known ? (
+                <>
+                  <TextSwitch text={paramsText} onText={setParamsText} />
+                  {paramsText ? (
+                    <RowsText label={t(($) => $.request.params)} rows={draft.params} onChange={(rows) => setDraft({ ...draft, params: paramsOfRows(rows, draft, known) })} />
+                  ) : (
+                    <>
+                      {known.length === 0 && gone.length === 0 ? (
+                        <p className="text-body-1 text-fg-muted">{t(($) => $.request.noParams)}</p>
+                      ) : (
                   <table className="w-full" aria-label={t(($) => $.request.params)}>
                     <thead>
                       <tr className="text-start text-caption-1 text-fg-muted">
+                        <th className="w-icon-lg" />
                         <th className="pe-inline-md text-start font-normal">{t(($) => $.request.colName)}</th>
                         <th className="pe-inline-md text-start font-normal">{t(($) => $.request.colValue)}</th>
                         <th className="text-start font-normal">{t(($) => $.request.colType)}</th>
                       </tr>
                     </thead>
                     {groups.map((g) => {
-                      const rows = spec.filter((p) => p.in === g.in);
+                      const rows = known.filter((p) => p.in === g.in);
                       return rows.length > 0 ? (
                         <tbody key={g.in}>
                           <tr>
-                            <th colSpan={3} className="pt-stack-sm text-start text-caption-1-strong text-fg-muted">
+                            <th colSpan={4} className="pt-stack-sm text-start text-caption-1-strong text-fg-muted">
                               {g.label}
                             </th>
                           </tr>
@@ -634,7 +672,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                     {gone.length > 0 ? (
                       <tbody>
                         <tr>
-                          <th colSpan={3} className="pt-stack-sm text-start text-caption-1-strong text-fg-muted">
+                          <th colSpan={4} className="pt-stack-sm text-start text-caption-1-strong text-fg-muted">
                             {t(($) => $.request.gone)}
                           </th>
                         </tr>
@@ -642,29 +680,28 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                       </tbody>
                     ) : null}
                   </table>
-                )
+                      )}
+                      <span className="text-caption-1-strong text-fg-muted">{t(($) => $.rows.notInSpec)}</span>
+                      <KeyValueEditor
+                        aria-label={t(($) => $.rows.notInSpec)}
+                        keyLabel={t(($) => $.request.colName)}
+                        allowDuplicates
+                        canTurnOff
+                        value={draft.params.filter(isMine).map((p) => ({ key: p.name, value: p.value, ...(p.off ? { off: true } : {}) }))}
+                        onChange={(rows) => setDraft({ ...draft, params: [...draft.params.filter((p) => !isMine(p)), ...rows.map((r) => ({ in: "query" as const, name: r.key, value: r.value, sendAnyway: true, ...(r.off ? { off: true } : {}) }))] })}
+                        addLabel={t(($) => $.request.addParam)}
+                        size="small"
+                      />
+                    </>
+                  )}
+                </>
               ) : (
-                <KeyValueEditor
-                  aria-label={t(($) => $.request.queryParams)}
-                  keyLabel={t(($) => $.request.colName)}
-                  value={draft.params.filter((p) => p.in === "query").map((p) => ({ key: p.name, value: p.value }))}
-                  onChange={(rows: KeyValueEntry[]) => setDraft({ ...draft, params: [...draft.params.filter((p) => p.in !== "query"), ...rows.map((r) => ({ in: "query" as const, name: r.key, value: r.value, sendAnyway: false }))] })}
-                  addLabel={t(($) => $.request.addParam)}
-                  size="small"
-                />
+                <Rows label={t(($) => $.request.queryParams)} rows={draft.params.filter((p) => p.in === "query")} onChange={(rows) => setDraft({ ...draft, params: [...draft.params.filter((p) => p.in !== "query"), ...rows.map((r) => ({ in: "query" as const, sendAnyway: false, ...r }))] })} addLabel={t(($) => $.request.addParam)} />
               )}
-              {inSpec ? <p className="pt-stack-sm text-caption-1 text-fg-muted">{t(($) => $.request.paramsNote)}</p> : <p className="pt-stack-sm text-caption-1 text-fg-muted">{t(($) => $.request.outsideNote)}</p>}
+              <p className="text-caption-1 text-fg-muted">{known ? t(($) => $.request.paramsNote) : t(($) => $.request.outsideNote)}</p>
             </TabsContent>
             <TabsContent value="headers" className="pt-stack-md">
-              <KeyValueEditor
-                aria-label={t(($) => $.request.headers)}
-                keyLabel={t(($) => $.request.colName)}
-                allowDuplicates
-                value={draft.headers.map((h) => ({ key: h.name, value: h.value }))}
-                onChange={(rows: KeyValueEntry[]) => setDraft({ ...draft, headers: rows.map((r) => ({ name: r.key, value: r.value })) })}
-                addLabel={t(($) => $.request.addHeader)}
-                size="small"
-              />
+              <HeadersPanel client={client} connId={connId} profile={profile} env={active} headers={draft.headers} onChange={(headers) => setDraft({ ...draft, headers })} folder={inherited?.headers ?? []} body={draft.body} auth={draft.auth} inheritedAuth={inherited?.auth} operation={operation?.operation} mine={mineSecrets} />
             </TabsContent>
             <TabsContent value="auth" className="pt-stack-md">
               <AuthPanel client={client} connId={connId} profile={profile} env={active} auth={draft.auth} inherited={inherited?.auth} operation={operation?.operation} onChange={(auth) => setDraft({ ...draft, auth })} />
@@ -699,7 +736,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
         name={draft.name}
         onCheck={() => findTwin(client, connId, draft, state.items)}
         onSave={async (name) => {
-          const { etag: _etag, id: _id, ...rest } = draft;
+          const { etag: _etag, id: _id, ...rest } = withoutBlank(draft);
           const out = await client.api.requests.save({ connId, request: { ...rest, id: null, name }, etag: null });
           await reloadItems(client, connId);
           openTab({ kind: "api.request", params: { request: out.id, name: out.name }, title: out.name });

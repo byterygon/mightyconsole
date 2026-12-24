@@ -65,6 +65,16 @@ function useDefaultScheme(client: MightyClient, connId: string, names: string[],
   return undefined;
 }
 
+/** The security scheme a send of this request uses, after Inherit; null for none. */
+export function useScheme({ client, connId, profile, auth, inherited, operation }: { client: MightyClient; connId: string; profile: ProfileRecord; auth: ApiAuthChoice; inherited?: ApiAuthChoice | undefined; operation?: unknown }) {
+  const schemes = useSchemes(client, connId, profile);
+  const fallback = useDefaultScheme(client, connId, schemes, operation);
+  // Inherit: the folders' choice, else the endpoint's own security (what the server sends with).
+  const given: ApiAuthChoice | undefined = inherited?.kind === "inherit" || inherited === undefined ? (fallback ? { kind: "scheme", scheme: fallback } : inherited) : inherited;
+  const effective = auth.kind === "inherit" ? given : auth;
+  return { schemes, given, scheme: effective?.kind === "scheme" ? effective.scheme : null };
+}
+
 export function AuthPanel({ client, connId, profile, env, auth, onChange, inherited, operation }: {
   client: MightyClient;
   connId: string;
@@ -78,8 +88,7 @@ export function AuthPanel({ client, connId, profile, env, auth, onChange, inheri
   operation?: unknown;
 }) {
   const { t } = useTranslation("api");
-  const schemes = useSchemes(client, connId, profile);
-  const fallback = useDefaultScheme(client, connId, schemes, operation);
+  const { schemes, given, scheme } = useScheme({ client, connId, profile, auth, inherited, operation });
   const [mine, setMine] = useState<ApiMineSecret[] | null>(null);
   useEffect(() => {
     let gone = false;
@@ -93,10 +102,6 @@ export function AuthPanel({ client, connId, profile, env, auth, onChange, inheri
   }, [client, connId]);
 
   const value = auth.kind === "inherit" ? INHERIT : auth.kind === "none" ? NONE : auth.scheme;
-  // Inherit: the folders' choice, else the endpoint's own security (what the server sends with).
-  const given: ApiAuthChoice | undefined = inherited?.kind === "inherit" || inherited === undefined ? (fallback ? { kind: "scheme", scheme: fallback } : inherited) : inherited;
-  const effective = auth.kind === "inherit" ? given : auth;
-  const scheme = effective?.kind === "scheme" ? effective.scheme : null;
   // An extra scheme's secret is in parts; its main part decides whose credential a send uses (§3.16).
   const extra = scheme ? extraSchemesOf(profile.fields).find((x) => x.name === scheme) : undefined;
   const parts: readonly { part: ExtraPart | null; optional?: boolean; multiline?: boolean }[] = extra ? PARTS[extra.type] : [{ part: null }];

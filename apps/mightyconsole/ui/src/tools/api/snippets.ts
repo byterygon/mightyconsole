@@ -22,17 +22,22 @@ export interface Shape {
 const hasAuth = (a: ApiAuthChoice) => a.kind !== "none";
 
 /** What the request sends, as text. `base` is the active environment's base URL. */
-export function shapeOf(draft: ApiItemDraft, base: string, inherited: readonly { name: string; value: string }[] = []): Shape {
+export function shapeOf(draft: ApiItemDraft, base: string, inherited: readonly { name: string; value: string; off?: boolean }[] = []): Shape {
   const method = draft.method ?? "GET";
   const path = (draft.path ?? "").replace(/\{([^}]+)\}/g, (all, name: string) => draft.params.find((p) => p.in === "path" && p.name === name)?.value || all);
-  const query = draft.params.filter((p) => p.in === "query" && p.value !== "").map((p) => `${encodeURIComponent(p.name)}=${p.value}`);
+  const query = draft.params.filter((p) => p.in === "query" && !p.off && p.value !== "").map((p) => `${encodeURIComponent(p.name)}=${p.value}`);
   const headers: [string, string][] = [];
   const add = (name: string, value: string) => {
     if (!headers.some(([n]) => n.toLowerCase() === name.toLowerCase())) headers.push([name, value]);
   };
-  for (const h of draft.headers) add(h.name, h.value);
-  for (const p of draft.params) if (p.in === "header" && p.value !== "") add(p.name, p.value);
-  for (const h of inherited) add(h.name, h.value);
+  for (const h of draft.headers) if (!h.off) add(h.name, h.value);
+  for (const p of draft.params) if (p.in === "header" && !p.off && p.value !== "") add(p.name, p.value);
+  // A header that is off leaves out the folders' of its name.
+  const out = new Set(draft.headers.filter((h) => h.off).map((h) => h.name.toLowerCase()));
+  for (const h of inherited) {
+    if (h.off) out.add(h.name.toLowerCase());
+    else if (!out.has(h.name.toLowerCase())) add(h.name, h.value);
+  }
   if (hasAuth(draft.auth)) add("Authorization", "Bearer <token>");
   const body: ApiBody | null | undefined = draft.body;
   let text: string | null = null;

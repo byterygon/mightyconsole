@@ -144,6 +144,7 @@ pub fn header(name: &str, value: String) -> ApiHeaderValue {
     ApiHeaderValue {
         name: name.to_owned(),
         value,
+        off: false,
     }
 }
 
@@ -153,6 +154,7 @@ pub fn param(location: ApiParamIn, name: &str, value: String) -> ApiParamValue {
         name: name.to_owned(),
         value,
         send_anyway: false,
+        off: false,
     }
 }
 
@@ -529,10 +531,14 @@ fn tidy(draft: &mut ApiItemDraft) {
     });
     let Some(body) = &mut draft.body else { return };
     let content_type = |name: &str| name.eq_ignore_ascii_case("content-type");
-    if let Some(h) = draft.headers.iter().find(|h| content_type(&h.name)) {
+    if let Some(h) = draft
+        .headers
+        .iter()
+        .find(|h| !h.off && content_type(&h.name))
+    {
         body.media_type.clone_from(&h.value);
     }
-    draft.headers.retain(|h| !content_type(&h.name));
+    draft.headers.retain(|h| h.off || !content_type(&h.name));
     if body.media_type.trim().is_empty() {
         let json = body.text.trim_start().starts_with(['{', '[']);
         body.media_type = if json {

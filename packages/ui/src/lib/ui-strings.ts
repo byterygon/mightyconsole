@@ -175,6 +175,7 @@ export interface UiStrings {
   encodingText: string;
   encodingOf(column: string, row: number): string;
   removeRow(row: number): string;
+  useRow(row: number): string;
 
   log: string;
   noLogLines: string;
@@ -366,6 +367,7 @@ export const DEFAULT_UI_STRINGS: UiStrings = {
   encodingText: "Text",
   encodingOf: (column, row) => `Encoding of ${column.toLowerCase()} ${row}`,
   removeRow: (row) => `Remove row ${row}`,
+  useRow: (row) => `Use row ${row}`,
 
   log: "Log",
   noLogLines: "No log lines yet.",

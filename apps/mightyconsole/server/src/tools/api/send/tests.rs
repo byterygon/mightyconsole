@@ -59,6 +59,7 @@ fn param(at: ApiParamIn, name: &str, value: &str) -> ApiParamValue {
         name: name.into(),
         value: value.into(),
         send_anyway: false,
+        off: false,
     }
 }
 
@@ -111,6 +112,28 @@ fn a_request_of_the_spec_goes_under_the_base_url_with_the_apis_token() {
 }
 
 #[test]
+fn rows_that_are_off_are_not_sent() {
+    let mut d = draft();
+    let sent = build_request(&d, &env(), &mine()).unwrap();
+    assert!(sent.url.path_query.contains("expand=posts"));
+    d.params
+        .iter_mut()
+        .filter(|p| p.location == ApiParamIn::Query)
+        .for_each(|p| p.off = true);
+    for (name, off) in [("X-On", false), ("X-Off", true)] {
+        d.headers.push(ApiHeaderValue {
+            name: name.into(),
+            value: "1".into(),
+            off,
+        });
+    }
+    let built = build_request(&d, &env(), &mine()).unwrap();
+    assert!(!built.url.path_query.contains('?'));
+    assert_eq!(header(&built, "x-on"), Some("1"));
+    assert_eq!(header(&built, "x-off"), None);
+}
+
+#[test]
 fn my_own_credential_wins_and_replaces_a_typed_header() {
     let mut mine = mine();
     mine.schemes.insert("bearerAuth".into(), "my-token".into());
@@ -118,6 +141,7 @@ fn my_own_credential_wins_and_replaces_a_typed_header() {
     d.headers.push(ApiHeaderValue {
         name: "authorization".into(),
         value: "Bearer pasted".into(),
+        off: false,
     });
     let built = build_request(&d, &env(), &mine).unwrap();
     assert_eq!(header(&built, "authorization"), Some("Bearer my-token"));
@@ -154,6 +178,7 @@ fn query_and_cookie_keys_replace_what_was_typed() {
     let mut d = draft();
     d.params.push(ApiParamValue {
         send_anyway: true,
+        off: false,
         ..param(ApiParamIn::Query, "api_key", "typed")
     });
     d.auth = ApiAuthChoice::Scheme {
@@ -165,6 +190,7 @@ fn query_and_cookie_keys_replace_what_was_typed() {
     let mut d = draft();
     d.params.push(ApiParamValue {
         send_anyway: true,
+        off: false,
         ..param(ApiParamIn::Cookie, "theme", "dark")
     });
     d.auth = ApiAuthChoice::Scheme {
@@ -261,6 +287,7 @@ fn refused_headers_are_refused_wherever_they_are_typed() {
     d.headers.push(ApiHeaderValue {
         name: "Host".into(),
         value: "evil.example".into(),
+        off: false,
     });
     assert!(build_request(&d, &env(), &mine()).is_err());
     let mut d = draft();
@@ -279,6 +306,7 @@ fn bodies_carry_their_media_type() {
     d.headers.push(ApiHeaderValue {
         name: "Content-Type".into(),
         value: "text/plain".into(),
+        off: false,
     });
     d.body = Some(ApiBody {
         file: None,
