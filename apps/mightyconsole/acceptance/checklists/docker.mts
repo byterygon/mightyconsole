@@ -380,17 +380,19 @@ export default {
         vitest("test/docker-host.test.tsx"),
         browser("the tree's counts, the host's disk usage, the worker's processes, and their top event on the Host page", async ({ page, origin, lab: credentials, until, run, shot }) => {
           const row = (table: string, text: string) => `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) table[aria-label='${table}'] tbody tr")].find((r) => r.textContent.includes(${JSON.stringify(text)}))`;
+          const tab = (title: string) => `[...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim().startsWith(${JSON.stringify(title)}) && t.offsetParent !== null)`;
           await page.navigate(`${origin}/`);
           await labTree({ lab: credentials, until, run, shot });
           await until(`["Images", "Volumes", "Networks"].every((n) => /\\d+$/.test(__mc.item(n)?.textContent.trim() ?? ""))`, "the tree's counts");
 
           await run(`__mc.dblclick(__mc.item("Host"))`);
-          await until(`location.pathname === "/docker/lab/host" && ${row("Disk usage", "Build cache")} && ${row("Disk usage", "Volumes")}`, "the disk usage");
+          await until(`location.pathname === "/docker/lab/host" && __mc.has("Kernel")`, "the host's facts");
+          await run(`__mc.click(${tab("Disk usage")})`);
+          await until(`location.pathname === "/docker/lab/host/disk-usage" && ${row("Disk usage", "Build cache")} && ${row("Disk usage", "Volumes")}`, "the disk usage");
           await until(`/\\(\\d+ %\\)/.test(${row("Disk usage", "Images")}.textContent)`, "the images' reclaimable share");
           await shot("host, disk usage");
 
           // `docker top` is a container event: the Host page, still open in its own tab, lists it.
-          const tab = (title: string) => `[...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim().startsWith(${JSON.stringify(title)}) && t.offsetParent !== null)`;
           await run(`__mc.click(__mc.item("Containers").querySelector('[aria-label="Open Containers in new tab"]'))`);
           await until(tab("Containers"), "Containers in a tab behind");
           await run(`__mc.click(${tab("Containers")})`);
@@ -401,7 +403,9 @@ export default {
           await until(`location.pathname.endsWith("/shop-worker-1/stats") && document.querySelectorAll("[role=tabpanel]:not([hidden]) table[aria-label='Processes'] tbody tr").length > 0`, "the worker's processes");
           await shot("stats, processes");
           await run(`__mc.click(${tab("Host")})`);
-          await until(`location.pathname === "/docker/lab/host" && [...document.querySelectorAll("[role=tabpanel]:not([hidden]) ol[aria-label='Events'] li")].some((li) => li.textContent.includes("container top"))`, "the top event on the Host page");
+          await until(`location.pathname === "/docker/lab/host/disk-usage" && ${tab("Events")}`, "the Host page as it was left");
+          await run(`__mc.click(${tab("Events")})`);
+          await until(`location.pathname === "/docker/lab/host/events" && [...document.querySelectorAll("[role=tabpanel]:not([hidden]) ol[aria-label='Events'] li")].some((li) => li.textContent.includes("container top"))`, "the top event on the Host page");
           await shot("host, events");
         }),
         lab("lab_a_projects_containers_log_apart"),
