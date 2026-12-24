@@ -55,7 +55,7 @@ Read this file before you design or build a screen, a dialog, a form or a mockup
   | --- | --- |
   | Accent (`accent.*`) | The one primary button, the selected item, links, focus, progress |
   | Danger, warning, success, info (`danger-*`, `warning-*`, `success-*`, `info-*`) | A status that has that meaning. Never decoration, never a category |
-  | Chart colours (`chart-1..8`, `chart-seq-*`, `chart-div-*`) | Charts and a person's own colour labels |
+  | Chart colours (`chart-1..8`, `chart-seq-*`, `chart-div-*`) | Charts, a person's own colour labels, and the source of each line in a merged log, where the source's name stands beside its colour |
   | Everything else | Neutral roles (`fg`, `fg-muted`, `bg-*`, `border-*`) |
 
   A theme's main colour may be close to the red of Delete. Save and Delete then look alike, so the
@@ -246,6 +246,9 @@ ORDERS            orders.>          1,204,551    2.1 GB    2 min ago
 - The first column is the thing's name and opens it (a link). Row actions are in a menu at the row's
   end (⋯), shown on hover and focus. A bulk action appears in the header only once rows are
   selected.
+- Select all takes every row that matches the filter, in view or not, and a row the filter hides
+  leaves the selection. When an action has a limit, its buttons are off above it and one line over
+  the table says the limit and what to do.
 - Columns: at most 6 visible by default, none narrower than about 64 px. A monitoring table (live
   numbers compared across rows: the NATS Monitor grid, a stream's Consumers) may have up to 9, not
   counting the row actions, and its mockup names the columns that go when it is narrow. Numbers are
@@ -579,6 +582,12 @@ Recommended by Claude from the NATS review; Uy Son delegated their adoption on 2
 Decided by Uy Son on 2026-12-22 with the NATS Info and tables mockup (TSK-345):
 
 16. A summary card may carry one caption line (§4.11).
+
+Decided on 2026-12-24 by an agent review that Uy Son delegated, with the Docker mockup (TSK-371, PR #563):
+
+17. The source of each line in a merged log takes a chart colour, beside its name (§2.1).
+18. Select all takes every row that matches the filter, a hidden row leaves the selection, and an
+    action's limit is said over the table (§4.3).
 
 A later change to any of these is a change to this file, in a PR that says why.
 
