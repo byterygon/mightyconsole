@@ -486,13 +486,15 @@ async fn nothing_of_the_database_s_owner_runs_in_the_tool_s_own_statements() {
         let victim = session(c, APP, name, name).await;
         let watch = async {
             let s = seen(&mut me, &conn, name, |s| s["waitEvent"] == "PgSleep").await;
-            for procedure in [CANCEL, TERMINATE] {
-                let e = confirmed(&mut me, procedure, input(&conn, &s, procedure)).await;
-                assert_eq!(e, json!({}), "{procedure}");
-            }
+            let e = confirmed(&mut me, CANCEL, input(&conn, &s, CANCEL)).await;
+            assert_eq!(e, json!({}));
+            s
         };
-        let (ended, ()) = tokio::join!(run(&*victim, "SELECT pg_catalog.pg_sleep(60)"), watch);
+        let (ended, s) = tokio::join!(run(&*victim, "SELECT pg_catalog.pg_sleep(60)"), watch);
         assert_eq!(ended, Err(DbError::Cancelled));
+        // Only now: a session that ends before the query's answer is read is a lost connection.
+        let e = confirmed(&mut me, TERMINATE, input(&conn, &s, TERMINATE)).await;
+        assert_eq!(e, json!({}));
         assert!(run(&*victim, "SELECT 1").await.is_err());
 
         // The driver's own, on a session with the database's path.
