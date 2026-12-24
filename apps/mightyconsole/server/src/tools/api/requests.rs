@@ -120,6 +120,10 @@ pub struct ApiFormField {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub file: Option<ApiFileRef>,
+    /// Kept with its value and not sent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub off: bool,
 }
 
 /// A file a body sends (DOC-30 OQ 27, OQ 68): the bytes stay on the server under `uploadId`
@@ -206,6 +210,20 @@ pub struct ApiRequestSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub cookies: Option<bool>,
+    /// Headers the server adds that this request goes without: `Content-Type`, `User-Agent`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub leave_out: Option<Vec<String>>,
+}
+
+/// The headers `leaveOut` may name. The rest are the credential's, or HTTP needs them.
+const MAY_LEAVE_OUT: [&str; 2] = ["Content-Type", "User-Agent"];
+
+impl ApiRequestSettings {
+    pub fn leaves_out(&self, header: &str) -> bool {
+        let names = self.leave_out.iter().flatten();
+        names.into_iter().any(|n| n.eq_ignore_ascii_case(header))
+    }
 }
 
 /// A request or a folder as the caller writes it. `id` left out makes a new one.
@@ -677,6 +695,15 @@ pub fn check_settings(settings: Option<&ApiRequestSettings>) -> Result<(), MineE
         return Err(invalid(
             "request.settings.maxRedirects",
             format!("1 to {MAX_REDIRECTS}"),
+        ));
+    }
+    let names = settings.and_then(|s| s.leave_out.as_deref());
+    let names = names.unwrap_or_default();
+    let known = |n: &String| MAY_LEAVE_OUT.iter().any(|m| m.eq_ignore_ascii_case(n));
+    if names.len() > MAY_LEAVE_OUT.len() || !names.iter().all(known) {
+        return Err(invalid(
+            "request.settings.leaveOut",
+            format!("only {}", MAY_LEAVE_OUT.join(", ")),
         ));
     }
     Ok(())

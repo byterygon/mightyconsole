@@ -590,7 +590,7 @@ fn build_request(
         Some(b) if !b.form.is_empty() => match build::essence(&b.media_type).as_str() {
             "multipart/form-data" => {
                 let mut parts = Vec::new();
-                for (n, f) in b.form.iter().enumerate() {
+                for (n, f) in b.form.iter().enumerate().filter(|(_, f)| !f.off) {
                     parts.push(match &f.file {
                         Some(r) => build::Part::File(
                             f.name.clone(),
@@ -606,6 +606,7 @@ fn build_request(
                 let fields: Vec<(String, String)> = b
                     .form
                     .iter()
+                    .filter(|f| !f.off)
                     .map(|f| (f.name.clone(), vars.resolve(&f.value)))
                     .collect();
                 Some((
@@ -738,6 +739,7 @@ fn build_request(
             None => headers.push(("Cookie".into(), jar.join("; "))),
         }
     }
+    let leaves_out = |h: &str| draft.settings.as_ref().is_some_and(|s| s.leaves_out(h));
     let mut body_pieces = Vec::new();
     if let Some((pieces, media)) = body {
         // What is typed counts to the 1 MiB; files to their own limits (DOC-30 OQ 68).
@@ -754,16 +756,17 @@ fn build_request(
                 message: format!("at most {} KiB", build::MAX_BODY / 1024),
             });
         }
-        if !media.trim().is_empty() {
+        if !media.trim().is_empty() && !leaves_out("Content-Type") {
             headers.retain(|(h, _)| !h.eq_ignore_ascii_case("content-type"));
             build::check_value("request.body.mediaType", &media)?;
             headers.push(("Content-Type".into(), media));
         }
         body_pieces = pieces;
     }
-    if !headers
-        .iter()
-        .any(|(h, _)| h.eq_ignore_ascii_case("user-agent"))
+    if !leaves_out("User-Agent")
+        && !headers
+            .iter()
+            .any(|(h, _)| h.eq_ignore_ascii_case("user-agent"))
     {
         headers.push((
             "User-Agent".into(),

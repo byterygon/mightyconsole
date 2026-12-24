@@ -66,7 +66,7 @@ function useDefaultScheme(client: MightyClient, connId: string, names: string[],
 }
 
 /** The security scheme a send of this request uses, after Inherit; null for none. */
-export function useScheme({ client, connId, profile, auth, inherited, operation }: { client: MightyClient; connId: string; profile: ProfileRecord; auth: ApiAuthChoice; inherited?: ApiAuthChoice | undefined; operation?: unknown }) {
+function useScheme({ client, connId, profile, auth, inherited, operation }: { client: MightyClient; connId: string; profile: ProfileRecord; auth: ApiAuthChoice; inherited?: ApiAuthChoice | undefined; operation?: unknown }) {
   const schemes = useSchemes(client, connId, profile);
   const fallback = useDefaultScheme(client, connId, schemes, operation);
   // Inherit: the folders' choice, else the endpoint's own security (what the server sends with).
@@ -75,7 +75,7 @@ export function useScheme({ client, connId, profile, auth, inherited, operation 
   return { schemes, given, scheme: effective?.kind === "scheme" ? effective.scheme : null };
 }
 
-export function AuthPanel({ client, connId, profile, env, auth, onChange, inherited, operation }: {
+export function AuthPanel({ client, connId, profile, env, auth, onChange, inherited, operation, onSecrets }: {
   client: MightyClient;
   connId: string;
   profile: ProfileRecord;
@@ -86,6 +86,8 @@ export function AuthPanel({ client, connId, profile, env, auth, onChange, inheri
   inherited?: ApiAuthChoice | undefined;
   /** The endpoint's operation: its `security` is what Inherit gives when no folder or API choice does. */
   operation?: unknown;
+  /** My secrets each time they are changed here. */
+  onSecrets?: (secrets: ApiMineSecret[]) => void;
 }) {
   const { t } = useTranslation("api");
   const { schemes, given, scheme } = useScheme({ client, connId, profile, auth, inherited, operation });
@@ -148,7 +150,7 @@ export function AuthPanel({ client, connId, profile, env, auth, onChange, inheri
                   multiline={multiline === true}
                   mine={mine}
                   apiHas={(profile.storedSecrets ?? []).includes(at)}
-                  setMine={setMine}
+                  setMine={(next) => (setMine(next), onSecrets?.(next))}
                 />
               );
             })}

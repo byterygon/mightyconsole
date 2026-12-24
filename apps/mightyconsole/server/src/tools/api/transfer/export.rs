@@ -362,7 +362,7 @@ impl Export<'_> {
 }
 
 /// A body as Postman writes it, and the `Content-Type` it needs said.
-fn postman_body(body: &ApiBody) -> (Value, Option<&str>) {
+pub(super) fn postman_body(body: &ApiBody) -> (Value, Option<&str>) {
     if let Some(g) = &body.graphql {
         let graphql = json!({ "query": g.query, "variables": g.variables });
         return (json!({ "mode": "graphql", "graphql": graphql }), None);
@@ -377,9 +377,15 @@ fn postman_body(body: &ApiBody) -> (Value, Option<&str>) {
         let rows: Vec<Value> = body
             .form
             .iter()
-            .map(|f| match &f.file {
-                Some(file) => json!({ "key": f.name, "type": "file", "src": file.file_name }),
-                None => json!({ "key": f.name, "value": f.value, "type": "text" }),
+            .map(|f| {
+                let mut row = match &f.file {
+                    Some(file) => json!({ "key": f.name, "type": "file", "src": file.file_name }),
+                    None => json!({ "key": f.name, "value": f.value, "type": "text" }),
+                };
+                if f.off {
+                    row["disabled"] = true.into();
+                }
+                row
             })
             .collect();
         let mut made = json!({ "mode": mode });

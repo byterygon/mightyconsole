@@ -132,6 +132,12 @@ test("an operation's params: the path item's merged in, references resolved, the
   ]);
 });
 
+/** The headers are asked for a moment after the last key. */
+const pause = async () => {
+  await act(async () => new Promise((done) => setTimeout(done, 350)));
+  await settle(2);
+};
+
 describe("a request", () => {
   async function open(params: Record<string, unknown>, change?: (c: ReturnType<typeof fakeClient>["client"]) => void) {
     const fake = await loaded();
@@ -214,6 +220,12 @@ describe("a request", () => {
   test("Headers lists what a send adds; a folder's header left out becomes my own row, off", async () => {
     await open({ new: "f1" }, (c) => {
       (c.api.spec as unknown as Record<string, unknown>)["schema"] = async () => ({ value: null });
+      // As the server answers: a header of my own by that name, even off, leaves out the folder's.
+      (c.api as unknown as Record<string, unknown>)["send"] = {
+        preview: async ({ request }: { request: { headers: { name: string }[] } }) => ({
+          added: [...(request.headers.some((h) => h.name === "X-Team") ? [] : [{ name: "X-Team", value: "checkout", from: "folder" }]), { name: "Host", value: "payments.staging.example", from: "server" }, { name: "User-Agent", value: "Mightyconsole/1", from: "server" }],
+        }),
+      };
       (c.api.requests as unknown as Record<string, unknown>)["get"] = async () => ({
         request: { id: "f1", kind: "folder", name: "Checkout flow", params: [], headers: [{ name: "X-Team", value: "checkout" }], auth: { kind: "inherit" }, variables: {}, after: [], etag: "e" },
         inherited: { auth: { kind: "inherit" }, headers: [], variables: {} },
@@ -221,9 +233,13 @@ describe("a request", () => {
     });
     await click([...document.querySelectorAll("[role=tab]")].find((b) => b.textContent === "Headers") ?? null);
     await settle(6);
+    await pause();
     const added = () => [...document.querySelectorAll("table[aria-label='Added when sending'] tbody tr")].map((r) => [...r.querySelectorAll("td")].slice(1).map((c) => c.textContent));
-    expect(added()).toEqual([["X-Team", "checkout", "Folder"], ["Host", "payments.staging.example", "Every request"], ["User-Agent", "Mightyconsole", "Every request"]]);
-    await click(document.querySelector("[role=checkbox][aria-label='Send X-Team']"));
+    expect(added()).toEqual([["X-Team", "checkout", "Folder"], ["Host", "payments.staging.example", "Needed by HTTP"], ["User-Agent", "Mightyconsole/1", "Every request"]]);
+    const tick = (name: string) => document.querySelector(`[role=checkbox][aria-label='Send ${name}']`);
+    expect(tick("Host")?.hasAttribute("data-disabled")).toBe(true);
+    await click(tick("X-Team"));
+    await pause();
     expect(added().map((r) => r[0])).toEqual(["Host", "User-Agent"]);
     expect((document.querySelector("input[aria-label='Name 1']") as HTMLInputElement).value).toBe("X-Team");
     expect(document.querySelector("[role=checkbox][aria-label='Use row 1']")?.getAttribute("aria-checked")).toBe("false");

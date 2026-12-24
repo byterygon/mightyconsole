@@ -3,7 +3,7 @@
 // mine over shared (with Reset to shared), or my secret (write-only). At send the server takes my
 // secret, mine for the environment, mine for every environment, the folder's, then the shared value. Above it,
 // the set-up list of what each person must set (§3.17.8).
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MightyClient } from "@/app/client";
 import { Button } from "@/components/ui/button";
@@ -25,17 +25,22 @@ const secretField = (env: string, name: string) => `environments.${env}.variable
 
 type Source = "shared" | "folder" | "mine" | "over" | "secret" | "none";
 
-export function VariablesPanel({ client, connId, env, profile, folder = NONE }: {
+export function VariablesPanel({ client, connId, env, profile, folder = NONE, onSecrets }: {
   client: MightyClient;
   connId: string;
   env: Environment | undefined;
   profile: ProfileRecord;
   /** The variables the request's folders give it. */
   folder?: Record<string, string>;
+  /** My secrets each time they are read or changed here. */
+  onSecrets?: (secrets: ApiMineSecret[]) => void;
 }) {
   const { t } = useTranslation("api");
   const { prefs } = useApiState(connId);
-  const [mine, setMine] = useState<ApiMineSecret[]>([]);
+  const [mine, keepMine] = useState<ApiMineSecret[]>([]);
+  const tell = useRef(onSecrets);
+  tell.current = onSecrets;
+  const setMine = useCallback((next: ApiMineSecret[]) => (keepMine(next), tell.current?.(next)), []);
   const [adding, setAdding] = useState<{ name: string; value: string; secret: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {

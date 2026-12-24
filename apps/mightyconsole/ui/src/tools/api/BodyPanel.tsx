@@ -3,11 +3,12 @@
 // file), a binary file, or GraphQL. A file is uploaded to the server in parts and kept there while
 // it is used; it is never saved with the request: Save keeps the part's name, and the file is
 // chosen again next time.
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MightyClient } from "@/app/client";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { CodeEditor, type CodeCompletion, type CodeDiagnostic } from "@/components/ui/code-editor";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -15,11 +16,13 @@ import { FileInput } from "@/components/ui/file-input";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
-import { KeyValueEditor } from "@/components/ui/key-value-editor";
 import { Select, SelectItem } from "@/components/ui/select";
 import type { ApiBody, ApiEndpointDetail, ApiFileRef, ApiFormField, ApiMark } from "@/gen/api";
 import { Add, Checkmark, ChevronDown, Delete, Document, Flash, Warning } from "@/lib/icons";
+import { Rows } from "./Rows";
 import { SchemaForm, fieldKind } from "./SchemaForm";
+import { useFromWord } from "./VariableSuggest";
+import { type Given, typedVariable } from "./variables";
 import { bodySchema, exampleFromSchema, examplesOf, schemaRoot, textOf } from "./spec";
 
 export type BodyKind = "none" | "raw" | "form" | "multipart" | "binary" | "graphql";
@@ -58,19 +61,14 @@ export function bodyOfKind(kind: BodyKind, specTypes: readonly string[]): ApiBod
   }
 }
 
-/** The values made at send time (DOC-30 §3.17.3), offered after `{{$`. */
-export const DYNAMIC_VALUES = ["$uuid", "$timestamp", "$isoTimestamp", "$randomInt", "$randomString", "$randomEmail", "$randomName"] as const;
-
-/** `{{` and `{{$` complete to the dynamic values and to my variables. */
-export function variableCompletion(names: readonly string[]): CodeCompletion {
+/** `{{` and `{{$` complete to my variables and to the values made at send time; `about` says what one holds. */
+export function variableCompletion(variables: readonly Given[], about: (g: Given) => string): CodeCompletion {
   return {
     triggerCharacters: ["{", "$"],
     provide: ({ text, offset }) => {
-      const typed = /\{\{(\$?[A-Za-z0-9_.-]*)$/.exec(text.slice(0, offset));
-      if (!typed) return [];
-      const start = offset - typed[0].length;
-      const items = [...DYNAMIC_VALUES.map((v) => ({ name: v, kind: "function" as const })), ...names.map((v) => ({ name: v, kind: "variable" as const }))];
-      return items.filter((i) => i.name.startsWith(typed[1]!)).map((i) => ({ label: `{{${i.name}}}`, kind: i.kind, insertText: `{{${i.name}}}`, replace: { start, end: offset } }));
+      const open = typedVariable(text, offset);
+      if (!open) return [];
+      return variables.filter((g) => g.name.startsWith(open.typed)).map((g) => ({ label: `{{${g.name}}}`, kind: g.from === "dynamic" ? "function" : "variable", detail: about(g), insertText: `{{${g.name}}}`, replace: { start: open.start, end: offset } }));
     },
   };
 }
@@ -143,51 +141,80 @@ export async function upload(client: MightyClient, connId: string, file: File, o
   }
 }
 
-function FilePick({ client, connId, file, onFile, label }: { client: MightyClient; connId: string; file: ApiFileRef | null | undefined; onFile: (f: ApiFileRef | null) => void; label: string }) {
+/** A form's rows as shown: the files of one name, one after the other, are one row (mockup p-form). */
+export interface Group {
+  at: number;
+  count: number;
+}
+/** `apart`: places no row reaches across, as around a row whose name is being typed. */
+export function groupsOf(form: readonly ApiFormField[], apart: readonly number[] = []): Group[] {
+  const out: Group[] = [];
+  form.forEach((f, i) => {
+    const last = out.at(-1);
+    const before = form[i - 1];
+    if (last && before?.file && f.file && f.name === before.name && !f.off === !before.off && !apart.includes(i)) last.count++;
+    else out.push({ at: i, count: 1 });
+  });
+  return out;
+}
+
+/** The files of one row: each with its name and a way out, and an input that adds more. */
+function FilePick({ client, connId, files, onFiles, label, multiple = false }: { client: MightyClient; connId: string; files: readonly ApiFileRef[]; onFiles: (files: ApiFileRef[]) => void; label: string; multiple?: boolean }) {
   const { t, i18n } = useTranslation("api");
   const [sent, setSent] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const size = (n: number) => new Intl.NumberFormat(i18n.language, { style: "unit", unit: n >= 1_048_576 ? "megabyte" : "kilobyte", maximumFractionDigits: 1 }).format(n >= 1_048_576 ? n / 1_048_576 : n / 1024);
-  if (file && sent === null)
-    return (
-      <span className="flex items-center gap-inline-xs text-body-1">
-        <Icon icon={Document} size="sm" />
-        {file.fileName} · {size(file.size)} · {file.uploadId ? t(($) => $.body.uploaded) : t(($) => $.body.chooseAgain)}
-        <IconButton size="small" appearance="subtle" aria-label={t(($) => $.body.removeFile, { name: file.fileName })} onClick={() => onFile(null)}>
-          <Icon icon={Delete} />
-        </IconButton>
-      </span>
-    );
+  // The row as it is when an upload ends: another part may have been typed since it began.
+  const now = useRef({ files, onFiles });
+  now.current = { files, onFiles };
+  const take = async (chosen: File[]) => {
+    if (chosen.length === 0) return;
+    setError(null);
+    try {
+      for (const f of chosen) {
+        setSent(0);
+        const ref = await upload(client, connId, f, setSent);
+        // A file named by an import, or saved, is only a name: the one chosen now takes its place.
+        const kept = now.current.files.filter((x) => x.uploadId || (multiple && x.fileName !== ref.fileName));
+        now.current.onFiles([...kept, ref]);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSent(null);
+    }
+  };
   return (
     <span className="flex flex-col gap-stack-xs">
-      <FileInput
-        aria-label={label}
-        size="small"
-        onFilesChange={(files) => {
-          const f = files[0];
-          if (!f) return;
-          setError(null);
-          setSent(0);
-          upload(client, connId, f, setSent)
-            .then((ref) => onFile(ref))
-            .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
-            .finally(() => setSent(null));
-        }}
-      />
+      {files.map((file, n) => (
+        <span key={`${n} ${file.fileName}`} className="flex min-w-0 items-center gap-inline-xs text-body-1">
+          <Icon icon={Document} size="sm" />
+          <span className="min-w-0 wrap-anywhere">
+            {file.fileName} · {size(file.size)} · {file.uploadId ? t(($) => $.body.uploaded) : t(($) => $.body.chooseAgain)}
+          </span>
+          <IconButton size="small" appearance="subtle" aria-label={t(($) => $.body.removeFile, { name: file.fileName })} onClick={() => onFiles(files.filter((_, i) => i !== n))}>
+            <Icon icon={Delete} />
+          </IconButton>
+        </span>
+      ))}
+      {multiple || !files.some((f) => f.uploadId) ? <FileInput key={files.length} aria-label={label} size="small" multiple={multiple} disabled={sent !== null} onFilesChange={(chosen) => void take(chosen)} /> : null}
       {sent !== null ? <span className="text-caption-1 text-fg-muted">{t(($) => $.body.uploading, { sent: size(sent) })}</span> : null}
       {error ? <span className="text-caption-1 text-danger-fg">{error}</span> : null}
     </span>
   );
 }
 
-export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [], detail = null, variables = [], onProblems }: { client: MightyClient; connId: string; body: ApiBody | null | undefined; onChange: (body: ApiBody | null) => void; specTypes: readonly string[]; marks?: readonly ApiMark[]; detail?: Pick<ApiEndpointDetail, "operation" | "refs"> | null; variables?: readonly string[]; onProblems?: (problems: number) => void }) {
+export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [], detail = null, variables = [], onProblems }: { client: MightyClient; connId: string; body: ApiBody | null | undefined; onChange: (body: ApiBody | null) => void; specTypes: readonly string[]; marks?: readonly ApiMark[]; detail?: Pick<ApiEndpointDetail, "operation" | "refs"> | null; variables?: readonly Given[]; onProblems?: (problems: number) => void }) {
   const { t } = useTranslation("api");
   const kind = kindOf(body);
   const [view, setView] = useState<"text" | "form">("text");
   const [problems, setProblems] = useState<CodeDiagnostic[]>([]);
   const schema = detail && body && kind === "raw" && body.mediaType.includes("json") ? bodySchema(detail, body.mediaType) : null;
   const root = useMemo(() => (schema && detail ? schemaRoot(schema, detail.refs) : null), [schema, detail]);
-  const completion = useMemo(() => variableCompletion(variables), [variables]);
+  const word = useFromWord();
+  const about = useRef(word);
+  about.current = word;
+  const completion = useMemo(() => variableCompletion(variables, (g) => [g.value, about.current(g.from)].filter(Boolean).join(" · ")), [variables]);
   const examples = detail && body ? examplesOf(detail, body.mediaType) : [];
   const fill = (value: unknown) => body && onChange({ ...body, text: textOf(value) });
   const parsed = (() => {
@@ -208,7 +235,15 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
     { value: "graphql", label: t(($) => $.body.kindGraphql) },
   ];
   const parts = body?.form ?? [];
-  const setPart = (i: number, patch: Partial<ApiFormField>) => body && onChange({ ...body, form: parts.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
+  const [naming, setNaming] = useState<Group | null>(null);
+  const within = ({ at, count }: Group, j: number) => j >= at && j < at + count;
+  const setGroup = (g: Group, change: (p: ApiFormField) => ApiFormField) => body && onChange({ ...body, form: parts.map((p, j) => (within(g, j) ? change(p) : p)) });
+  /** The rows of `g` replaced: one per file, or one that waits for a file. */
+  const setFiles = (g: Group, files: readonly ApiFileRef[]) => {
+    const { file: _file, ...row } = parts[g.at]!;
+    const next: ApiFormField[] = files.length > 0 ? files.map((file) => ({ ...row, file })) : [{ ...row, file: null }];
+    if (body) onChange({ ...body, form: [...parts.slice(0, g.at), ...next, ...parts.slice(g.at + g.count)] });
+  };
 
   return (
     <div className="flex flex-col gap-stack-md">
@@ -292,13 +327,14 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
         </p>
       ) : null}
       {body && kind === "form" ? (
-        <KeyValueEditor aria-label={t(($) => $.body.fields)} keyLabel={t(($) => $.request.colName)} allowDuplicates value={parts.map((p) => ({ key: p.name, value: p.value }))} onChange={(rows) => onChange({ ...body, form: rows.map((r) => ({ name: r.key, value: r.value })) })} addLabel={t(($) => $.body.addField)} size="small" />
+        <Rows label={t(($) => $.body.fields)} rows={parts} onChange={(form) => onChange({ ...body, form })} addLabel={t(($) => $.body.addField)} />
       ) : null}
       {body && kind === "multipart" ? (
         <>
           <table className="w-full" aria-label={t(($) => $.body.parts)}>
             <thead>
               <tr className="text-caption-1 text-fg-muted">
+                <th className="w-icon-lg" />
                 <th className="pe-inline-md text-start font-normal">{t(($) => $.request.colName)}</th>
                 <th className="pe-inline-md text-start font-normal">{t(($) => $.body.partKind)}</th>
                 <th className="text-start font-normal">{t(($) => $.request.colValue)}</th>
@@ -306,31 +342,40 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
               </tr>
             </thead>
             <tbody>
-              {parts.map((p, i) => (
+              {groupsOf(parts, naming ? [naming.at, naming.at + naming.count] : []).map((g, i) => {
+                const p = parts[g.at]!;
+                const files = parts.slice(g.at, g.at + g.count).flatMap((x) => x.file ?? []);
+                return (
                 <tr key={i} className="border-b border-border-subtle align-top">
-                  <td className="py-stack-xs pe-inline-md">
-                    <Input size="small" aria-label={t(($) => $.body.partName, { n: i + 1 })} className="font-mono" value={p.name} onValueChange={(name) => setPart(i, { name })} />
+                  <td className="py-stack-xs pe-inline-sm">
+                    <span className="flex h-control-sm items-center">
+                      <Checkbox checked={!p.off} aria-label={t(($) => $.rows.send, { name: p.name || String(i + 1) })} onCheckedChange={(on) => setGroup(g, ({ off: _off, ...x }) => (on ? x : { ...x, off: true }))} />
+                    </span>
                   </td>
                   <td className="py-stack-xs pe-inline-md">
-                    <Select size="small" aria-label={t(($) => $.body.partKindOf, { n: i + 1 })} items={[{ value: "text", label: t(($) => $.body.partText) }, { value: "file", label: t(($) => $.body.partFile) }]} value={p.file !== undefined ? "file" : "text"} onValueChange={(v) => body && onChange({ ...body, form: parts.map((q, j) => (j !== i ? q : v === "file" ? { name: q.name, value: "", file: null } : { name: q.name, value: q.value })) })}>
+                    <Input size="small" aria-label={t(($) => $.body.partName, { n: i + 1 })} className={`font-mono ${p.off ? "text-fg-muted" : ""}`} value={p.name} onFocus={() => setNaming(g)} onBlur={() => setNaming(null)} onValueChange={(name) => setGroup(g, (x) => ({ ...x, name }))} />
+                  </td>
+                  <td className="py-stack-xs pe-inline-md">
+                    <Select size="small" aria-label={t(($) => $.body.partKindOf, { n: i + 1 })} items={[{ value: "text", label: t(($) => $.body.partText) }, { value: "file", label: files.length > 1 ? t(($) => $.body.partFiles, { count: files.length }) : t(($) => $.body.partFile) }]} value={p.file !== undefined ? "file" : "text"} onValueChange={(v) => body && onChange({ ...body, form: parts.flatMap((q, j) => (!within(g, j) ? [q] : j > g.at ? [] : [{ name: q.name, value: "", ...(v === "file" ? { file: null } : {}), ...(q.off ? { off: true } : {}) }])) })}>
                       <SelectItem value="text">{t(($) => $.body.partText)}</SelectItem>
                       <SelectItem value="file">{t(($) => $.body.partFile)}</SelectItem>
                     </Select>
                   </td>
                   <td className="py-stack-xs pe-inline-md">
                     {p.file !== undefined ? (
-                      <FilePick client={client} connId={connId} file={p.file} onFile={(file) => setPart(i, { file })} label={t(($) => $.body.chooseFor, { name: p.name || String(i + 1) })} />
+                      <FilePick multiple client={client} connId={connId} files={files} onFiles={(next) => setFiles(g, next)} label={t(($) => $.body.chooseFor, { name: p.name || String(i + 1) })} />
                     ) : (
-                      <Input size="small" aria-label={t(($) => $.body.partValue, { n: i + 1 })} value={p.value} onValueChange={(value) => setPart(i, { value })} />
+                      <Input size="small" aria-label={t(($) => $.body.partValue, { n: i + 1 })} className={p.off ? "text-fg-muted" : ""} value={p.value} onValueChange={(value) => setGroup(g, (x) => ({ ...x, value }))} />
                     )}
                   </td>
                   <td className="py-stack-xs">
-                    <IconButton size="small" appearance="subtle" aria-label={t(($) => $.body.removePart, { n: i + 1 })} onClick={() => onChange({ ...body, form: parts.filter((_, j) => j !== i) })}>
+                    <IconButton size="small" appearance="subtle" aria-label={t(($) => $.body.removePart, { n: i + 1 })} onClick={() => onChange({ ...body, form: parts.filter((_, j) => !within(g, j)) })}>
                       <Icon icon={Delete} />
                     </IconButton>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
           <Button appearance="subtle" className="self-start" onClick={() => onChange({ ...body, form: [...parts, { name: "", value: "" }] })}>
@@ -338,11 +383,11 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
           </Button>
         </>
       ) : null}
-      {body && kind === "binary" ? <FilePick client={client} connId={connId} file={body.file} onFile={(file) => onChange({ ...body, file })} label={t(($) => $.body.chooseFile)} /> : null}
+      {body && kind === "binary" ? <FilePick client={client} connId={connId} files={body.file ? [body.file] : []} onFiles={([file]) => onChange({ ...body, file: file ?? null })} label={t(($) => $.body.chooseFile)} /> : null}
       {body && kind === "graphql" && body.graphql ? (
         <>
-          <CodeEditor aria-label={t(($) => $.body.query)} language="graphql" value={body.graphql.query} onValueChange={(query) => onChange({ ...body, graphql: { ...body.graphql!, query } })} className="min-h-panel-xs" />
-          <CodeEditor aria-label={t(($) => $.body.variables)} language="json" value={body.graphql.variables} onValueChange={(variables) => onChange({ ...body, graphql: { ...body.graphql!, variables } })} />
+          <CodeEditor aria-label={t(($) => $.body.query)} language="graphql" value={body.graphql.query} onValueChange={(query) => onChange({ ...body, graphql: { ...body.graphql!, query } })} className="min-h-panel-xs" completion={completion} />
+          <CodeEditor aria-label={t(($) => $.body.variables)} language="json" value={body.graphql.variables} onValueChange={(variables) => onChange({ ...body, graphql: { ...body.graphql!, variables } })} completion={completion} />
         </>
       ) : null}
       {kind === "multipart" || kind === "binary" ? (

@@ -844,11 +844,13 @@ mod tests {
             text: String::new(),
             form: vec![
                 ApiFormField {
+                    off: false,
                     file: None,
                     name: "a".into(),
                     value: "1".into(),
                 },
                 ApiFormField {
+                    off: false,
                     file: None,
                     name: "b".into(),
                     value: "2".into(),

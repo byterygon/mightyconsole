@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import type { ApiEndpoint } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { BodyPanel, variableCompletion } from "@/tools/api/BodyPanel";
+import { variablesOf } from "@/tools/api/variables";
 import { DocsTab } from "@/tools/api/DocsTab";
 import { RequestTab } from "@/tools/api/RequestTab";
 import { LeaveGuardContext } from "@/app/leave-guard";
@@ -71,8 +72,10 @@ describe("what the spec gives", () => {
   });
 });
 
+const GIVEN = variablesOf({ env: { id: "staging", name: "staging", baseUrl: "https://x.example", variables: { accountId: "acc_shared", currency: "EUR" } }, mine: { staging: { accountId: "acc_31F9" } }, folder: {}, mineSecrets: [], storedSecrets: [] });
+
 describe("completion of {{", () => {
-  const complete = (text: string) => variableCompletion(["accountId", "currency"]).provide({ text, offset: text.length, line: 1, column: text.length + 1, word: { text: "", start: text.length, end: text.length }, reason: "trigger" }) as { label: string; replace?: { start: number; end: number } }[];
+  const complete = (text: string) => variableCompletion(GIVEN, (g) => g.value ?? g.from).provide({ text, offset: text.length, line: 1, column: text.length + 1, word: { text: "", start: text.length, end: text.length }, reason: "trigger" }) as { label: string; replace?: { start: number; end: number } }[];
   test("dynamic values after {{$, my variables after {{", () => {
     expect(complete('{"id": "{{$u').map((i) => i.label)).toEqual(["{{$uuid}}"]);
     expect(complete('{"id": "{{a').map((i) => i.label)).toEqual(["{{accountId}}"]);
@@ -83,7 +86,7 @@ describe("completion of {{", () => {
 });
 
 function panel(body: { mediaType: string; text: string; form: never[] }, onChange: (b: unknown) => void, extra: Record<string, unknown> = {}) {
-  render(<BodyPanel client={{} as never} connId="c1" body={body as never} specTypes={["application/json"]} onChange={onChange} detail={DETAIL as never} variables={["accountId"]} {...extra} />);
+  render(<BodyPanel client={{} as never} connId="c1" body={body as never} specTypes={["application/json"]} onChange={onChange} detail={DETAIL as never} variables={GIVEN} {...extra} />);
 }
 const button = (name: string | RegExp) => [...document.querySelectorAll("button, [role=menuitem], [role=radio]")].find((b) => (typeof name === "string" ? b.textContent?.trim() === name : name.test(b.textContent?.trim() ?? ""))) ?? null;
 

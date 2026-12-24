@@ -127,7 +127,7 @@ export function Combobox<Value, Item = Value>({
         <ComboboxPrimitive.Clear data-slot="combobox-clear" keepMounted aria-label={clearLabel} className={cn(frameButtonClasses, "not-data-visible:hidden data-disabled:hidden")}>
           <ClearIcon />
         </ComboboxPrimitive.Clear>
-        <ComboboxPrimitive.Trigger data-slot="combobox-trigger" className={cn(frameButtonClasses, "data-popup-open:text-fg")}>
+        <ComboboxPrimitive.Trigger data-slot="combobox-trigger" aria-label={ariaLabel} className={cn(frameButtonClasses, "data-popup-open:text-fg")}>
           <ChevronIcon />
         </ComboboxPrimitive.Trigger>
       </ComboboxPrimitive.InputGroup>

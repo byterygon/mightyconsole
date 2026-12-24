@@ -51,6 +51,8 @@ export const ITEMS = [
   "sql-editor",
   // TSK-67 (Databases): the ER diagram.
   "diagram-canvas",
+  // TSK-397 (API client): Send with its rarer ways, a request's tags.
+  "split-button", "tag",
 ];
 
 interface Item {
