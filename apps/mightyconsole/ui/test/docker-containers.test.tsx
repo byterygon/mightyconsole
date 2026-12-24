@@ -15,7 +15,7 @@ import type { ContainerOverview, ContainerRow } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { ContainerTab, limitsText, runningFor } from "@/tools/docker/ContainerTab";
 import { ContainersTab } from "@/tools/docker/ContainersTab";
-import { type DockerLogLine, changesRows, commandLine, formatBytes, formatMiB, formatPort, formatPorts, formatRate, toBase64, withRates, groupByProject, imageLabel, isProblem, matchesFilter, matchesSearch, parseLines, stateTone } from "@/tools/docker/format";
+import { hideSecrets, type DockerLogLine, changesRows, commandLine, formatBytes, formatMiB, formatPort, formatPorts, formatRate, toBase64, withRates, groupByProject, imageLabel, isProblem, matchesFilter, matchesSearch, parseLines, stateTone } from "@/tools/docker/format";
 import { containersTree, dockerTool } from "@/tools/docker";
 import { newerThan, pickStream } from "@/tools/docker/LogsPanel";
 import { cpuBase, formatPercent } from "@/tools/docker/StatsPanel";
@@ -58,6 +58,27 @@ const rowOf = (name: string) => Array.from(document.querySelectorAll<HTMLElement
 const checkboxOf = (label: string) => document.querySelector<HTMLElement>(`[role=checkbox][aria-label="${label}"]`);
 
 describe("helpers", () => {
+  test("hideSecrets hides environment values and driver options, wherever Docker puts them, and keeps the rest", () => {
+    const at = "••••••••••••";
+    const own = { Name: "x", Labels: { Options: "kept", Env: "kept" }, Options: null, Env: null };
+    expect(hideSecrets(own)).toBe(own);
+    expect(
+      hideSecrets({
+        Config: { Env: ["A=1=2", "EMPTY=", "BARE"], Cmd: ["run"] },
+        Options: { o: "password=x" },
+        IPAM: { Options: {}, Config: [{ Subnet: "172.18.0.0/16" }] },
+        HostConfig: { LogConfig: { Type: "splunk", Config: { "splunk-token": "x" } }, Mounts: [{ Type: "volume", VolumeOptions: { DriverConfig: { Name: "local", Options: { o: "x" } } } }] },
+        NetworkSettings: { Networks: { n: { DriverOpts: { k: "x" }, Gateway: "172.18.0.1" } } },
+      }),
+    ).toEqual({
+      Config: { Env: [`A=${at}`, `EMPTY=${at}`, "BARE"], Cmd: ["run"] },
+      Options: { o: at },
+      IPAM: { Options: {}, Config: [{ Subnet: "172.18.0.0/16" }] },
+      HostConfig: { LogConfig: { Type: "splunk", Config: { "splunk-token": at } }, Mounts: [{ Type: "volume", VolumeOptions: { DriverConfig: { Name: "local", Options: { o: at } } } }] },
+      NetworkSettings: { Networks: { n: { DriverOpts: { k: at }, Gateway: "172.18.0.1" } } },
+    });
+  });
+
   test("states, ports and filters read as the mockup's", () => {
     expect(stateTone({ state: "running" })).toBe("success");
     expect(stateTone({ state: "running", health: "unhealthy" })).toBe("danger");
@@ -657,6 +678,59 @@ describe("a container", () => {
     expect(navigate).toHaveBeenCalledWith({ kind: "docker.container", params: { id: "shop-web-1", view: "inspect" }, title: "shop-web-1" }, { replace: true });
     await waitFor(() => byRole("tree", "docker inspect shop-web-1") !== null, "the inspect JSON");
     expect(await axeViolations(container)).toEqual([]);
+  });
+
+  // The checks are booleans, so a failure prints no value.
+  test("Inspect: environment values are not in the page, Find or Copy until shown; hidden again on another container", async () => {
+    const written = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: written } });
+    const { fake, connId } = await connected();
+    const at = (id: string) => props(fake, connId, { kind: "docker.container", params: { id, view: "inspect" }, title: id }).p;
+    let show!: (id: string) => void;
+    const Host = () => {
+      const [id, setId] = useState("shop-web-1");
+      show = setId;
+      return <ContainerTab {...at(id)} />;
+    };
+    render(<Host />);
+    await waitFor(() => byRole("tree", "docker inspect shop-web-1") !== null, "the inspect JSON");
+    const inPage = () => document.documentElement.outerHTML.includes("sk_test_hidden");
+    const copied = async () => {
+      written.mockClear();
+      await click(byRole("button", "Copy the value"));
+      await waitFor(() => byRole("menuitem", "Copy formatted") !== null, "the copy menu");
+      await click(byRole("menuitem", "Copy formatted"));
+      await waitFor(() => byRole("menuitem") === null, "the menu closed");
+      return written.mock.calls[0]![0];
+    };
+    await click(byRole("button", "Expand all"));
+    expect(inPage()).toBe(false);
+    expect(byText(/STRIPE_API_KEY=•+/)).not.toBeNull();
+    const hidden = await copied();
+    expect(hidden.includes("STRIPE_API_KEY=")).toBe(true);
+    expect(hidden.includes("sk_test_hidden")).toBe(false);
+
+    await click(byRole("button", "Show values"));
+    expect(inPage()).toBe(true);
+    expect((await copied()).includes("sk_test_hidden")).toBe(true);
+    await click(byRole("button", "Hide values"));
+    expect(inPage()).toBe(false);
+
+    await click(byRole("button", "Show values"));
+    await act(async () => show("tty"));
+    await waitFor(() => byRole("tree", "docker inspect tty") !== null, "the other container");
+    expect(byRole("button", "Show values")).not.toBeNull();
+
+    // Another container made under the same name.
+    await click(byRole("button", "Show values"));
+    fake.server.dockerContainers = fake.server.dockerContainers.map((r) => (r.name === "tty" ? { ...r, id: "ee".padEnd(64, "0") } : r));
+    await act(async () => {
+      for (const push of fake.server.dockerPush.events) push([{ kind: "container", action: "start", id: "x", name: "tty", attributes: {}, timeMs: Date.now() }]);
+    });
+    await waitFor(() => byRole("button", "Show values") !== null, "the new container");
+    await click(byRole("button", "Expand all"));
+    expect(byText(/STRIPE_API_KEY=•+/)).not.toBeNull();
+    expect(inPage()).toBe(false);
   });
 
   test("Logs: Docker's lines with stderr apart, followed lines appended, a stopped container read once", async () => {

@@ -20,7 +20,7 @@ import { VolumeTab } from "@/tools/docker/VolumeTab";
 import { profile as schema } from "@/tools/docker/profile";
 import type { TabProps } from "@/tools/types";
 import { createFakeServices } from "./support/fake-services";
-import { act, axeViolations, byRole, byText, cleanup, click, render, settle, type, waitFor } from "./support/render";
+import { act, axeViolations, byRole, byText, cleanup, click, key, render, settle, type, waitFor } from "./support/render";
 
 type Fake = ReturnType<typeof createFakeServices>;
 
@@ -412,6 +412,25 @@ describe("a volume", () => {
     await click(byRole("button", "Remove volume"));
     await waitFor(() => byText(/no longer exists/) !== null, "gone");
     expect(calls(fake, "docker.volumes.remove")).toHaveLength(1);
+  });
+
+  test("Inspect hides driver options until shown, and again when it is opened again", async () => {
+    const { fake } = await open(VolumeTab, "docker.volume", "shop_pgdata", withOptions);
+    await live(fake);
+    const sheet = async () => {
+      await click(byRole("button", "Inspect"));
+      await waitFor(() => byRole("tree", "docker volume inspect shop_pgdata") !== null, "the inspect JSON");
+      await click(byRole("button", "Expand all"));
+    };
+    await sheet();
+    for (const value of Object.values(OPTIONS)) expect(inPage(value)).toBe(false);
+    await click(byRole("button", "Show values"));
+    for (const value of Object.values(OPTIONS)) expect(inPage(value)).toBe(true);
+    await waitFor(() => document.querySelector("[role=dialog]")?.contains(document.activeElement) === true, "the focus in the sheet");
+    await key("Escape");
+    await waitFor(() => byRole("tree") === null, "the sheet closed");
+    await sheet();
+    for (const value of Object.values(OPTIONS)) expect(inPage(value)).toBe(false);
   });
 
   // The checks are booleans, so a failure prints no value.

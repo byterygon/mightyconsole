@@ -455,3 +455,36 @@ export function toBase64(bytes: Uint8Array): string {
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return btoa(binary);
 }
+
+/** In place of a value that is hidden until shown. */
+export const HIDDEN = "••••••••••••";
+
+/**
+ * `docker inspect` with the values that may be secrets hidden: environment variables, and the options
+ * of volume, network, mount and log drivers. The same object when it has none.
+ */
+export function hideSecrets(inspect: Record<string, unknown>): Record<string, unknown> {
+  let hid = false;
+  const hide = (value: unknown): unknown => {
+    if (value === null) return null;
+    if (Array.isArray(value)) return value.map(hide);
+    if (typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, hide(v)]));
+    hid = true;
+    return HIDDEN;
+  };
+  const variable = (line: unknown) => {
+    const at = typeof line === "string" ? line.indexOf("=") : -1;
+    if (at < 0) return line;
+    hid = true;
+    return `${(line as string).slice(0, at)}=${HIDDEN}`;
+  };
+  const walk = (value: unknown, key = "", parent = ""): unknown => {
+    if (value === null || typeof value !== "object") return value;
+    if (key === "Env" && Array.isArray(value)) return value.map(variable);
+    if (key === "Options" || key === "DriverOpts" || (key === "Config" && parent === "LogConfig")) return hide(value);
+    if (Array.isArray(value)) return value.map((v) => walk(v));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v, k, key)]));
+  };
+  const out = walk(inspect) as Record<string, unknown>;
+  return hid ? out : inspect;
+}

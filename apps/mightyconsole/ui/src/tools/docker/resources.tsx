@@ -3,9 +3,10 @@
 // events of its kind (and the container events that change what uses an item), the "Used by" cell
 // (running containers first, each a link to its container), the Inspect sheet (`docker inspect` in
 // the JsonViewer) and the row's ⋯ menu. Each list it loads gives the tree its count.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
@@ -16,9 +17,10 @@ import type { MightyClient } from "@/app/client";
 import { LinkButton } from "@/app/page";
 import { ErrorState, LoadingRows } from "@/app/states";
 import type { ContainerUse } from "@/gen/api";
-import { ArrowClockwise, Code, Delete, MoreHorizontal } from "@/lib/icons";
+import { cn } from "@/lib/cn";
+import { ArrowClockwise, Code, Delete, Eye, EyeOff, MoreHorizontal } from "@/lib/icons";
 import type { DescribedError, LinkEvent } from "../types";
-import { type DockerEvent, changesRows, fmt } from "./format";
+import { type DockerEvent, changesRows, fmt, hideSecrets } from "./format";
 import { type EventsState, useDockerEvents } from "./live";
 import { setTreeCount } from "./tree-data";
 import { deniedItem } from "@/app/access-ui";
@@ -171,6 +173,32 @@ export function allNames(list: readonly ContainerUse[]): string {
   return fmt().list(list.map((u) => u.name));
 }
 
+/** `docker inspect` as JSON. Values that may be secrets are not in it, so not in Copy or Find either, until shown; `lead` stands before the words that say so. */
+export function InspectJson({ value, command, modeKey, lead, barClassName }: { value: Record<string, unknown>; command: string; modeKey: string; lead?: ReactNode; barClassName?: string }) {
+  const { t } = useTranslation("docker");
+  const [shown, setShown] = useState(false);
+  const safe = useMemo(() => hideSecrets(value), [value]);
+  const has = safe !== value;
+  return (
+    <>
+      {has || lead ? (
+        <div className={cn("flex items-center gap-inline-sm text-body-1 text-fg-muted", barClassName)}>
+          <span className="flex min-w-0 flex-1 flex-wrap gap-x-inline-md wrap-anywhere">
+            {lead ? <span>{lead}</span> : null}
+            {has ? <span>{shown ? t(($) => $.resources.valuesShown) : t(($) => $.resources.valuesHidden)}</span> : null}
+          </span>
+          {has ? (
+            <Button appearance="subtle" size="small" className="shrink-0" onClick={() => setShown(!shown)}>
+              <Icon icon={shown ? EyeOff : Eye} /> {shown ? t(($) => $.resources.hideValues) : t(($) => $.resources.showValues)}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      <JsonView modeKey={modeKey} value={shown ? value : safe} aria-label={command} defaultExpandDepth={1} className="min-h-0 flex-1" />
+    </>
+  );
+}
+
 /** What `docker inspect` of an item shows in the sheet. */
 export interface InspectTarget {
   /** `image`, `volume` or `network`. */
@@ -216,9 +244,7 @@ export function InspectSheet({ target, host, note, onClose }: { target: InspectT
           {error ? <ErrorState error={error} onRetry={() => setAttempt((n) => n + 1)} /> : null}
           {!value && !error ? <LoadingRows label={t(($) => $.resources.loading, { command })} /> : null}
           {value ? (
-            <>
-              <JsonView modeKey="docker.resource.inspect" value={value} aria-label={command} defaultExpandDepth={1} className="min-h-0 flex-1" />
-            </>
+            <InspectJson modeKey="docker.resource.inspect" value={value} command={command} />
           ) : null}
         </SheetBody>
       </SheetContent>

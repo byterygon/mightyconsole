@@ -2678,10 +2678,10 @@ export default interface Resources {
     },
     "container": {
       "back": "Back to Containers",
-      "envIncluded": "<code>docker inspect {{name}}</code> · environment values included",
       "exitedAgo": "exited ({{code}}) {{span}} ago",
       "force": "Force: stop it first",
       "id": "container ID",
+      "inspectCommand": "<code>docker inspect {{name}}</code>",
       "isNotRunning": "it is not running",
       "isRunning": "it is running",
       "loading": "Loading the container",
@@ -3086,11 +3086,15 @@ export default interface Resources {
     },
     "resources": {
       "andMore": "{{names}} and {{n}} more",
+      "hideValues": "Hide values",
       "inspectCommand": "<code>{{command}}</code> on {{host}}",
       "loading": "Loading {{command}}",
       "more": "+{{n}} more",
       "scope": "Scope",
-      "unused": "No container uses it."
+      "showValues": "Show values",
+      "unused": "No container uses it.",
+      "valuesHidden": "Environment values and driver options are hidden.",
+      "valuesShown": "Environment values and driver options are shown."
     },
     "siblings": {
       "allContainers": "All containers…",

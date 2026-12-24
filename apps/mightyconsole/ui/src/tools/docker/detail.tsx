@@ -11,6 +11,7 @@ import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/cn";
 import { ChevronDown, ChevronRight, Eye, EyeOff } from "@/lib/icons";
 import { Section } from "../nats/parts";
+import { HIDDEN } from "./format";
 import { FullText } from "./parts";
 
 const mono = "font-mono text-code";
@@ -117,7 +118,7 @@ export function HiddenValues({ title, label = title, count, values, empty }: { t
                 <TableRow key={name}>
                   <TableCell className={cn(mono, "w-panel-xs")}>{name}</TableCell>
                   <TableCell className={cn(mono, "break-all", visible ? "text-fg" : "text-fg-muted")} wrap>
-                    {visible ? value || <span className="text-fg-muted">{t(($) => $.overview.empty)}</span> : "••••••••••••"}
+                    {visible ? value || <span className="text-fg-muted">{t(($) => $.overview.empty)}</span> : HIDDEN}
                   </TableCell>
                   <TableCell align="end" className="w-control-lg">
                     <span className="flex items-center justify-end gap-inline-xs">
