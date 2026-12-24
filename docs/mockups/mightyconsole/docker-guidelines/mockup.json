@@ -1,0 +1,45 @@
+{
+  "id": "docker-guidelines",
+  "title": "Docker within the guidelines: list columns, pages for an image, a volume and a network, the host, the container's Overview, long lists and log colours",
+  "tasks": [
+    "TSK-371"
+  ],
+  "specs": [
+    "docs/design/guidelines.md",
+    "DOC-21"
+  ],
+  "status": "in review",
+  "approved": null,
+  "approvedVersion": null,
+  "artifact": "none (mockups are kept in git, not published as artifacts)",
+  "frameLinks": "?solo=<screen id>&size=1280|1920&theme=light|dark&density=comfortable|compact&lang=en|vi",
+  "fonts": "none",
+  "source": "parts written in git; page.css, monitor.css, icons, dark tokens, helpers and tail are the NATS monitor mockup's, consumer.css the NATS consumer mockup's, nt.css and 11-parts.js the NATS Info mockup's, and the data, shell and words the Docker Compose mockup's, used in place; the tokens are the live default (Byterygon) tokens until approval, so the sha256 follows them",
+  "sha256": "30ae82a0849f42b8992a76e45339d5567962127dce0925d1c1b1086f6d18cc55",
+  "parts": [
+    "head.html",
+    "../../../../packages/design-tokens/generated/default/tokens.css",
+    "../nats-monitor/tokens.dark.css",
+    "../nats-monitor/page.css",
+    "../nats-monitor/monitor.css",
+    "../nats-consumer/consumer.css",
+    "../nats-info-tables/nt.css",
+    "dg.css",
+    "../nats-monitor/icons.svg.html",
+    "body.html",
+    "../nats-monitor/script/00-start.js",
+    "../docker-compose/script/01-data.js",
+    "../nats-monitor/script/02-helpers.js",
+    "../docker-compose/script/03-shell.js",
+    "../nats-info-tables/script/11-parts.js",
+    "../docker-compose/script/06-vi.js",
+    "script/21-data.js",
+    "script/22-lists.js",
+    "script/23-details.js",
+    "script/24-host.js",
+    "script/25-container.js",
+    "script/26-vi.js",
+    "script/27-frames.js",
+    "../nats-monitor/tail.html"
+  ]
+}
