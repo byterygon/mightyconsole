@@ -61,4 +61,19 @@
 .mc .q-two .mon-l { position: relative; }
 .mc .q-two .mon-l.add::after, .mc .q-two .mon-l.del::after { position: absolute; left: 4px; top: 0; }
 .mc .q-two .mon-l.add::after { content: "+"; } .mc .q-two .mon-l.del::after { content: "−"; }
+.mc .rpl { display: flex; flex-direction: column; gap: 12px; }
+.mc .rpl-f { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; }
+.mc .rpl-l { height: 330px; overflow: auto; border-top: 1px solid var(--by-color-border-subtle); padding-top: 12px; display: flex; flex-direction: column; gap: 16px; }
+.mc .rpl-g { display: flex; flex-direction: column; gap: 6px; }
+.mc .rpl-g .hd { display: flex; gap: 8px; align-items: center; }
+.mc .rpl-c { display: flex; gap: 8px; align-items: flex-start; }
+.mc .rpl-c .pl { width: 64px; color: var(--by-color-fg-muted); }
+.mc .rpl-c .lines { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.mc .rpl-c code { font-family: var(--by-font-mono); padding: 0 6px; overflow-wrap: anywhere; }
+.mc .rpl-c code.del { background: var(--by-color-status-danger-bg); }
+.mc .rpl-c code.add { background: var(--by-color-status-success-bg); }
+.mc .rpl-c.off code { opacity: 0.6; }
+.mc .rpl-c .tick { width: 14px; height: 14px; margin-top: 3px; border: 1px solid var(--by-color-border-strong); border-radius: 3px; flex-shrink: 0; display: inline-grid; place-items: center; }
+.mc .rpl-c .tick.on { background: var(--by-color-accent-bg); border-color: transparent; color: var(--by-color-fg-on-accent); }
+.mc .rpl-c .tick .i { width: 10px; height: 10px; }
 </style>
