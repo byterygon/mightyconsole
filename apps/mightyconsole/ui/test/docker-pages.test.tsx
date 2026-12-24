@@ -10,6 +10,7 @@ import { describeError } from "@/app/messages";
 import { NoticeContext, type Notice } from "@/app/page";
 import type { ProfileRecord } from "@/profiles/record";
 import { ContainerTab } from "@/tools/docker/ContainerTab";
+import { dockerTool } from "@/tools/docker";
 import { ImageTab } from "@/tools/docker/ImageTab";
 import { ImagesTab } from "@/tools/docker/ImagesTab";
 import { NetworkTab } from "@/tools/docker/NetworkTab";
@@ -47,6 +48,7 @@ async function open(Tab: ComponentType<TabProps>, kind: string, id: string | und
   before(fake);
   const profile: ProfileRecord = { id: "01D", tool: "docker", version: 1, name: "build-host", createdAt: "x", updatedAt: "x", ...schema.defaults() };
   const go = vi.fn();
+  const navigate = vi.fn();
   const notices: Notice[] = [];
   const props = (more: { id?: string | undefined; connId?: string } = {}): TabProps => ({
     tab: { id: "t", tool: "docker", profileId: "01D", title: "", pinned: false, kind, params: (more.id ?? id) === undefined ? {} : { id: more.id ?? id } },
@@ -59,7 +61,7 @@ async function open(Tab: ComponentType<TabProps>, kind: string, id: string | und
     note: describeError,
     openTab: vi.fn(),
     go,
-    navigate: vi.fn(),
+    navigate,
   });
   let set!: (p: TabProps) => void;
   const Host = () => {
@@ -73,7 +75,7 @@ async function open(Tab: ComponentType<TabProps>, kind: string, id: string | und
   };
   const { container } = render(<Host />);
   await settle();
-  return { fake, go, notices, container, show: (more: { id?: string; connId?: string }) => act(async () => set(props(more))) };
+  return { fake, go, navigate, notices, container, show: (more: { id?: string; connId?: string }) => act(async () => set(props(more))) };
 }
 
 const calls = (fake: Fake, procedure: string) => fake.server.calls.filter((c) => c.procedure === procedure).map((c) => c.input as Record<string, unknown>);
@@ -196,6 +198,81 @@ describe("what was read before it was gone does not come back when a later read 
   });
 });
 
+describe("reads", () => {
+  test("a read begun before Remove does not bring the thing back", async () => {
+    const { fake } = await open(VolumeTab, "docker.volume", "old-cache");
+    await live(fake);
+    const volumes = fake.services.client.docker.volumes;
+    const list = volumes.list.bind(volumes);
+    const answers: (() => void)[] = [];
+    vi.spyOn(volumes, "list").mockImplementation((async (input: Parameters<typeof list>[0]) => {
+      const out = structuredClone(await list(input));
+      await new Promise<void>((r) => answers.push(r));
+      return out;
+    }) as never);
+    await event(fake, "volume", "create", "another");
+    await waitFor(() => answers.length === 1, "the read");
+    await click(byRole("button", "Actions for old-cache"));
+    await click(byRole("menuitem", /^Remove/));
+    await waitFor(() => byRole("alertdialog") !== null, "the dialog");
+    await type(document.querySelector<HTMLInputElement>("[role=alertdialog] input")!, "old-cache");
+    await click(byRole("button", "Remove volume"));
+    await waitFor(() => byText(/no longer exists/) !== null, "gone");
+    // Not even while the next read, which will say it is gone, is under way.
+    vi.spyOn(volumes, "inspect").mockReturnValue(new Promise(() => {}));
+    await act(async () => answers[0]!());
+    await settle();
+    expect(byText("Used by")).toBeNull();
+    expect(byText(/no longer exists/)).not.toBeNull();
+  });
+
+  test("a slow host: events during a read are one more read after it, and the page is shown", async () => {
+    const answers: (() => void)[] = [];
+    const { fake } = await open(VolumeTab, "docker.volume", "old-cache", (f) => {
+      const volumes = f.services.client.docker.volumes;
+      const list = volumes.list.bind(volumes);
+      vi.spyOn(volumes, "list").mockImplementation((async (input: Parameters<typeof list>[0]) => {
+        await new Promise<void>((r) => answers.push(r));
+        return list(input);
+      }) as never);
+    });
+    const debounced = () => act(async () => void (await new Promise((r) => setTimeout(r, 350))));
+    for (let i = 0; i < 2; i++) {
+      await event(fake, "volume", "create", `v${i}`);
+      await debounced();
+    }
+    expect(answers).toHaveLength(1);
+    await act(async () => answers[0]!());
+    await waitFor(() => byText("Used by") !== null, "the page after the first read");
+    await waitFor(() => answers.length === 2, "one more read");
+    await act(async () => answers[1]!());
+    await debounced();
+    expect(answers).toHaveLength(2);
+  });
+
+  test("another connection is read at once, and the late answer of the first is dropped", async () => {
+    const answers = new Map<string, () => void>();
+    const { fake, show } = await open(VolumeTab, "docker.volume", "old-cache", (f) => {
+      const volumes = f.services.client.docker.volumes;
+      const list = volumes.list.bind(volumes);
+      vi.spyOn(volumes, "list").mockImplementation((async (input: Parameters<typeof list>[0]) => {
+        await new Promise<void>((r) => answers.set(input.connId, r));
+        const out = await list(input);
+        return { ...out, volumes: out.volumes.map((v) => ({ ...v, driver: input.connId === "other" ? "second" : "first" })) };
+      }) as never);
+    });
+    const [first] = [...answers.keys()];
+    fake.server.dockerProfiles.set("other", [...fake.server.dockerProfiles.values()][0]!);
+    await show({ connId: "other" });
+    await waitFor(() => answers.has("other"), "the read of the other connection");
+    await act(async () => answers.get("other")!());
+    await waitFor(() => fact("Driver") === "second", "its volume");
+    await act(async () => answers.get(first!)!());
+    await settle();
+    expect(fact("Driver")).toBe("second");
+  });
+});
+
 describe("an image", () => {
   test("its facts, tags, defaults and users, each a link", async () => {
     const { fake, go } = await open(ImageTab, "docker.image", "ghcr.io/acme/shop-api:2.4.1", (f) => {
@@ -230,6 +307,35 @@ describe("an image", () => {
     await event(byId.fake, "image", "tag", "alpine:3.21");
     await waitFor(() => byText("This image has no tag.") !== null, "the image without its tag");
     expect(fact("Image ID")).toBe(short(ALPINE));
+  });
+
+  test("the tag moves while Remove… is open: the dialog about the other image is closed, nothing is sent", async () => {
+    const { fake } = await open(ImageTab, "docker.image", "alpine:3.21");
+    await live(fake);
+    await click(byRole("button", "Actions for alpine:3.21"));
+    await click(byRole("menuitem", /^Remove/));
+    await waitFor(() => byRole("alertdialog") !== null, "the dialog");
+    // An event that changes nothing here leaves it open.
+    const before = calls(fake, "docker.images.inspect").length;
+    await event(fake, "image", "pull", "other:1");
+    await waitFor(() => calls(fake, "docker.images.inspect").length > before, "read again");
+    await settle();
+    expect(byRole("alertdialog")).not.toBeNull();
+    fake.server.dockerImages[1]!.repoTags = [];
+    fake.server.dockerImages[2]!.repoTags = ["alpine:3.21"];
+    await event(fake, "image", "tag", "alpine:3.21");
+    await waitFor(() => fact("Image ID") === short(JQ), "the image the tag is on now");
+    await waitFor(() => byRole("alertdialog") === null, "the dialog closed");
+    expect(calls(fake, "docker.images.remove")).toEqual([]);
+  });
+
+  test("known only by a digest, the tab takes the page's title", async () => {
+    const { fake, navigate } = await open(ImageTab, "docker.image", BUSYBOX);
+    await live(fake);
+    const { title } = navigate.mock.lastCall![0] as { title: string };
+    expect(titled(title)).toBe(true);
+    expect(title).toBe("busybox@sha256:a7db");
+    expect(navigate).toHaveBeenLastCalledWith({ kind: "docker.image", params: { id: BUSYBOX }, title }, { replace: true });
   });
 
   test("one Docker's list leaves out still opens, with its containers", async () => {
@@ -349,6 +455,25 @@ describe("a network", () => {
     expect(byRole("menuitem", /^Remove….*Every engine has bridge/)!.getAttribute("aria-disabled")).toBe("true");
   });
 
+  test("a name the server takes no address for opens by its ID, from the list and from a container", async () => {
+    const list = await open(NetworksTab, "docker.networks", undefined, (f) => void (f.server.dockerNetworks[4]!.name = "my net"));
+    await waitFor(() => link("my net") !== null, "the networks");
+    await click(link("my net"));
+    goesTo(list.go, "docker.network", { id: "batch-id" });
+    cleanup();
+    const container = await open(ContainerTab, "docker.container", "tty", (f) => {
+      const containers = f.services.client.docker.containers;
+      const inspect = containers.inspect.bind(containers);
+      vi.spyOn(containers, "inspect").mockImplementation((async (input: Parameters<typeof inspect>[0]) => {
+        const out = await inspect(input);
+        return { ...out, overview: { ...out.overview, networks: [{ ...out.overview.networks[0]!, name: "my net" }] }, inspect: { ...out.inspect, NetworkSettings: { Networks: { "my net": { NetworkID: "batch-id" } } } } };
+      }) as never);
+    });
+    await waitFor(() => link("my net") !== null, "the overview");
+    await click(link("my net"));
+    goesTo(container.go, "docker.network", { id: "batch-id" });
+  });
+
   test("two of one name open by their IDs", async () => {
     const { go } = await open(NetworksTab, "docker.networks", undefined, (f) => void f.server.dockerNetworks.push({ ...f.server.dockerNetworks[4]!, id: "batch-2" }));
     await waitFor(() => link("batch") !== null, "the networks");
@@ -365,6 +490,11 @@ describe("a network", () => {
 });
 
 describe("the links to the pages", () => {
+  test.each(["image", "volume", "network"])("the tree marks the list of an open %s", (what) => {
+    const profile = { id: "01D", tool: "docker", version: 1, name: "build-host", createdAt: "x", updatedAt: "x", ...schema.defaults() } as ProfileRecord;
+    expect(dockerTool.nodeOfTab!({ kind: `docker.${what}`, params: { id: "x" } }, profile)).toEqual([`01D/${what}s`]);
+  });
+
   test("the lists open a tag by its name, an image without one by its ID, and a volume", async () => {
     const images = await open(ImagesTab, "docker.images", undefined);
     await waitFor(() => byText(/shop-api/) !== null, "the images");

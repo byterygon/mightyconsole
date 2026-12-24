@@ -61,6 +61,7 @@ function NetworkPage(props: TabProps) {
       view={({ row, endpoints }, go) => ({
         title: { text: row.name, full: row.name },
         target: row,
+        identity: row.id,
         refusal: networkRefusal(row),
         badges: (
           <>

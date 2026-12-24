@@ -15,5 +15,5 @@ export const imagePlace = (id: string, title = imageTitle(id)): TabPlace => ({ k
 /** A volume's page. */
 export const volumePlace = (name: string): TabPlace => ({ kind: "docker.volume", params: { id: name }, title: name });
 
-/** A network's page: `id` is its name, or its ID when another network of the host has the same name. */
-export const networkPlace = (name: string, id = name): TabPlace => ({ kind: "docker.network", params: { id }, title: name });
+/** A network's page: by its name, or by its ID when another has the same name (`twin`) or the server takes no such name (`name_ref`). */
+export const networkPlace = ({ name, id }: { name: string; id: string | undefined }, twin = false): TabPlace => ({ kind: "docker.network", params: { id: id && (twin || !/^[A-Za-z0-9][\w.-]*$/.test(name)) ? id : name }, title: name });

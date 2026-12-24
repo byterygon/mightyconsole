@@ -43,6 +43,7 @@ function VolumePage(props: TabProps) {
       RemoveDialog={RemoveVolumeDialog}
       view={({ row, options }, go) => ({
         target: row,
+        identity: `${row.name} ${row.createdAt ?? ""}`,
         refusal: volumeRefusal(row),
         badges: row.usedBy.length === 0 ? <UnusedBadge /> : null,
         body: (

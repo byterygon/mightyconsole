@@ -312,7 +312,7 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
             <TabsTrigger value="inspect">{t(($) => $.view.inspect)}</TabsTrigger>
           </TabsList>
           <TabsContent value="overview" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
-            <Overview o={o} connId={connId} recent={recent} go={go} />
+            <Overview o={o} networkIds={networkIds(data.inspect)} connId={connId} recent={recent} go={go} />
           </TabsContent>
           <TabsContent value="logs" className="flex min-h-0 flex-1 flex-col">
             {view === "logs" ? <LogsPanel active={active} client={client} connId={connId} note={note} onLive={onLive} useTabActions={useTabActions} container={o.name || o.id} running={o.running || o.restarting} /> : null}
@@ -375,7 +375,13 @@ function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActio
   );
 }
 
-function Overview({ o, connId, recent, go }: { o: ContainerOverview; connId: string; recent: readonly DockerEvent[]; go(place: TabPlace, event?: LinkEvent): void }) {
+/** The ID of each network the container is on, by name. */
+function networkIds(inspect: Record<string, unknown>): Record<string, string | undefined> {
+  const { Networks } = (inspect["NetworkSettings"] ?? {}) as { Networks?: Record<string, { NetworkID?: string }> | null };
+  return Object.fromEntries(Object.entries(Networks ?? {}).map(([name, n]) => [name, n.NetworkID]));
+}
+
+function Overview({ o, networkIds, connId, recent, go }: { o: ContainerOverview; networkIds: Record<string, string | undefined>; connId: string; recent: readonly DockerEvent[]; go(place: TabPlace, event?: LinkEvent): void }) {
   const health = o.health;
   const { t } = useTranslation("docker");
   return (
@@ -412,7 +418,7 @@ function Overview({ o, connId, recent, go }: { o: ContainerOverview; connId: str
                 ? t(($) => $.container.none)
                 : o.networks.map((n) => (
                     <span key={n.name} className="flex flex-wrap items-center gap-inline-xs">
-                      <LinkButton className={mono} place={networkPlace(n.name)} onOpen={(e) => go(networkPlace(n.name), e)} title={n.name}>
+                      <LinkButton className={mono} place={networkPlace({ name: n.name, id: networkIds[n.name] })} onOpen={(e) => go(networkPlace({ name: n.name, id: networkIds[n.name] }), e)} title={n.name}>
                         {n.name}
                       </LinkButton>
                       {n.ipAddress ? (

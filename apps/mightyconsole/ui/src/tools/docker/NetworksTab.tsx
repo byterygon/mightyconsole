@@ -89,7 +89,7 @@ export function NetworksTab({ tab, navigate, profile, connId, client, useTabActi
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   // Two networks may share a name: then only the ID tells them apart.
-  const placeOf = (row: NetworkRow) => networkPlace(row.name, networks.some((n) => n !== row && n.name === row.name) ? row.id : row.name);
+  const placeOf = (row: NetworkRow) => networkPlace(row, networks.some((n) => n !== row && n.name === row.name));
   const openContainer = (name: string, event?: LinkEvent) => go(containerPlace(name), event);
 
 

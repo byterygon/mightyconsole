@@ -37,6 +37,8 @@ interface View<T> {
   refusal: string | null;
   /** What Remove… asks about. */
   target: T;
+  /** Another one under the same name has another: an open Remove… is closed, it asked about the first. */
+  identity: string;
   menu?: ReactNode;
   body: ReactNode;
 }
@@ -56,23 +58,31 @@ export interface ResourcePageProps<D, T> {
 
 export function ResourcePage<D, T>({ page, kind, name, load, inspect, removeGate, RemoveDialog, view }: ResourcePageProps<D, T>) {
   const { t } = useTranslation("docker");
-  const { tab, profile, connId, client, note, active, useTabActions, openTab, go: goProp } = page;
+  const { tab, profile, connId, client, note, active, useTabActions, openTab, navigate, go: goProp } = page;
   const go: Go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
   const list = useDockerList({ client, connId, note, active, kind, load, count: (d) => d.total });
   const [inspecting, setInspecting] = useState<InspectTarget | null>(null);
-  const [removing, setRemoving] = useState<T | null>(null);
+  const [removing, setRemoving] = useState<{ target: T; identity: string } | null>(null);
   // When it was last known to be gone: what was read before that is not shown again.
   const [goneAt, setGoneAt] = useState(0);
   const missing = isMissing(list.error, kind);
   const read = list.at !== null && list.at > goneAt ? (list.data?.thing ?? null) : null;
   const gone = missing || (list.at !== null && read === null && list.error === null);
   useEffect(() => {
-    if (!missing) return;
-    setGoneAt(Date.now());
-    setRemoving(null);
+    if (missing) setGoneAt(Date.now());
   }, [missing]);
   useReloadWhenShown(gone, active, async () => list.reload());
   useTabActions({ refresh: list.reload });
+  const shown = read === null || gone ? null : view(read, go);
+  const id = String(tab.params["id"]);
+  const title = shown?.title ?? { text: name, full: id };
+  if (removing !== null && removing.identity !== shown?.identity) setRemoving(null);
+  // A link or an address knows only the ID: the tab takes the name once it is read.
+  const known = shown ? title.text : tab.title;
+  useEffect(() => {
+    if (known !== tab.title) navigate?.({ kind: tab.kind, params: tab.params, title: known }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new title only
+  }, [known, tab.title]);
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
@@ -81,9 +91,6 @@ export function ResourcePage<D, T>({ page, kind, name, load, inspect, removeGate
     volume: { kind: t(($) => $.nav.volume), back: t(($) => $.volumes.back), list: t(($) => $.nav.volumesOn, { profile: profile.name }), loading: t(($) => $.volumes.loadingOne), unreadable: t(($) => $.volumes.unreadableOne, { name }) },
     network: { kind: t(($) => $.nav.network), back: t(($) => $.networks.back), list: t(($) => $.nav.networksOn, { profile: profile.name }), loading: t(($) => $.networks.loadingOne), unreadable: t(($) => $.networks.unreadableOne, { name }) },
   }[kind];
-  const shown = read === null || gone ? null : view(read, go);
-  const id = String(tab.params["id"]);
-  const title = shown?.title ?? { text: name, full: id };
   return (
     <Page>
       <PageHeader
@@ -108,7 +115,7 @@ export function ResourcePage<D, T>({ page, kind, name, load, inspect, removeGate
               <Button appearance="secondary" onClick={() => setInspecting({ what: kind, name: id, load: () => inspect(connId) })}>
                 <Icon icon={Code} /> {t(($) => $.action.inspect)}
               </Button>
-              <RowMenu name={title.text} denied={removeGate} refusal={shown.refusal} onRefresh={list.reload} onRemove={() => setRemoving(() => shown.target)}>
+              <RowMenu name={title.text} denied={removeGate} refusal={shown.refusal} onRefresh={list.reload} onRemove={() => setRemoving(shown)}>
                 {shown.menu}
               </RowMenu>
             </>
@@ -127,7 +134,7 @@ export function ResourcePage<D, T>({ page, kind, name, load, inspect, removeGate
       </PageRegion>
       <InspectSheet target={inspecting} host={profile.name} note={note} onClose={() => setInspecting(null)} />
       <RemoveDialog
-        target={removing}
+        target={removing?.target ?? null}
         host={profile.name}
         connId={connId}
         client={client}

@@ -101,6 +101,7 @@ function ImagePage(props: TabProps) {
         return {
           title: { text: imageTitle(full), full },
           target: line,
+          identity: row.id,
           refusal: imageRefusal(row),
           badges: row.usedBy.length === 0 ? <UnusedBadge /> : null,
           menu: <ImageCopyItems line={line} />,

@@ -41,7 +41,7 @@ export function changesUsers(event: DockerEvent): boolean {
 
 export interface DockerList<T> {
   data: T | null;
-  /** When `data` was read. */
+  /** When the read that gave `data` began. */
   at: number | null;
   error: DescribedError | null;
   loading: boolean;
@@ -51,7 +51,7 @@ export interface DockerList<T> {
 
 /**
  * Loads a list while connected and again after the host's events of `kind` or a container's that
- * changes what uses it; the latest answer wins.
+ * changes what uses it, one read at a time: what is asked for during a read is one more read after it.
  */
 export function useDockerList<T>({ client, connId, note, kind, load, count, active }: { /** The tab is shown (TSK-107). */ active: boolean; client: MightyClient; connId: string | null; note(e: unknown): DescribedError; kind: "image" | "volume" | "network"; load(connId: string): Promise<T>; count(data: T): number }): DockerList<T> {
   const [data, setData] = useState<T | null>(null);
@@ -59,6 +59,8 @@ export function useDockerList<T>({ client, connId, note, kind, load, count, acti
   const [error, setError] = useState<DescribedError | null>(null);
   const [loading, setLoading] = useState(false);
   const generation = useRef(0);
+  const running = useRef(false);
+  const again = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loader = useRef(load);
   loader.current = load;
@@ -67,24 +69,37 @@ export function useDockerList<T>({ client, connId, note, kind, load, count, acti
 
   const reload = useCallback(async () => {
     if (connId === null) return;
-    const mine = ++generation.current;
+    again.current = running.current;
+    if (running.current) return;
+    running.current = true;
+    const mine = generation.current;
     setLoading(true);
-    try {
-      const next = await loader.current(connId);
-      if (mine !== generation.current) return;
-      setData(next);
-      setAt(Date.now());
-      setError(null);
-      setTreeCount(connId, TREE_COUNT[kind], counter.current(next));
-    } catch (e) {
-      if (mine === generation.current) setError(note(e));
-    } finally {
-      if (mine === generation.current) setLoading(false);
-    }
+    do {
+      again.current = false;
+      const began = Date.now();
+      try {
+        const next = await loader.current(connId);
+        if (mine !== generation.current) return;
+        setData(next);
+        setAt(began);
+        setError(null);
+        setTreeCount(connId, TREE_COUNT[kind], counter.current(next));
+      } catch (e) {
+        if (mine !== generation.current) return;
+        setError(note(e));
+      }
+    } while (again.current);
+    running.current = false;
+    setLoading(false);
   }, [connId, note]);
 
   useEffect(() => {
     void reload();
+    return () => {
+      // Another connection starts at once, and the answer for this one is dropped.
+      generation.current += 1;
+      running.current = false;
+    };
   }, [reload]);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
 
