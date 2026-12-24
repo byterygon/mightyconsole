@@ -5,6 +5,8 @@
 // selected, Remove's options, a project's restart asked once, an event that reloads the list), and
 // a container's Overview (environment hidden until shown), Logs (stderr apart, followed lines) and
 // Inspect. Axe on each screen.
+import { RpcError } from "@byterygon/ambidex";
+import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { describeError } from "@/app/messages";
 import type { MightyClient } from "@/app/client";
@@ -247,6 +249,8 @@ describe("Containers", () => {
   });
 });
 
+const off = (el: HTMLElement | null) => el!.hasAttribute("disabled") || el!.getAttribute("aria-disabled") === "true";
+
 describe("the project row, failures and Remove (TSK-370)", () => {
   async function open() {
     const { fake, connId } = await connected();
@@ -257,7 +261,6 @@ describe("the project row, failures and Remove (TSK-370)", () => {
     return { fake, notices };
   }
   const id = (name: string) => fakeContainers().find((c) => c.name === name)!.id;
-  const off = (el: HTMLElement | null) => el!.hasAttribute("disabled") || el!.getAttribute("aria-disabled") === "true";
 
   test("the tick box is in the first cell and the menu stays at the window's end; Down and Clean up are apart, in danger", async () => {
     await open();
@@ -344,6 +347,9 @@ describe("the project row, failures and Remove (TSK-370)", () => {
       expect(time.tabIndex).toBe(0);
       await act(async () => rowOf("tty")!.querySelector<HTMLElement>("button")!.focus());
       await waitFor(() => document.querySelector("[data-slot=tooltip-content]")?.textContent === "tty", "the whole name on focus", 3000);
+      const image = Array.from(rowOf("tty")!.querySelectorAll<HTMLElement>("span[tabindex='0']")).find((e) => e.textContent!.includes("busybox"));
+      await act(async () => image!.focus());
+      await waitFor(() => document.querySelector("[data-slot=tooltip-content]")?.textContent?.includes("busybox") === true, "the whole image on focus", 3000);
     } finally {
       wide.mockRestore();
     }
@@ -396,6 +402,55 @@ describe("a container that goes (TSK-370)", () => {
     fake.server.dockerContainers = rows;
     await push(fake, "start", "tty");
     await waitFor(() => byRole("tablist") !== null, "the container again");
+  });
+
+  test("another container in the same tab keeps nothing of the last one", async () => {
+    const { fake, connId } = await connected();
+    const at = (name: string) => props(fake, connId, { kind: "docker.container", params: { id: name, view: "overview" }, title: name }).p;
+    let show = (_: string) => {};
+    function Tab() {
+      const [name, setName] = useState("tty");
+      show = setName;
+      return <ContainerTab {...at(name)} />;
+    }
+    render(<Tab />);
+    await waitFor(() => byRole("tablist") !== null, "the container");
+    fake.server.dockerRefuse.set(fakeContainers().find((c) => c.name === "tty")!.id, "permission denied");
+    await click(byRole("button", "Stop"));
+    await waitFor(() => byText("Unable to stop tty") !== null, "the failure");
+    await act(async () => show("removed-one"));
+    expect(byText("Unable to stop tty")).toBeNull();
+    await waitFor(() => byText("removed-one no longer exists") !== null, "the gone state");
+    act(() => show("stopped"));
+    expect(byText(/no longer exists/)).toBeNull();
+    await waitFor(() => byRole("tablist") !== null, "the other container");
+  });
+
+  test("reading a gone container again shows no loading rows beside the gone state", async () => {
+    const { fake } = await open("tty");
+    fake.server.dockerContainers = fake.server.dockerContainers.filter((r) => r.name !== "tty");
+    await push(fake, "destroy", "tty");
+    await expectGone("tty");
+    const containers = fake.services.client.docker.containers;
+    const held = vi.spyOn(containers, "inspect").mockReturnValue(new Promise(() => {}) as never);
+    await push(fake, "destroy", "tty");
+    await waitFor(() => held.mock.calls.length > 0, "the container read again");
+    expect(byText("tty no longer exists")).not.toBeNull();
+    expect(document.querySelector("[data-slot=skeleton]")).toBeNull();
+  });
+
+  test("closing the server's typed confirmation is not a failure", async () => {
+    const { fake, notices } = await open("stopped");
+    const refused = new RpcError("ApprovalRequired", "approval required", { details: { approval_id: "apr_1" } });
+    const remove = vi.spyOn(fake.services.client.docker.containers, "remove").mockRejectedValue(refused);
+    await click(byRole("button", "More actions"));
+    await waitFor(() => document.activeElement?.closest("[role=menu]") !== null, "the focus in the menu");
+    await click(byRole("menuitem", /^Remove/));
+    await waitFor(() => byRole("alertdialog") !== null, "the dialog");
+    await click(byRole("button", "Remove container"));
+    await waitFor(() => remove.mock.calls.length === 1 && !off(byRole("button", "Remove container")), "the dialog ready again");
+    expect(byRole("alertdialog")!.querySelector("[role=alert]")).toBeNull();
+    expect(notices).toHaveLength(0);
   });
 
   test("a closed connection is an error, not a gone container", async () => {

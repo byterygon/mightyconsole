@@ -168,7 +168,7 @@ export default {
           await labTree({ lab: credentials, until, run, shot });
           await run(`__mc.dblclick(__mc.item("Containers"))`);
           await until(`location.pathname === "/docker/lab/containers" && ${visible("shop-web-1")} && __mc.has("No project")`, "the containers grouped by project");
-          await until(`__mc.has("Live")`, "the list live");
+          await until(`__mc.has("Live") && !__mc.has("Live updates stopped")`, "the list live");
           await shot("containers by project");
           const restore = await sortAndResize({ run, until }, "Containers", "Name");
           await shot("containers sorted by name inside their projects, a column resized");

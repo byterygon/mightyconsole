@@ -84,7 +84,12 @@ function Pair({ term, children }: { term: string; children: React.ReactNode }) {
 
 const mono = "font-mono text-code";
 
-export function ContainerTab({ tab, profile, connId, client, note, onLive, useTabActions, navigate, openTab, go: goProp, active }: TabProps) {
+/** Another container in the same tab starts afresh: no state, failure or answer of the last one stays. */
+export function ContainerTab(props: TabProps) {
+  return <ContainerPage key={String(props.tab.params["id"])} {...props} />;
+}
+
+function ContainerPage({ tab, profile, connId, client, note, onLive, useTabActions, navigate, openTab, go: goProp, active }: TabProps) {
   const { t } = useTranslation("docker");
   const removeGate = useGateFor("docker.containers.remove", t(($) => $.refusal.removeContainer), profile);
   const notify = useContext(NoticeContext);
@@ -275,7 +280,7 @@ export function ContainerTab({ tab, profile, connId, client, note, onLive, useTa
           <ErrorState error={error} onRetry={() => void load()} onRefresh={() => void load()} />
         </div>
       ) : null}
-      {loading && data === null ? <LoadingRows label={t(($) => $.container.loading)} /> : null}
+      {loading && data === null && !gone ? <LoadingRows label={t(($) => $.container.loading)} /> : null}
       {data && o ? (
         <Tabs value={view} onValueChange={(v) => setView(v as ContainerView)} className="mt-stack-md flex min-h-0 flex-1 flex-col gap-0">
           <TabsList aria-label={t(($) => $.container.views)} className="gap-inline-xs px-inset-lg [&_[data-slot=tabs-trigger]]:h-control-lg [&_[data-slot=tabs-trigger]]:px-inline-md [&_[data-slot=tabs-item]:first-child]:-ms-inline-md">

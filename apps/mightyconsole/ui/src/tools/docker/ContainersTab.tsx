@@ -315,7 +315,7 @@ export function ContainersTab({ tab, navigate, profile, connId, client, useTabAc
                 const groupIds = group.rows.map((r) => r.id);
                 return [
                   grouped ? (
-                    <TableRow key={`group:${key}`} className="bg-neutral-subtle">
+                    <TableRow key={`group:${key}`} className="bg-neutral-subtle hover:bg-neutral-subtle active:bg-neutral-subtle">
                       <TableCell>
                         <Checkbox aria-label={group.project !== null ? t(($) => $.containers.selectProject, { project: group.project }) : t(($) => $.containers.selectLoose)} checked={groupIds.every((id) => picked.has(id))} indeterminate={groupIds.some((id) => picked.has(id)) && !groupIds.every((id) => picked.has(id))} onCheckedChange={(c) => toggle(groupIds, c === true)} />
                       </TableCell>

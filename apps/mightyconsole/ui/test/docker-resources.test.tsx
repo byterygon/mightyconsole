@@ -13,7 +13,7 @@ import { dockerTool } from "@/tools/docker";
 import { ImagesTab, imageLines, matchesImage, splitTag, untagsOnly } from "@/tools/docker/ImagesTab";
 import { NetworksTab, networkRefusal } from "@/tools/docker/NetworksTab";
 import { profile as schema } from "@/tools/docker/profile";
-import { changesUsers, namesText } from "@/tools/docker/resources";
+import { UsedBy, changesUsers, namesText } from "@/tools/docker/resources";
 import { VolumesTab, volumeRefusal } from "@/tools/docker/VolumesTab";
 import type { TabProps, TabView } from "@/tools/types";
 import { createFakeServices, fakeImages, fakeNetworks, fakeVolumes } from "./support/fake-services";
@@ -116,6 +116,14 @@ describe("images", () => {
     await waitFor(() => byRole("tree") !== null || byText(/RepoTags/) !== null, "the JSON");
     expect(calls(fake, "docker.images.inspect")[0]).toMatchObject({ id: fakeImages()[1]!.id });
     expect(await axeViolations()).toEqual([]);
+  });
+
+  test("the containers behind +n more are read from the keyboard", async () => {
+    render(<UsedBy list={["a", "b", "c", "d"].map((name) => ({ name, state: "exited" }))} onOpen={() => {}} />);
+    const more = byText("+2 more")!;
+    expect(more.tabIndex).toBe(0);
+    await act(async () => more.focus());
+    await waitFor(() => document.querySelector("[data-slot=tooltip-content]")?.textContent === "a (exited), b (exited), c (exited), d (exited)", "every name on focus", 3000);
   });
 
   test("Remove is off for an image a running container uses; a tag is taken off; Force for a stopped user", async () => {

@@ -23,6 +23,7 @@ import { type EventsState, useDockerEvents } from "./live";
 import { setTreeCount } from "./tree-data";
 import { deniedItem } from "@/app/access-ui";
 import type { Refusal } from "@/app/access";
+import { FullText } from "./parts";
 import { containerPlace } from "./places";
 
 const TREE_COUNT = { image: "images", volume: "volumes", network: "networks" } as const;
@@ -104,8 +105,9 @@ export function UsedBy({ list, onOpen }: { list: readonly ContainerUse[]; onOpen
   if (list.length === 0) return <span className="text-fg-muted">—</span>;
   const shown = list.slice(0, USED_BY_SHOWN);
   const rest = list.length - shown.length;
+  const every = list.map((u) => `${u.name} (${u.state})`).join(", ");
   return (
-    <span className="flex min-w-0 items-center gap-inline-md whitespace-nowrap" title={list.map((u) => `${u.name} (${u.state})`).join(", ")}>
+    <span className="flex min-w-0 items-center gap-inline-md whitespace-nowrap" {...(rest > 0 ? {} : { title: every })}>
       {shown.map((u) => (
         <Badge key={u.name} appearance="dot" size="sm" variant={u.state === "running" ? "success" : "neutral"}>
           <LinkButton place={containerPlace(u.name)} onOpen={(e) => onOpen(u.name, e)} aria-label={`${u.name}, ${u.state}`}>
@@ -113,7 +115,7 @@ export function UsedBy({ list, onOpen }: { list: readonly ContainerUse[]; onOpen
           </LinkButton>
         </Badge>
       ))}
-      {rest > 0 ? <span className="text-fg-muted">{t(($) => $.resources.more, { n: rest })}</span> : null}
+      {rest > 0 ? <FullText text={every} className="text-fg-muted">{t(($) => $.resources.more, { n: rest })}</FullText> : null}
     </span>
   );
 }

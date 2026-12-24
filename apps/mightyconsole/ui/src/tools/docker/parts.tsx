@@ -3,6 +3,7 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AccessNotice, useRefusals } from "@/app/access-ui";
+import { approvalIdOf } from "@/app/confirmations";
 import { ErrorReference } from "@/app/states";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { RelativeTime } from "@/components/ui/relative-time";
@@ -55,6 +56,8 @@ export function useDockerAction(note: (e: unknown) => DescribedError) {
       }
       return { results, failed: failed.map((f) => f.target) };
     } catch (e) {
+      // The person closed the server's own question: nothing was sent.
+      if (approvalIdOf(e) !== null) return null;
       const cause = note(e);
       setFailure({
         title: verbFailed(verb, nameOf(targets)),
@@ -91,7 +94,7 @@ export function FailureAlert({ failure, onClose }: { failure: Failure | null; on
           {failure.items.map((item, i) => (
             <li key={item.name ?? i} className="wrap-anywhere">
               {item.name ? <span className="font-mono text-code">{item.name}: </span> : null}
-              {unreachable ? t(($) => $.unreachable) : item.error}
+              {unreachable ? t(($) => $.unreachable) : <span {...(failure.cause && failure.cause.code === undefined ? {} : { lang: "en" })}>{item.error}</span>}
             </li>
           ))}
         </ul>
