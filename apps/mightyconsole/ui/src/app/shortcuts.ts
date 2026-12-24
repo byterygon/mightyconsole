@@ -291,7 +291,7 @@ export function bindingOf(id: ActionId, mac = isMac()): string {
   return first ? displayBinding(first, mac) : "";
 }
 
-const KEY_NAMES: Record<string, string> = { " ": "Space", ArrowLeft: "Left", ArrowRight: "Right" };
+const KEY_NAMES: Record<string, string> = { " ": "Space", ArrowLeft: "Left", ArrowRight: "Right", ArrowUp: "Up", ArrowDown: "Down" };
 const CODES: Record<string, string> = { "]": "BracketRight", "[": "BracketLeft", ",": "Comma", "/": "Slash" };
 
 /** Whether a keydown event is the binding (modifiers exactly, key case-insensitively). */

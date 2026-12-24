@@ -406,13 +406,19 @@
   },
   "sidebar": {
     "byHand": "The tree returns to {{tool}} when you focus a tab.",
+    "chosen": "{{n}} selected",
+    "clearChosen": "Clear the selection",
     "count_one": "{{count, number}} connection · {{connected}} connected",
     "count_other": "{{count, number}} connections · {{connected}} connected",
+    "deselect": "Deselect",
     "label": "{{tool}} connections",
     "locked": "{{headline}}.",
     "new": "New",
     "newIn": "New in {{name}}",
-    "none": "No connections"
+    "none": "No connections",
+    "notMoved": "Unable to move",
+    "notSearched": "Only names were searched. {{why}}",
+    "select": "Select"
   },
   "sidebarAndWorkspace": "Sidebar and workspace",
   "start": {
