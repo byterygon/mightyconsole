@@ -5,6 +5,11 @@
     "refresh": "Refresh",
     "remove": "Remove…"
   },
+  "advice": {
+    "connect": "Check that Docker is running on {{host}}.",
+    "forbidden": "The account this connection signs in with is not allowed to use Docker on {{host}}.",
+    "slow": "Docker on {{host}} is slow to answer. Try again in a moment."
+  },
   "column": {
     "actions": "Actions",
     "command": "Command",
@@ -20,7 +25,6 @@
     "memory": "Memory",
     "mode": "Mode",
     "modified": "Modified",
-    "mountpoint": "Mountpoint",
     "name": "Name",
     "pid": "PID",
     "pids": "PIDs",
@@ -34,8 +38,7 @@
     "share": "Share of the largest",
     "size": "Size",
     "state": "State",
-    "status": "Status",
-    "subnet": "Subnet and gateway",
+    "subnet": "Subnet",
     "tag": "Tag",
     "time": "Time",
     "usedBy": "Used by",
@@ -233,9 +236,12 @@
     "force": "Force: stop running containers first",
     "group": "Group by project",
     "hideProject": "Hide {{project}}",
+    "limit": "Actions take at most {{max}} containers at once.",
+    "limitAdvice": "Narrow the filter or clear some rows.",
     "live": "Live",
     "loading": "Loading the containers",
     "loose": "containers without a project",
+    "matched": "{{n, number}} of {{all, number}} containers",
     "needsForce": "Docker refuses to remove a running container without Force.",
     "noMatch": "No container matches the filter.",
     "noMatchFor": "No containers match “{{filter}}”",
@@ -268,26 +274,27 @@
     "stopped": "Live updates stopped: {{error}}. Trying again…",
     "stopProject": "Stop the project {{project}}?",
     "title": "Containers",
+    "unreadable": "Unable to read the containers",
     "updated": "Last event <ago/> ({{name}} {{action}})",
     "withoutForce": "Without Force, Docker refuses to remove a running container. The others are removed."
   },
   "count": {
-    "container_one": "{{count}} container",
-    "container_other": "{{count}} containers",
-    "image_one": "{{count}} image",
-    "image_other": "{{count}} images",
-    "network_one": "{{count}} network",
-    "network_other": "{{count}} networks",
-    "paused": "{{n}} paused",
-    "restarting": "{{n}} restarting",
-    "running": "{{n}} running",
-    "selected": "{{n}} selected",
-    "service_one": "{{count}} service",
-    "service_other": "{{count}} services",
-    "stopped": "{{n}} stopped",
-    "unused": "{{n}} unused",
-    "volume_one": "{{count}} volume",
-    "volume_other": "{{count}} volumes"
+    "container_one": "{{count, number}} container",
+    "container_other": "{{count, number}} containers",
+    "image_one": "{{count, number}} image",
+    "image_other": "{{count, number}} images",
+    "network_one": "{{count, number}} network",
+    "network_other": "{{count, number}} networks",
+    "paused": "{{n, number}} paused",
+    "restarting": "{{n, number}} restarting",
+    "running": "{{n, number}} running",
+    "selected": "{{n, number}} selected",
+    "service_one": "{{count, number}} service",
+    "service_other": "{{count, number}} services",
+    "stopped": "{{n, number}} stopped",
+    "unused": "{{n, number}} unused",
+    "volume_one": "{{count, number}} volume",
+    "volume_other": "{{count, number}} volumes"
   },
   "cpus": {
     "n_one": "{{n}} CPU",
@@ -365,6 +372,11 @@
     "usualPlaces": "Usual places",
     "usualSockets": "Usual sockets"
   },
+  "health": {
+    "healthy": "healthy",
+    "starting": "starting",
+    "unhealthy": "unhealthy"
+  },
   "host": {
     "api": "API",
     "apiHost": "{{version}} · the host speaks up to {{server}}",
@@ -421,8 +433,8 @@
     "actionsFor": "Actions for {{name}}",
     "copyId": "Copy ID",
     "copyPull": "Copy <code>docker pull</code> name",
-    "dangling": "{{n}} dangling ({{size}})",
-    "danglingHidden": "{{n}} dangling ({{size}}) hidden",
+    "dangling": "{{n, number}} dangling ({{size}})",
+    "danglingHidden": "{{n, number}} dangling ({{size}}) hidden",
     "deleted_one": "{{count}} image or layer deleted",
     "deleted_other": "{{count}} images and layers deleted",
     "deletedText": "The image ({{size}}) is deleted from {{host}} with the layers no other image uses. Pulling it again needs its registry.",
@@ -433,6 +445,7 @@
     "forceNote": "remove it even when stopped containers use it or other tags point at it",
     "imageId": "image ID",
     "loading": "Loading the images",
+    "matched": "{{n, number}} of {{all, number}} images",
     "noMatch": "No image matches the filter.",
     "noMatchFor": "No images match “{{filter}}”",
     "none": "No images on this host.",
@@ -444,10 +457,11 @@
     "removeTitle": "Remove <code>{{name}}</code>?",
     "runningUse_one": "Used by {{count}} running container ({{names}}). Stop and remove it first. Docker refuses to remove an image a running container uses.",
     "runningUse_other": "Used by {{count}} running containers ({{names}}). Stop and remove them first. Docker refuses to remove an image a running container uses.",
-    "showDangling": "Show dangling ({{n}})",
+    "showDangling": "Show dangling ({{n, number}})",
     "stoppedUse": "Stopped containers use it: {{names}}. Docker refuses without Force. With Force, the image goes and they cannot start again until it is pulled.",
     "tagOnly_one": "Only the tag goes. The image stays on {{host}} for its other tag {{tags}}.",
-    "tagOnly_other": "Only the tag goes. The image stays on {{host}} for its other tags {{tags}}."
+    "tagOnly_other": "Only the tag goes. The image stays on {{host}} for its other tags {{tags}}.",
+    "unreadable": "Unable to read the images"
   },
   "logs": {
     "all": "All",
@@ -496,6 +510,7 @@
     "filterPlaceholder": "Filter by name, driver or subnet",
     "internal": "Internal",
     "loading": "Loading the networks",
+    "matched": "{{n, number}} of {{all, number}} networks",
     "noMatch": "No network matches the filter.",
     "noMatchFor": "No networks match “{{filter}}”",
     "none": "No networks on this host.",
@@ -506,7 +521,8 @@
     "stoppedAttached_one": "The stopped container {{names}} is attached to it and will not start until it is made again.",
     "stoppedAttached_other": "The stopped containers {{names}} are attached to it and will not start until it is made again.",
     "text": "{{driver}} network on {{host}}.",
-    "textSubnets": "{{driver}} network on {{host}} ({{subnets}})."
+    "textSubnets": "{{driver}} network on {{host}} ({{subnets}}).",
+    "unreadable": "Unable to read the networks"
   },
   "noun": {
     "container_one": "container",
@@ -613,6 +629,7 @@
     "windowsPipe": "Windows named pipe"
   },
   "span": {
+    "ago": "{{span}} ago",
     "day_one": "{{count}} day",
     "day_other": "{{count}} days",
     "hour_one": "{{count}} hour",
@@ -730,6 +747,7 @@
     "filterPlaceholder": "Filter by name or label",
     "inUse": "In use by {{names}}. Remove every container that uses it first, running or stopped.",
     "loading": "Loading the volumes",
+    "matched": "{{n, number}} of {{all, number}} volumes",
     "noMatch": "No volume matches the filter.",
     "noMatchFor": "No volumes match “{{filter}}”",
     "none": "No volumes on this host.",
@@ -738,7 +756,8 @@
     "removeTitle": "Remove volume <code>{{name}}</code>?",
     "text": "Its data on {{host}} is deleted and cannot be brought back. No container uses it.",
     "textSize": "Its {{size}} of data on {{host}} is deleted and cannot be brought back. No container uses it.",
-    "type": "Type <code>{{name}}</code> to remove it"
+    "type": "Type <code>{{name}}</code> to remove it",
+    "unreadable": "Unable to read the volumes"
   },
   "watch": {
     "block": "Block read / write",

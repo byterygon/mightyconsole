@@ -63,14 +63,29 @@ describe("merging", () => {
     expect(m.take().map((l) => l.text)).toEqual(["web four"]);
   });
 
-  test("a label per service, the container's name for replicas; a colour per label", () => {
-    const labels = serviceLabels([
-      { name: "shop-web-1", service: "web" },
-      { name: "shop-worker-1", service: "worker" },
-      { name: "shop-worker-2", service: "worker" },
-      { name: "loose" },
-    ]);
-    expect([...labels.values()]).toEqual(["web", "shop-worker-1", "shop-worker-2", "loose"]);
+  test("a label per service, a replica's name without the project; a colour per label", () => {
+    const labels = serviceLabels(
+      [
+        { name: "shop-web-1", service: "web" },
+        { name: "shop-worker-1", service: "worker" },
+        { name: "shop_worker_2", service: "worker" },
+        { name: "shopper", service: "worker" },
+        { name: "loose" },
+      ],
+      "shop",
+    );
+    expect([...labels.values()]).toEqual(["web", "worker-1", "worker_2", "shopper", "loose"]);
+    // Two sources never share a label: a service named as another one's replica, and a container named as a service.
+    const clash = serviceLabels([{ name: "shop-api-1", service: "api" }, { name: "shop-api-2", service: "api" }, { name: "x", service: "api-1" }, { name: "db" }, { name: "shop-db-1", service: "db" }], "shop");
+    expect([...clash.values()]).toEqual(["shop-api-1", "api-2", "x", "db", "shop-db-1"]);
+    // A replica that starts later gets its number; the first one keeps the label its lines have.
+    const later = serviceLabels([{ name: "shop-web-1", service: "web" }, { name: "shop-web-2", service: "web" }], "shop", new Map([["shop-web-1", "web"]]));
+    expect([...later.values()]).toEqual(["web", "web-2"]);
+    // The whole name is a label already: a `compose run --name web`, and a chain of names and services.
+    const run = serviceLabels([{ name: "shop-web-1", service: "web" }, { name: "web", service: "web" }], "shop", new Map([["shop-web-1", "web"]]));
+    expect([...run.values()]).toEqual(["web", "web (2)"]);
+    const chain = serviceLabels([{ name: "a", service: "x" }, { name: "x", service: "y" }, { name: "y" }], "shop");
+    expect([...chain.values()]).toEqual(["x", "x (2)", "y"]);
     const colors = labelColors(Array.from({ length: 9 }, (_, i) => `s${i}`));
     expect(colors["s0"]).toBe("cat-1");
     expect(colors["s8"]).toBe("cat-1");
@@ -112,6 +127,8 @@ describe("the project tab", () => {
     });
     await waitFor(() => byText("[shop-worker-1 stopped, exit code 1]") !== null, "the stop's line");
     await waitFor(() => calls(fake, "docker.containers.logs").length === 3, "the new container's stream");
+    // The second web has its number: the two never share a source.
+    await waitFor(() => Array.from(document.querySelectorAll("[role=group][aria-label='Services'] button"), (b) => b.textContent).join() === "web,web-2,worker", "the sources");
     expect(calls(fake, "docker.containers.logs")[2]).toMatchObject({ id: "shop-web-2", follow: true, tail: null, since: String(Date.parse("2026-11-20T08:00:05Z") / 1000) });
   });
 

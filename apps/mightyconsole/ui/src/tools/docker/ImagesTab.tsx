@@ -15,10 +15,10 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Icon } from "@/components/ui/icon";
 import { SearchInput } from "@/components/ui/search-input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
-import { CopyButton, NoticeContext, Page, PageBar, PageHeader, PageRegion, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
+import { CopyButton, NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion } from "@/app/page";
+import { DisconnectedState, EmptyPart, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { i18n } from "@/i18n/i18n";
 import type { ImageRow } from "@/gen/api";
@@ -28,8 +28,10 @@ import type { LinkEvent, TabProps } from "../types";
 import { formatBytes, shortId, verbDone } from "./format";
 import { type InspectTarget, InspectSheet, RowMenu, UsedBy, allNames, namesText, runningUsers, useDockerList } from "./resources";
 import { useGateFor } from "@/app/access-ui";
-import { FailureAlert, FullText, When, useDockerAction } from "./parts";
+import { FailureAlert, FullText, ImageText, ListBody, Matched, ReadError, When, cutCell, listTable, listWidths, isLong, useDockerAction, useNarrowList } from "./parts";
 import { containerPlace } from "./places";
+
+const WIDTH = listWidths({ tag: [116, 200], id: [134, 170], size: [122, 122], created: [114, 170], usedBy: [228, 400], actions: [52, 52] });
 
 /** One row of the table: an image under one of its names. */
 export interface ImageLine {
@@ -98,6 +100,7 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
   const removing = useDockerAction(note);
   const busy = removing.busy !== null;
   const cancel = useRef<HTMLButtonElement>(null);
+  const [table, narrow] = useNarrowList();
   useTabActions({ refresh: list.reload });
 
   const images = useMemo(() => list.data ?? [], [list.data]);
@@ -130,12 +133,13 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
     setOnlyUnused(false);
   };
   const filtered = search.trim() !== "" || onlyUnused;
+  const unread = list.data === null && list.error !== null;
   return (
     <Page>
       <PageHeader
         title={t(($) => $.nav.images)}
         adornment={
-          list.events.live ? (
+          list.events.live && list.error === null ? (
             <Badge appearance="tint" variant="success">
               {t(($) => $.containers.live)}
             </Badge>
@@ -155,21 +159,19 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
           </Button>
         }
       />
-      <PageBar aria-label={t(($) => $.images.filters)}>
-        <SearchInput aria-label={t(($) => $.images.filterLabel)} value={search} onValueChange={setSearch} placeholder={t(($) => $.images.filterPlaceholder)} className="w-panel-sm" />
-        <label className="flex items-center gap-inline-sm whitespace-nowrap text-body-1 text-fg">
-          <Checkbox checked={showDangling} onCheckedChange={(c) => setShowDangling(c === true)} /> {t(($) => $.images.showDangling, { n: dangling.length })}
-        </label>
-        <label className="flex items-center gap-inline-sm whitespace-nowrap text-body-1 text-fg">
-          <Checkbox checked={onlyUnused} onCheckedChange={(c) => setOnlyUnused(c === true)} /> {t(($) => $.images.onlyUnused)}
-        </label>
-      </PageBar>
+      {unread ? null : (
+        <PageBar aria-label={t(($) => $.images.filters)}>
+          <SearchInput aria-label={t(($) => $.images.filterLabel)} value={search} onValueChange={setSearch} placeholder={t(($) => $.images.filterPlaceholder)} className="w-panel-sm" />
+          <label className="flex items-center gap-inline-sm whitespace-nowrap text-body-1 text-fg">
+            <Checkbox checked={showDangling} onCheckedChange={(c) => setShowDangling(c === true)} /> {t(($) => $.images.showDangling, { n: dangling.length })}
+          </label>
+          <label className="flex items-center gap-inline-sm whitespace-nowrap text-body-1 text-fg">
+            <Checkbox checked={onlyUnused} onCheckedChange={(c) => setOnlyUnused(c === true)} /> {t(($) => $.images.onlyUnused)}
+          </label>
+        </PageBar>
+      )}
       <PageRegion>
-        {list.error ? (
-          <div className="px-inset-lg pt-stack-md">
-            <ErrorState error={list.error} onRetry={list.reload} />
-          </div>
-        ) : null}
+        {list.error ? <ReadError error={list.error} title={t(($) => $.images.unreadable)} host={profile.name} at={list.at} onRetry={list.reload} /> : null}
         {list.data === null && list.loading ? <LoadingRows label={t(($) => $.images.loading)} /> : null}
         {list.data !== null && shown.length === 0 && !list.error ? (
           filtered ? (
@@ -179,33 +181,34 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
           )
         ) : null}
         {shown.length > 0 ? (
-          <Table aria-label={t(($) => $.nav.images)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("docker.images")}>
+          <Table ref={table} aria-label={t(($) => $.nav.images)} size="small" {...listTable} {...columnWidths("docker.images")}>
             <TableHeader>
               <TableRow>
-                <TableHead {...sort.head("repository")}>{t(($) => $.column.repository)}</TableHead>
-                <TableHead {...sort.head("tag")}>{t(($) => $.column.tag)}</TableHead>
-                <TableHead {...sort.head("id")}>{t(($) => $.column.id)}</TableHead>
-                <TableHead align="end" {...sort.head("size")}>{t(($) => $.column.size)}</TableHead>
-                <TableHead {...sort.head("created")}>{t(($) => $.column.created)}</TableHead>
-                <TableHead {...sort.head("usedBy")}>{t(($) => $.column.usedBy)}</TableHead>
-                <TableHead align="end" resizable={false}>
+                <TableHead {...WIDTH.name} {...sort.head("repository")}>{t(($) => $.column.repository)}</TableHead>
+                <TableHead {...WIDTH.tag} {...sort.head("tag")}>{t(($) => $.column.tag)}</TableHead>
+                <TableHead {...WIDTH.id} {...sort.head("id")}>{t(($) => $.column.id)}</TableHead>
+                <TableHead align="end" {...WIDTH.size} {...sort.head("size")}>{t(($) => $.column.size)}</TableHead>
+                <TableHead {...WIDTH.created} {...sort.head("created")}>{t(($) => $.column.created)}</TableHead>
+                <TableHead {...WIDTH.usedBy} {...sort.head("usedBy")}>{t(($) => $.column.usedBy)}</TableHead>
+                <TableHead align="end" {...WIDTH.actions} className="overflow-visible" resizable={false}>
                   <span className="sr-only">{t(($) => $.column.actions)}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {shown.map((line) => {
+            <ListBody
+              rows={shown}
+              render={(line) => {
                 const running = runningUsers(line.image.usedBy);
                 const label = line.repository === "<none>" ? shortId(line.image.id) : `${line.repository}:${line.tag}`;
                 return (
                   <TableRow key={line.key}>
-                    <TableCell className={cn("max-w-panel-xs font-mono text-code", line.repository === "<none>" && "text-fg-muted")}>
-                      <FullText text={line.repository} />
+                    <TableCell className={cn(cutCell, "font-mono text-code", line.repository === "<none>" && "text-fg-muted")}>
+                      <ImageText image={line.repository} />
                     </TableCell>
-                    <TableCell className={cn("max-w-panel-xs font-mono text-code", line.tag === "<none>" && "text-fg-muted")}>
+                    <TableCell className={cn(cutCell, "font-mono text-code", line.tag === "<none>" && "text-fg-muted")}>
                       <FullText text={line.tag} />
                     </TableCell>
-                    <TableCell>
+                    <TableCell className={cutCell}>
                       <span className="flex items-center gap-inline-xs font-mono text-code text-fg-muted" title={line.image.id}>
                         {shortId(line.image.id)}
                         <CopyButton value={line.image.id} what={t(($) => $.images.imageId)} />
@@ -215,12 +218,12 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
                       {formatBytes(line.image.size)}
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-fg-muted">
-                      <When ms={line.image.created * 1000} />
+                      <When ms={line.image.created * 1000} many={isLong(shown)} />
                     </TableCell>
-                    <TableCell className="max-w-panel-sm overflow-hidden">
-                      <UsedBy list={line.image.usedBy} onOpen={openContainer} />
+                    <TableCell className={cutCell}>
+                      <UsedBy list={line.image.usedBy} onOpen={openContainer} narrow={narrow} />
                     </TableCell>
-                    <TableCell align="end">
+                    <TableCell align="end" className="overflow-visible ps-[var(--by-border-width-0)]">
                       <RowMenu
                         name={label}
                         denied={removeGate}
@@ -243,9 +246,14 @@ export function ImagesTab({ tab, navigate, profile, connId, client, useTabAction
                     </TableCell>
                   </TableRow>
                 );
-              })}
-            </TableBody>
+              }}
+            />
           </Table>
+        ) : null}
+        {filtered && !unread ? (
+          <PageFooter>
+            <Matched>{t(($) => $.images.matched, { n: new Set(shown.map((l) => l.image.id)).size, all: images.length })}</Matched>
+          </PageFooter>
         ) : null}
       </PageRegion>
       <InspectSheet target={inspect} host={profile.name} note={note} onClose={() => setInspect(null)} />

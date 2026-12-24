@@ -5,6 +5,11 @@
     "refresh": "Làm mới",
     "remove": "Xoá…"
   },
+  "advice": {
+    "connect": "Kiểm tra xem Docker có đang chạy trên {{host}} không.",
+    "forbidden": "Tài khoản mà kết nối này dùng không được phép dùng Docker trên {{host}}.",
+    "slow": "Docker trên {{host}} trả lời chậm. Hãy thử lại sau giây lát."
+  },
   "column": {
     "actions": "Thao tác",
     "command": "Lệnh",
@@ -20,7 +25,6 @@
     "memory": "Bộ nhớ",
     "mode": "Quyền",
     "modified": "Sửa lúc",
-    "mountpoint": "Điểm gắn",
     "name": "Tên",
     "pid": "PID",
     "pids": "PID",
@@ -34,8 +38,7 @@
     "share": "Tỷ lệ so với mục lớn nhất",
     "size": "Kích thước",
     "state": "Trạng thái",
-    "status": "Tình trạng",
-    "subnet": "Subnet và gateway",
+    "subnet": "Subnet",
     "tag": "Tag",
     "time": "Thời điểm",
     "usedBy": "Được dùng bởi",
@@ -221,9 +224,12 @@
     "force": "Force: dừng container đang chạy trước",
     "group": "Nhóm theo project",
     "hideProject": "Ẩn {{project}}",
+    "limit": "Mỗi thao tác nhận tối đa {{max}} container.",
+    "limitAdvice": "Hãy lọc hẹp hơn hoặc bỏ chọn vài hàng.",
     "live": "Trực tiếp",
     "loading": "Đang tải container",
     "loose": "các container ngoài project",
+    "matched": "{{n, number}} trên {{all, number}} container",
     "needsForce": "Docker từ chối xoá container đang chạy nếu không có Force.",
     "noMatch": "Không container nào khớp bộ lọc.",
     "noMatchFor": "Không container nào khớp “{{filter}}”",
@@ -251,21 +257,22 @@
     "stopped": "Cập nhật trực tiếp đã dừng: {{error}}. Đang thử lại…",
     "stopProject": "Dừng project {{project}}?",
     "title": "Container",
+    "unreadable": "Không đọc được các container",
     "updated": "Sự kiện cuối <ago/> ({{name}} {{action}})",
     "withoutForce": "Không có Force, Docker từ chối xoá container đang chạy. Các container khác vẫn bị xoá."
   },
   "count": {
-    "container_other": "{{count}} container",
-    "image_other": "{{count}} image",
-    "network_other": "{{count}} network",
-    "paused": "{{n}} tạm dừng",
-    "restarting": "{{n}} đang khởi động lại",
-    "running": "{{n}} đang chạy",
-    "selected": "Đã chọn {{n}}",
-    "service_other": "{{count}} service",
-    "stopped": "{{n}} đã dừng",
-    "unused": "{{n}} không dùng",
-    "volume_other": "{{count}} volume"
+    "container_other": "{{count, number}} container",
+    "image_other": "{{count, number}} image",
+    "network_other": "{{count, number}} network",
+    "paused": "{{n, number}} tạm dừng",
+    "restarting": "{{n, number}} đang khởi động lại",
+    "running": "{{n, number}} đang chạy",
+    "selected": "Đã chọn {{n, number}}",
+    "service_other": "{{count, number}} service",
+    "stopped": "{{n, number}} đã dừng",
+    "unused": "{{n, number}} không dùng",
+    "volume_other": "{{count, number}} volume"
   },
   "cpus": {
     "n_other": "{{n}} CPU"
@@ -341,6 +348,11 @@
     "usualPlaces": "Vị trí thường gặp",
     "usualSockets": "Các socket thường gặp"
   },
+  "health": {
+    "healthy": "khoẻ",
+    "starting": "đang kiểm tra",
+    "unhealthy": "không khoẻ"
+  },
   "host": {
     "api": "API",
     "apiHost": "{{version}} · host hỗ trợ tới {{server}}",
@@ -396,8 +408,8 @@
     "actionsFor": "Thao tác cho {{name}}",
     "copyId": "Sao chép ID",
     "copyPull": "Sao chép tên cho <code>docker pull</code>",
-    "dangling": "{{n}} dangling ({{size}})",
-    "danglingHidden": "{{n}} dangling ({{size}}) đang ẩn",
+    "dangling": "{{n, number}} dangling ({{size}})",
+    "danglingHidden": "{{n, number}} dangling ({{size}}) đang ẩn",
     "deleted_other": "Đã xoá {{count}} image hoặc lớp",
     "deletedText": "Image ({{size}}) bị xoá khỏi {{host}} cùng các lớp không image nào khác dùng. Muốn pull lại cần registry của nó.",
     "filterLabel": "Lọc image",
@@ -407,6 +419,7 @@
     "forceNote": "xoá cả khi container đã dừng đang dùng hoặc tag khác trỏ tới",
     "imageId": "image ID",
     "loading": "Đang tải image",
+    "matched": "{{n, number}} trên {{all, number}} image",
     "noMatch": "Không image nào khớp bộ lọc.",
     "noMatchFor": "Không image nào khớp “{{filter}}”",
     "none": "Host này không có image.",
@@ -417,9 +430,10 @@
     "removeTag": "Xoá tag",
     "removeTitle": "Xoá <code>{{name}}</code>?",
     "runningUse_other": "Đang được {{count}} container chạy dùng ({{names}}). Hãy dừng và xoá trước. Docker từ chối xoá image mà container đang chạy dùng.",
-    "showDangling": "Hiện image dangling ({{n}})",
+    "showDangling": "Hiện image dangling ({{n, number}})",
     "stoppedUse": "Container đã dừng đang dùng image: {{names}}. Không có Force, Docker từ chối. Có Force, image bị xoá và chúng không khởi động lại được cho tới khi pull lại.",
-    "tagOnly_other": "Chỉ xoá tag. Image vẫn còn trên {{host}} với tag khác {{tags}}."
+    "tagOnly_other": "Chỉ xoá tag. Image vẫn còn trên {{host}} với tag khác {{tags}}.",
+    "unreadable": "Không đọc được các image"
   },
   "logs": {
     "all": "Tất cả",
@@ -467,6 +481,7 @@
     "filterPlaceholder": "Lọc theo tên, driver hoặc subnet",
     "internal": "Nội bộ",
     "loading": "Đang tải network",
+    "matched": "{{n, number}} trên {{all, number}} network",
     "noMatch": "Không network nào khớp bộ lọc.",
     "noMatchFor": "Không network nào khớp “{{filter}}”",
     "none": "Host này không có network.",
@@ -476,7 +491,8 @@
     "removeTitle": "Xoá network <code>{{name}}</code>?",
     "stoppedAttached_other": "Container đã dừng {{names}} đang gắn vào và sẽ không khởi động được cho tới khi network được tạo lại.",
     "text": "Network {{driver}} trên {{host}}.",
-    "textSubnets": "Network {{driver}} trên {{host}} ({{subnets}})."
+    "textSubnets": "Network {{driver}} trên {{host}} ({{subnets}}).",
+    "unreadable": "Không đọc được các network"
   },
   "noun": {
     "container_other": "container"
@@ -578,6 +594,7 @@
     "windowsPipe": "Named pipe của Windows"
   },
   "span": {
+    "ago": "{{span}} trước",
     "day_other": "{{count}} ngày",
     "hour_other": "{{count}} giờ",
     "minute_other": "{{count}} phút",
@@ -689,6 +706,7 @@
     "filterPlaceholder": "Lọc theo tên hoặc label",
     "inUse": "Đang được {{names}} dùng. Hãy xoá trước mọi container dùng volume này, đang chạy hay đã dừng.",
     "loading": "Đang tải volume",
+    "matched": "{{n, number}} trên {{all, number}} volume",
     "noMatch": "Không volume nào khớp bộ lọc.",
     "noMatchFor": "Không volume nào khớp “{{filter}}”",
     "none": "Host này không có volume.",
@@ -697,7 +715,8 @@
     "removeTitle": "Xoá volume <code>{{name}}</code>?",
     "text": "Dữ liệu của nó trên {{host}} bị xoá và không lấy lại được. Không container nào dùng nó.",
     "textSize": "{{size}} dữ liệu của nó trên {{host}} bị xoá và không lấy lại được. Không container nào dùng nó.",
-    "type": "Nhập <code>{{name}}</code> để xoá"
+    "type": "Nhập <code>{{name}}</code> để xoá",
+    "unreadable": "Không đọc được các volume"
   },
   "watch": {
     "block": "Đọc / ghi khối",

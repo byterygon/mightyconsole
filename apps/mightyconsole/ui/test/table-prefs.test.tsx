@@ -74,6 +74,21 @@ describe("useTableSort", () => {
   });
 });
 
+describe("a kept sort by a column that is gone", () => {
+  function Sorted({ values, ...props }: TabProps & { values: Record<string, () => number> }) {
+    return <output>{useTableSort(props, "list", values).sort?.column ?? "own order"}</output>;
+  }
+  const kept = base({ sort: { list: { column: "service", direction: "ascending" } } });
+  test.each([
+    ["is dropped by a table that sorts here", { name: () => 1 }, "own order"],
+    ["stays while the column is there", { service: () => 1 }, "service"],
+    ["stays in a table its server sorts, which has no values", {}, "service"],
+  ])("%s", async (_, values, text) => {
+    await render(<Sorted {...kept} values={values} />);
+    expect(document.querySelector("output")!.textContent).toBe(text);
+  });
+});
+
 describe("columnWidths", () => {
   const cols = () => Array.from(document.querySelectorAll<HTMLElement>("col"), (c) => c.style.width);
 

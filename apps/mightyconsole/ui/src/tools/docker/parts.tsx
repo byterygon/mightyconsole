@@ -1,18 +1,22 @@
 // Small parts the Docker screens share: an action whose failure stays on the page or in the dialog
 // that sent it (guidelines §4.9), a time (§4.12) and a text that may be cut (§4.4).
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { AccessNotice, useRefusals } from "@/app/access-ui";
 import { approvalIdOf } from "@/app/confirmations";
-import { ErrorReference } from "@/app/states";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { gutterTable } from "@/app/page";
+import { ErrorReference, ErrorState } from "@/app/states";
+import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { RelativeTime } from "@/components/ui/relative-time";
+import { TableBody, TableVirtualBody } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useFormat } from "@/i18n/format";
 import { i18n } from "@/i18n/i18n";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
 import type { DescribedError } from "../types";
-import { type ContainerVerb, fmt, verbDone, verbFailed } from "./format";
+import { type ContainerVerb, fmt, imageLabel, verbDone, verbFailed } from "./format";
 
 /** What a verb is sent for: the id the server takes, and the name a person knows. */
 export interface ActionTarget {
@@ -104,6 +108,117 @@ export function FailureAlert({ failure, onClose }: { failure: Failure | null; on
   );
 }
 
+/** What to do about a failed read, for the causes that have an answer; the others keep the server's own message as the headline. */
+export function readAdvice(error: DescribedError, host: string): string | null {
+  if (error.hop || error.denied) return null;
+  if (error.kind === "Forbidden") return i18n.t(($) => $.advice.forbidden, { ns: "docker", host });
+  if (error.kind !== "Connect") return null;
+  // The server has no kind for a timeout: its messages end in "within 30 s".
+  return /within \d+ s$/.test(error.title) ? i18n.t(($) => $.advice.slow, { ns: "docker", host }) : i18n.t(($) => $.advice.connect, { ns: "docker", host });
+}
+
+/**
+ * A list that could not be read: what failed and what to do (guidelines §4.10), or, over the rows of
+ * the last good read (`at`), from when they are.
+ */
+export function ReadError({ error, title, host, at, onRetry }: { error: DescribedError; title: string; host: string; at: number | null; onRetry(): void }) {
+  const { t } = useTranslation("common");
+  const { t: te } = useTranslation("errors");
+  const f = useFormat();
+  const advice = readAdvice(error, host);
+  return (
+    <div className="shrink-0 px-inset-lg pt-stack-md">
+      {at === null || error.denied ? (
+        <ErrorState error={error} onRetry={onRetry} {...(advice === null ? {} : { title, advice })} />
+      ) : (
+        <Alert intent="danger">
+          <AlertTitle>{t(($) => $.autoRefresh.failed, { time: f.time(new Date(at)) })}</AlertTitle>
+          <AlertDescription>
+            {error.code === "Unavailable" && !error.kind ? te(($) => $.unreachable) : <span {...(error.code === undefined ? {} : { lang: "en" })}>{error.title}</span>}
+            <ErrorReference error={error} />
+          </AlertDescription>
+          <AlertActions>
+            <Button appearance="secondary" size="small" onClick={onRetry}>
+              {t(($) => $.action.retry)}
+            </Button>
+          </AlertActions>
+        </Alert>
+      )}
+    </div>
+  );
+}
+
+/** Rows past which a list draws only the ones in view. */
+const VIRTUAL_FROM = 200;
+
+/** Whether a list draws only the rows in view: its times are then without a tooltip each. */
+export const isLong = (rows: readonly unknown[]) => rows.length > VIRTUAL_FROM;
+
+/** `12 of 48 containers`, at the end of a filtered list's footer. */
+export function Matched({ children }: { children: ReactNode }) {
+  return <span className="ms-auto tabular-nums">{children}</span>;
+}
+
+/** A list's rows; a `long` list has only the ones in view in the page. `render` gives a keyed TableRow. */
+export function ListBody<T>({ rows, long = isLong(rows), render }: { rows: readonly T[]; long?: boolean; render(row: T): ReactElement }) {
+  return long ? <TableVirtualBody count={rows.length} renderRow={(i) => render(rows[i]!)} /> : <TableBody>{rows.map(render)}</TableBody>;
+}
+
+/**
+ * The Table of a list whose columns keep their widths while rows come into view (`listWidths`): the
+ * widths follow the Table's own, without its scrollbar.
+ */
+export const listTable = { className: cn("@container min-h-0 flex-1", gutterTable), tableClassName: "table-fixed" } as const;
+
+/** A cell whose text may be cut: it runs up to the next column, which has a gap of its own. */
+export const cutCell = "pe-[var(--by-border-width-0)]";
+
+// The list's width beside the tree in a 1280 and in a 1920 px window.
+const NARROW_LIST = 918;
+const WIDE_LIST = 1558;
+
+/** The least width of the name column, about 12 characters: a list narrower than that scrolls. */
+const NAME_MIN = 134;
+
+/**
+ * Props for each TableHead of a `listTable`, from its width in px in a narrow and in a wide list; it
+ * grows with the list between the two. `name` takes the rest. It has a width too, because the
+ * spacer rows of TableVirtualBody span columns that would share a width left over.
+ */
+export function listWidths<K extends string>(columns: Record<K, readonly [narrow: number, wide: number]>): Record<K | "name", { style: { width: string } }> {
+  const width = ([narrow, wide]: readonly [number, number]) => `clamp(${narrow}px, ${narrow}px + (100cqi - ${NARROW_LIST}px) * ${(wide - narrow) / (WIDE_LIST - NARROW_LIST)}, ${wide}px)`;
+  const all = Object.values<readonly [number, number]>(columns);
+  const sum = all.reduce(([n, w], c) => [n + c[0], w + c[1]] as const, [0, 0] as const);
+  const heads = Object.entries<readonly [number, number]>(columns).map(([key, c]) => [key, { style: { width: width(c) } }]);
+  return { ...Object.fromEntries(heads), name: { style: { width: `max(${NAME_MIN}px, 100cqi - ${width(sum)})` } } };
+}
+
+/** Whether a list's Table (the ref goes on it) is narrower than halfway from the narrow to the wide list. */
+export function useNarrowList(): [(element: HTMLElement | null) => (() => void) | undefined, boolean] {
+  const [narrow, setNarrow] = useState(false);
+  const ref = useCallback((element: HTMLElement | null) => {
+    if (!element || typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(() => {
+      // 0 is a hidden tab: it keeps what it showed.
+      if (element.clientWidth > 0) setNarrow(element.clientWidth < (NARROW_LIST + WIDE_LIST) / 2);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return [ref, narrow];
+}
+
+/** A menu item's words, with the reason under them while it is off: the arrow keys and a screen reader reach it. */
+export function MenuText({ children, reason }: { children: ReactNode; reason: string | null }) {
+  if (reason === null) return <>{children}</>;
+  return (
+    <span className="flex flex-col gap-stack-xs py-stack-xs">
+      {children}
+      <span className="text-caption-1 text-fg-muted">{reason}</span>
+    </span>
+  );
+}
+
 const TIME_ZONE = new Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /**
@@ -125,9 +240,10 @@ export function When({ ms, many = false }: { ms: number; many?: boolean }) {
 
 /**
  * A text on one line: when it is cut (or `children` say less than `text`), the whole text is in a
- * tooltip on hover and focus. A link inside takes the focus itself (`link`).
+ * tooltip on hover and focus. A link inside takes the focus itself (`link`). `more`: `text` says more
+ * than `children` even when nothing is cut, so the tooltip is there on hover, or on focus too.
  */
-export function FullText({ text, children = text, link = false, className }: { text: string; children?: ReactNode; link?: boolean; className?: string }) {
+export function FullText({ text, children = text, link = false, more, className }: { text: string; children?: ReactNode; link?: boolean; more?: "hover" | "focus"; className?: string }) {
   const [cut, setCut] = useState(false);
   const measure = useCallback(
     (element: HTMLElement | null) => {
@@ -141,13 +257,28 @@ export function FullText({ text, children = text, link = false, className }: { t
     },
     [text], // eslint-disable-line react-hooks/exhaustive-deps -- another text is measured again
   );
-  const hidden = cut || (typeof children === "string" && children !== text);
+  const hidden = cut || more === "focus" || (typeof children === "string" && children !== text);
   return (
-    <Tooltip disabled={!hidden}>
+    <Tooltip disabled={!hidden && more === undefined}>
       <TooltipTrigger render={<span ref={measure} className={cn("block min-w-0 truncate", hidden && !link && focusRing, className)} {...(hidden && !link ? { tabIndex: 0 } : {})} />}>
         {children}
       </TooltipTrigger>
-      <TooltipContent className="wrap-anywhere">{text}</TooltipContent>
+      <TooltipContent className="whitespace-pre-line wrap-anywhere">{text}</TooltipContent>
     </Tooltip>
+  );
+}
+
+/** An image reference on one line: the registry and path are cut first, then the name, never the tag. The whole one, with its digest, is in the tooltip. */
+export function ImageText({ image }: { image: string }) {
+  const label = imageLabel(image);
+  const name = label.lastIndexOf("/") + 1;
+  const colon = label.lastIndexOf(":");
+  const tag = colon > name ? colon : label.length;
+  return (
+    <FullText text={image} {...(label === image ? {} : { more: "focus" })} className="flex">
+      {name > 0 ? <span className="min-w-[var(--by-border-width-0)] shrink-10000 truncate">{label.slice(0, name)}</span> : null}
+      <span className="min-w-inline-lg truncate">{label.slice(name, tag)}</span>
+      {tag < label.length ? <span className="max-w-full shrink-0 truncate">{label.slice(tag)}</span> : null}
+    </FullText>
   );
 }

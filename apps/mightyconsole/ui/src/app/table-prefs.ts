@@ -31,8 +31,10 @@ export function columnWidths(id: string) {
 
 const sortsOf = (params: Record<string, unknown>) => (typeof params["sort"] === "object" && params["sort"] !== null ? (params["sort"] as Record<string, Partial<TableSort>>) : {});
 
-function sortOf(params: Record<string, unknown>, table: string): TableSort | undefined {
+/** The kept sort, unless its column is gone: `values` has none for it. A table with no values at all is sorted by its server. */
+function sortOf(params: Record<string, unknown>, table: string, values: object): TableSort | undefined {
   const kept = sortsOf(params)[table];
+  if (typeof kept?.column === "string" && Object.keys(values).length > 0 && !Object.hasOwn(values, kept.column)) return undefined;
   return typeof kept?.column === "string" && (kept.direction === "ascending" || kept.direction === "descending") ? { column: kept.column, direction: kept.direction } : undefined;
 }
 
@@ -53,7 +55,7 @@ export function useTableSort<R>(place: SortTab | null, table: string, values: Re
   const { i18n } = useTranslation();
   // A table in a dialog has no tab (null): its sort lasts while the table is shown.
   const params = place?.tab.params ?? NO_PARAMS;
-  const fromTab = sortOf(params, table);
+  const fromTab = sortOf(params, table, values);
   const [sort, setSort] = useState(fromTab);
   // The tab moved (Back, Forward): its kept sort. Without a shell (a screen in a test) it stays here.
   useEffect(() => setSort(fromTab), [fromTab?.column, fromTab?.direction]);

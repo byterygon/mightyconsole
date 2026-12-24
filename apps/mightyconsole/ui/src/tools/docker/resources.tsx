@@ -23,7 +23,7 @@ import { type EventsState, useDockerEvents } from "./live";
 import { setTreeCount } from "./tree-data";
 import { deniedItem } from "@/app/access-ui";
 import type { Refusal } from "@/app/access";
-import { FullText } from "./parts";
+import { FullText, MenuText } from "./parts";
 import { containerPlace } from "./places";
 
 const TREE_COUNT = { image: "images", volume: "volumes", network: "networks" } as const;
@@ -41,6 +41,8 @@ export function changesUsers(event: DockerEvent): boolean {
 
 export interface DockerList<T> {
   data: T | null;
+  /** When `data` was read. */
+  at: number | null;
   error: DescribedError | null;
   loading: boolean;
   reload(): void;
@@ -53,6 +55,7 @@ export interface DockerList<T> {
  */
 export function useDockerList<T>({ client, connId, note, kind, load, count, active }: { /** The tab is shown (TSK-107). */ active: boolean; client: MightyClient; connId: string | null; note(e: unknown): DescribedError; kind: "image" | "volume" | "network"; load(connId: string): Promise<T>; count(data: T): number }): DockerList<T> {
   const [data, setData] = useState<T | null>(null);
+  const [at, setAt] = useState<number | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
   const [loading, setLoading] = useState(false);
   const generation = useRef(0);
@@ -70,6 +73,7 @@ export function useDockerList<T>({ client, connId, note, kind, load, count, acti
       const next = await loader.current(connId);
       if (mine !== generation.current) return;
       setData(next);
+      setAt(Date.now());
       setError(null);
       setTreeCount(connId, TREE_COUNT[kind], counter.current(next));
     } catch (e) {
@@ -96,26 +100,26 @@ export function useDockerList<T>({ client, connId, note, kind, load, count, acti
     },
   });
 
-  return { data, error, loading, reload: () => void reload(), events };
+  return { data, at, error, loading, reload: () => void reload(), events };
 }
 
-/** `shop-api-1, shop-api-2` with a dot per container (green while running); a link to each. */
-export function UsedBy({ list, onOpen }: { list: readonly ContainerUse[]; onOpen(name: string, event?: LinkEvent): void }) {
+/** `shop-api-1, shop-api-2` with a dot per container (green while running); a link to each. `narrow`: one name when there are more than two. */
+export function UsedBy({ list, onOpen, narrow = false }: { list: readonly ContainerUse[]; onOpen(name: string, event?: LinkEvent): void; narrow?: boolean }) {
   const { t } = useTranslation("docker");
   if (list.length === 0) return <span className="text-fg-muted">—</span>;
-  const shown = list.slice(0, USED_BY_SHOWN);
+  const shown = list.slice(0, narrow && list.length > USED_BY_SHOWN ? 1 : USED_BY_SHOWN);
   const rest = list.length - shown.length;
   const every = list.map((u) => `${u.name} (${u.state})`).join(", ");
   return (
-    <span className="flex min-w-0 items-center gap-inline-md whitespace-nowrap" {...(rest > 0 ? {} : { title: every })}>
+    <span className="flex min-w-0 items-center gap-inline-sm whitespace-nowrap" {...(rest > 0 ? {} : { title: every })}>
       {shown.map((u) => (
-        <Badge key={u.name} appearance="dot" size="sm" variant={u.state === "running" ? "success" : "neutral"}>
+        <Badge key={u.name} appearance="dot" size="sm" className="px-[var(--by-border-width-0)]" variant={u.state === "running" ? "success" : "neutral"}>
           <LinkButton place={containerPlace(u.name)} onOpen={(e) => onOpen(u.name, e)} aria-label={`${u.name}, ${u.state}`}>
             {u.name}
           </LinkButton>
         </Badge>
       ))}
-      {rest > 0 ? <FullText text={every} className="text-fg-muted">{t(($) => $.resources.more, { n: rest })}</FullText> : null}
+      {rest > 0 ? <FullText text={every} className="shrink-0 text-fg-muted">{t(($) => $.resources.more, { n: rest })}</FullText> : null}
     </span>
   );
 }
@@ -212,10 +216,7 @@ export function RowMenu({ name, onInspect, onRemove, refusal, denied = null, chi
         <DropdownMenuSeparator />
         <DropdownMenuItem danger disabled={reason !== null} onClick={onRemove}>
           <Icon icon={Delete} />
-          <span className="flex flex-col gap-stack-xs py-stack-xs">
-            {t(($) => $.action.remove)}
-            {reason !== null ? <span className="text-caption-1 text-fg-muted">{reason}</span> : null}
-          </span>
+          <MenuText reason={reason}>{t(($) => $.action.remove)}</MenuText>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

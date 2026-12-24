@@ -91,15 +91,24 @@ export function NoMatch({ title, onClear, className }: { title: string; onClear:
   );
 }
 
-/** Details: the error's code and the correlation id the server's log and audit carry. */
-export function ErrorReference({ error }: { error: DescribedError }) {
+/**
+ * Details: the error's code and the correlation id the server's log and audit carry. `message` adds
+ * the server's message, for an error whose title says something else; `open` starts it open.
+ */
+export function ErrorReference({ error, message = false, open = false }: { error: DescribedError; message?: boolean; open?: boolean }) {
   const { t: te } = useTranslation("errors");
-  if (!error.correlationId) return null;
+  if (!error.correlationId && !message) return null;
   return (
-    <details>
+    <details open={open}>
       <summary>{te(($) => $.details)}</summary>
       {error.code ? <span>{error.code} · </span> : null}
-      <Trans t={te} i18nKey={($) => $.correlationId} values={{ id: error.correlationId }} components={{ code: <Code /> }} />
+      {message ? (
+        <span lang="en" className="font-mono text-code">
+          {error.title}
+        </span>
+      ) : null}
+      {message && error.correlationId ? " · " : null}
+      {error.correlationId ? <Trans t={te} i18nKey={($) => $.correlationId} values={{ id: error.correlationId }} components={{ code: <Code /> }} /> : null}
     </details>
   );
 }
@@ -112,8 +121,14 @@ export function ErrorState({
   onRefresh,
   onTrust,
   path,
+  title,
+  advice,
 }: {
   error: DescribedError;
+  /** What failed ("Unable to read the containers"), in place of the server's message, which goes to Details (guidelines §4.10). */
+  title?: string;
+  /** With `title`: what to do about it, the line under it. */
+  advice?: string;
   onRetry?: () => void;
   onEditProfile?: () => void;
   onRefresh?: () => void;
@@ -127,6 +142,25 @@ export function ErrorState({
   const refuse = useRefusals();
   const refusal = error.denied ? refuse(error.denied) : null;
   if (refusal) return <AccessNotice refusal={refusal} className="m-inset-md" />;
+  if (title !== undefined) {
+    return (
+      <Alert intent="danger">
+        <AlertTitle>{title}</AlertTitle>
+        <AlertDescription>
+          {advice ? <span className="block">{advice}</span> : null}
+          {/* A refusal's message has the fix, so it is in view. */}
+          <ErrorReference error={error} message open={error.kind === "Forbidden"} />
+        </AlertDescription>
+        {onRetry ? (
+          <AlertActions>
+            <Button appearance="primary" size="small" onClick={onRetry}>
+              {t(($) => $.action.retry)}
+            </Button>
+          </AlertActions>
+        ) : null}
+      </Alert>
+    );
+  }
   // English shows the server's message as the headline, as it always did. Another language puts a
   // headline from the kind or code over it and keeps the message verbatim, marked English (OQ 4); a
   // local error (no code) is already in the UI's language.

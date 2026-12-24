@@ -125,6 +125,7 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | stats (of a container) | số liệu |
 | processes | tiến trình |
 | health check | kiểm tra sức khoẻ |
+| healthy / unhealthy / starting (a container's health) | khoẻ / không khoẻ / đang kiểm tra |
 | environment variable | biến môi trường |
 | mountpoint | điểm gắn |
 | reclaimable (disk) | thu hồi được |

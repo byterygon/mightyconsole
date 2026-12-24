@@ -1,5 +1,5 @@
 // `docker.volumes {}` (Mightyconsole spec §10.4 "Volumes", TSK-81 mockup frame docker-volumes):
-// the host's volumes with driver, mountpoint, size (from `/system/df`; when Docker cannot say, the
+// the host's volumes with driver, size (from `/system/df`; when Docker cannot say, the
 // footer says why) and the containers that mount them; chips All and Unused, a filter by name or
 // label. Remove is off while any container, running or stopped, uses the volume, with which ones
 // in its tooltip; removing asks for the volume's name typed (§10.5) because the data cannot come
@@ -13,22 +13,24 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
-import { NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, chipClass, gutterTable } from "@/app/page";
-import { DisconnectedState, EmptyPart, ErrorState, LoadingRows, NoMatch } from "@/app/states";
+import { NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, chipClass } from "@/app/page";
+import { DisconnectedState, EmptyPart, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { i18n } from "@/i18n/i18n";
 import type { VolumeRow } from "@/gen/api";
 import { ArrowClockwise, HardDrive } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { LinkEvent, TabProps } from "../types";
-import { formatBytes, verbDone } from "./format";
+import { fmt, formatBytes, verbDone } from "./format";
 import { type InspectTarget, InspectSheet, RowMenu, UsedBy, allNames, useDockerList } from "./resources";
 import { useGateFor } from "@/app/access-ui";
-import { FailureAlert, FullText, useDockerAction } from "./parts";
+import { FailureAlert, FullText, ListBody, Matched, ReadError, cutCell, listTable, listWidths, useDockerAction } from "./parts";
 import { containerPlace } from "./places";
+
+const WIDTH = listWidths({ driver: [110, 160], size: [122, 130], usedBy: [340, 520], actions: [52, 52] });
 
 type VolumeFilter = "all" | "unused";
 
@@ -48,7 +50,6 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
   const sort = useTableSort<VolumeRow>({ tab, navigate }, "volumes", {
     name: (v) => v.name,
     driver: (v) => v.driver,
-    mountpoint: (v) => v.mountpoint,
     size: (v) => v.size,
     usedBy: (v) => v.usedBy.length,
   });
@@ -87,16 +88,18 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
     list.reload();
   };
 
+  const filtered = search.trim() !== "" || filter !== "all";
   const clearFilters = () => {
     setSearch("");
     setFilter("all");
   };
+  const unread = list.data === null && list.error !== null;
   return (
     <Page>
       <PageHeader
         title={t(($) => $.nav.volumes)}
         adornment={
-          list.events.live ? (
+          list.events.live && list.error === null ? (
             <Badge appearance="tint" variant="success">
               {t(($) => $.containers.live)}
             </Badge>
@@ -109,27 +112,25 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
           </Button>
         }
       />
-      <PageBar aria-label={t(($) => $.images.filters)}>
-        <SearchInput aria-label={t(($) => $.volumes.filterLabel)} value={search} onValueChange={setSearch} placeholder={t(($) => $.volumes.filterPlaceholder)} className="w-panel-sm" />
-        <span className="flex items-center gap-inline-xs">
-          {(
-            [
-              ["all", t(($) => $.filter.all), volumes.length],
-              ["unused", t(($) => $.filter.unused), unused.length],
-            ] as const
-          ).map(([id, label, n]) => (
-            <ToggleButton key={id} size="small" appearance="outline" pressed={filter === id} onPressedChange={(p) => p && setFilter(id)} className={chipClass}>
-              {label} <span className="tabular-nums">{n}</span>
-            </ToggleButton>
-          ))}
-        </span>
-      </PageBar>
+      {unread ? null : (
+        <PageBar aria-label={t(($) => $.images.filters)}>
+          <SearchInput aria-label={t(($) => $.volumes.filterLabel)} value={search} onValueChange={setSearch} placeholder={t(($) => $.volumes.filterPlaceholder)} className="w-panel-sm" />
+          <span className="flex items-center gap-inline-xs">
+            {(
+              [
+                ["all", t(($) => $.filter.all), volumes.length],
+                ["unused", t(($) => $.filter.unused), unused.length],
+              ] as const
+            ).map(([id, label, n]) => (
+              <ToggleButton key={id} size="small" appearance="outline" pressed={filter === id} onPressedChange={(p) => p && setFilter(id)} className={chipClass}>
+                {label} <span className="tabular-nums">{fmt().count(n)}</span>
+              </ToggleButton>
+            ))}
+          </span>
+        </PageBar>
+      )}
       <PageRegion>
-        {list.error ? (
-          <div className="px-inset-lg pt-stack-md">
-            <ErrorState error={list.error} onRetry={list.reload} />
-          </div>
-        ) : null}
+        {list.error ? <ReadError error={list.error} title={t(($) => $.volumes.unreadable)} host={profile.name} at={list.at} onRetry={list.reload} /> : null}
         {list.data === null && list.loading ? <LoadingRows label={t(($) => $.volumes.loading)} /> : null}
         {list.data !== null && shown.length === 0 && !list.error ? (
           volumes.length === 0 ? (
@@ -139,36 +140,35 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
           )
         ) : null}
         {shown.length > 0 ? (
-          <Table aria-label={t(($) => $.nav.volumes)} size="small" className={cn("min-h-0 flex-1", gutterTable)} {...columnWidths("docker.volumes")}>
+          <Table aria-label={t(($) => $.nav.volumes)} size="small" {...listTable} {...columnWidths("docker.volumes.v2")}>
             <TableHeader>
               <TableRow>
-                <TableHead {...sort.head("name")}>{t(($) => $.column.name)}</TableHead>
-                <TableHead {...sort.head("driver")}>{t(($) => $.column.driver)}</TableHead>
-                <TableHead {...sort.head("mountpoint")}>{t(($) => $.column.mountpoint)}</TableHead>
-                <TableHead align="end" {...sort.head("size")}>{t(($) => $.column.size)}</TableHead>
-                <TableHead {...sort.head("usedBy")}>{t(($) => $.column.usedBy)}</TableHead>
-                <TableHead align="end" resizable={false}>
+                <TableHead {...WIDTH.name} {...sort.head("name")}>{t(($) => $.column.name)}</TableHead>
+                <TableHead {...WIDTH.driver} {...sort.head("driver")}>{t(($) => $.column.driver)}</TableHead>
+                <TableHead align="end" {...WIDTH.size} {...sort.head("size")}>{t(($) => $.column.size)}</TableHead>
+                <TableHead {...WIDTH.usedBy} {...sort.head("usedBy")}>{t(($) => $.column.usedBy)}</TableHead>
+                <TableHead align="end" {...WIDTH.actions} className="overflow-visible" resizable={false}>
                   <span className="sr-only">{t(($) => $.column.actions)}</span>
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {shown.map((row) => (
+            <ListBody
+              rows={shown}
+              render={(row) => (
                 <TableRow key={row.name}>
-                  <TableCell className="max-w-panel-xs font-mono text-code">
+                  <TableCell className={cn(cutCell, "font-mono text-code")}>
                     <FullText text={row.name} />
                   </TableCell>
-                  <TableCell className="text-fg-muted">{row.driver}</TableCell>
-                  <TableCell className="max-w-panel-xs font-mono text-code text-fg-muted">
-                    <FullText text={row.mountpoint} />
+                  <TableCell className="text-fg-muted">
+                    <FullText text={row.driver} />
                   </TableCell>
                   <TableCell align="end" className="whitespace-nowrap tabular-nums">
                     {row.size === undefined ? <span className="text-fg-muted">—</span> : formatBytes(row.size)}
                   </TableCell>
-                  <TableCell className="max-w-panel-sm overflow-hidden">
+                  <TableCell className={cutCell}>
                     <UsedBy list={row.usedBy} onOpen={openContainer} />
                   </TableCell>
-                  <TableCell align="end">
+                  <TableCell align="end" className="overflow-visible ps-[var(--by-border-width-0)]">
                     <RowMenu
                       denied={removeGate}
                       name={row.name}
@@ -181,11 +181,16 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
                     />
                   </TableCell>
                 </TableRow>
-              ))}
-            </TableBody>
+              )}
+            />
           </Table>
         ) : null}
-        {list.data?.sizeError ? <PageFooter>{t(($) => $.volumes.noSizes, { error: list.data.sizeError })}</PageFooter> : null}
+        {list.data?.sizeError || (filtered && !unread) ? (
+          <PageFooter>
+            {list.data?.sizeError ? <span>{t(($) => $.volumes.noSizes, { error: list.data.sizeError })}</span> : null}
+            {filtered ? <Matched>{t(($) => $.volumes.matched, { n: shown.length, all: volumes.length })}</Matched> : null}
+          </PageFooter>
+        ) : null}
       </PageRegion>
       <InspectSheet target={inspect} host={profile.name} note={note} onClose={() => setInspect(null)} />
       <AlertDialog open={confirm !== null} onOpenChange={(o) => !o && !busy && close()}>

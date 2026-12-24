@@ -159,6 +159,7 @@ export default {
         lab("lab_containers_their_logs_and_the_events"),
         vitest("test/docker-containers.test.tsx", "Containers"),
         vitest("test/docker-containers.test.tsx", "helpers"),
+        vitest("test/docker-lists.test.tsx"),
         browser("the lab's containers by project, a container's overview", async ({ page, origin, lab: credentials, until, run, shot }) => {
           await page.navigate(`${origin}/`);
           await labTree({ lab: credentials, until, run, shot });
@@ -169,6 +170,18 @@ export default {
           const restore = await sortAndResize({ run, until }, "Containers", "Name");
           await shot("containers sorted by name inside their projects, a column resized");
           await restore();
+          // The approved lists (TSK-372): five columns, one State text, the actions of a selected row in the header.
+          const table = `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) table[aria-label='Containers']")].find((t) => t.offsetParent !== null)`;
+          const heads = await run<string>(`[...${table}.querySelectorAll("thead th")].map((th) => th.textContent.trim()).filter(Boolean).join()`);
+          if (heads !== "Name,Image,State,Ports,Created") throw new Error(`Containers: the columns are ${heads}`);
+          const rowOf = (name: string) => `[...${table}.querySelectorAll("tbody tr")].find((r) => r.cells[1]?.querySelector("button, a")?.textContent.trim() === ${JSON.stringify(name)})`;
+          await until(`/^Running · .+/.test(${rowOf("tty")}.cells[3].textContent) && /^Exited \\(\\d+\\) · .+/.test(${rowOf("stopped")}.cells[3].textContent)`, "the State of a running and of an ended container");
+          const inHeader = (label: string) => `[...document.querySelectorAll("[role=tabpanel]:not([hidden]) header button")].find((b) => b.offsetParent !== null && b.textContent.trim() === ${JSON.stringify(label)})`;
+          await run(`__mc.click(${rowOf("tty")}.querySelector("[role=checkbox]"))`);
+          await until(`${inHeader("Restart")} && ${inHeader("Start")}.disabled`, "the actions in the header, Start off for a running container");
+          await shot("containers, a row selected");
+          await run(`__mc.click(${inHeader("Restart")})`);
+          await until(`!${inHeader("Restart")} && document.activeElement?.getAttribute("aria-label") === "Select every container shown"`, "tty restarted, the selection cleared, the focus on Select every container shown", 30_000);
           await run(`__mc.click(${visible("shop-worker-1")})`);
           await until(`location.pathname === "/docker/lab/containers/shop-worker-1/overview" && __mc.has("Environment")`, "the worker's overview");
           await shot("container overview");
@@ -295,6 +308,12 @@ export default {
           await run(`__mc.dblclick(__mc.item("Volumes"))`);
           await until(`location.pathname === "/docker/lab/volumes" && ${row("Volumes", "lab-scratch")}`, "the volumes");
           await shot("volumes");
+          // The mountpoint left the table (TSK-372); Inspect has it.
+          await openMenu("lab-cache");
+          await run(`__mc.click([...document.querySelectorAll("[role=menuitem]")].find((m) => m.textContent.includes("Inspect")))`);
+          await until(`document.querySelector("[role=dialog]")?.textContent.includes("Mountpoint")`, "the volume's mountpoint in Inspect");
+          await closeMenu();
+          await until(`!document.querySelector("[role=dialog]")`, "the sheet closed");
           await openMenu("lab-cache");
           await until(`${removeItem}?.getAttribute("aria-disabled") === "true" && ${removeItem}.textContent.includes("In use by stopped")`, "Remove off for lab-cache");
           await shot("volumes, in-use refusal");
@@ -446,7 +465,10 @@ export default {
           await shot("host stats");
           await run(`__mc.dblclick(__mc.item("shop"))`);
           await until(`location.pathname.startsWith("/docker/lab/projects/shop/")`, "the shop project's tab");
-          await run(`__mc.click([...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim() === "Stats" && t.offsetParent !== null))`);
+          const view = `[...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim() === "Stats" && t.offsetParent !== null)`;
+          // The views come with the project's containers, after the address.
+          await until(view, "the project's Stats view");
+          await run(`__mc.click(${view})`);
           await until(`location.pathname === "/docker/lab/projects/shop/stats" && ${row("shop-web-1")} && ${row("Total")} && [...document.querySelectorAll("[role=tabpanel]:not([hidden]) th")].some((th) => th.textContent.trim() === "Service")`, "the project's stats with the Service column");
           await shot("project stats");
         }),

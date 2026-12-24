@@ -269,7 +269,7 @@ describe("the project row, failures and Remove (TSK-370)", () => {
     expect(box.closest("td")).toBe(row.cells[0]);
     const last = row.cells[row.cells.length - 1]!;
     expect(last.classList.contains("sticky")).toBe(true);
-    expect(Array.from(row.cells).reduce((n, c) => n + c.colSpan, 0)).toBe(8);
+    expect(Array.from(row.cells).reduce((n, c) => n + c.colSpan, 0)).toBe(6);
     await click(byRole("button", "Actions for project shop", last));
     const items = Array.from(document.querySelectorAll("[role=menu] [role=menuitem], [role=menu] [role=separator]"));
     expect(items.map((i) => (i.getAttribute("role") === "separator" ? "-" : i.textContent!.trim()))).toEqual(["Start all", "Stop all…", "Restart all…", "Up…", "-", "Down…", "Clean up…"]);
