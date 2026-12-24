@@ -402,6 +402,8 @@
     "count_other": "{{count, number}} kết nối · {{connected}} đang kết nối",
     "label": "Kết nối {{tool}}",
     "locked": "{{headline}}.",
+    "new": "Tạo mới",
+    "newIn": "Tạo mới trong {{name}}",
     "none": "Chưa có kết nối"
   },
   "sidebarAndWorkspace": "Thanh bên và vùng làm việc",

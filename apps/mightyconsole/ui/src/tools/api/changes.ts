@@ -140,3 +140,20 @@ export function outlineOf(detail: Pick<ApiEndpointDetail, "operation" | "pathPar
   while (out.at(-1) === "") out.pop();
   return out;
 }
+
+// ---- Clean up (§3.17.4) ----
+
+/** Not changed for this long. */
+export const STALE_DAYS = 90;
+const DAY = 24 * 60 * 60 * 1000;
+
+export type Why = "notInSpec" | "stale";
+
+/** My requests worth a look, and why; not in the spec wins over age. */
+export function candidates(items: readonly ApiItemSummary[], now: number): { item: ApiItemSummary; why: Why }[] {
+  return items.flatMap((item): { item: ApiItemSummary; why: Why }[] => {
+    if (item.kind !== "request") return [];
+    if (item.endpoint && item.fit.match.state === "notInSpec") return [{ item, why: "notInSpec" }];
+    return now - item.updatedAt > STALE_DAYS * DAY ? [{ item, why: "stale" }] : [];
+  });
+}

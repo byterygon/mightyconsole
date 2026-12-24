@@ -46,6 +46,7 @@ import { ResponsePane, type Shown } from "./ResponsePane";
 import { PublishDialog } from "./PublishDialog";
 import { Rows, RowsText, TextSwitch } from "./Rows";
 import { isSent, paramsOfRows, urlOf, withUrl, withoutBlank } from "./row-text";
+import { folderIdOf } from "./FolderField";
 import { SaveAsDialog, findTwin } from "./SaveAsDialog";
 import { SendButton, usePlan } from "./SendButton";
 import { SettingsPanel } from "./SettingsPanel";
@@ -334,8 +335,10 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       // What was typed while it saved stays, unsaved, on the saved id and etag: the next save updates it.
       setDraft((now) => (now === null || same(now, draft) ? next : typedOver(draft, now, next)));
       setSaved(next);
-      void reloadItems(client, connId);
+      const again = reloadItems(client, connId).catch(() => undefined);
       if (!params.request) {
+        // The tree has the row before the tab becomes the request's, so it can show it.
+        await again;
         justSaved.current = out.id;
         navigate?.({ kind: "api.request", params: { request: out.id, name: out.name }, title: out.name }, { replace: true });
       }
@@ -347,6 +350,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       setSaving(false);
     }
   };
+  // A new request outside the spec, opened with no folder: its first Save asks for a name and a folder.
+  const asksWhere = saved === null && !draft.id && params.new === "";
+  const saveOrAsk = () => (asksWhere ? setSavingAs(true) : void save());
   /** Moves a finding's value to my secret variable of the active environment, then saves again (§3.17.7). */
   const move = async (place: string): Promise<ApiFinding[]> => {
     if (!active) return findings;
@@ -423,7 +429,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const onKeyDown = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      void save();
+      saveOrAsk();
     } else if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
       e.preventDefault();
       if (!sendOff && !wrongPath && !plan) void send();
@@ -517,7 +523,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
             <Input aria-label={t(($) => $.request.name)} className="min-w-0 max-w-panel-xl flex-1 text-subtitle-2" title={draft.name} value={draft.name} onValueChange={(name) => setDraft({ ...draft, name })} />
             {saved ? null : <span className="shrink-0 text-body-1 text-fg-muted">{t(($) => $.request.notSaved)}</span>}
           </h2>
-          <Button appearance="secondary" loading={saving} disabled={!dirty && saved !== null} title={t(($) => $.request.saveKeys, { keys: displayBinding("Mod+S") })} onClick={() => void save()}>
+          <Button appearance="secondary" loading={saving} disabled={!dirty && saved !== null} title={t(($) => $.request.saveKeys, { keys: displayBinding("Mod+S") })} onClick={saveOrAsk}>
             <Icon icon={Save} /> {t(($) => $.request.save)}
           </Button>
           <Button appearance="subtle" onClick={() => setCoding(true)}>
@@ -830,10 +836,19 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
         open={savingAs}
         onOpenChange={setSavingAs}
         name={draft.name}
+        folder={draft.parent ?? null}
+        items={state.items}
+        fresh={asksWhere}
         onCheck={() => findTwin(client, connId, draft, state.items)}
-        onSave={async (name) => {
-          const { etag: _etag, id: _id, ...rest } = withoutBlank(draft);
-          const out = await client.api.requests.save({ connId, request: { ...rest, id: null, name }, etag: null });
+        makeFolder={(choice) => folderIdOf(client, connId, choice)}
+        onSave={async (name, parent) => {
+          if (asksWhere) {
+            const { parent: _p, ...rest } = draft;
+            if (!(await save({ ...rest, name, ...(parent ? { parent } : {}) }))) throw new Error(t(($) => $.request.notSavedTitle));
+            return;
+          }
+          const { etag: _etag, id: _id, parent: _parent, ...rest } = withoutBlank(draft);
+          const out = await client.api.requests.save({ connId, request: { ...rest, id: null, name, parent }, etag: null });
           await reloadItems(client, connId);
           openTab({ kind: "api.request", params: { request: out.id, name: out.name }, title: out.name });
         }}

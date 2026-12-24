@@ -2,29 +2,26 @@
 // Swagger UI page or the spec), its environments and their credentials; the server keeps one copy
 // of the spec everyone who sees the API reads, keeps each person's own requests and settings, and
 // sends every request. The rail has a group of its own, APIs, with the send arrow (OQ 41).
-// Tabs: the API's page (`api.overview`) and a request (`api.request`, a saved one or a new one
+// Tabs: the API's page (`api.overview` and a kind for each of its parts) and a request (`api.request`, a saved one or a new one
 // filled from its endpoint).
 import { Icon } from "@/components/ui/icon";
 import { i18n } from "@/i18n/i18n";
 import { Send } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ToolModule } from "../types";
-import { ChangesTab } from "./ChangesTab";
-import { CleanupTab } from "./CleanupTab";
+import { ApiPage } from "./ApiPage";
 import { ConnectionForm } from "./ConnectionForm";
-import { DocsTab } from "./DocsTab";
-import { DriftTab } from "./DriftTab";
 import { FolderTab } from "./FolderTab";
-import { HistoryTab } from "./HistoryTab";
-import { OverviewTab } from "./OverviewTab";
+import { partTitle } from "./page-parts";
 import { profile, unencrypted } from "./profile";
 import { RequestTab } from "./RequestTab";
 import { apiHrefs, apiRoutes } from "./routes";
 import { SampleTab } from "./SampleTab";
-import { SamplesTab } from "./SamplesTab";
 import { apiTreeData, connOf, noticeOf, release } from "./state";
-import { apiTree, lineageOf, node, samplesLineage } from "./tree";
+import { apiTree, lineageOf, newItems, node, samplesLineage } from "./tree";
 
+/** The parts of the API's page: one component, so the page stays as it is when its tab changes. */
+const PARTS = ["api.overview", "api.docs", "api.changes", "api.cleanup", "api.drift", "api.history", "api.trash"];
 const k = (key: (t: typeof i18n.t) => string) => key(i18n.t);
 // A request opened from a link has its endpoint's key and no name yet.
 const requestTitle = (params: Record<string, unknown>) =>
@@ -58,25 +55,26 @@ export const apiTool: ToolModule = {
       return t(($) => $.deleteRule, { ns: "api" });
     }
   },
+  newMenu: {
+    get connection() {
+      return i18n.t(($) => $.tool.newApi, { ns: "api" });
+    },
+    items: ({ profile: p, connId }) => newItems(p, connId),
+  },
   sidebarTree: ({ profile: p, connId }) => apiTree(p, connId),
   sidebarData: apiTreeData,
   nodeOfTab: ({ kind, params }, p) => {
-    if (kind === "api.overview" || kind === "api.history" || kind === "api.changes" || kind === "api.drift" || kind === "api.docs" || kind === "api.cleanup") return [node.spec(p.id)];
+    if (PARTS.includes(kind)) return [node.spec(p.id)];
     const connId = connOf(p.id);
     if (kind === "api.samples" && connId) return samplesLineage(p, connId, params);
     return (kind === "api.request" || kind === "api.folder") && connId ? lineageOf(p, connId, params) : [];
   },
   tabKinds: {
-    "api.overview": { title: () => k((t) => t(($) => $.tree.overview, { ns: "api" })), renderTitle: () => k((t) => t(($) => $.tree.overview, { ns: "api" })), Component: OverviewTab, href: apiHrefs["api.overview"]! },
     "api.request": { title: requestTitle, renderTitle: requestTitle, Component: RequestTab, href: apiHrefs["api.request"]! },
-    "api.samples": { title: samplesTitle, renderTitle: samplesTitle, Component: SamplesTab, href: apiHrefs["api.samples"]! },
+    "api.samples": { title: samplesTitle, renderTitle: samplesTitle, Component: ApiPage, href: apiHrefs["api.samples"]! },
     "api.sample": { title: sampleTitle, renderTitle: sampleTitle, Component: SampleTab, href: apiHrefs["api.sample"]! },
     "api.folder": { title: requestTitle, renderTitle: requestTitle, Component: FolderTab },
-    "api.changes": { title: () => k((t) => t(($) => $.changes.tab, { ns: "api" })), renderTitle: () => k((t) => t(($) => $.changes.tab, { ns: "api" })), Component: ChangesTab, href: apiHrefs["api.changes"]! },
-    "api.docs": { title: () => k((t) => t(($) => $.docs.tab, { ns: "api" })), renderTitle: () => k((t) => t(($) => $.docs.tab, { ns: "api" })), Component: DocsTab, href: apiHrefs["api.docs"]! },
-    "api.drift": { title: () => k((t) => t(($) => $.drift.tab, { ns: "api" })), renderTitle: () => k((t) => t(($) => $.drift.tab, { ns: "api" })), Component: DriftTab, href: apiHrefs["api.drift"]! },
-    "api.cleanup": { title: () => k((t) => t(($) => $.cleanup.tab, { ns: "api" })), renderTitle: () => k((t) => t(($) => $.cleanup.tab, { ns: "api" })), Component: CleanupTab, href: apiHrefs["api.cleanup"]! },
-    "api.history": { title: () => k((t) => t(($) => $.history.tab, { ns: "api" })), renderTitle: () => k((t) => t(($) => $.history.tab, { ns: "api" })), Component: HistoryTab, href: apiHrefs["api.history"]! },
+    ...Object.fromEntries(PARTS.map((kind) => [kind, { title: () => partTitle(kind) ?? "", renderTitle: () => partTitle(kind) ?? "", Component: ApiPage, href: apiHrefs[kind]! }])),
   },
   actions: [],
   profileBadges(record) {

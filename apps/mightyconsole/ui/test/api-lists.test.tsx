@@ -5,9 +5,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from "vite
 import type { ApiItemSummary } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { apiTool } from "@/tools/api";
-import { candidates, CleanupTab } from "@/tools/api/CleanupTab";
+import { candidates } from "@/tools/api/changes";
+import { CleanupTab } from "@/tools/api/CleanupTab";
 import { DriftTab, difference } from "@/tools/api/DriftTab";
-import { OverviewTab } from "@/tools/api/OverviewTab";
+import { ApiPage } from "@/tools/api/ApiPage";
 import { findTwin } from "@/tools/api/SaveAsDialog";
 import { apiTreeData, release, toggleFavourite, touchRecent } from "@/tools/api/state";
 import { i18n } from "@/i18n/i18n";
@@ -130,7 +131,7 @@ describe("the drift report", () => {
     await useLanguage("vi");
     render(<DriftTab {...(props(client, "api.drift"))} />);
     await settle(8);
-    expect(byText("Báo cáo lệch spec · payments")).not.toBeNull();
+    expect(byText("Sao chép báo cáo")).not.toBeNull();
     cleanup();
     await useLanguage("pseudo");
     const { container } = render(<DriftTab {...(props(client, "api.drift"))} />);
@@ -164,7 +165,7 @@ describe("favourites and recent", () => {
   test("pinned and recent places are rows of their own at the top, a request or an endpoint", async () => {
     await loaded({ favourites: ["r1", "POST /payments"], recent: ["r3"] });
     const tree = apiTool.sidebarTree({ profile: p, connId: "c1" });
-    expect(tree.slice(0, 4).map((n) => n.label)).toEqual(["Spec v7", "Favourites", "Recent", "payments"]);
+    expect(tree.slice(0, 4).map((n) => n.label)).toEqual(["Spec v7", "Favourites", "Recent", "Folders"]);
     expect(find(tree, "01API/favourites")!.children!.map((n: { label?: string }) => n.label)).toEqual(["Card payment", "/payments"]);
     expect(find(tree, "01API/recent")!.children!.map((n: { label?: string }) => n.label)).toEqual(["Old refund"]);
     // The same request is still under its endpoint.
@@ -188,17 +189,77 @@ describe("favourites and recent", () => {
   });
 });
 
-describe("the overview's cards", () => {
-  test("Drift report, Samples, History and Clean up with what is in each", async () => {
+describe("the API's page", () => {
+  test("four cards say how much there is; a tab is a place of the same tab", async () => {
     const { client } = await loaded();
-    opened.length = 0;
-    render(<OverviewTab {...(props(client, "api.overview"))} />);
+    const went: unknown[] = [];
+    render(<ApiPage {...props(client, "api.overview")} navigate={(place) => went.push(place)} />);
     await settle(10);
-    expect(document.querySelector("[data-testid=card-drift]")?.textContent).toContain("3 differences on 2 endpoints");
-    expect(document.querySelector("[data-testid=card-samples]")?.textContent).toContain("1 on 1 endpoints");
-    expect(document.querySelector("[data-testid=card-cleanup]")?.textContent).toContain("2 of your requests");
-    await click(document.querySelector("[data-testid=card-drift]"));
-    expect(opened).toEqual([{ kind: "api.drift", params: {}, title: "Drift report" }]);
+    const card = (id: string) => document.querySelector(`[data-testid=card-${id}]`)?.textContent;
+    expect(card("endpoints")).toContain("Endpoints1Spec v7");
+    expect(card("requests")).toBe("Own requests31 folder");
+    expect(card("changes")).toBe("Changes to review20 in the spec · 2 to clean up");
+    expect(card("drift")).toBe("Spec differences3On 2 endpoints");
+    await click([...document.querySelectorAll("[role=tab]")].find((b) => b.textContent === "Drift report") ?? null);
+    expect(went).toEqual([{ kind: "api.drift", params: {}, title: "Drift report" }]);
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  test("Clean up is the second half of Changes", async () => {
+    const { client } = await loaded();
+    const went: unknown[] = [];
+    render(<ApiPage {...props(client, "api.cleanup")} navigate={(place) => went.push(place)} />);
+    await settle(8);
+    expect(document.querySelector("[role=tab][aria-selected=true]")?.textContent).toBe("Changes");
+    expect(button("Clean up (2)")?.getAttribute("aria-pressed")).toBe("true");
+    await click(button("Change log"));
+    expect(went).toEqual([{ kind: "api.changes", params: {}, title: "Changes" }]);
+  });
+});
+
+describe("Trash", () => {
+  const ENTRIES = [
+    { id: "t1", kind: "folder", name: "Refund flow", requests: 6, deletedAt: NOW - DAY, expiresAt: NOW + 29 * DAY },
+    { id: "t2", kind: "request", name: "Old charge", method: "POST", path: "/charges", folder: "Checkout", requests: 1, deletedAt: NOW - 2 * DAY, expiresAt: NOW + 28 * DAY },
+  ];
+  async function trash() {
+    const { client } = await loaded();
+    const calls: unknown[] = [];
+    let entries = ENTRIES;
+    const drop = (ids: string[]) => (entries = entries.filter((e) => !ids.includes(e.id)));
+    Object.assign(client.api, {
+      trash: {
+        list: async () => ({ entries }),
+        restore: async (i: { ids: string[] }) => (calls.push(["restore", i.ids]), drop(i.ids), {}),
+        delete: async (i: { ids: string[] }) => (calls.push(["delete", i.ids]), drop(i.ids), {}),
+      },
+    });
+    render(<ApiPage {...props(client, "api.trash")} />);
+    await settle(8);
+    return calls;
+  }
+  const rows = () => [...document.querySelectorAll("tbody tr")].map((r) => r.textContent);
+
+  test("what I deleted, the latest first; Restore puts it back", async () => {
+    const calls = await trash();
+    expect(rows()[0]).toContain("Refund flowFolder with 6 requests");
+    expect(rows()[1]).toContain("Old charge/chargesCheckout");
+    await click(document.querySelector("[aria-label='Restore Refund flow']"));
+    await settle(8);
+    expect(calls).toEqual([["restore", ["t1"]]]);
+    expect(rows()).toHaveLength(1);
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
+  test("Delete for good and Empty Trash ask first, and delete only what was listed", async () => {
+    const calls = await trash();
+    await click(button("Empty Trash"));
+    await settle();
+    expect(calls).toEqual([]);
+    await click([...document.querySelectorAll("[role=alertdialog] button")].find((b) => b.textContent === "Empty Trash") ?? null);
+    await settle(8);
+    expect(calls).toEqual([["delete", ["t1", "t2"]]]);
+    expect(document.body.textContent).toContain("Trash is empty");
   });
 });
 

@@ -5,6 +5,7 @@ import type { AnyRoute } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
 import type { IconDefinition } from "@/lib/icons";
 import type { MightyClient } from "@/app/client";
+import type { Notice } from "@/app/page";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ErrorHop, HostKeyDetails, HostKeyFingerprint } from "@/gen/api";
 
@@ -76,6 +77,8 @@ export interface ResourceNode {
   expanded?: boolean;
   /** Items of the tree's context menu for this node (a saved query's Rename and Delete). */
   actions?: readonly ResourceAction[];
+  /** The menu holds only the place's items and `actions`: a thing with its own Duplicate and Delete must not show the connection's beside them. */
+  ownMenu?: boolean;
   /** The node can open although its children are not loaded yet; the shell calls `load` when it opens (or is open). */
   hasChildren?: boolean;
   /** Loads the children (a table's columns); called often, so it loads once. */
@@ -94,11 +97,18 @@ export interface ResourceNode {
 export interface ResourceAction {
   label: string;
   danger?: boolean;
+  icon?: IconDefinition;
+  /** A line before the item. */
+  separator?: boolean;
+  /** A key that runs it on the selected row while the tree has the focus ("Mod+D"). */
+  shortcut?: string;
+  /** A dialog of the tool's own in place of `run` (Move, Import). */
+  dialog?(context: { onClose(): void }): ReactNode;
   /** A dialog with one text field before `run` (Rename): `validate` returns the field's error. */
   prompt?: { title: string; label: string; value: string; submit: string; validate?: (value: string) => string | null };
   /** A confirmation before `run` (Delete). */
   confirm?: { title: string; description: string; submit: string };
-  run(context: { value: string; updateProfile(change: (record: ProfileRecord) => ProfileRecord): Promise<void>; openTab(open: NonNullable<ResourceNode["open"]>): void }): Promise<void> | void;
+  run(context: { value: string; updateProfile(change: (record: ProfileRecord) => ProfileRecord): Promise<void>; openTab(open: NonNullable<ResourceNode["open"]>): void; notify(notice: Notice): void }): Promise<void> | void;
 }
 
 /**
@@ -129,6 +139,8 @@ export interface TabProps {
   note(error: unknown): DescribedError;
   /** Opens (or focuses) another tab of this tool and profile, e.g. a thread from a list of threads. */
   openTab(open: { kind: string; params: Record<string, unknown>; title: string }): void;
+  /** Opens the form of this tab's profile. */
+  editProfile?: () => void;
   /** Opens the Settings tab at a section. */
   openSettings?: ((section: string) => void) | undefined;
   /**
@@ -321,6 +333,8 @@ export interface ToolModule {
   readonly sources?: ToolSources;
   /** The resource tree under a connected profile. */
   sidebarTree(context: { profile: ProfileRecord; connId: string }): readonly ResourceNode[];
+  /** What the pane's New menu makes in a connected profile, above the tool's own "add a connection" item; without it New adds a connection at once. */
+  readonly newMenu?: { readonly connection: string; items(context: { profile: ProfileRecord; connId: string }): readonly ResourceAction[] };
   /** What the tree loads after connecting; none when absent. */
   readonly sidebarData?: SidebarData;
   readonly tabKinds: Readonly<Record<string, TabKind>>;

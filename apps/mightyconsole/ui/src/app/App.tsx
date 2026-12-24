@@ -54,7 +54,7 @@ import { SETTINGS_SECTIONS, SettingsPage } from "./settings-page";
 import { OwnerMoveDialog } from "./dialogs/OwnerMoveDialog";
 import { WorkspaceSettingsHost, openWorkspaceSettings } from "./workspaces/WorkspaceSettingsDialog";
 import { creatableOwners, rememberOwners, rememberedWorkspace } from "./workspaces/owners";
-import { describeError, diagnosticLine } from "./messages";
+import { noter } from "./messages";
 import { applyAppearance, followSystemScheme } from "./presets";
 import { forgetOwn } from "./browser-data";
 import { ExpiryBar, SessionEndedDialog, useExpiry, useSession, useSignInAgain } from "./session-ui";
@@ -66,6 +66,7 @@ import type { TFunction } from "i18next";
 import { ToolNav, type ToolState, navOrder } from "./nav/ToolNav";
 import { type Notice, NoticeContext } from "./page";
 import { ConnectionList, parseNode, profileNodeId } from "./sidebar/ConnectionList";
+import { NewMenu } from "./sidebar/NewMenu";
 import { KeepTabContext, LeaveGuardContext, type LeaveGuardSetter } from "./leave-guard";
 import { MissingProfilePage } from "./missing-profile";
 import { type NavCrumb, NavRow, type NavRowProps, type SiblingMenu } from "./nav-row";
@@ -363,15 +364,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   const signInAgain = useSignInAgain(routerConfig.basePath, state.server === "signedOut", () => supervisor.current?.retryNow());
   const idpName = typeof document === "undefined" ? null : document.querySelector<HTMLMetaElement>(`meta[name="${IDP_META}"]`)?.content || null;
 
-  const note = useCallback(
-    (error: unknown): DescribedError => {
-      const d = describeError(error);
-      const line = diagnosticLine(d, new Date());
-      if (line) dispatch({ type: "diagnostic", line });
-      return d;
-    },
-    [dispatch],
-  );
+  const note = useMemo(() => noter((line) => dispatch({ type: "diagnostic", line })), [dispatch]);
 
   // Appearance follows the settings and the OS.
   const { preset, colorScheme, density } = state.settings;
@@ -1558,6 +1551,20 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       }),
     [toast],
   );
+  const updateProfileBy = async (id: string, change: (record: ProfileRecord) => ProfileRecord) => {
+    const record = profileById(id);
+    if (record) await saveProfile({ ...change(record), updatedAt: new Date().toISOString() });
+  };
+  /** Where the New menu's things go: the selected row's connection, else the focused tab's, else the first connected one. */
+  const newTarget = () => {
+    const wanted = [state.selectedNode ? parseNode(state.selectedNode)?.profileId : undefined, state.tabs.find((x) => x.id === state.activeTab)?.profileId, ...profiles.map((p) => p.id)];
+    for (const id of wanted) {
+      const profile = id ? profileById(id) : undefined;
+      const conn = profile ? state.conns[profile.id] : undefined;
+      if (profile?.tool === tool.id && conn?.status === "connected" && conn.connId) return { profile, connId: conn.connId };
+    }
+    return null;
+  };
   const copyLink = async (href: string) => {
     const link = absoluteLink(href);
     try {
@@ -1779,7 +1786,9 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                         <TooltipContent>{actionLabel("importProfiles")}</TooltipContent>
                       </Tooltip>
                     )}
-                    {toolRefusal || addRefusal ? (
+                    {tool.newMenu && !toolRefusal ? (
+                      <NewMenu tool={tool} target={newTarget()} onAdd={() => perform("addConnection")} addRefusal={addRefusal} onOpenResource={openResource} onUpdateProfile={updateProfileBy} />
+                    ) : toolRefusal || addRefusal ? (
                       // A locked tool (TSK-172), or no profile may be created (TSK-173): the button
                       // stays, off, and says why.
                       <Gated refusal={toolRefusal ?? addRefusal}>
@@ -1835,10 +1844,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                     onRevealed={(seq, nodeId, done) => dispatch({ type: "revealed", seq, nodeId, done })}
                     onMoveOwner={setMoving}
                     onAddTo={(owner) => dispatch({ type: "dialog", dialog: { kind: "profile", tool: tool.id, owner } })}
-                    onUpdateProfile={async (id, change) => {
-                      const record = profileById(id);
-                      if (record) await saveProfile({ ...change(record), updatedAt: new Date().toISOString() });
-                    }}
+                    onUpdateProfile={updateProfileBy}
                   />
                   )}
                 </SidebarContent>
@@ -1958,10 +1964,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
                               openSettings: (view) => dispatch({ type: "settingsTab", title: i18n.t(($) => $.title, { ns: "settings" }), view }),
                               navigate: (place, options) => navigateTab(t.id, place, options),
                               go: (place, event) => openPlace(t.id, t.profileId, place, openIntent(event)),
-                              updateProfile: async (change) => {
-                                const record = profileById(t.profileId);
-                                if (record) await saveProfile({ ...change(record), updatedAt: new Date().toISOString() });
-                              },
+                              updateProfile: (change) => updateProfileBy(t.profileId, change),
                             }}
                           />
                           )}
@@ -2238,7 +2241,7 @@ function TabBody({ tab, tools, profile, conn, active, connect, cancelConnect, ed
             <LeaveGuardContext value={guard}>
               <KeepTabContext value={holds}>
                 {/* A step to another tool or profile, or a Reload, is another screen (DOC-21 §3.2.1): it starts afresh. */}
-                <Component key={`${tab.tool}\n${tab.profileId}\n${reload}`} tab={tab} profile={profile} connId={usable ? conn.connId : null} active={active} {...tabProps} />
+                <Component key={`${tab.tool}\n${tab.profileId}\n${reload}`} editProfile={editProfile} tab={tab} profile={profile} connId={usable ? conn.connId : null} active={active} {...tabProps} />
               </KeepTabContext>
             </LeaveGuardContext>
           </div>

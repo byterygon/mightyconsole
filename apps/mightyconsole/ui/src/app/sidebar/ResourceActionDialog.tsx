@@ -1,13 +1,16 @@
 // The question a resource node's context-menu item asks before it acts (TSK-95): a name in a
 // dialog (a saved query's Rename) or a confirmation (its Delete). Errors stay in the dialog.
-import { useEffect, useState } from "react";
+import { type ReactNode, useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import type { ResourceAction } from "@/tools/types";
+import type { ProfileRecord } from "@/profiles/record";
+import type { ResourceAction, ResourceNode } from "@/tools/types";
+import { describeError } from "../messages";
+import { NoticeContext } from "../page";
 
 export interface ResourceActionDialogProps {
   /** The item being asked about; `null` closes the dialog. */
@@ -89,4 +92,23 @@ export function ResourceActionDialog({ action, onClose, onRun }: ResourceActionD
       </AlertDialog>
     </>
   );
+}
+
+/** Runs a resource's items for a profile: at once, or after its question. `asked` goes in the component's tree. */
+export function useResourceActions({ onUpdateProfile, onOpenResource }: { onUpdateProfile: (profileId: string, change: (record: ProfileRecord) => ProfileRecord) => Promise<void>; onOpenResource: (profileId: string, node: ResourceNode) => void }): { pick: (profileId: string, action: ResourceAction) => void; asked: ReactNode } {
+  const notify = useContext(NoticeContext);
+  const [asking, setAsking] = useState<{ profileId: string; action: ResourceAction } | null>(null);
+  const run = async (profileId: string, action: ResourceAction, value: string) => action.run({ value, notify, updateProfile: (change) => onUpdateProfile(profileId, change), openTab: (open) => onOpenResource(profileId, { id: "", label: open.title, open }) });
+  return {
+    pick: (profileId, action) => {
+      if (action.prompt || action.confirm || action.dialog) setAsking({ profileId, action });
+      else run(profileId, action, "").catch((e: unknown) => notify({ type: "warning", title: action.label, description: describeError(e).title }));
+    },
+    asked: (
+      <>
+        <ResourceActionDialog action={asking?.action.dialog ? null : (asking?.action ?? null)} onClose={() => setAsking(null)} onRun={(action, value) => (asking ? run(asking.profileId, action, value) : Promise.resolve())} />
+        {asking?.action.dialog?.({ onClose: () => setAsking(null) })}
+      </>
+    ),
+  };
 }

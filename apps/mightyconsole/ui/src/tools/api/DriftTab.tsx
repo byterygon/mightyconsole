@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Gated, useGateFor } from "@/app/access-ui";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
-import { Page, PageFooter, PageHeader, PageRegion } from "@/app/page";
+import { PageFooter, PageRegion } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { type SortTab, columnWidths, useTableSort } from "@/app/table-prefs";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -19,6 +19,8 @@ import type { ApiDriftOutput, ApiDriftRow } from "@/gen/api";
 import { Copy, Delete, Flash } from "@/lib/icons";
 import type { TFunction } from "i18next";
 import type { TabProps } from "../types";
+import { PartBar } from "./page-parts";
+import { reloadDrift } from "./state";
 import { Method } from "./tree";
 
 /** What differed, in words; `found` is the JSON type or media type seen. */
@@ -60,7 +62,7 @@ export function DriftTab({ profile, connId, client, tab, note, navigate, active 
   const load = async (quiet = false) => {
     if (connId === null) return;
     try {
-      setReport(await client.api.drift.list({ connId }));
+      setReport(await reloadDrift(client, connId));
       setError(null);
     } catch (e) {
       if (quiet) throw e;
@@ -109,24 +111,18 @@ export function DriftTab({ profile, connId, client, tab, note, navigate, active 
   };
 
   return (
-    <Page>
-      <PageHeader
-        title={t(($) => $.drift.title, { name: profile.name })}
-        subtitle={report ? t(($) => $.drift.subtitle, { version: report.version }) : undefined}
-        actions={
-          <>
-            <AutoRefreshControl auto={auto} />
-            <Button appearance="subtle" disabled={rows.length === 0} onClick={() => void navigator.clipboard.writeText(markdown())}>
-              <Icon icon={Copy} /> {t(($) => $.drift.copy)}
-            </Button>
-            <Gated refusal={clearGate}>
-              <Button appearance="subtle" disabled={rows.length === 0} onClick={() => setClearing(true)}>
-                <Icon icon={Delete} /> {t(($) => $.drift.clear)}
-              </Button>
-            </Gated>
-          </>
-        }
-      />
+    <>
+      <PartBar line={report ? t(($) => $.drift.subtitle, { version: report.version }) : undefined}>
+        <AutoRefreshControl auto={auto} />
+        <Button appearance="subtle" disabled={rows.length === 0} onClick={() => void navigator.clipboard.writeText(markdown())}>
+          <Icon icon={Copy} /> {t(($) => $.drift.copy)}
+        </Button>
+        <Gated refusal={clearGate}>
+          <Button appearance="subtle" disabled={rows.length === 0} onClick={() => setClearing(true)}>
+            <Icon icon={Delete} /> {t(($) => $.drift.clear)}
+          </Button>
+        </Gated>
+      </PartBar>
       <PageRegion className="overflow-auto">
         {error ? <ErrorState error={note(error)} onRetry={() => void load()} /> : null}
         {!report && !error ? <LoadingRows label={t(($) => $.drift.loading)} /> : null}
@@ -197,6 +193,6 @@ export function DriftTab({ profile, connId, client, tab, note, navigate, active 
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Page>
+    </>
   );
 }

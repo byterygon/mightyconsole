@@ -173,7 +173,7 @@ describe("the change log", () => {
     const { client } = await loaded();
     render(<ChangesTab {...props(client)} />);
     await settle(10);
-    expect(byText("Change log · payments")).not.toBeNull();
+    expect(byText("Copy as Markdown")).not.toBeNull();
     expect(byText("4 breaking")).not.toBeNull();
     expect(document.querySelector("[data-testid=impact]")?.textContent).toContain("Card payment");
     for (const word of ["Breaking", "Other changes", "Added"]) expect(byText(new RegExp(`^${word}`))).not.toBeNull();
@@ -202,7 +202,7 @@ describe("the change log", () => {
     await useLanguage("vi");
     render(<ChangesTab {...props(client)} />);
     await settle(10);
-    expect(byText("Nhật ký thay đổi · payments")).not.toBeNull();
+    expect(byText("Sao chép dạng Markdown")).not.toBeNull();
     expect(byText("Gây lỗi")).not.toBeNull();
     cleanup();
     await useLanguage("pseudo");

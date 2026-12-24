@@ -2,7 +2,7 @@
 // published for everyone who sees the API, with the author and date. Copy to my requests makes a
 // request of my own ("<name> (copy)"); Copy link gives the sample's link; Delete is for the author
 // or an editor. Picking one shows it read-only on the right.
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Gated, useGateFor } from "@/app/access-ui";
 import { Page, PageHeader, PageRegion } from "@/app/page";
@@ -14,6 +14,7 @@ import { Icon } from "@/components/ui/icon";
 import type { ApiSampleDetail, ApiSampleSummary } from "@/gen/api";
 import { Copy, Delete, Link } from "@/lib/icons";
 import type { TabProps } from "../types";
+import { PartBar } from "./page-parts";
 import { SampleView } from "./SampleView";
 import { reloadItems, reloadSamples, useApiState } from "./state";
 import { Method } from "./tree";
@@ -67,16 +68,23 @@ export function SamplesTab({ profile, connId, client, tab, note, openTab }: TabP
   };
   const place = (s: ApiSampleSummary) => ({ kind: "api.sample", params: { sample: s.id, name: s.name }, title: s.name });
 
+  // An endpoint's samples are a page; all of them are a part of the API's page.
+  const Frame = endpoint === null ? Fragment : Page;
+
   return (
-    <Page>
-      <PageHeader
-        title={
-          <span className="flex items-center gap-inline-sm">
-            {t(($) => $.sample.title)} {ep ? <Method method={ep.method} /> : null} {ep ? <span className="font-mono text-body-1">{ep.path}</span> : null}
-          </span>
-        }
-        subtitle={t(($) => $.sample.subtitle, { name: profile.name })}
-      />
+    <Frame>
+      {endpoint === null ? (
+        <PartBar line={t(($) => $.sample.subtitle, { name: profile.name })} />
+      ) : (
+        <PageHeader
+          title={
+            <span className="flex items-center gap-inline-sm">
+              {t(($) => $.sample.title)} {ep ? <Method method={ep.method} /> : null} {ep ? <span className="font-mono text-body-1">{ep.path}</span> : null}
+            </span>
+          }
+          subtitle={t(($) => $.sample.subtitle, { name: profile.name })}
+        />
+      )}
       <PageRegion className="flex-row overflow-hidden">
         <div className="flex w-1/2 min-w-0 flex-col gap-stack-sm overflow-auto p-inset-lg">
           {error ? <ErrorState error={note(error)} /> : null}
@@ -156,6 +164,6 @@ export function SamplesTab({ profile, connId, client, tab, note, openTab }: TabP
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Page>
+    </Frame>
   );
 }

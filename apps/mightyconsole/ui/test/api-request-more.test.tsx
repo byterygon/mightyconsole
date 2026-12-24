@@ -76,6 +76,9 @@ const menu = async (item: string) => {
 const save = async () => {
   await click(button("Save"));
   await settle(6);
+  // A new request's first Save asks for a name and a folder.
+  await click(all("[role=dialog] button").find((b) => b.textContent?.trim() === "Save") ?? null);
+  await settle(8);
 };
 
 describe("variables", () => {

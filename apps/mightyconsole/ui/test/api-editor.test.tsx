@@ -181,7 +181,7 @@ describe("the docs view", () => {
     opened.length = 0;
     render(<DocsTab {...props(client, { kind: "api.docs", params: {} })} />);
     await settle(8);
-    expect(byText("Docs · Payments API")).not.toBeNull();
+    expect(byText("Every endpoint of the spec, by tag")).not.toBeNull();
     expect(document.querySelectorAll("[data-testid=doc-endpoint]")).toHaveLength(3);
     await click([...document.querySelectorAll("button[aria-expanded]")][1] ?? null);
     await settle(8);
@@ -199,7 +199,7 @@ describe("the docs view", () => {
     await useLanguage("vi");
     render(<DocsTab {...props(client, { kind: "api.docs", params: {} })} />);
     await settle(8);
-    expect(byText("Tài liệu · Payments API")).not.toBeNull();
+    expect(byText("Mọi endpoint của spec, theo tag")).not.toBeNull();
     cleanup();
     await useLanguage("pseudo");
     const { container } = render(<DocsTab {...props(client, { kind: "api.docs", params: {} })} />);

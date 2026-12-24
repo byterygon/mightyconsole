@@ -66,3 +66,19 @@ export function describeToolError(e: ToolError): DescribedError {
   if (e.hop) out.hop = e.hop;
   return out;
 }
+
+/**
+ * Describes an error and records it for About's diagnostics, once: a screen calls it each time it
+ * draws the error, and recording draws the screens again, which would never end.
+ */
+export function noter(record: (line: string) => void): (error: unknown) => DescribedError {
+  const noted = new WeakSet<object>();
+  return (error) => {
+    const d = describeError(error);
+    const known = typeof error === "object" && error !== null && noted.has(error);
+    const line = known ? null : diagnosticLine(d, new Date());
+    if (typeof error === "object" && error !== null) noted.add(error);
+    if (line) record(line);
+    return d;
+  };
+}

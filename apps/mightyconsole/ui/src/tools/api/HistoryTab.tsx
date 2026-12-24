@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
-import { Page, PageHeader, PageRegion } from "@/app/page";
+import { PageRegion } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import type { TabProps } from "../types";
 import { environmentsOf } from "./profile";
 import { toneOf } from "./send";
 import { setHistoryBodies, useApiState } from "./state";
+import { PartBar } from "./page-parts";
 import { Method } from "./tree";
 
 const TONE_TEXT = { success: "text-success-fg", info: "text-info-fg", warning: "text-warning-fg", danger: "text-danger-fg" } as const;
@@ -82,22 +83,16 @@ export function HistoryTab({ profile, connId, client, note, openTab, tab, active
   };
 
   return (
-    <Page>
-      <PageHeader
-        title={t(($) => $.history.title, { name: profile.name })}
-        subtitle={t(($) => $.history.subtitle)}
-        actions={
-          <>
-            <AutoRefreshControl auto={auto} />
-            <Button appearance="subtle" onClick={() => void load()}>
-              <Icon icon={ArrowClockwise} /> {t(($) => $.history.refresh)}
-            </Button>
-            <Button appearance="subtle" disabled={!entries || entries.length === 0} onClick={() => setClearing(true)}>
-              <Icon icon={Delete} /> {t(($) => $.history.clear)}
-            </Button>
-          </>
-        }
-      />
+    <>
+      <PartBar line={t(($) => $.history.subtitle)}>
+        <AutoRefreshControl auto={auto} />
+        <Button appearance="subtle" onClick={() => void load()}>
+          <Icon icon={ArrowClockwise} /> {t(($) => $.history.refresh)}
+        </Button>
+        <Button appearance="subtle" disabled={!entries || entries.length === 0} onClick={() => setClearing(true)}>
+          <Icon icon={Delete} /> {t(($) => $.history.clear)}
+        </Button>
+      </PartBar>
       <PageRegion className="flex flex-col gap-stack-md overflow-auto p-inset-lg">
         <div className="flex flex-wrap items-center gap-inline-lg">
           <SearchInput aria-label={t(($) => $.history.search)} placeholder={t(($) => $.history.search)} value={search} onValueChange={setSearch} className="w-panel-sm" />
@@ -166,6 +161,6 @@ export function HistoryTab({ profile, connId, client, note, openTab, tab, active
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Page>
+    </>
   );
 }

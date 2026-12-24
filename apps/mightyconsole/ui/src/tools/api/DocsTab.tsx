@@ -1,9 +1,9 @@
 // The docs view (DOC-30 §3.16, OQ 44; mockup t-docs): the spec read like Swagger UI, endpoints by
 // tag, each opening to its description, parameters, body and answers, with Try it into the request
 // editor. One search over paths, summaries and operationIds. An endpoint is read when it is opened.
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Page, PageHeader, PageRegion } from "@/app/page";
+import { PageRegion } from "@/app/page";
 import { DisconnectedState, LoadingRows } from "@/app/states";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -12,12 +12,13 @@ import type { ApiEndpoint, ApiEndpointDetail } from "@/gen/api";
 import { Send } from "@/lib/icons";
 import type { TabProps } from "../types";
 import { EndpointDocs } from "./EndpointDocs";
+import { PartBar } from "./page-parts";
 import { useApiState } from "./state";
 import { Method, openEndpoint, tagOf } from "./tree";
 
-export function DocsTab({ profile, connId, client, note, openTab }: TabProps) {
+export function DocsTab({ profile, connId, client, note, openTab, above }: TabProps & { above?: ReactNode }) {
   const { t } = useTranslation("api");
-  const { index, versions } = useApiState(connId);
+  const { index } = useApiState(connId);
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState<string | null>(null);
   const [details, setDetails] = useState<Record<string, ApiEndpointDetail | "failed">>({});
@@ -36,13 +37,12 @@ export function DocsTab({ profile, connId, client, note, openTab }: TabProps) {
       .catch((err: unknown) => (note(err), setDetails((all) => ({ ...all, [e.key]: "failed" }))));
   };
   return (
-    <Page>
-      <PageHeader
-        title={t(($) => $.docs.title, { name: index?.title ?? profile.name })}
-        subtitle={index ? t(($) => $.docs.subtitle, { version: versions?.current ?? 0, openapi: index.openapi, count: index.total }) : undefined}
-        actions={<SearchInput aria-label={t(($) => $.docs.search)} placeholder={t(($) => $.docs.search)} value={search} onValueChange={setSearch} className="w-panel-sm" />}
-      />
+    <>
+      <PartBar line={t(($) => $.docs.line)}>
+        <SearchInput aria-label={t(($) => $.docs.search)} placeholder={t(($) => $.docs.search)} value={search} onValueChange={setSearch} className="w-panel-sm" />
+      </PartBar>
       <PageRegion className="gap-stack-lg overflow-auto p-inset-lg">
+        {above}
         {!index ? <LoadingRows label={t(($) => $.overview.loading)} /> : null}
         {index && tags.size === 0 ? <p className="text-body-1 text-fg-muted">{t(($) => $.docs.noMatch)}</p> : null}
         {[...tags].map(([tag, endpoints]) => (
@@ -75,6 +75,6 @@ export function DocsTab({ profile, connId, client, note, openTab }: TabProps) {
           </section>
         ))}
       </PageRegion>
-    </Page>
+    </>
   );
 }

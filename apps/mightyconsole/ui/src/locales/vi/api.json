@@ -174,7 +174,6 @@
     "subtitle": "Request của bạn không còn trong spec, hoặc {{days}} ngày chưa sửa",
     "tab": "Dọn dẹp",
     "table": "Request cần dọn",
-    "title": "Dọn dẹp · {{name}}",
     "why": "Lý do"
   },
   "colour": {
@@ -197,12 +196,11 @@
   "docs": {
     "failed": "Không đọc được endpoint này.",
     "inputs": "Endpoint nhận gì",
+    "line": "Mọi endpoint của spec, theo tag",
     "noMatch": "Không có endpoint nào khớp.",
     "responses": "Endpoint trả lời gì",
     "search": "Tìm trong tài liệu",
-    "subtitle_other": "Spec v{{version}} · OpenAPI {{openapi}} · {{count}} endpoint",
     "tab": "Tài liệu",
-    "title": "Tài liệu · {{name}}",
     "tryIt": "Thử ngay"
   },
   "drift": {
@@ -239,7 +237,6 @@
     "type": "{{found}} trong khi spec có kiểu khác"
   },
   "env": {
-    "pickFirst": "Chọn môi trường mà request được gửi tới. Môi trường được bảo vệ không bao giờ được chọn sẵn.",
     "protected": "được bảo vệ"
   },
   "exportDialog": {
@@ -432,15 +429,12 @@
     "tab": "Lịch sử",
     "table": "Các lần gửi của tôi",
     "time": "Thời gian",
-    "title": "Lịch sử · {{name}}",
     "tooLarge": "Một trong hai body không được giữ: nó lớn hơn 1 MiB.",
     "when": "Thời điểm"
   },
   "import": {
     "bruno": "Bruno",
     "brunoLine": "collection, xuất JSON",
-    "card": "Nhập và xuất",
-    "cardLine": "Postman, Insomnia, Bruno, cURL, HAR",
     "close": "Đóng",
     "collection": "Tệp collection",
     "curl": "cURL",
@@ -470,6 +464,7 @@
     "line": "Request được khớp với endpoint theo method và path.",
     "matched": "{{matched}} khớp endpoint của spec, {{notIn}} giữ thành request ngoài spec.",
     "matching": "Phần còn lại giữ thành request ngoài spec. Script và test không được nhập.",
+    "menu": "Nhập…",
     "mightyconsole": "Mightyconsole",
     "mightyconsoleLine": "request của bạn, đã xuất",
     "moved": "{{place}} của {{name}} đã chuyển sang biến secret: {{variable}}",
@@ -527,28 +522,25 @@
     "title": "Không tìm thấy spec sau trang này"
   },
   "overview": {
-    "activeEnvironment": "Môi trường của tôi",
-    "background": "Kiểm tra nền",
-    "backgroundLine": "15 phút một lần khi có người dùng",
     "changeLog": "Nhật ký thay đổi",
-    "changesLine_other": "Giữ {{count}} phiên bản",
-    "cleanupLine_other": "{{count}} request của bạn",
-    "copy": "Bản sao đã lưu",
-    "docsLine_other": "{{count}} endpoint, đọc như Swagger UI",
-    "driftLine_other": "{{count}} điểm lệch ở {{endpoints}} endpoint",
-    "driftNone": "Đang đếm điểm lệch so với spec",
-    "environments": "Môi trường",
-    "found": "Spec tìm thấy",
-    "historyLine": "200 lần gửi gần nhất của bạn",
-    "link": "Liên kết",
     "loading": "Đang tải API…",
-    "more": "Báo cáo và công cụ",
-    "noCopy": "chưa có",
-    "plain": "HTTP thuần. Mọi request đều nhập tay.",
-    "samplesLine_other": "{{count}} ở {{endpoints}} endpoint",
-    "spec": "Spec",
-    "subtitle_one": "OpenAPI {{openapi}} · 1 endpoint",
-    "subtitle_other": "OpenAPI {{openapi}} · {{count}} endpoint"
+    "plain": "HTTP thuần. Mọi request đều nhập tay."
+  },
+  "page": {
+    "changes": "Thay đổi cần xem",
+    "changesLine": "{{changed}} trong spec · {{cleanable}} cần dọn",
+    "changesParts": "Thay đổi hay dọn dẹp",
+    "cleanup": "Dọn dẹp ({{n}})",
+    "drift": "Điểm lệch spec",
+    "driftLine_other": "Ở {{count}} endpoint",
+    "edit": "Sửa",
+    "endpoints": "Số endpoint",
+    "inFolders_other": "{{count}} thư mục",
+    "linkSpec": "Gắn một spec…",
+    "noSpec": "{{name}} chưa có spec",
+    "parts": "Các phần của trang API",
+    "requests": "Request của tôi",
+    "summary": "Tóm tắt"
   },
   "publish": {
     "description": "Mô tả",
@@ -749,6 +741,7 @@
   "saveAs": {
     "anyway": "Vẫn lưu",
     "copyName": "{{name}} (bản sao)",
+    "freshTitle": "Lưu request",
     "line": "Bản sao của request này, như hiện tại, dưới tên mới.",
     "menu": "Lưu thành…",
     "openIt": "Mở {{name}}",
@@ -855,26 +848,57 @@
   },
   "tool": {
     "description": "Request riêng của mỗi người tới một API từ liên kết Swagger, gửi từ máy chủ.",
-    "label": "API client"
+    "label": "API client",
+    "newApi": "API…"
+  },
+  "trash": {
+    "delete": "Xoá hẳn",
+    "deleted": "Đã xoá",
+    "deleteLine": "Không thể hoàn tác. Lịch sử vẫn giữ những gì đã gửi.",
+    "deleteName": "Xoá hẳn {{name}}",
+    "deleteTitle": "Xoá hẳn {{name}}?",
+    "empty": "Dọn sạch Thùng rác",
+    "emptyTitle": "Dọn sạch Thùng rác?",
+    "folderHolds_other": "Thư mục có {{count}} request",
+    "holds": "Nội dung",
+    "line": "Những gì bạn xoá được giữ 30 ngày. Không ai khác thấy.",
+    "loading": "Đang đọc Thùng rác…",
+    "none": "Thùng rác trống",
+    "restore": "Khôi phục",
+    "restored": "Đã khôi phục {{name}}",
+    "restoreName": "Khôi phục {{name}}",
+    "tab": "Thùng rác",
+    "until": "Giữ đến"
   },
   "tree": {
     "chooseEnvironment": "Chọn môi trường của tôi",
+    "copyCurl": "Sao chép dạng cURL",
     "create": "Tạo",
+    "curlCopied": "Đã sao chép {{name}} dạng cURL",
     "delete": "Xoá",
-    "deleteFolderLine": "Mọi thứ trong thư mục bị xoá cùng. Chúng được giữ 30 ngày rồi xoá hẳn.",
-    "deleteLine": "Request được giữ 30 ngày rồi xoá hẳn. Lịch sử vẫn giữ những gì đã gửi.",
+    "deleted": "Đã xoá {{name}}",
+    "deleteFolderLine": "Số request bên trong: {{requests}}. Thư mục và mọi thứ bên trong vào Thùng rác, và bị xoá hẳn sau 30 ngày.",
     "deleteTitle": "Xoá {{name}}?",
     "deprecated": "không dùng nữa",
+    "duplicate": "Nhân bản",
     "favourites": "Yêu thích",
+    "folder": "Thư mục",
+    "folderName": "Tên thư mục mới",
     "folders": "Thư mục",
     "markChanged": "đổi",
     "markMoved": "chuyển",
     "markNew": "mới",
     "marks_other": "{{count}} trường không còn khớp spec",
+    "move": "Di chuyển",
+    "moveMore": "Di chuyển…",
+    "moveTitle": "Di chuyển {{name}}",
     "name": "Tên",
     "nameRequired": "Gõ một tên",
     "newFolder": "Thư mục mới",
+    "newFolderMore": "Thư mục mới…",
+    "noFolder": "Không thư mục",
     "notInSpec": "Không có trong spec",
+    "notUndone": "Không khôi phục được {{name}}",
     "overview": "Tổng quan",
     "pickEnvironment": "Chọn một môi trường",
     "pin": "Thêm vào yêu thích",
@@ -883,6 +907,8 @@
     "rename": "Đổi tên",
     "renameTitle": "Đổi tên {{name}}",
     "samples": "Request mẫu",
+    "sortByName": "Sắp xếp theo tên",
+    "undo": "Hoàn tác",
     "unpin": "Bỏ khỏi yêu thích",
     "untagged": "Endpoint khác",
     "useEnvironment": "Dùng {{name}}"

@@ -2,7 +2,7 @@
 // (TSK-141): never the error's details, which carry what a target answered.
 import { RpcError } from "@byterygon/ambidex";
 import { describe, expect, it } from "vitest";
-import { describeError, diagnosticLine } from "@/app/messages";
+import { describeError, diagnosticLine, noter } from "@/app/messages";
 
 describe("diagnostics", () => {
   it("keep the message and the correlation id, never the details", () => {
@@ -18,4 +18,15 @@ describe("diagnostics", () => {
   it("leave out an error the server log cannot match", () => {
     expect(diagnosticLine(describeError(new Error("local")), new Date())).toBeNull();
   });
+});
+
+it("an error is recorded once however often a screen draws it, so recording it cannot draw for ever", () => {
+  const lines: string[] = [];
+  const note = noter((line) => lines.push(line));
+  const refused = () => new RpcError("NotFound", "gone", { correlation_id: "c-1", details: { kind: "NotFound", message: "gone", system: "server", retryable: false } });
+  const error = refused();
+  expect(note(error).title).toBe(note(error).title);
+  expect(lines).toHaveLength(1);
+  note(refused());
+  expect(lines).toHaveLength(2);
 });

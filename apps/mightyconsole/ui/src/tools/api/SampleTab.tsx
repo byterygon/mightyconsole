@@ -42,7 +42,7 @@ export function SampleTab({ profile, connId, client, tab, note, openTab }: TabPr
     try {
       const item = await client.api.samples.copy({ connId, id });
       await reloadItems(client, connId);
-      openTab(openRequest({ ...item, fit: detail.fit, updatedAt: item.updatedAt }));
+      openTab(openRequest(item));
     } catch (e) {
       setError(e);
     } finally {

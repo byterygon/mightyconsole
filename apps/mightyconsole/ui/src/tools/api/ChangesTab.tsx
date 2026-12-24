@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AutoRefreshControl, useAutoRefresh } from "@/app/auto-refresh";
-import { Page, PageHeader, PageRegion } from "@/app/page";
+import { PageRegion } from "@/app/page";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -19,6 +19,7 @@ import type { TFunction } from "i18next";
 import type { TabProps } from "../types";
 import { breakingCount, impactOf, logOf, outlineOf, type Detail, type LogRow } from "./changes";
 import { clearNotice, reload, stateOf, useApiState } from "./state";
+import { ChangesSwitch, PartBar } from "./page-parts";
 import { Method, openRequest } from "./tree";
 
 /** One row's sentence. */
@@ -74,7 +75,7 @@ function touches(t: TFunction<"api">, r: Pick<LogRow, "requests" | "samples">): 
 
 const ICON = { removed: Delete, break: Warning, moved: ArrowRight, added: Add } as const;
 
-export function ChangesTab({ profile, connId, client, note, openTab, tab, active }: TabProps) {
+export function ChangesTab({ profile, connId, client, note, openTab, tab, active, navigate }: TabProps) {
   const { t, i18n } = useTranslation("api");
   const state = useApiState(connId);
   const versions = useMemo(() => [...(state.versions?.versions ?? [])].sort((a, b) => b.version - a.version), [state.versions]);
@@ -165,19 +166,14 @@ export function ChangesTab({ profile, connId, client, note, openTab, tab, active
     );
 
   return (
-    <Page>
-      <PageHeader
-        title={t(($) => $.changes.title, { name: profile.name })}
-        subtitle={selected !== null ? t(($) => $.changes.compared, { to: selected, from: from ?? "—" }) : t(($) => $.changes.none)}
-        actions={
-          <>
-            <AutoRefreshControl auto={auto} />
-            <Button appearance="subtle" disabled={!log} onClick={() => void navigator.clipboard.writeText(markdown())}>
-              <Icon icon={Copy} /> {t(($) => $.changes.copy)}
-            </Button>
-          </>
-        }
-      />
+    <>
+      <PartBar line={selected === null ? t(($) => $.changes.none) : from === undefined ? t(($) => $.spec.version, { version: selected }) : t(($) => $.changes.compared, { to: selected, from })}>
+        <AutoRefreshControl auto={auto} />
+        <Button appearance="subtle" disabled={!log} onClick={() => void navigator.clipboard.writeText(markdown())}>
+          <Icon icon={Copy} /> {t(($) => $.changes.copy)}
+        </Button>
+        <ChangesSwitch connId={connId} tab={tab} navigate={navigate} />
+      </PartBar>
       <PageRegion className="flex-row overflow-hidden">
         <nav aria-label={t(($) => $.changes.versions)} className="flex w-panel-sm shrink-0 flex-col gap-stack-sm overflow-auto border-e border-border-subtle p-inset-lg">
           <h3 className="text-body-1-strong">{t(($) => $.changes.versions)}</h3>
@@ -253,7 +249,7 @@ export function ChangesTab({ profile, connId, client, note, openTab, tab, active
           )}
         </div>
       </PageRegion>
-    </Page>
+    </>
   );
 }
 
