@@ -4,7 +4,7 @@
 // what a failed read says.
 import { RpcError } from "@byterygon/ambidex";
 import type { ComponentType } from "react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import type { MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
 import { NoticeContext } from "@/app/page";
@@ -280,12 +280,27 @@ describe("the focus after an action (note 6)", () => {
   });
 
   test("the Remove dialog gives it to the same place, and to the filter when no row is left", async () => {
-    const { notices } = await open("containers", { rows: [fakeContainer("old", { state: "exited", status: "Exited (0) 2 days ago", exitCode: 0 })] });
+    // As in a browser: the dialog is still there, with the focus, while it closes.
+    const animations = Element.prototype.getAnimations;
+    Element.prototype.getAnimations = () => [{ finished: new Promise((done) => setTimeout(done, 20)), playState: "running", pending: false } as unknown as Animation];
+    onTestFinished(() => void (Element.prototype.getAnimations = animations));
+    const gone = (name: string) => fakeContainer(name, { state: "exited", status: "Exited (0) 2 days ago", exitCode: 0 });
+    const { notices } = await open("containers", { rows: [gone("old"), gone("older")] });
+    // The place it had before: Base UI gives it back there when the button is gone.
+    await act(async () => filter().focus());
+    await click(box("Select older"));
+    await click(byRole("button", "Remove…"));
+    await waitFor(() => document.activeElement === byRole("button", "Cancel"), "the focus on Cancel");
+    // Safari gives a pressed button no focus: the dialog has it.
+    await act(async () => byRole("alertdialog")!.focus());
+    await act(async () => void byRole("button", "Remove 1 container")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+    await waitFor(() => notices.length === 1 && byRole("alertdialog") === null, "the dialog gone");
+    await waitFor(() => document.activeElement === selectAll(), "the focus on Select every container shown");
     await click(selectAll());
     await click(byRole("button", "Remove…"));
     await waitFor(() => document.activeElement === byRole("button", "Cancel"), "the focus on Cancel");
     await click(byRole("button", "Remove 1 container"));
-    await waitFor(() => notices.length === 1 && byText("No containers on this host.") !== null, "the empty list");
+    await waitFor(() => notices.length === 2 && byText("No containers on this host.") !== null, "the empty list");
     await waitFor(() => document.activeElement === filter(), "the focus on the filter");
   });
 
