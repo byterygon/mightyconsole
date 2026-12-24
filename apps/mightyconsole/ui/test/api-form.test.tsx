@@ -219,39 +219,36 @@ describe("the API's page", () => {
     return { client, chosen, syncs };
   }
   async function page(connId: string, client: unknown) {
-    const { OverviewTab } = await import("@/tools/api/OverviewTab");
+    const { ApiPage } = await import("@/tools/api/ApiPage");
     const { apiTreeData } = await import("@/tools/api/state");
     const p = record({ spec: { link: "https://payments.example/swagger-ui/index.html", credential: "none" }, environments: [STAGING, { id: "prod", name: "production", baseUrl: "https://payments.example/api", protected: true }] });
     apiTreeData.load({ profile: p, connId, client: client as never });
-    render(<OverviewTab {...({ profile: p, connId, client, note: (e: unknown) => ({ title: String(e) }) } as unknown as Parameters<typeof OverviewTab>[0])} />);
+    render(<ApiPage {...({ profile: p, connId, client, tab: { kind: "api.overview", params: {} }, note: (e: unknown) => ({ title: String(e) }) } as unknown as Parameters<typeof ApiPage>[0])} />);
     await settle(8);
   }
 
-  test("the stored copy, the environments, and my pick kept on the server; protected is never picked for me", async () => {
-    const { client, chosen } = fakeClient({ current: 7 });
+  test("the stored copy and the API's name; the environment is chosen in a request, not here", async () => {
+    const { client } = fakeClient({ current: 7 });
     await page("c1", client);
     expect(byText("Payments API 2.4.0")).not.toBeNull();
     expect(byTestId("spec-copy")?.textContent).toMatch(/^Spec v7 · /);
-    expect(byText(/Pick the environment requests go to/)).not.toBeNull();
-    expect(document.querySelector('[role="radio"][aria-checked="true"]')).toBeNull();
-    await click(byRole("radio", /staging/));
-    await settle();
-    expect(chosen).toEqual(["staging"]);
+    expect(document.querySelector("[role=radio]")).toBeNull();
+    expect([...document.querySelectorAll("[role=tab]")].map((x) => x.textContent)).toEqual(["Docs", "Changes", "Drift report", "Samples", "History", "Trash"]);
     expect(await axeViolations()).toEqual([]);
   });
 
   test("opened before the connection is up, the page keeps its hooks when it is", async () => {
     // A link opens the page while the profile still connects: connId goes from null to a value.
-    const { OverviewTab } = await import("@/tools/api/OverviewTab");
+    const { ApiPage } = await import("@/tools/api/ApiPage");
     const { apiTreeData } = await import("@/tools/api/state");
     const { client } = fakeClient({ current: 7 });
     const p = record({ spec: { link: "https://payments.example/swagger-ui/index.html", credential: "none" }, environments: [STAGING] });
-    const props = (connId: string | null) => ({ profile: p, connId, client, note: (e: unknown) => ({ title: String(e) }) }) as unknown as Parameters<typeof OverviewTab>[0];
+    const props = (connId: string | null) => ({ profile: p, connId, client, tab: { kind: "api.overview", params: {} }, note: (e: unknown) => ({ title: String(e) }) }) as unknown as Parameters<typeof ApiPage>[0];
     let connect: (id: string) => void = () => undefined;
     function Late() {
       const [id, setId] = useState<string | null>(null);
       connect = setId;
-      return <OverviewTab {...props(id)} />;
+      return <ApiPage {...props(id)} />;
     }
     render(<Late />);
     await settle(2);

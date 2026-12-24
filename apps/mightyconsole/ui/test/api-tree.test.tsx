@@ -93,7 +93,7 @@ describe("the tree", () => {
   test("the spec's version, the tags, my requests under their endpoint, folders, and not in the spec", async () => {
     await loaded();
     const tree = apiTool.sidebarTree({ profile: p, connId: "c1" });
-    expect(labels(tree)).toEqual(["Spec v7", "payments", "refunds", "Other endpoints", "Folders", "Not in the spec"]);
+    expect(labels(tree)).toEqual(["Spec v7", "Folders", "payments", "refunds", "Other endpoints", "Not in the spec"]);
     const create = find(tree, "01API/ep/POST /payments")!;
     expect(create.label).toBe("/payments");
     expect(create.keywords).toContain("createPayment");
@@ -105,8 +105,7 @@ describe("the tree", () => {
     expect(find(tree, "01API/ep/GET /payments/{}")!.open?.params).toEqual({ request: "r5", name: "Last payment" });
     expect(labels(find(tree, "01API/folders")!.children!)).toEqual(["Checkout flow", "Close test account"]);
     expect(labels(find(tree, "01API/fd/f1")!.children!)).toEqual(["Log in as Carol"]);
-    // The server refuses a folder that holds something (OQ 58, as built until the trash is).
-    expect(find(tree, "01API/fd/f1")!.actions!.find((a) => a.danger)!.confirm!.description).toBe("Everything in the folder is deleted with it. It is kept for 30 days, then deleted for good.");
+    expect(find(tree, "01API/fd/f1")!.actions!.find((a) => a.danger)!.confirm!.description).toContain("Requests in it: 1.");
     // One that was never in the spec stands with the folders; only one whose endpoint is gone is here.
     expect(labels(find(tree, "01API/notin")!.children!)).toEqual(["Old payout"]);
     expect(find(tree, "01API/folders")!.actions!.map((a) => a.label)).toEqual(["New request", "New folder"]);

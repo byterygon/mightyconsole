@@ -3,10 +3,9 @@
 // a connected profile, the tool's resource tree. A filter box, a context menu (Connect,
 // Disconnect, Open, Edit, Duplicate, Export, Delete, Copy id; a resource's own items, as a saved
 // query's Rename and Delete, TSK-95) and the "No profile" state.
-import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ServicesContext } from "@/app/client";
 import { Gated, type Refusal, deniedItem } from "@/app/access-ui";
-import { describeError } from "@/app/messages";
 import { NoticeContext } from "@/app/page";
 import { pane } from "@/app/sharing";
 import { Badge } from "@/components/ui/badge";
@@ -34,11 +33,11 @@ import { COLOR_CLASS } from "../dialogs/ProfileDialogs";
 import { actionLabel, ariaBindingOf, bindingOf } from "../shortcuts";
 import { LoadingRows } from "../states";
 import type { ConnState, Reveal, TreeExpanded } from "../store";
-import { ResourceActionDialog } from "./ResourceActionDialog";
+import { ResourceActionDialog, useResourceActions } from "./ResourceActionDialog";
 import { useTranslation } from "react-i18next";
 import { browserTabsOn, type OpenIntent, openIntent } from "../open-intent";
 import { OpenInNewTabButton, PlaceMenuItems } from "../place-link";
-import { isMac } from "../shortcuts";
+import { displayBinding, isMac, matchesBinding } from "../shortcuts";
 import { connStatusText } from "../conn-status";
 
 const GLYPH = {
@@ -470,15 +469,10 @@ export function ConnectionList(props: ConnectionListProps) {
   const selectedConn = profile ? conns[profile.id] : undefined;
   const selectedResource = profile && selectedProfile?.resource && selectedConn?.status === "connected" && selectedConn.connId ? findResource(tool.sidebarTree({ profile, connId: selectedConn.connId }), selectedProfile.resource) : undefined;
   const placeNode = selectedResource?.open ? selectedResource : undefined;
-  const resourceActions =
-    profile && selectedProfile?.resource && selectedConn?.status === "connected" && selectedConn.connId ? (findResource(tool.sidebarTree({ profile, connId: selectedConn.connId }), selectedProfile.resource)?.actions ?? []) : [];
-  const [asking, setAsking] = useState<{ profileId: string; action: ResourceAction } | null>(null);
-  const runAction = async (profileId: string, item: ResourceAction, value: string) => item.run({ value, updateProfile: (change) => props.onUpdateProfile(profileId, change), openTab: (open) => props.onOpenResource(profileId, { id: "", label: open.title, open }) });
-  const pick = (item: ResourceAction) => {
-    if (!profile) return;
-    if (item.prompt || item.confirm) setAsking({ profileId: profile.id, action: item });
-    else runAction(profile.id, item, "").catch((e: unknown) => notify({ type: "warning", title: item.label, description: describeError(e).title }));
-  };
+  const resourceActions = selectedResource?.actions ?? [];
+  const ownMenu = selectedResource?.ownMenu === true;
+  const { pick: pickFor, asked } = useResourceActions(props);
+  const pick = (item: ResourceAction) => profile && pickFor(profile.id, item);
 
   const expandProfile = (id: string) => setExpanded((e) => (e.includes(id) ? e : [...e, id]));
   // Profiles the person opened while they were not connected: they open once connected, also when
@@ -626,6 +620,12 @@ export function ConnectionList(props: ConnectionListProps) {
         <ContextMenuTrigger
           className="min-h-0 flex-1"
           data-pane="sidebar"
+          onKeyDown={(e) => {
+            const item = (e.target as Element).closest?.("[role=tree]") ? resourceActions.find((a) => a.shortcut && matchesBinding(e.nativeEvent, a.shortcut)) : undefined;
+            if (!item) return;
+            e.preventDefault();
+            pick(item);
+          }}
           // Dragging a connection onto a folder files it there (mockup sb-folder-drag); the row is
           // made draggable as the pointer goes down on it. The menu's Move to folder does the same
           // from the keyboard.
@@ -751,10 +751,10 @@ export function ConnectionList(props: ConnectionListProps) {
                 }}
                 place={{ kind: placeNode.open!.kind, params: placeNode.open!.params, title: placeNode.open!.title }}
               />
-              <ContextMenuSeparator />
+              {ownMenu ? null : <ContextMenuSeparator />}
             </>
           ) : null}
-          {isSource ? null : (
+          {isSource || ownMenu ? null : (
           <>
           <ContextMenuItem disabled={!profile || status === "connected" || status === "connecting" || status === "reconnecting"} onClick={() => profile && void props.onConnect(profile.id)}>
             {ts(($) => $.action.connect, { ns: "common" })}
@@ -773,12 +773,17 @@ export function ConnectionList(props: ConnectionListProps) {
             <>
               <ContextMenuSeparator />
               {resourceActions.map((item) => (
-                <ContextMenuItem key={item.label} danger={item.danger === true} onClick={() => pick(item)}>
-                  {item.label}
-                </ContextMenuItem>
+                <Fragment key={item.label}>
+                  {item.separator ? <ContextMenuSeparator /> : null}
+                  <ContextMenuItem danger={item.danger === true} onClick={() => pick(item)}>
+                    {item.icon ? <Icon icon={item.icon} /> : null} {item.label} {item.shortcut ? <ContextMenuShortcut>{displayBinding(item.shortcut)}</ContextMenuShortcut> : null}
+                  </ContextMenuItem>
+                </Fragment>
               ))}
             </>
           ) : null}
+          {ownMenu ? null : (
+          <>
           {isSource ? null : <ContextMenuSeparator />}
           <ContextMenuItem disabled={!profile} onClick={() => profile && props.onEdit(profile.id)}>
             {ts(($) => $.connections.edit)}
@@ -823,10 +828,12 @@ export function ConnectionList(props: ConnectionListProps) {
           </ContextMenuItem>
           </>
           )}
+          </>
+          )}
         </ContextMenuContent>
       </ContextMenu>
-      <ResourceActionDialog action={asking?.action ?? null} onClose={() => setAsking(null)} onRun={(item, value) => (asking ? runAction(asking.profileId, item, value) : Promise.resolve())} />
-      <ResourceActionDialog action={folderAsk} onClose={() => setFolderAsk(null)} onRun={(item, value) => Promise.resolve(item.run({ value, updateProfile: async () => undefined, openTab: () => undefined }))} />
+      {asked}
+      <ResourceActionDialog action={folderAsk} onClose={() => setFolderAsk(null)} onRun={(item, value) => Promise.resolve(item.run({ value, updateProfile: async () => undefined, openTab: () => undefined, notify }))} />
     </div>
   );
 }

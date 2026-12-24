@@ -410,6 +410,8 @@
     "count_other": "{{count, number}} connections · {{connected}} connected",
     "label": "{{tool}} connections",
     "locked": "{{headline}}.",
+    "new": "New",
+    "newIn": "New in {{name}}",
     "none": "No connections"
   },
   "sidebarAndWorkspace": "Sidebar and workspace",

@@ -594,7 +594,7 @@ describe("the tab", () => {
     const tree = dbTree(testProfileRecord(), "c9");
     const all = (nodes: readonly ResourceNode[]): ResourceNode[] => nodes.flatMap((n) => [n, ...all(n.children ?? [])]);
     const opened = vi.fn();
-    const run = (nodeId: string) => all(tree).find((n) => n.id === nodeId)?.actions?.find((a) => a.label === "Show diagram")?.run({ value: "", updateProfile: async () => undefined, openTab: opened });
+    const run = (nodeId: string) => all(tree).find((n) => n.id === nodeId)?.actions?.find((a) => a.label === "Show diagram")?.run({ value: "", updateProfile: async () => undefined, openTab: opened, notify: () => undefined });
     void run("01P/s/app");
     void run("01P/t/app/orders");
     expect(opened.mock.calls.map(([o]) => o)).toEqual([diagramPlace({ schema: "app" }), diagramPlace({ schema: "app", table: "orders" })]);

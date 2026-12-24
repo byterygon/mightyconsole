@@ -1,9 +1,10 @@
 // My snapshots (DOC-33 OQ 10 and 44; mockup k-snapshots, k-full): a Popover with those of the
 // connections I may read, each with Rename and Delete, and Save snapshot, which names it itself.
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
+import { NoticeContext } from "@/app/page";
 import { ResourceActionDialog } from "@/app/sidebar/ResourceActionDialog";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -33,6 +34,7 @@ export interface SnapshotsButtonProps {
 export function SnapshotsButton({ client, connId, schema, list, error, placeOf, onChanged }: SnapshotsButtonProps) {
   const { t } = useTranslation("db");
   const f = useFormat();
+  const notify = useContext(NoticeContext);
   const [asked, setAsked] = useState<ResourceAction | null>(null);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -148,7 +150,7 @@ export function SnapshotsButton({ client, connId, schema, list, error, placeOf, 
           </Button>
         </div>
         {/* Inside the popover, so that it stays open under the question. */}
-        <ResourceActionDialog action={asked} onClose={() => setAsked(null)} onRun={async (action, value) => action.run({ value, updateProfile: async () => undefined, openTab: () => undefined })} />
+        <ResourceActionDialog action={asked} onClose={() => setAsked(null)} onRun={async (action, value) => action.run({ value, updateProfile: async () => undefined, openTab: () => undefined, notify })} />
       </PopoverContent>
     </Popover>
   );

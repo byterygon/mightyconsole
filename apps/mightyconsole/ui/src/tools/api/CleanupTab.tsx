@@ -4,7 +4,7 @@
 // is when a request was last changed.
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Page, PageFooter, PageHeader, PageRegion } from "@/app/page";
+import { PageFooter, PageRegion } from "@/app/page";
 import { DisconnectedState } from "@/app/states";
 import { type SortTab, columnWidths, useTableSort } from "@/app/table-prefs";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -17,22 +17,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { ApiItemSummary } from "@/gen/api";
 import { Delete } from "@/lib/icons";
 import type { TabProps } from "../types";
+import { STALE_DAYS, type Why, candidates } from "./changes";
+import { ChangesSwitch, PartBar } from "./page-parts";
 import { reloadItems, useApiState } from "./state";
-
-/** Not changed for this long. */
-export const STALE_DAYS = 90;
-const DAY = 24 * 60 * 60 * 1000;
-
-export type Why = "notInSpec" | "stale";
-
-/** My requests worth a look, and why; not in the spec wins over age. */
-export function candidates(items: readonly ApiItemSummary[], now: number): { item: ApiItemSummary; why: Why }[] {
-  return items.flatMap((item): { item: ApiItemSummary; why: Why }[] => {
-    if (item.kind !== "request") return [];
-    if (item.endpoint && item.fit.match.state === "notInSpec") return [{ item, why: "notInSpec" }];
-    return now - item.updatedAt > STALE_DAYS * DAY ? [{ item, why: "stale" }] : [];
-  });
-}
 
 export function CleanupTab({ profile, connId, client, tab, note, navigate }: TabProps) {
   const { t } = useTranslation("api");
@@ -67,16 +54,13 @@ export function CleanupTab({ profile, connId, client, tab, note, navigate }: Tab
   };
 
   return (
-    <Page>
-      <PageHeader
-        title={t(($) => $.cleanup.title, { name: profile.name })}
-        subtitle={t(($) => $.cleanup.subtitle, { days: STALE_DAYS })}
-        actions={
-          <Button appearance="subtle" disabled={picked.length === 0} onClick={() => setConfirming(true)}>
-            <Icon icon={Delete} /> {t(($) => $.cleanup.delete, { count: picked.length })}
-          </Button>
-        }
-      />
+    <>
+      <PartBar line={t(($) => $.cleanup.subtitle, { days: STALE_DAYS })}>
+        <Button appearance="subtle" disabled={picked.length === 0} onClick={() => setConfirming(true)}>
+          <Icon icon={Delete} /> {t(($) => $.cleanup.delete, { count: picked.length })}
+        </Button>
+        <ChangesSwitch connId={connId} tab={tab} navigate={navigate} />
+      </PartBar>
       <PageRegion className="overflow-auto">
         {failed ? (
           <p role="alert" className="p-inset-lg text-body-1 text-danger-fg">
@@ -139,6 +123,6 @@ export function CleanupTab({ profile, connId, client, tab, note, navigate }: Tab
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Page>
+    </>
   );
 }

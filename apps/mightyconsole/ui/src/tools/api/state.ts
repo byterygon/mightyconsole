@@ -4,7 +4,7 @@
 // connection; a quiet reload keeps what is shown until the answer comes.
 import { useSyncExternalStore } from "react";
 import type { MightyClient } from "@/app/client";
-import type { ApiChanges, ApiEndpoint, ApiIndexPage, ApiItemSummary, ApiPrefsOutput, ApiSampleSummary, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
+import type { ApiChanges, ApiDriftOutput, ApiEndpoint, ApiIndexPage, ApiItemSummary, ApiPrefsOutput, ApiSampleSummary, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
 import type { SidebarData } from "../types";
 import { specOf } from "./profile";
 
@@ -19,6 +19,8 @@ export interface ApiState {
   changes: ApiChanges | null;
   /** The samples people published for everyone who sees the API (§3.6). */
   samples: ApiSampleSummary[];
+  /** The size of the drift report when it was last read; null before. */
+  drift: { rows: number; endpoints: number } | null;
   loading: boolean;
   /** A sync in flight (Sync now, or the first one). */
   syncing: boolean;
@@ -27,7 +29,7 @@ export interface ApiState {
   error: unknown;
 }
 
-const EMPTY: ApiState = { versions: null, index: null, prefs: null, items: [], changes: null, samples: [], loading: true, syncing: false, synced: null, error: null };
+const EMPTY: ApiState = { versions: null, index: null, prefs: null, items: [], changes: null, samples: [], drift: null, loading: true, syncing: false, synced: null, error: null };
 const states = new Map<string, ApiState>();
 const listeners = new Set<() => void>();
 let generation = 0;
@@ -208,6 +210,13 @@ export const noticeOf = (profileId: string) => notices.get(profileId);
 export async function reloadSamples(client: MightyClient, connId: string): Promise<void> {
   const { samples } = await client.api.samples.list({ connId });
   set(connId, { samples });
+}
+
+/** The drift report read again; its size stays for the API's page. */
+export async function reloadDrift(client: MightyClient, connId: string): Promise<ApiDriftOutput> {
+  const report = await client.api.drift.list({ connId });
+  set(connId, { drift: { rows: report.rows.length, endpoints: new Set(report.rows.map((r) => r.endpoint)).size } });
+  return report;
 }
 
 /** The most opened places I keep (§3.17.4). */

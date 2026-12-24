@@ -549,7 +549,7 @@ describe("the tab", () => {
     await waitFor(() => treeOf("c1").schemas !== undefined, "the schemas");
     const node = dbTree(props.profile, "c1").find((n: ResourceNode) => n.id === "01P/s/billing")!;
     const opened = vi.fn();
-    const act = (label: string) => node.actions!.find((a) => a.label === label)!.run({ value: "", updateProfile: async () => undefined, openTab: opened });
+    const act = (label: string) => node.actions!.find((a) => a.label === label)!.run({ value: "", updateProfile: async () => undefined, openTab: opened, notify: () => undefined });
     await act("Compare schemas…");
     expect(opened).toHaveBeenLastCalledWith(comparePlace({ schema: "billing", to: live("01P", "billing") }));
     await act("Save snapshot");

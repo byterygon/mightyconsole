@@ -582,7 +582,6 @@ export default interface Resources {
       "subtitle": "Your requests that are not in the spec any more, or not changed for {{days}} days",
       "tab": "Clean up",
       "table": "Requests to clean up",
-      "title": "Clean up · {{name}}",
       "why": "Why"
     },
     "colour": {
@@ -603,12 +602,11 @@ export default interface Resources {
     "docs": {
       "failed": "Unable to read this endpoint.",
       "inputs": "What the endpoint takes",
+      "line": "Every endpoint of the spec, by tag",
       "noMatch": "No endpoint matches.",
       "responses": "What the endpoint answers",
       "search": "Search the docs",
-      "subtitle": "Spec v{{version}} · OpenAPI {{openapi}} · {{count}} endpoint" | "Spec v{{version}} · OpenAPI {{openapi}} · {{count}} endpoints",
       "tab": "Docs",
-      "title": "Docs · {{name}}",
       "tryIt": "Try it"
     },
     "drift": {
@@ -645,7 +643,6 @@ export default interface Resources {
       "type": "{{found}} where the spec has another type"
     },
     "env": {
-      "pickFirst": "Pick the environment requests go to. A protected one is never picked automatically.",
       "protected": "protected"
     },
     "exportDialog": {
@@ -832,15 +829,12 @@ export default interface Resources {
       "tab": "History",
       "table": "My sends",
       "time": "Time",
-      "title": "History · {{name}}",
       "tooLarge": "One of the bodies was not kept: it was over 1 MiB.",
       "when": "When"
     },
     "import": {
       "bruno": "Bruno",
       "brunoLine": "collection, JSON export",
-      "card": "Import and export",
-      "cardLine": "Postman, Insomnia, Bruno, cURL, HAR",
       "close": "Close",
       "collection": "Collection file",
       "curl": "cURL",
@@ -870,6 +864,7 @@ export default interface Resources {
       "line": "Requests are matched to endpoints by method and path.",
       "matched": "{{matched}} matched an endpoint of the spec, {{notIn}} kept as requests not in the spec.",
       "matching": "The rest are kept as requests not in the spec. Scripts and tests are not imported.",
+      "menu": "Import…",
       "mightyconsole": "Mightyconsole",
       "mightyconsoleLine": "your requests, exported",
       "moved": "{{place}} of {{name}} moved to a secret variable: {{variable}}",
@@ -926,27 +921,25 @@ export default interface Resources {
       "title": "No spec found behind this page"
     },
     "overview": {
-      "activeEnvironment": "My environment",
-      "background": "Background check",
-      "backgroundLine": "every 15 minutes while someone uses it",
       "changeLog": "Change log",
-      "changesLine": "{{count}} version kept" | "{{count}} versions kept",
-      "cleanupLine": "{{count}} of your requests" | "{{count}} of your requests",
-      "copy": "Stored copy",
-      "docsLine": "{{count}} endpoint, read like Swagger UI" | "{{count}} endpoints, read like Swagger UI",
-      "driftLine": "{{count}} difference on {{endpoints}} endpoints" | "{{count}} differences on {{endpoints}} endpoints",
-      "driftNone": "Counting differences from the spec",
-      "environments": "Environments",
-      "found": "Spec found",
-      "historyLine": "Your last 200 sends",
-      "link": "Link",
       "loading": "Loading the API…",
-      "more": "Reports and tools",
-      "noCopy": "none yet",
-      "plain": "Plain HTTP. Every request is typed by hand.",
-      "samplesLine": "{{count}} on {{endpoints}} endpoints" | "{{count}} on {{endpoints}} endpoints",
-      "spec": "Spec",
-      "subtitle": "OpenAPI {{openapi}} · 1 endpoint" | "OpenAPI {{openapi}} · {{count}} endpoints"
+      "plain": "Plain HTTP. Every request is typed by hand."
+    },
+    "page": {
+      "changes": "Changes to review",
+      "changesLine": "{{changed}} in the spec · {{cleanable}} to clean up",
+      "changesParts": "Changes or clean up",
+      "cleanup": "Clean up ({{n}})",
+      "drift": "Spec differences",
+      "driftLine": "On {{count}} endpoint" | "On {{count}} endpoints",
+      "edit": "Edit",
+      "endpoints": "Endpoints",
+      "inFolders": "{{count}} folder" | "{{count}} folders",
+      "linkSpec": "Link a spec…",
+      "noSpec": "No spec linked to {{name}}",
+      "parts": "Parts of the API's page",
+      "requests": "Own requests",
+      "summary": "Summary"
     },
     "publish": {
       "description": "Description",
@@ -1147,6 +1140,7 @@ export default interface Resources {
     "saveAs": {
       "anyway": "Save anyway",
       "copyName": "{{name}} (copy)",
+      "freshTitle": "Save the request",
       "line": "A copy of this request, as it is now, under a new name.",
       "menu": "Save as…",
       "openIt": "Open {{name}}",
@@ -1253,26 +1247,57 @@ export default interface Resources {
     },
     "tool": {
       "description": "Each person's own API requests from a Swagger link, sent from the server.",
-      "label": "API client"
+      "label": "API client",
+      "newApi": "API…"
+    },
+    "trash": {
+      "delete": "Delete for good",
+      "deleteLine": "This cannot be undone. History keeps what was sent.",
+      "deleteName": "Delete {{name}} for good",
+      "deleteTitle": "Delete {{name}} for good?",
+      "deleted": "Deleted",
+      "empty": "Empty Trash",
+      "emptyTitle": "Empty Trash?",
+      "folderHolds": "Folder with {{count}} request" | "Folder with {{count}} requests",
+      "holds": "Contents",
+      "line": "What you deleted is kept for 30 days. Nobody else sees it.",
+      "loading": "Reading Trash…",
+      "none": "Trash is empty",
+      "restore": "Restore",
+      "restoreName": "Restore {{name}}",
+      "restored": "{{name}} is back",
+      "tab": "Trash",
+      "until": "Kept until"
     },
     "tree": {
       "chooseEnvironment": "Choose my environment",
+      "copyCurl": "Copy as cURL",
       "create": "Create",
+      "curlCopied": "{{name}} copied as cURL",
       "delete": "Delete",
-      "deleteFolderLine": "Everything in the folder is deleted with it. It is kept for 30 days, then deleted for good.",
-      "deleteLine": "The request is kept for 30 days, then deleted for good. History keeps what was sent.",
+      "deleteFolderLine": "Requests in it: {{requests}}. The folder and everything in it go to Trash, and are deleted for good after 30 days.",
       "deleteTitle": "Delete {{name}}?",
+      "deleted": "{{name}} deleted",
       "deprecated": "deprecated",
+      "duplicate": "Duplicate",
       "favourites": "Favourites",
+      "folder": "Folder",
+      "folderName": "New folder's name",
       "folders": "Folders",
       "markChanged": "changed",
       "markMoved": "moved",
       "markNew": "new",
       "marks": "{{count}} field no longer fits the spec" | "{{count}} fields no longer fit the spec",
+      "move": "Move",
+      "moveMore": "Move…",
+      "moveTitle": "Move {{name}}",
       "name": "Name",
       "nameRequired": "Type a name",
       "newFolder": "New folder",
+      "newFolderMore": "New folder…",
+      "noFolder": "No folder",
       "notInSpec": "Not in the spec",
+      "notUndone": "Unable to bring {{name}} back",
       "overview": "Overview",
       "pickEnvironment": "Pick an environment",
       "pin": "Add to favourites",
@@ -1281,6 +1306,8 @@ export default interface Resources {
       "rename": "Rename",
       "renameTitle": "Rename {{name}}",
       "samples": "Samples",
+      "sortByName": "Sort by name",
+      "undo": "Undo",
       "unpin": "Remove from favourites",
       "untagged": "Other endpoints",
       "useEnvironment": "Use {{name}}"
@@ -7650,6 +7677,8 @@ export default interface Resources {
       "count": "{{count, number}} connection · {{connected}} connected" | "{{count, number}} connections · {{connected}} connected",
       "label": "{{tool}} connections",
       "locked": "{{headline}}.",
+      "new": "New",
+      "newIn": "New in {{name}}",
       "none": "No connections"
     },
     "sidebarAndWorkspace": "Sidebar and workspace",

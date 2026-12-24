@@ -237,7 +237,7 @@ async function main(server: string, evidence: string): Promise<number> {
   };
   /**
    * Opens the API tool and waits for what the next step uses: the API in the list, unless there is
-   * none yet ("Add connection" also shows while the list still loads).
+   * none yet (New also shows while the list still loads).
    */
   const apiPane = async (page: Page, ready = `__mc.item(${JSON.stringify(API)})`) => {
     await page.navigate(`${ORIGIN}/api`);
@@ -332,9 +332,13 @@ async function main(server: string, evidence: string): Promise<number> {
     const owner = `workspace:${id}`;
 
     // --- 2. Alice adds the API ---------------------------------------------------------------
-    must(await apiPane(alice, `__mc.button("Add connection")`), "Alice's API pane");
+    const newMenu = `document.querySelector('button[aria-label="New"]')`;
+    must(await apiPane(alice, newMenu), "Alice's API pane");
     check(!/Add a API/.test(await said(alice)), "the empty pane does not say \"Add a API client connection\"");
-    await run(alice, `__mc.click(__mc.button("Add connection"))`);
+    await run(alice, press(newMenu));
+    const newApi = `[...document.querySelectorAll("[role=menuitem]")].find((o) => o.checkVisibility() && o.textContent.trim().startsWith("API…"))`;
+    must(await until(alice, newApi, 10_000), "New offers an API");
+    await run(alice, press(newApi));
     must(await until(alice, field("Name"), 10_000), "the Add API sheet");
     await shot(alice, "add-empty");
     const link = field("Swagger UI or spec link");
@@ -577,7 +581,6 @@ async function main(server: string, evidence: string): Promise<number> {
     await alice.navigate(`${ORIGIN}/api/${API}/overview`);
     must(await until(alice, `document.body.innerText.includes("Spec v2")`, 30_000), "Alice's overview shows spec v2");
     check(await run<boolean>(alice, `Boolean(document.querySelector('[data-testid="card-changes"]'))`), "the overview leads to the change log, after the banner is gone too");
-    check(/staging/.test(await said(alice)) && !(await said(alice)).includes("sandbox.payments.example"), "the spec's new server is not adopted: the environments are still the API's own");
     await shot(alice, "alice-overview");
 
     // Alice changes staging's base URL: the form says whose secrets go, then they do.
@@ -588,6 +591,7 @@ async function main(server: string, evidence: string): Promise<number> {
     await run(alice, `${shown("Edit")}.click()`);
     const base = `document.querySelector('input[aria-label="Base URL of ${ENV}"]')`;
     must(await until(alice, base, 10_000), "the edit sheet");
+    check(await run<boolean>(alice, `document.querySelectorAll('input[aria-label^="Base URL of "]').length === 1 && !document.body.innerText.includes("sandbox.payments.example")`), "the spec's new server is not adopted: the environments are still the API's own");
     await run(alice, `__mc.type(${base}, ${JSON.stringify(`${SECOND}/v1`)})`);
     check(await until(alice, `document.body.innerText.includes("Saving removes the secrets bound to what changed")`, 10_000), "the form says saving removes the secrets bound to the base URL");
     check(/1 person|1 people|people/.test(await said(alice)), "and how many people lose their own credentials");
@@ -645,6 +649,7 @@ async function main(server: string, evidence: string): Promise<number> {
       ["samples", `/api/${API}/samples`],
       ["history", `/api/${API}/history`],
       ["docs", `/api/${API}/docs`],
+      ["trash", `/api/${API}/trash`],
     ] as const;
     for (const [locale, theme] of [["vi", "dark"], ["en", "dark"], ["vi", "light"]] as const) {
       await alice.send("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.setItem("mightyconsole.locale", ${JSON.stringify(locale)}); } catch {}` });
