@@ -2049,6 +2049,13 @@
         "reason": {
           "type": "string"
         },
+        "request": {
+          "description": "My saved request it was sent from; none when it was not saved.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "status": {
           "format": "uint16",
           "maximum": 65535,
@@ -44238,5 +44245,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:f3c9a2b07dd792f33fa78cacb457366c60c1b9bcfcd1060f164b3d47aa512f89"
+  "schema_hash": "sha256:194d90b8922e73edac76680d8ada1b15332c51f1b73cfe5aeba606330481f472"
 }

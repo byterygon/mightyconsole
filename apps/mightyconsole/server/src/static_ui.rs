@@ -202,7 +202,9 @@ pub async fn baseline_headers(mut response: axum::response::Response) -> axum::r
 }
 
 /// The policy of spec §2.3. `connect-src` names the WebSocket explicitly for browsers that do
-/// not count `wss:` as `'self'`; `blob:` workers and images are for Monaco and downloads.
+/// not count `wss:` as `'self'`; `blob:` workers and images are for Monaco and downloads. The API
+/// client's HTML preview is a `srcdoc` frame, which inherits this policy: `frame-src 'none'` keeps
+/// its links and refreshes from going anywhere (DOC-30 OQ 92).
 pub fn content_security_policy(public_origin: &str) -> String {
     let host = public_origin
         .strip_prefix("https://")
@@ -210,7 +212,7 @@ pub fn content_security_policy(public_origin: &str) -> String {
     format!(
         "default-src 'self'; script-src 'self'; worker-src 'self' blob:; \
          style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; \
-         connect-src 'self' wss://{host}; font-src 'self'; object-src 'none'; \
+         connect-src 'self' wss://{host}; font-src 'self'; object-src 'none'; frame-src 'none'; \
          frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     )
 }
@@ -654,6 +656,7 @@ mod tests {
         assert!(csp.contains("script-src 'self';"));
         assert!(csp.contains("frame-ancestors 'none'"));
         assert!(csp.contains("object-src 'none'"));
+        assert!(csp.contains("frame-src 'none'"));
         assert!(!csp.contains("http:"));
     }
 

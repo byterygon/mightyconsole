@@ -401,7 +401,7 @@ async function producesFrames(page: Page): Promise<boolean> {
  */
 export const INTERNAL_CSPS: Readonly<Record<string, { csp: string; knownIssue?: string }>> = {
   "mightyconsole-server": {
-    csp: "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    csp: "default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
   },
   // ambidex_tauri::CSP with `connect-src` narrowed to the page (test/internal-csp.test.ts keeps
   // the two in step). Its `style-src 'unsafe-inline'` exists because Monaco and lib/monaco create

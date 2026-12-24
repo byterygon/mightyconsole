@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:f3c9a2b07dd792f33fa78cacb457366c60c1b9bcfcd1060f164b3d47aa512f89";
+export const SCHEMA_HASH = "sha256:194d90b8922e73edac76680d8ada1b15332c51f1b73cfe5aeba606330481f472";
 
 // ---- Types
 
@@ -592,7 +592,11 @@ at: number, environment: string, method: string,
 /**
  * The URL sent to, secrets masked.
  */
-url: string, endpoint?: string, status: number, reason: string, totalMs: number, bytesOut: number, bytesIn: number, credential: ApiCredentialUsed, 
+url: string, endpoint?: string, 
+/**
+ * My saved request it was sent from; none when it was not saved.
+ */
+request?: string, status: number, reason: string, totalMs: number, bytesOut: number, bytesIn: number, credential: ApiCredentialUsed, 
 /**
  * Whether its response is kept.
  */

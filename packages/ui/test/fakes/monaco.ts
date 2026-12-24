@@ -260,6 +260,9 @@ export const editor = {
     fake.diffEditors.push(diff);
     return diff;
   },
+  getDiffEditors() {
+    return fake.diffEditors;
+  },
   onDidChangeMarkers(listener: (uris: unknown[]) => void) {
     fake.markerListeners.add(listener);
     return { dispose: () => fake.markerListeners.delete(listener) };
@@ -300,6 +303,15 @@ class FakeDiffEditor {
   }
   getOriginalEditor() {
     return this.modifiedEditor!;
+  }
+  /** The number of changed lines, not Monaco's own grouping of them. */
+  getLineChanges() {
+    const [a, b] = [this.models!.original, this.models!.modified].map((m) => m.getValue().split("\n"));
+    return b!.filter((line, i) => line !== a![i]);
+  }
+  onDidUpdateDiff(listener: () => void) {
+    queueMicrotask(listener);
+    return { dispose: () => undefined };
   }
   updateOptions(options: Record<string, unknown>) {
     this.options = { ...this.options, ...options };

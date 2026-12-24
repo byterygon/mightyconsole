@@ -9,7 +9,8 @@ import { Toast } from "@/components/ui/toast";
 import type { Me } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { RequestTab } from "@/tools/api/RequestTab";
-import { fileNameOf, procedureOf, readBody, redirectOf, viewOf } from "@/tools/api/send";
+import { formatOf, textAs } from "@/tools/api/formats";
+import { fileNameOf, procedureOf, readBody, redirectOf } from "@/tools/api/send";
 import { apiTreeData, release } from "@/tools/api/state";
 import { axeViolations, byText, cleanup, click, key, render, settle, type, useLanguage } from "./support/render";
 
@@ -99,12 +100,19 @@ describe("what a send is", () => {
     expect(["POST", "PUT", "PATCH", "DELETE"].map(procedureOf)).toEqual(["write", "write", "write", "write"]);
   });
 
-  test("a body as JSON, text or hex", () => {
+  test("a body's format, and its text in each", () => {
     const enc = (s: string) => new TextEncoder().encode(s);
-    expect(viewOf([{ name: "Content-Type", value: "application/json" }], enc('{"a":1}'))).toEqual({ view: "json", text: '{\n  "a": 1\n}', language: "json" });
-    expect(viewOf([{ name: "content-type", value: "text/html" }], enc("<b>hi</b>")).view).toBe("text");
-    expect(viewOf([{ name: "content-type", value: "application/pdf" }], new Uint8Array([0x25, 0x50, 0xff, 0xfe])).view).toBe("hex");
-    expect(viewOf([], new Uint8Array()).view).toBe("empty");
+    const of = (type: string, bytes: Uint8Array) => formatOf([{ name: "Content-Type", value: type }], bytes);
+    expect(of("application/problem+json", enc('{"a":1}'))).toBe("json");
+    expect(of("application/json", enc("{oops"))).toBe("raw");
+    expect(["text/html; charset=utf-8", "image/svg+xml", "application/yaml", "text/javascript", "text/markdown", "text/csv", ""].map((type) => of(type, enc("a")))).toEqual(["html", "xml", "yaml", "javascript", "markdown", "raw", "raw"]);
+    expect(of("application/pdf", enc("%PDF"))).toBe("hex");
+    expect(of("text/html", new Uint8Array([0x25, 0xff, 0xfe]))).toBe("hex");
+    expect(textAs("json", enc('{"a":1}'))).toBe('{\n  "a": 1\n}');
+    expect(textAs("json", enc("{oops"))).toBe("{oops");
+    expect(textAs("raw", enc('{"a":1}'))).toBe('{"a":1}');
+    expect(textAs("hex", new Uint8Array([0, 255]))).toBe("00 ff");
+    expect(textAs("base64", new Uint8Array(60)).split("\n").map((l) => l.length)).toEqual([76, 4]);
   });
 
   test("a saved body is named by its URL and its content type", () => {

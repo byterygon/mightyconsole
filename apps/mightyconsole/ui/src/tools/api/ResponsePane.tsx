@@ -1,33 +1,40 @@
 // The response of a send (DOC-30 §3.8.5, §3.16; mockup s-*, e-*): its status, time and size beside its
-// parts; which environment and credential the server used on Timeline, the spec check on Checks; the body shown as data (JSON in the
-// JSON view with its Query bar, text in a read-only editor, the rest as hex with Save), headers,
-// the cookies it set and the jar (values shown to their person, OQ 78), the timeline and the checks. A send that failed keeps the request in view.
-import { useEffect, useState } from "react";
+// parts; which environment and credential the server used on Timeline, the spec check on Checks; the body (BodyView), headers,
+// the cookies it set and the jar (values shown to their person, OQ 78), the timeline, the checks and this
+// request's history. A send that failed keeps the request in view. A kept response has only its body and headers.
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { bindingOf } from "@/app/shortcuts";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CodeEditor } from "@/components/ui/code-editor";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { EmptyState, EmptyStateDescription, EmptyStateIcon, EmptyStateTitle } from "@/components/ui/empty-state";
-import { HexView } from "@/components/ui/hex-view";
 import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ApiSendOutput } from "@/gen/api";
-import { ArrowDownload, ArrowRight, CheckmarkCircle, PanelBottom, Send, SplitVertical, Warning } from "@/lib/icons";
+import type { ApiHistoryDetail, ApiSendOutput } from "@/gen/api";
+import { ArrowRight, CheckmarkCircle, Delete, MoreHorizontal, PanelBottom, Send, SplitVertical, Warning } from "@/lib/icons";
 import type { MightyClient } from "@/app/client";
-import { ValueExplorer } from "@/messaging/ValueExplorer";
 import type { ValueQuery } from "@/messaging/query";
-import { download } from "../db/download";
 import type { DescribedError } from "../types";
+import { BodyView } from "./BodyView";
 import { CookieJar, CookieName } from "./CookieJar";
-import { fileNameOf, readBody, toneOf, viewOf } from "./send";
-import { UseValue } from "./UseValue";
+import { toneOf } from "./send";
 
 /** What the pane shows; `env` is the environment it went to, which stays when the active one changes. */
-export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string } | { kind: "done"; out: ApiSendOutput };
+export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string } | { kind: "done"; out: ApiSendOutput } | { kind: "kept"; detail: ApiHistoryDetail };
+
+/** What a send in history kept, as the pane shows a response; `body` is null when none was kept. */
+const keptOut = ({ entry, responseHeaders, bodyBase64 }: ApiHistoryDetail) => ({
+  status: entry.status,
+  reason: entry.reason,
+  totalMs: entry.totalMs,
+  headers: responseHeaders,
+  bytes: entry.bytesIn,
+  source: bodyBase64 === undefined ? null : { headers: responseHeaders, body: { base64: bodyBase64, bytes: entry.bytesIn, cut: false }, url: entry.url, environment: entry.environment },
+});
 
 const TONE_TEXT = { success: "text-success-fg", info: "text-info-fg", warning: "text-warning-fg", danger: "text-danger-fg" } as const;
 
@@ -40,7 +47,7 @@ function Elapsed({ since }: { since: number }) {
   return <span className="font-mono text-body-1 text-fg-muted">{((now - since) / 1000).toFixed(1)} s</span>;
 }
 
-export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow }: {
+export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, onClear, history }: {
   /** Beside the request; else below it. */
   beside: boolean;
   onBeside(beside: boolean): void;
@@ -53,10 +60,20 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
   onCancel(): void;
   /** Sends a GET to the path a redirect may be followed to. */
   onFollow(path: string): void;
+  onClear(): void;
+  /** The request's sends, on the History part. */
+  history: ReactNode;
 }) {
   const { t, i18n } = useTranslation("api");
   const size = (n: number) => new Intl.NumberFormat(i18n.language, { style: "unit", unit: n >= 1_048_576 ? "megabyte" : n >= 1024 ? "kilobyte" : "byte", unitDisplay: "narrow", maximumFractionDigits: 1 }).format(n >= 1_048_576 ? n / 1_048_576 : n >= 1024 ? n / 1024 : n);
   const ms = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`);
+
+  const [part, setPart] = useState("body");
+  useEffect(() => {
+    if (shown.kind === "sending") setPart("body");
+  }, [shown.kind]);
+  // One object per kept response: the body is read again only when it changes.
+  const kept = useMemo(() => (shown.kind === "kept" ? keptOut(shown.detail) : null), [shown]);
 
   const place = beside ? t(($) => $.response.putBelow) : t(($) => $.response.putBeside);
   const toggle = (
@@ -64,19 +81,6 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
       <Icon icon={beside ? PanelBottom : SplitVertical} />
     </IconButton>
   );
-  if (shown.kind === "none")
-    return (
-      <>
-        <div className="flex justify-end px-inset-lg pt-stack-sm">{toggle}</div>
-      <EmptyState className="flex-1">
-        <EmptyStateIcon>
-          <Icon icon={Send} />
-        </EmptyStateIcon>
-        <EmptyStateTitle>{t(($) => $.response.noneTitle)}</EmptyStateTitle>
-        <EmptyStateDescription>{t(($) => $.response.noneLine, { keys: bindingOf("primary") })}</EmptyStateDescription>
-      </EmptyState>
-      </>
-    );
   if (shown.kind === "sending")
     return (
       <div className="flex flex-col gap-stack-md p-inset-lg" role="status">
@@ -93,38 +97,61 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
         </div>
       </div>
     );
-  if (shown.kind === "error")
+  if (shown.kind === "none" || shown.kind === "error")
     return (
-      <div className="flex flex-col gap-stack-md p-inset-lg" data-testid="send-error">
-        <div className="flex items-center gap-inline-md">
-          <span className="text-body-1-strong text-danger-fg">{t(($) => $.response.notSent)}</span>
-          <span className="flex-1" />
-          <span className="text-body-1 text-fg-muted">{envNameOf(shown.env)}</span>
+      <Tabs value={part} onValueChange={(v) => setPart(String(v))} size="small" className="flex min-h-0 flex-1 flex-col">
+        <div className="flex min-w-0 items-center gap-inline-md px-inset-lg pt-stack-xs">
+          <TabsList aria-label={t(($) => $.response.parts)} className="min-w-0 flex-1">
+            <TabsTrigger value="body">{t(($) => $.response.region)}</TabsTrigger>
+            <TabsTrigger value="history">{t(($) => $.history.tab)}</TabsTrigger>
+          </TabsList>
+          {shown.kind === "error" ? <span className="text-body-1 text-fg-muted">{envNameOf(shown.env)}</span> : null}
           {toggle}
         </div>
-        <Alert intent="danger">
-          <AlertTitle>{shown.error.title}</AlertTitle>
-          {shown.error.description ? <AlertDescription>{shown.error.description}</AlertDescription> : null}
-        </Alert>
-      </div>
+        <TabsContent value="body" className="flex min-h-0 flex-1 flex-col overflow-auto">
+          {shown.kind === "none" ? (
+            <EmptyState className="flex-1">
+              <EmptyStateIcon>
+                <Icon icon={Send} />
+              </EmptyStateIcon>
+              <EmptyStateTitle>{t(($) => $.response.noneTitle)}</EmptyStateTitle>
+              <EmptyStateDescription>{t(($) => $.response.noneLine, { keys: bindingOf("primary") })}</EmptyStateDescription>
+            </EmptyState>
+          ) : (
+            <div className="flex flex-col gap-stack-md p-inset-lg" data-testid="send-error">
+              <span className="text-body-1-strong text-danger-fg">{t(($) => $.response.notSent)}</span>
+              <Alert intent="danger">
+                <AlertTitle>{shown.error.title}</AlertTitle>
+                {shown.error.description ? <AlertDescription>{shown.error.description}</AlertDescription> : null}
+              </Alert>
+            </div>
+          )}
+        </TabsContent>
+        <TabsContent value="history" className="flex min-h-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-lg">
+          {history}
+        </TabsContent>
+      </Tabs>
     );
 
-  const { out } = shown;
-  const tone = toneOf(out.status);
+  const out = shown.kind === "done" ? shown.out : null;
+  const { status, reason, headers, totalMs, bytes } = kept ?? { ...out!, totalMs: out!.timeline.timings.totalMs, bytes: out!.body.bytes };
+  const tone = toneOf(status);
   // The spec's check and each rule, one count for all.
-  const checks = [...(out.check && !out.check.unchecked ? [out.check.mismatches.length === 0] : []), ...out.rules.map((r) => r.passed !== false && !r.error)];
+  const checks = !out ? [] : [...(out.check && !out.check.unchecked ? [out.check.mismatches.length === 0] : []), ...out.rules.map((r) => r.passed !== false && !r.error)];
   const passed = checks.filter(Boolean).length;
-  const whose = out.credential.whose === "mine" ? t(($) => $.response.credMine) : out.credential.whose === "api" ? t(($) => $.response.credApi) : t(($) => $.response.credNone);
+  const whose = out?.credential.whose === "mine" ? t(($) => $.response.credMine) : out?.credential.whose === "api" ? t(($) => $.response.credApi) : t(($) => $.response.credNone);
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="response">
-      <Tabs defaultValue="body" size="small" className="flex min-h-0 flex-1 flex-col">
+      <Tabs value={part} onValueChange={(v) => setPart(String(v))} size="small" className="flex min-h-0 flex-1 flex-col">
         {/* Beside the request the pane is narrow: the status takes a line of its own, above the tabs. */}
         <div className={`flex min-w-0 gap-inline-md px-inset-lg pt-stack-xs ${beside ? "flex-col-reverse" : "items-center"}`}>
           <TabsList aria-label={t(($) => $.response.parts)} className="min-w-0 flex-1">
             <TabsTrigger value="body">{t(($) => $.response.body)}</TabsTrigger>
-            <TabsTrigger value="headers" count={out.headers.length}>
+            <TabsTrigger value="headers" count={headers.length}>
               {t(($) => $.response.headers)}
             </TabsTrigger>
+            {out ? (
+              <>
             <TabsTrigger value="cookies" count={out.cookiesSet.length}>
               {t(($) => $.response.cookies)}
             </TabsTrigger>
@@ -137,18 +164,40 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
               ) : null}
             </TabsTrigger>
             <TabsTrigger value="timeline">{t(($) => $.response.timeline)}</TabsTrigger>
+              </>
+            ) : null}
+            <TabsTrigger value="history">{t(($) => $.history.tab)}</TabsTrigger>
           </TabsList>
           <span className="flex min-w-0 shrink-0 items-center gap-inline-md whitespace-nowrap">
-            <span className={`max-w-panel-xs truncate text-body-1-strong ${TONE_TEXT[tone]}`} title={`${out.status} ${out.reason}`} data-testid="response-status">
-              {out.status} {out.reason}
+            <span className={`max-w-panel-xs truncate text-body-1-strong ${TONE_TEXT[tone]}`} title={`${status} ${reason}`} data-testid="response-status">
+              {status} {reason}
             </span>
-            <span className="font-mono text-body-1 text-fg-muted">{ms(out.timeline.timings.totalMs)}</span>
-            <span className="font-mono text-body-1 text-fg-muted">{size(out.body.bytes)}</span>
-            <span className="ms-auto flex">{toggle}</span>
+            <span className="font-mono text-body-1 text-fg-muted">{ms(totalMs)}</span>
+            <span className="font-mono text-body-1 text-fg-muted">{size(bytes)}</span>
+            <span className="ms-auto flex">
+              <DropdownMenu>
+                <DropdownMenuTrigger render={<IconButton size="small" appearance="subtle" aria-label={t(($) => $.response.more)} />}>
+                  <Icon icon={MoreHorizontal} />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent aria-label={t(($) => $.response.more)}>
+                  <DropdownMenuItem onClick={() => setPart("history")}>{t(($) => $.response.compare)}</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={onClear}>
+                    <Icon icon={Delete} /> {t(($) => $.response.clear)}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {toggle}
+            </span>
           </span>
         </div>
         <TabsContent value="body" className="flex min-h-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-lg">
-          {out.redirect ? (
+          {kept && shown.kind === "kept" ? (
+            <p className="text-caption-1 text-fg-muted" data-testid="kept-response">
+              {t(($) => $.response.keptLine, { when: new Date(shown.detail.entry.at).toLocaleString(i18n.language, { dateStyle: "short", timeStyle: "medium" }) })}
+            </p>
+          ) : null}
+          {out?.redirect ? (
             <Alert intent="info" data-testid="redirect">
               <AlertTitle>{t(($) => $.response.redirectTitle)}</AlertTitle>
               <AlertDescription>
@@ -165,13 +214,17 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
               ) : null}
             </Alert>
           ) : null}
-          {out.body.cut ? (
+          {out?.body.cut ? (
             <Alert intent="warning">
               <AlertTitle>{t(($) => $.response.cutTitle)}</AlertTitle>
               <AlertDescription>{t(($) => $.response.cutLine)}</AlertDescription>
             </Alert>
           ) : null}
-          <Body out={out} client={client} connId={connId} query={query} />
+          {out || kept?.source ? (
+            <BodyView out={out ?? kept!.source!} client={client} connId={connId} query={query} />
+          ) : (
+            <p className="text-body-1 text-fg-muted">{shown.kind === "kept" && shown.detail.entry.hasResponse ? t(($) => $.response.bodyTooLarge) : t(($) => $.response.notKept)}</p>
+          )}
         </TabsContent>
         <TabsContent value="headers" className="overflow-auto p-inset-lg">
           <Table aria-label={t(($) => $.response.headers)}>
@@ -182,7 +235,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
               </TableRow>
             </TableHeader>
             <TableBody>
-              {out.headers.map((h, i) => (
+              {headers.map((h, i) => (
                 <TableRow key={`${h.name}-${i}`}>
                   <TableCell className="font-mono">{h.name}</TableCell>
                   <TableCell className="font-mono break-all whitespace-normal">{h.value}</TableCell>
@@ -191,6 +244,8 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
             </TableBody>
           </Table>
         </TabsContent>
+        {out ? (
+          <>
         <TabsContent value="cookies" className="flex flex-col gap-stack-sm overflow-auto p-inset-lg">
           <span className="text-body-1-strong">{t(($) => $.response.cookiesSet)}</span>
           {out.cookiesSet.length === 0 ? (
@@ -234,62 +289,12 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
         <TabsContent value="checks" className="flex flex-col gap-stack-sm overflow-auto p-inset-lg">
           <Checks out={out} />
         </TabsContent>
+          </>
+        ) : null}
+        <TabsContent value="history" className="flex min-h-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-lg">
+          {history}
+        </TabsContent>
       </Tabs>
-    </div>
-  );
-}
-
-function Body({ out, client, connId, query }: { out: ApiSendOutput; client: MightyClient; connId: string; query: ValueQuery }) {
-  const { t } = useTranslation("api");
-  const [bytes, setBytes] = useState<Uint8Array | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    const controller = new AbortController();
-    setBytes(null);
-    setError(null);
-    readBody(client, connId, out.body, controller.signal)
-      .then(setBytes)
-      .catch((e: unknown) => !controller.signal.aborted && setError(e instanceof Error ? e.message : String(e)));
-    return () => controller.abort();
-  }, [client, connId, out]);
-  if (error)
-    return (
-      <Alert intent="danger">
-        <AlertTitle>{t(($) => $.response.readFailed)}</AlertTitle>
-        <AlertDescription>{error}</AlertDescription>
-      </Alert>
-    );
-  if (!bytes) return <span className="text-body-1 text-fg-muted">{t(($) => $.response.reading)}</span>;
-  const { view, text, language } = viewOf(out.headers, bytes);
-  if (view === "empty") return <p className="text-body-1 text-fg-muted">{t(($) => $.response.emptyBody)}</p>;
-  const type = out.headers.find((h) => h.name.toLowerCase() === "content-type")?.value ?? "";
-  const bar = (
-    <div className="flex items-center gap-inline-sm">
-      {view === "hex" ? <span className="text-body-1 text-fg-muted">{t(($) => $.response.asHex, { type: type || "application/octet-stream" })}</span> : null}
-      <span className="flex-1" />
-      <Button size="small" appearance="secondary" onClick={() => download([bytes as BlobPart], fileNameOf(out.url, out.headers), type || "application/octet-stream")}>
-        <Icon icon={ArrowDownload} /> {t(($) => $.response.save)}
-      </Button>
-    </div>
-  );
-  if (view === "json")
-    return (
-      <>
-        {bar}
-        <ValueExplorer text={text} label={t(($) => $.response.body)} query={query} modeKey="api.response.body" className="min-h-0 flex-1" valueActions={(active) => <UseValue active={active} client={client} connId={connId} env={out.environment} />} />
-      </>
-    );
-  if (view === "text")
-    return (
-      <>
-        {bar}
-        <CodeEditor aria-label={t(($) => $.response.body)} value={text} language={language} readOnly className="min-h-panel-sm flex-1" />
-      </>
-    );
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-stack-sm">
-      {bar}
-      <HexView bytes={bytes} aria-label={t(($) => $.response.body)} className="min-h-panel-sm flex-1" />
     </div>
   );
 }
