@@ -185,7 +185,7 @@ export function InspectJson({ value, command, modeKey, lead, barClassName }: { v
         <div className={cn("flex items-center gap-inline-sm text-body-1 text-fg-muted", barClassName)}>
           <span className="flex min-w-0 flex-1 flex-wrap gap-x-inline-md wrap-anywhere">
             {lead ? <span>{lead}</span> : null}
-            {has ? <span>{shown ? t(($) => $.resources.valuesShown) : t(($) => $.resources.valuesHidden)}</span> : null}
+            {has ? <span role="status">{shown ? t(($) => $.resources.valuesShown) : t(($) => $.resources.valuesHidden)}</span> : null}
           </span>
           {has ? (
             <Button appearance="subtle" size="small" className="shrink-0" onClick={() => setShown(!shown)}>

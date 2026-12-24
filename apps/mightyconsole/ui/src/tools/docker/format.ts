@@ -461,7 +461,8 @@ export const HIDDEN = "••••••••••••";
 
 /**
  * `docker inspect` with the values that may be secrets hidden: environment variables, and the options
- * of volume, network, mount and log drivers. The same object when it has none.
+ * of volume, network, mount and log drivers. The same object when it has none. An image of the old
+ * builder has its variables and build arguments in `ContainerConfig.Cmd` too, and ONBUILD keeps `ENV A=b`.
  */
 export function hideSecrets(inspect: Record<string, unknown>): Record<string, unknown> {
   let hid = false;
@@ -478,10 +479,19 @@ export function hideSecrets(inspect: Record<string, unknown>): Record<string, un
     hid = true;
     return `${(line as string).slice(0, at)}=${HIDDEN}`;
   };
+  const trigger = (line: unknown) => {
+    const name = typeof line === "string" ? /^\s*(?:ENV|ARG)\s+[^\s=]+[\s=]/i.exec(line)?.[0] : undefined;
+    if (name === undefined) return line;
+    hid = true;
+    return name + HIDDEN;
+  };
+  const drivers = new Set(["Options", "DriverOpts", "VolumeContext", "PublishContext"]);
   const walk = (value: unknown, key = "", parent = ""): unknown => {
     if (value === null || typeof value !== "object") return value;
     if (key === "Env" && Array.isArray(value)) return value.map(variable);
-    if (key === "Options" || key === "DriverOpts" || (key === "Config" && parent === "LogConfig")) return hide(value);
+    if (key === "OnBuild" && Array.isArray(value)) return value.map(trigger);
+    // The keys of `Networks` are the networks' own names.
+    if (parent !== "Networks" && (drivers.has(key) || `${parent}.${key}` === "LogConfig.Config" || `${parent}.${key}` === "ContainerConfig.Cmd")) return hide(value);
     if (Array.isArray(value)) return value.map((v) => walk(v));
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, walk(v, k, key)]));
   };

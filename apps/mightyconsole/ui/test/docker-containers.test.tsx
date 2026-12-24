@@ -27,7 +27,7 @@ import { profile as schema } from "@/tools/docker/profile";
 import { treeContainersOf } from "@/tools/docker/tree-data";
 import type { TabProps, TabView } from "@/tools/types";
 import { createFakeServices, fakeContainer, fakeContainers, fakeInspect } from "./support/fake-services";
-import { act, axeViolations, byRole, byText, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
+import { act, axeViolations, byRole, byText, cleanup, click, key, render, settle, type, useLanguage, waitFor } from "./support/render";
 
 afterEach(cleanup);
 
@@ -68,14 +68,20 @@ describe("helpers", () => {
         Options: { o: "password=x" },
         IPAM: { Options: {}, Config: [{ Subnet: "172.18.0.0/16" }] },
         HostConfig: { LogConfig: { Type: "splunk", Config: { "splunk-token": "x" } }, Mounts: [{ Type: "volume", VolumeOptions: { DriverConfig: { Name: "local", Options: { o: "x" } } } }] },
-        NetworkSettings: { Networks: { n: { DriverOpts: { k: "x" }, Gateway: "172.18.0.1" } } },
+        NetworkSettings: { Networks: { n: { DriverOpts: { k: "x" }, Gateway: "172.18.0.1" }, Options: { Gateway: "172.19.0.1" } } },
+        ContainerConfig: { Cmd: ["|1", "TOKEN=x"], User: "node" },
+        OnBuild: ["ENV T=x U=y", "ENV T x", "ARG T=x", "ARG T", "RUN a=b"],
+        ClusterVolume: { Info: { VolumeContext: { k: "x" } }, PublishStatus: [{ PublishContext: { k: "x" } }] },
       }),
     ).toEqual({
       Config: { Env: [`A=${at}`, `EMPTY=${at}`, "BARE"], Cmd: ["run"] },
       Options: { o: at },
       IPAM: { Options: {}, Config: [{ Subnet: "172.18.0.0/16" }] },
       HostConfig: { LogConfig: { Type: "splunk", Config: { "splunk-token": at } }, Mounts: [{ Type: "volume", VolumeOptions: { DriverConfig: { Name: "local", Options: { o: at } } } }] },
-      NetworkSettings: { Networks: { n: { DriverOpts: { k: at }, Gateway: "172.18.0.1" } } },
+      NetworkSettings: { Networks: { n: { DriverOpts: { k: at }, Gateway: "172.18.0.1" }, Options: { Gateway: "172.19.0.1" } } },
+      ContainerConfig: { Cmd: [at, at], User: "node" },
+      OnBuild: [`ENV T=${at}`, `ENV T ${at}`, `ARG T=${at}`, "ARG T", "RUN a=b"],
+      ClusterVolume: { Info: { VolumeContext: { k: at } }, PublishStatus: [{ PublishContext: { k: at } }] },
     });
   });
 
@@ -698,7 +704,8 @@ describe("a container", () => {
     const copied = async () => {
       written.mockClear();
       await click(byRole("button", "Copy the value"));
-      await waitFor(() => byRole("menuitem", "Copy formatted") !== null, "the copy menu");
+      // The menu takes focus a moment after it shows; a press before that does not close it.
+      await waitFor(() => document.activeElement?.closest("[role=menu]") != null, "the focus in the menu");
       await click(byRole("menuitem", "Copy formatted"));
       await waitFor(() => byRole("menuitem") === null, "the menu closed");
       return written.mock.calls[0]![0];
@@ -709,6 +716,11 @@ describe("a container", () => {
     const hidden = await copied();
     expect(hidden.includes("STRIPE_API_KEY=")).toBe(true);
     expect(hidden.includes("sk_test_hidden")).toBe(false);
+    await key("f", { ctrlKey: true }, byRole("tree"));
+    const find = document.querySelector<HTMLInputElement>("[data-slot=json-viewer] input")!;
+    await type(find, "sk_test_hidden");
+    await waitFor(() => byText("No matches") !== null, "no match while hidden");
+    await type(find, "");
 
     await click(byRole("button", "Show values"));
     expect(inPage()).toBe(true);
