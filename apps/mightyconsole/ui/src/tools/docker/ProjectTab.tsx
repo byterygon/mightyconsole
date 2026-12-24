@@ -53,6 +53,8 @@ export function ProjectTab(props: TabProps) {
   const [result, setResult] = useState<ComposeResult | null>(null);
   const [dialog, setDialog] = useState<"up" | "down" | "cleanup" | null>(null);
   const [run, setRun] = useState<UpStart | null>(null);
+  /** Where the Containers view puts the actions on its selected rows. */
+  const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
   const [forgetting, setForgetting] = useState(false);
   const notify = useContext(NoticeContext);
   const downGate = useGateFor("docker.compose.down", t(($) => $.refusal.composeDown), profile);
@@ -232,7 +234,12 @@ export function ProjectTab(props: TabProps) {
           </>
         }
         subtitle={subtitle.filter(Boolean).join(" · ")}
-        actions={isDown ? downActions : rows !== null && rows.length > 0 ? composeMenu : null}
+        actions={isDown ? downActions : rows !== null && rows.length > 0 ? (
+          <>
+            <span ref={setActionsSlot} className="contents" />
+            {composeMenu}
+          </>
+        ) : null}
       />
       {error ? (
         <div className="px-inset-lg pt-stack-md">
@@ -288,7 +295,7 @@ export function ProjectTab(props: TabProps) {
             {logsSeen ? <ProjectLogs client={client} connId={connId} note={note} onLive={onLive} useTabActions={useTabActions} active={active && view === "logs"} project={project} rows={rows} /> : null}
           </TabsContent>
           <TabsContent value="containers" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
-            {view === "containers" ? <ContainersTab {...props} project={project} /> : null}
+            {view === "containers" ? <ContainersTab {...props} project={project} actionsSlot={actionsSlot} /> : null}
           </TabsContent>
           <TabsContent value="stats" className="flex min-h-0 flex-1 flex-col border-t border-border-subtle">
             {view === "stats" ? <StatsView {...props} project={project} /> : null}

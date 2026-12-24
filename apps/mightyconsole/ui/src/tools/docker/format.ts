@@ -99,6 +99,52 @@ export function stateLabel(state: string): string {
   }
 }
 
+/** What the State column says of a container, in parts to translate. */
+export interface StateParts {
+  state: string;
+  exitCode?: number;
+  /** `healthy`, `unhealthy`, `starting`. */
+  health?: string;
+  /** For how long, or since when (`ago`). */
+  time?: { count: number; unit: "second" | "minute" | "hour" | "day"; ago: boolean };
+  /** Docker's own words for the time, where they are not a count of a unit above ("About an hour", "2 weeks ago"). */
+  words?: string;
+}
+
+/**
+ * The state, its exit code, the health and the time of a list row. Docker gives the time, and a
+ * restarting container's exit code, only in its sentence: `Up 3 hours (healthy)`, `Restarting (1)
+ * 12 seconds ago`. Created, dead and removing containers have no time.
+ */
+export function stateParts(row: StateFacts & { status: string }): StateParts {
+  const up = row.state === "running" || row.state === "paused";
+  const ended = row.state === "restarting" || row.state === "exited";
+  const said = up ? /^Up (.+?)(?: \(.*\))?$/.exec(row.status) : ended ? /^\w+ \((-?\d+)\) (.+)$/.exec(row.status) : null;
+  const exitCode = row.exitCode ?? (ended && said ? Number(said[1]) : undefined);
+  const words = said ? said[up ? 1 : 2]! : up || ended ? row.status : "";
+  const span = /^(\d+) (second|minute|hour|day)s?( ago)?$/.exec(words);
+  return {
+    state: row.state,
+    ...(exitCode === undefined ? {} : { exitCode }),
+    ...(row.health ? { health: row.health } : {}),
+    ...(span ? { time: { count: Number(span[1]), unit: span[2] as "second" | "minute" | "hour" | "day", ago: span[3] !== undefined } } : words ? { words } : {}),
+  };
+}
+
+/** `healthy` in the UI's language; a word Docker adds later is shown as it came. */
+export function healthLabel(health: string): string {
+  switch (health) {
+    case "healthy":
+      return i18n.t(($) => $.health.healthy, { ns: "docker" });
+    case "unhealthy":
+      return i18n.t(($) => $.health.unhealthy, { ns: "docker" });
+    case "starting":
+      return i18n.t(($) => $.health.starting, { ns: "docker" });
+    default:
+      return health;
+  }
+}
+
 /** `127.0.0.1:8080→80/tcp`, `8000/tcp` (an exposed port only), IPv6 addresses in brackets. */
 export function formatPort(p: ContainerPort): string {
   const inner = `${p.privatePort}/${p.protocol}`;
@@ -160,7 +206,11 @@ export function groupByProject(rows: readonly ContainerRow[]): ContainerGroup[] 
   const loose: ContainerRow[] = [];
   for (const row of rows) {
     if (row.project === undefined) loose.push(row);
-    else projects.set(row.project, [...(projects.get(row.project) ?? []), row]);
+    else {
+      const list = projects.get(row.project);
+      if (list) list.push(row);
+      else projects.set(row.project, [row]);
+    }
   }
   const groups: ContainerGroup[] = [...projects.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
@@ -266,10 +316,24 @@ export function shortId(id: string): string {
 /** `3 hours`, `1 minute`, `12 seconds`, `4 days`: a span in words, rounded down to its largest unit. */
 export function spanWords(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return i18n.t(($) => $.span.second, { ns: "docker", count: s });
-  if (s < 3600) return i18n.t(($) => $.span.minute, { ns: "docker", count: Math.floor(s / 60) });
-  if (s < 48 * 3600) return i18n.t(($) => $.span.hour, { ns: "docker", count: Math.floor(s / 3600) });
-  return i18n.t(($) => $.span.day, { ns: "docker", count: Math.floor(s / 86400) });
+  if (s < 60) return countWord("second", s);
+  if (s < 3600) return countWord("minute", Math.floor(s / 60));
+  if (s < 48 * 3600) return countWord("hour", Math.floor(s / 3600));
+  return countWord("day", Math.floor(s / 86400));
+}
+
+/** `3 hours`. */
+export function countWord(unit: "second" | "minute" | "hour" | "day", count: number): string {
+  switch (unit) {
+    case "second":
+      return i18n.t(($) => $.span.second, { ns: "docker", count });
+    case "minute":
+      return i18n.t(($) => $.span.minute, { ns: "docker", count });
+    case "hour":
+      return i18n.t(($) => $.span.hour, { ns: "docker", count });
+    case "day":
+      return i18n.t(($) => $.span.day, { ns: "docker", count });
+  }
 }
 
 /** A container's command as one line, arguments with spaces quoted. */

@@ -2482,6 +2482,11 @@ export default interface Resources {
       "refresh": "Refresh",
       "remove": "Remove…"
     },
+    "advice": {
+      "connect": "Check that Docker is running on {{host}}.",
+      "forbidden": "The account this connection signs in with is not allowed to use Docker on {{host}}.",
+      "slow": "Docker on {{host}} is slow to answer. Try again in a moment."
+    },
     "column": {
       "actions": "Actions",
       "command": "Command",
@@ -2497,7 +2502,6 @@ export default interface Resources {
       "memory": "Memory",
       "mode": "Mode",
       "modified": "Modified",
-      "mountpoint": "Mountpoint",
       "name": "Name",
       "pid": "PID",
       "pids": "PIDs",
@@ -2511,8 +2515,7 @@ export default interface Resources {
       "share": "Share of the largest",
       "size": "Size",
       "state": "State",
-      "status": "Status",
-      "subnet": "Subnet and gateway",
+      "subnet": "Subnet",
       "tag": "Tag",
       "time": "Time",
       "usedBy": "Used by",
@@ -2698,9 +2701,12 @@ export default interface Resources {
       "force": "Force: stop running containers first",
       "group": "Group by project",
       "hideProject": "Hide {{project}}",
+      "limit": "Actions take at most {{max}} containers at once.",
+      "limitAdvice": "Narrow the filter or clear some rows.",
       "live": "Live",
       "loading": "Loading the containers",
       "loose": "containers without a project",
+      "matched": "{{n, number}} of {{all, number}} containers",
       "needsForce": "Docker refuses to remove a running container without Force.",
       "noMatch": "No container matches the filter.",
       "noMatchFor": "No containers match “{{filter}}”",
@@ -2728,21 +2734,22 @@ export default interface Resources {
       "stopProject": "Stop the project {{project}}?",
       "stopped": "Live updates stopped: {{error}}. Trying again…",
       "title": "Containers",
+      "unreadable": "Unable to read the containers",
       "updated": "Last event <ago/> ({{name}} {{action}})",
       "withoutForce": "Without Force, Docker refuses to remove a running container. The others are removed."
     },
     "count": {
-      "container": "{{count}} container" | "{{count}} containers",
-      "image": "{{count}} image" | "{{count}} images",
-      "network": "{{count}} network" | "{{count}} networks",
-      "paused": "{{n}} paused",
-      "restarting": "{{n}} restarting",
-      "running": "{{n}} running",
-      "selected": "{{n}} selected",
-      "service": "{{count}} service" | "{{count}} services",
-      "stopped": "{{n}} stopped",
-      "unused": "{{n}} unused",
-      "volume": "{{count}} volume" | "{{count}} volumes"
+      "container": "{{count, number}} container" | "{{count, number}} containers",
+      "image": "{{count, number}} image" | "{{count, number}} images",
+      "network": "{{count, number}} network" | "{{count, number}} networks",
+      "paused": "{{n, number}} paused",
+      "restarting": "{{n, number}} restarting",
+      "running": "{{n, number}} running",
+      "selected": "{{n, number}} selected",
+      "service": "{{count, number}} service" | "{{count, number}} services",
+      "stopped": "{{n, number}} stopped",
+      "unused": "{{n, number}} unused",
+      "volume": "{{count, number}} volume" | "{{count, number}} volumes"
     },
     "cpus": {
       "n": "{{n}} CPU" | "{{n}} CPUs"
@@ -2818,6 +2825,11 @@ export default interface Resources {
       "usualPlaces": "Usual places",
       "usualSockets": "Usual sockets"
     },
+    "health": {
+      "healthy": "healthy",
+      "starting": "starting",
+      "unhealthy": "unhealthy"
+    },
     "host": {
       "api": "API",
       "apiHost": "{{version}} · the host speaks up to {{server}}",
@@ -2873,8 +2885,8 @@ export default interface Resources {
       "actionsFor": "Actions for {{name}}",
       "copyId": "Copy ID",
       "copyPull": "Copy <code>docker pull</code> name",
-      "dangling": "{{n}} dangling ({{size}})",
-      "danglingHidden": "{{n}} dangling ({{size}}) hidden",
+      "dangling": "{{n, number}} dangling ({{size}})",
+      "danglingHidden": "{{n, number}} dangling ({{size}}) hidden",
       "deleted": "{{count}} image or layer deleted" | "{{count}} images and layers deleted",
       "deletedText": "The image ({{size}}) is deleted from {{host}} with the layers no other image uses. Pulling it again needs its registry.",
       "filterLabel": "Filter images",
@@ -2884,6 +2896,7 @@ export default interface Resources {
       "forceNote": "remove it even when stopped containers use it or other tags point at it",
       "imageId": "image ID",
       "loading": "Loading the images",
+      "matched": "{{n, number}} of {{all, number}} images",
       "noMatch": "No image matches the filter.",
       "noMatchFor": "No images match “{{filter}}”",
       "none": "No images on this host.",
@@ -2894,9 +2907,10 @@ export default interface Resources {
       "removeTag": "Remove tag",
       "removeTitle": "Remove <code>{{name}}</code>?",
       "runningUse": "Used by {{count}} running container ({{names}}). Stop and remove it first. Docker refuses to remove an image a running container uses." | "Used by {{count}} running containers ({{names}}). Stop and remove them first. Docker refuses to remove an image a running container uses.",
-      "showDangling": "Show dangling ({{n}})",
+      "showDangling": "Show dangling ({{n, number}})",
       "stoppedUse": "Stopped containers use it: {{names}}. Docker refuses without Force. With Force, the image goes and they cannot start again until it is pulled.",
-      "tagOnly": "Only the tag goes. The image stays on {{host}} for its other tag {{tags}}." | "Only the tag goes. The image stays on {{host}} for its other tags {{tags}}."
+      "tagOnly": "Only the tag goes. The image stays on {{host}} for its other tag {{tags}}." | "Only the tag goes. The image stays on {{host}} for its other tags {{tags}}.",
+      "unreadable": "Unable to read the images"
     },
     "logs": {
       "all": "All",
@@ -2944,6 +2958,7 @@ export default interface Resources {
       "filterPlaceholder": "Filter by name, driver or subnet",
       "internal": "Internal",
       "loading": "Loading the networks",
+      "matched": "{{n, number}} of {{all, number}} networks",
       "noMatch": "No network matches the filter.",
       "noMatchFor": "No networks match “{{filter}}”",
       "none": "No networks on this host.",
@@ -2953,7 +2968,8 @@ export default interface Resources {
       "removeTitle": "Remove network <code>{{name}}</code>?",
       "stoppedAttached": "The stopped container {{names}} is attached to it and will not start until it is made again." | "The stopped containers {{names}} are attached to it and will not start until it is made again.",
       "text": "{{driver}} network on {{host}}.",
-      "textSubnets": "{{driver}} network on {{host}} ({{subnets}})."
+      "textSubnets": "{{driver}} network on {{host}} ({{subnets}}).",
+      "unreadable": "Unable to read the networks"
     },
     "noun": {
       "container": "container" | "containers"
@@ -3055,6 +3071,7 @@ export default interface Resources {
       "windowsPipe": "Windows named pipe"
     },
     "span": {
+      "ago": "{{span}} ago",
       "day": "{{count}} day" | "{{count}} days",
       "hour": "{{count}} hour" | "{{count}} hours",
       "minute": "{{count}} minute" | "{{count}} minutes",
@@ -3166,6 +3183,7 @@ export default interface Resources {
       "filterPlaceholder": "Filter by name or label",
       "inUse": "In use by {{names}}. Remove every container that uses it first, running or stopped.",
       "loading": "Loading the volumes",
+      "matched": "{{n, number}} of {{all, number}} volumes",
       "noMatch": "No volume matches the filter.",
       "noMatchFor": "No volumes match “{{filter}}”",
       "noSizes": "Docker could not measure the volumes: {{error}}",
@@ -3174,7 +3192,8 @@ export default interface Resources {
       "removeTitle": "Remove volume <code>{{name}}</code>?",
       "text": "Its data on {{host}} is deleted and cannot be brought back. No container uses it.",
       "textSize": "Its {{size}} of data on {{host}} is deleted and cannot be brought back. No container uses it.",
-      "type": "Type <code>{{name}}</code> to remove it"
+      "type": "Type <code>{{name}}</code> to remove it",
+      "unreadable": "Unable to read the volumes"
     },
     "watch": {
       "block": "Block read / write",

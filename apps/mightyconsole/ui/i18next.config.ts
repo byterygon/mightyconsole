@@ -334,6 +334,7 @@ export default defineConfig({
       "docker:column.repository",
       "docker:column.tag",
       "docker:column.driver",
+      "docker:column.subnet",
       "docker:host.sshAgent",
       "docker:host.tlsLine",
       "docker:host.cgroups",

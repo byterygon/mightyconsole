@@ -53,10 +53,9 @@ export function formatMemory(bytes: number): string {
 
 /** "11 · 7 running · 3 stopped" (paused only when there are some). */
 export function containerCounts(host: HostInfo): string {
-  const count = fmt().count;
-  const parts = [count(host.containers), i18n.t(($) => $.count.running, { ns: "docker", n: count(host.containersRunning) })];
-  if (host.containersPaused > 0) parts.push(i18n.t(($) => $.count.paused, { ns: "docker", n: count(host.containersPaused) }));
-  parts.push(i18n.t(($) => $.count.stopped, { ns: "docker", n: count(host.containersStopped) }));
+  const parts = [fmt().count(host.containers), i18n.t(($) => $.count.running, { ns: "docker", n: host.containersRunning })];
+  if (host.containersPaused > 0) parts.push(i18n.t(($) => $.count.paused, { ns: "docker", n: host.containersPaused }));
+  parts.push(i18n.t(($) => $.count.stopped, { ns: "docker", n: host.containersStopped }));
   return parts.join(" · ");
 }
 
@@ -134,7 +133,7 @@ function DiskUsageTable({ usage }: { usage: DiskUsage }) {
             <TableRow key={key}>
               <TableCell>{labels[key]}</TableCell>
               <TableCell className="whitespace-nowrap text-fg-muted tabular-nums">
-                {fmt().count(kind.count)} · {key === "containers" ? t(($) => $.count.running, { n: fmt().count(kind.active) }) : t(($) => $.host.inUse, { n: fmt().count(kind.active) })}
+                {fmt().count(kind.count)} · {key === "containers" ? t(($) => $.count.running, { n: kind.active }) : t(($) => $.host.inUse, { n: fmt().count(kind.active) })}
               </TableCell>
               <TableCell align="end" className="whitespace-nowrap tabular-nums">
                 {formatBytes(kind.size)}
