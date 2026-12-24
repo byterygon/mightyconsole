@@ -110,6 +110,7 @@ pub fn blank(name: &str) -> ApiItemDraft {
         auth: ApiAuthChoice::Inherit,
         variables: BTreeMap::new(),
         timeout_ms: None,
+        settings: None,
         after: None,
     }
 }
@@ -165,6 +166,21 @@ pub fn file_ref(path: &str) -> ApiFileRef {
         file_name: path.rsplit(['/', '\\']).next().unwrap_or(path).to_owned(),
         size: 0,
     }
+}
+
+/// A file field of a form: one part per file the export names (`from`: a path or a list of them).
+pub fn file_fields(field: ApiFormField, from: &Value) -> Vec<ApiFormField> {
+    let paths = match from {
+        Value::Array(many) if !many.is_empty() => many.iter().map(text).collect(),
+        Value::Array(_) => vec![String::new()],
+        one => vec![text(one)],
+    };
+    let one = |path: String| ApiFormField {
+        value: String::new(),
+        file: Some(file_ref(&path)),
+        ..field.clone()
+    };
+    paths.into_iter().map(one).collect()
 }
 
 /// A JSON value as the text of a field.

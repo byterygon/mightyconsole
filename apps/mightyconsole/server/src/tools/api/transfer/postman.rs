@@ -6,8 +6,8 @@ use serde_json::Value;
 
 use super::super::requests::{ApiGraphql, ApiItemDraft, ApiParamIn};
 use super::{
-    Imported, Scope, Variable, blank, body, field, file_ref, folder, header, param, rows, text,
-    unreadable,
+    Imported, Scope, Variable, blank, body, field, file_fields, file_ref, folder, header, param,
+    rows, text, unreadable,
 };
 use crate::store::api_mine::MineError;
 
@@ -117,15 +117,12 @@ fn request_body(out: &mut Imported, draft: &mut ApiItemDraft, from: &Value) {
                 "multipart/form-data"
             });
             for f in rows(&from[mode]).filter(enabled) {
-                let mut one = field(&text(&f["key"]), text(&f["value"]));
+                let one = field(&text(&f["key"]), text(&f["value"]));
                 if f["type"] == "file" {
-                    let path = match &f["src"] {
-                        Value::Array(many) => many.first().map(text).unwrap_or_default(),
-                        one => text(one),
-                    };
-                    one.value = String::new();
-                    one.file = Some(file_ref(&path));
-                    out.dropped.files += 1;
+                    let files = file_fields(one, &f["src"]);
+                    out.dropped.files += files.len() as u32;
+                    b.form.extend(files);
+                    continue;
                 }
                 b.form.push(one);
             }

@@ -1,6 +1,6 @@
 //! Sending a request (DOC-30 §3.8, §3.9): built under the environment's base URL, the credential
 //! added by the server (mine, else the API's), Read and Write by method, protected environments,
-//! redirects not followed, large bodies in parts, gzip undone, and every send audited with
+//! redirects followed only when asked and under the base path, large bodies in parts, gzip undone, and every send audited with
 //! identifiers only; the cookie jar and history are the sender's own (§3.16, TSK-266).
 
 use std::io::Write as _;
@@ -99,6 +99,21 @@ async fn echo_site() -> u16 {
                     "/v1/redirect" => (
                         "302 Found",
                         "location: /v1/echo/2\r\n".into(),
+                        Vec::new(),
+                    ),
+                    "/v1/keep" => (
+                        "307 Temporary Redirect",
+                        "location: /v1/echo/3\r\nset-cookie: hop=h0p; Path=/v1\r\n".into(),
+                        Vec::new(),
+                    ),
+                    // Followed to a path that closes the connection with no answer.
+                    "/v1/broken" => ("302 Found", "location: /v1/gone\r\n".into(), Vec::new()),
+                    "/v1/gone" => return,
+                    "/v1/loop" => ("302 Found", "location: loop\r\n".into(), Vec::new()),
+                    "/v1/up" => ("302 Found", "location: /admin\r\n".into(), Vec::new()),
+                    "/v1/away" => (
+                        "302 Found",
+                        "location: http://localhost:1/v1/echo/1\r\n".into(),
                         Vec::new(),
                     ),
                     "/v1/big" => ("200 OK", String::new(), vec![b'x'; BIG]),
@@ -299,6 +314,140 @@ async fn a_send_goes_under_the_base_url_with_the_right_credential_and_is_audited
         "{timeline}"
     );
     assert!(!timeline.contains("api-token-1"));
+
+    // Redirects are followed when the request says so: only under the base path of the same
+    // origin, with the credential again, and at most as often as it says.
+    let to = |method: &str, path: &str, settings: Value| {
+        let mut request = outside(method, path);
+        request["auth"] = json!({ "kind": "scheme", "scheme": "bearerAuth" });
+        request["settings"] = settings;
+        request
+    };
+    let follow = json!({ "followRedirects": true });
+    operator
+        .call(100, "api.connect", json!({ "profileId": id }))
+        .await;
+    let operators = operator.result(100).await["connId"].clone();
+    let write =
+        |request: Value| json!({ "connId": operators, "environment": "dev", "request": request });
+    operator
+        .call(
+            101,
+            "api.send.write",
+            write(to("POST", "/redirect", follow.clone())),
+        )
+        .await;
+    let out = operator.result(101).await;
+    let echo = echoed(&out);
+    assert_eq!(
+        (&echo["method"], &echo["target"]),
+        (&json!("GET"), &json!("/v1/echo/2"))
+    );
+    assert_eq!(echo["body"], "", "a 302 to a POST leaves the body out");
+    assert_eq!(header(&echo, "content-type"), None);
+    assert_eq!(header(&echo, "authorization"), Some("Bearer api-token-1"));
+    let hop = &out["timeline"]["redirects"][0];
+    assert_eq!(out["timeline"]["redirects"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        (&hop["status"], &hop["method"], &hop["location"]),
+        (&json!(302), &json!("POST"), &json!("/v1/echo/2"))
+    );
+    assert!(
+        out.get("check").is_none(),
+        "another endpoint answered: {out}"
+    );
+    // 307 keeps the method and the body, and the cookie the hop set goes along.
+    operator
+        .call(
+            102,
+            "api.send.write",
+            write(to("PURGE", "/keep", follow.clone())),
+        )
+        .await;
+    let out = operator.result(102).await;
+    let echo = echoed(&out);
+    assert_eq!(
+        (&echo["method"], &echo["body"]),
+        (&json!("PURGE"), &json!("{\"n\":1}"))
+    );
+    assert_eq!(header(&echo, "cookie"), Some("hop=h0p"));
+    assert_eq!(out["cookiesSet"][0]["name"], "hop");
+    // Cookies off: neither sent nor kept.
+    let off = json!({ "followRedirects": true, "cookies": false });
+    operator
+        .call(103, "api.send.write", write(to("PURGE", "/keep", off)))
+        .await;
+    let out = operator.result(103).await;
+    assert_eq!(header(&echoed(&out), "cookie"), None);
+    assert_eq!(out["cookiesSet"], json!([]));
+    // A protected environment was confirmed for one path: a Write is not repeated on another.
+    let mut protected = write(to("POST", "/keep", follow.clone()));
+    protected["environment"] = json!("prod");
+    protected["protectedConfirmed"] = json!(true);
+    protected["request"]["auth"] = json!({ "kind": "none" });
+    operator.call(104, "api.send.write", protected).await;
+    let out = operator.result(104).await;
+    assert_eq!(
+        (&out["status"], &out["timeline"]["redirects"]),
+        (&json!(307), &json!([]))
+    );
+    // Out of the base path or the origin, or once too often: the 3xx is shown.
+    for (n, path, settings, hops) in [
+        (105, "/up", follow.clone(), 0),
+        (106, "/away", follow.clone(), 0),
+        (107, "/loop", follow.clone(), 5),
+        (
+            108,
+            "/loop",
+            json!({ "followRedirects": true, "maxRedirects": 2 }),
+            2,
+        ),
+        (109, "/loop", json!({ "maxRedirects": 2 }), 0),
+    ] {
+        operator
+            .call(n, "api.send.read", write(to("GET", path, settings)))
+            .await;
+        let out = operator.result(n).await;
+        assert_eq!(out["status"], 302, "{path}");
+        assert_eq!(
+            out["timeline"]["redirects"].as_array().unwrap().len(),
+            hops,
+            "{path}"
+        );
+        assert_eq!(
+            out["redirect"].get("follow").is_some(),
+            path == "/loop",
+            "{path}"
+        );
+    }
+    operator
+        .call(
+            113,
+            "api.send.read",
+            write(to("GET", "/broken", follow.clone())),
+        )
+        .await;
+    operator.error(113, Code::Unavailable).await;
+    // A custom method is a Write.
+    viewer
+        .call(110, "api.send.read", send(outside("PURGE", "/echo/1")))
+        .await;
+    viewer.error(110, Code::InvalidArgument).await;
+    viewer
+        .call(111, "api.send.write", send(outside("PURGE", "/echo/1")))
+        .await;
+    viewer.error(111, Code::PermissionDenied).await;
+    // The headers a send would add, without sending: the token is never told.
+    viewer
+        .call(112, "api.send.preview", send(get_echo("1")))
+        .await;
+    let told = viewer.result(112).await;
+    let rows = told["added"].as_array().unwrap();
+    assert!(
+        rows.contains(&json!({ "name": "Authorization", "value": "•••", "from": "credential" })),
+        "{told}"
+    );
+    assert!(!told.to_string().contains("api-token-1"));
 
     // A dot value cannot climb out of the base path.
     viewer
@@ -508,6 +657,10 @@ async fn a_send_goes_under_the_base_url_with_the_right_credential_and_is_audited
     assert_eq!(first["detail"]["environment"], "dev");
     assert_eq!(first["detail"]["status"], "200");
     assert_eq!(first["detail"]["credential"], "api");
+    // A followed redirect is named by its status and path.
+    let noted = format!("{:?}", log.entries());
+    assert!(noted.contains("302 /v1/echo/2"), "{noted}");
+    assert!(noted.contains("302 /v1/gone"), "the hop after it failed");
     let all = log
         .entries()
         .iter()

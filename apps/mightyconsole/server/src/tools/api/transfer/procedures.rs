@@ -244,6 +244,7 @@ fn samples_folder() -> ApiItem {
         auth: ApiAuthChoice::Inherit,
         variables: BTreeMap::new(),
         timeout_ms: None,
+        settings: None,
         after: Vec::new(),
         basis: None,
         etag: String::new(),

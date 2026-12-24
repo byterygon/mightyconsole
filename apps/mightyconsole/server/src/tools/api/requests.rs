@@ -33,7 +33,9 @@ const MAX_PARAMS: usize = 500;
 const MAX_VARIABLES: usize = 200;
 /// The whole call, as the send procedures take it (DOC-30 §3.8.3).
 const MAX_TIMEOUT_MS: u64 = 300_000;
-/// The methods a request may have (DOC-30 §3.8.3).
+/// Redirects followed for one send, at most.
+const MAX_REDIRECTS: u32 = 20;
+/// The usual methods; a request may have any valid name (`build::check_method_name`).
 pub const METHODS: [&str; 7] = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
@@ -181,6 +183,28 @@ pub enum ApiAuthChoice {
     },
 }
 
+/// How one request is sent (DOC-30 §3.8, mockup p-settings). Left out: the defaults.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiRequestSettings {
+    /// Follow redirects on the same origin and under the environment's base path; off by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub follow_redirects: Option<bool>,
+    /// Redirects followed at most, 1 to 20; 5 when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub max_redirects: Option<u32>,
+    /// Encode the query; off sends it as typed. On by default. The path is always encoded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub encode_url: Option<bool>,
+    /// Send the jar's cookies and keep the ones the answer sets; on by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub cookies: Option<bool>,
+}
+
 /// A request or a folder as the caller writes it. `id` left out makes a new one.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -216,6 +240,9 @@ pub struct ApiItemDraft {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub timeout_ms: Option<u64>,
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub settings: Option<ApiRequestSettings>,
     /// After-response rules: set my variables, assert (DOC-30 §3.16). A folder's run for what it
     /// holds, before the request's own.
     #[serde(default)]
@@ -256,6 +283,9 @@ pub struct ApiItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub timeout_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub settings: Option<ApiRequestSettings>,
     #[serde(default)]
     pub after: Vec<super::rules::ApiAfterRule>,
     /// The types it was saved against, set by the server (DOC-30 §3.5).
@@ -531,11 +561,12 @@ fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
                 || draft.path.is_some()
                 || !draft.params.is_empty()
                 || draft.body.is_some()
-                || draft.timeout_ms.is_some();
+                || draft.timeout_ms.is_some()
+                || draft.settings.is_some();
             if request_only {
                 return Err(invalid(
                     "request.kind",
-                    "a folder holds no endpoint, method, path, params, body or timeout",
+                    "a folder holds no endpoint, method, path, params, body, timeout or settings",
                 ));
             }
         }
@@ -547,9 +578,7 @@ fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
                 ));
             }
             let method = draft.method.as_deref().unwrap_or_default();
-            if !METHODS.contains(&method) {
-                return Err(invalid("request.method", format!("one of {METHODS:?}")));
-            }
+            super::build::check_method_name(method).map_err(|e| invalid(&e.field, e.message))?;
             let path = draft.path.as_deref().unwrap_or_default();
             if path.is_empty() || path.len() > MAX_PATH || path.chars().any(char::is_control) {
                 return Err(invalid(
@@ -581,7 +610,22 @@ fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
                     format!("1 to {MAX_TIMEOUT_MS} ms"),
                 ));
             }
+            check_settings(draft.settings.as_ref())?;
         }
+    }
+    Ok(())
+}
+
+/// The settings of a request, saved or sent unsaved.
+pub fn check_settings(settings: Option<&ApiRequestSettings>) -> Result<(), MineError> {
+    if settings
+        .and_then(|s| s.max_redirects)
+        .is_some_and(|n| n == 0 || n > MAX_REDIRECTS)
+    {
+        return Err(invalid(
+            "request.settings.maxRedirects",
+            format!("1 to {MAX_REDIRECTS}"),
+        ));
     }
     Ok(())
 }
@@ -633,6 +677,9 @@ pub fn save(
         auth: draft.auth,
         variables: draft.variables,
         timeout_ms: draft.timeout_ms,
+        settings: draft
+            .settings
+            .filter(|s| *s != ApiRequestSettings::default()),
         after: draft.after.unwrap_or_default(),
         basis: before.as_ref().and_then(|b| b.basis.clone()),
         etag: random_id(),
@@ -925,6 +972,7 @@ mod tests {
             auth: ApiAuthChoice::Inherit,
             variables: BTreeMap::new(),
             timeout_ms: None,
+            settings: None,
             after: None,
         }
     }

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:12bc7f604c834d5c64fb0a208347e227b73fd858264071ff65d99f52136e8e4d";
+export const SCHEMA_HASH = "sha256:4bd120f10c57f6fc7172511e13d66de55073a639f43653d0578a0e67ef42fbda";
 
 // ---- Types
 
@@ -128,6 +128,12 @@ export type AdminView = {
  * The principal id.
  */
 id: string, displayName: string, sinceMs?: number, by?: Person, };
+
+export type ApiAddedHeader = { name: string, 
+/**
+ * Secrets masked; none when it is known only once sent (a signature's date).
+ */
+value?: string, from: ApiHeaderFrom, };
 
 /**
  * A rule run after the answer.
@@ -472,6 +478,20 @@ export type ApiFit = { match: ApiMatch, marks: Array<ApiMark>,
 more: boolean, };
 
 /**
+ * A redirect the server followed (§3.8.5): what was answered, and where the send went
+ * next. Secrets masked.
+ */
+export type ApiFollowed = { status: number, 
+/**
+ * The method and URL that answered it.
+ */
+method: string, url: string, 
+/**
+ * The `Location` it gave.
+ */
+location: string, totalMs: number, };
+
+/**
  * A field of a form body.
  */
 export type ApiFormField = { name: string, value: string, 
@@ -517,6 +537,11 @@ export type ApiGraphql = { query: string,
  * A JSON object as typed; empty for none.
  */
 variables: string, };
+
+/**
+ * Where a header the server adds comes from.
+ */
+export type ApiHeaderFrom = "folder" | "credential" | "body" | "cookies" | "server";
 
 /**
  * A header the spec does not declare, or one a folder adds to what it holds.
@@ -701,7 +726,7 @@ authFrom?: string, headers: Array<ApiHeaderValue>, variables: { [key in string]:
 /**
  * A request or folder as kept.
  */
-export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, after: Array<ApiAfterRule>, 
+export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, 
 /**
  * The types it was saved against, set by the server (DOC-30 §3.5).
  */
@@ -734,7 +759,7 @@ path?: string | null, params: Array<ApiParamValue>, headers: Array<ApiHeaderValu
 /**
  * A folder's variables, inherited by what it holds. Not secret: stored in plain text.
  */
-variables: { [key in string]: string }, timeoutMs?: number | null, 
+variables: { [key in string]: string }, timeoutMs?: number | null, settings?: ApiRequestSettings | null, 
 /**
  * After-response rules: set my variables, assert (DOC-30 §3.16). A folder's run for what it
  * holds, before the request's own.
@@ -943,6 +968,27 @@ export type ApiRequestSaveInput = { connId: string, request: ApiItemDraft,
  */
 etag?: string | null, };
 
+/**
+ * How one request is sent (DOC-30 §3.8, mockup p-settings). Left out: the defaults.
+ */
+export type ApiRequestSettings = { 
+/**
+ * Follow redirects on the same origin and under the environment's base path; off by default.
+ */
+followRedirects?: boolean | null, 
+/**
+ * Redirects followed at most, 1 to 20; 5 when left out.
+ */
+maxRedirects?: number | null, 
+/**
+ * Encode the query; off sends it as typed. On by default. The path is always encoded.
+ */
+encodeUrl?: boolean | null, 
+/**
+ * Send the jar's cookies and keep the ones the answer sets; on by default.
+ */
+cookies?: boolean | null, };
+
 export type ApiRequestsListOutput = { items: Array<ApiItemSummary>, };
 
 /**
@@ -1092,7 +1138,7 @@ export type ApiSaveOutput = {
 /**
  * Warnings: values that look like secrets, to move to a secret variable.
  */
-findings: Array<ApiFinding>, id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, after: Array<ApiAfterRule>, 
+findings: Array<ApiFinding>, id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, 
 /**
  * The types it was saved against, set by the server (DOC-30 §3.5).
  */
@@ -1186,6 +1232,14 @@ check?: ApiResponseCheck,
  */
 rules: Array<ApiRuleResult>, timeline: ApiTimeline, };
 
+export type ApiSendPreview = { 
+/**
+ * The headers a send adds to the request's own, as it would send them now.
+ */
+added: Array<ApiAddedHeader>, };
+
+export type ApiSendPreviewInput = { connId: string, environment: string, request: ApiItemDraft, };
+
 /**
  * A server the spec lists: information only, never adopted (DOC-30 §3.9.2).
  */
@@ -1249,6 +1303,10 @@ requestLine: string, requestHeaders: Array<ApiHeaderValue>, bytesOut: number,
  * `HTTP/1.1 200 OK`
  */
 responseLine: string, timings: ApiTimings, tls?: ApiTls, 
+/**
+ * The redirects followed before this exchange, in order.
+ */
+redirects: Array<ApiFollowed>, 
 /**
  * The hops of the Reached from line, `ssh bastion`; none when Direct.
  */
@@ -9826,6 +9884,7 @@ export interface Procedures {
   readonly "api.samples.get": ProcedureDef<"query", ApiSampleIdInput, ApiSampleDetail, ToolError>;
   readonly "api.samples.list": ProcedureDef<"query", ApiConnIdInput, ApiSamplesListOutput, ToolError>;
   readonly "api.samples.publish": ProcedureDef<"mutation", ApiSamplePublishInput, ApiSamplePublishOutput, ToolError>;
+  readonly "api.send.preview": ProcedureDef<"query", ApiSendPreviewInput, ApiSendPreview, ToolError>;
   readonly "api.send.read": ProcedureDef<"mutation", ApiSendInput, ApiSendOutput, ToolError>;
   readonly "api.send.write": ProcedureDef<"mutation", ApiSendInput, ApiSendOutput, ToolError>;
   readonly "api.spec.changes": ProcedureDef<"query", ApiChangesInput, ApiChanges, ToolError>;
@@ -10313,6 +10372,7 @@ export interface Api {
       readonly publish: Procedures["api.samples.publish"];
     };
     readonly send: {
+      readonly preview: Procedures["api.send.preview"];
       readonly read: Procedures["api.send.read"];
       readonly write: Procedures["api.send.write"];
     };
@@ -11546,6 +11606,16 @@ export const procedures: Api = {
       },
     },
     send: {
+      preview: {
+        name: "api.send.preview",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       read: {
         name: "api.send.read",
         kind: "mutation",

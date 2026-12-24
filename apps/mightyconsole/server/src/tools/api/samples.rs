@@ -278,6 +278,7 @@ pub fn copy_draft(sample: &ApiSample) -> ApiItemDraft {
         auth: r.auth.clone(),
         variables: r.variables.clone(),
         timeout_ms: r.timeout_ms,
+        settings: r.settings.clone(),
         after: None,
     }
 }
@@ -547,6 +548,7 @@ mod tests {
             },
             variables: BTreeMap::new(),
             timeout_ms: None,
+            settings: None,
             after: Vec::new(),
             basis: None,
             etag: "e".into(),

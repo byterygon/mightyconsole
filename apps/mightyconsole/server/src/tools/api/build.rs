@@ -4,7 +4,8 @@
 //!
 //! The rules keep a request at the environment's origin and under its base path, whatever the
 //! person typed or the spec file says: a path parameter's value is one encoded segment, and a
-//! path (a spec's template or a typed one) has no `..`, no `//`, no `?`, `#`, `@` or scheme.
+//! path (a spec's template or a typed one) has no `..`, no `//`, no `?`, `#`, `@` or scheme. A
+//! variable in a typed path is held to the same: it fills one encoded segment, or a part of one.
 
 use std::collections::BTreeMap;
 
@@ -15,6 +16,9 @@ use crate::profiles::api_tool::is_variable;
 
 /// The body as sent, at most (§3.8.3).
 pub const MAX_BODY: usize = 1024 * 1024;
+
+/// A custom method's name, at most.
+pub const MAX_METHOD: usize = 32;
 
 /// Headers a person cannot set: the server sets them or the request is refused (§3.8.3).
 pub const REFUSED_HEADERS: [&str; 10] = [
@@ -30,7 +34,8 @@ pub const REFUSED_HEADERS: [&str; 10] = [
     "proxy-authorization",
 ];
 
-/// The methods of `api.send.read`: the rest of [`METHODS`] are `api.send.write`'s (§3.9.3).
+/// The methods of `api.send.read`: every other one, a custom one too, is `api.send.write`'s
+/// (§3.9.3, OQ 1).
 pub const READ_METHODS: [&str; 3] = ["GET", "HEAD", "OPTIONS"];
 
 /// Why a request cannot be built: a field and words for the person.
@@ -47,14 +52,29 @@ fn refused(field: &str, message: impl Into<String>) -> Refused {
     }
 }
 
-/// Whether `method` is one a request may have, and which procedure sends it.
-pub fn check_method(method: &str, write: bool) -> Result<(), Refused> {
-    if !METHODS.contains(&method) {
-        return Err(refused(
-            "request.method",
-            format!("{method} is not sent; one of {METHODS:?}"),
+/// Whether a request may have `method`: a known one or any valid name (OQ 1). `CONNECT` asks a
+/// proxy for a tunnel to another host, so it is never sent; `get` for `GET` is a slip that would
+/// be sent as a Write.
+pub fn check_method_name(method: &str) -> Result<(), Refused> {
+    let bad = |why: String| Err(refused("request.method", why));
+    if method.len() > MAX_METHOD || hyper::Method::from_bytes(method.as_bytes()).is_err() {
+        return bad(format!(
+            "a name of 1 to {MAX_METHOD} letters, digits or - _ . ! # $ % & ' * + ^ ` | ~"
         ));
     }
+    let upper = method.to_ascii_uppercase();
+    if upper == "CONNECT" {
+        return bad("CONNECT opens a tunnel to another host and is not sent".into());
+    }
+    if upper != method && METHODS.contains(&upper.as_str()) {
+        return bad(format!("write {upper}"));
+    }
+    Ok(())
+}
+
+/// Whether `method` is one a request may have, and which procedure sends it.
+pub fn check_method(method: &str, write: bool) -> Result<(), Refused> {
+    check_method_name(method)?;
     match (READ_METHODS.contains(&method), write) {
         (true, true) => Err(refused(
             "request.method",
@@ -288,6 +308,47 @@ pub fn check_path(field: &str, path: &str) -> Result<(), Refused> {
     Ok(())
 }
 
+/// A typed path with its variables filled (§3.7, OQ 64): each `{{name}}` becomes a placeholder
+/// whose value goes through [`encode_segment`] as a path parameter's does, so a value cannot add
+/// a segment, a query or a host. A value that is empty, `.` or `..` is refused. For a typed path
+/// only: a `{{` in a spec's template stays refused by [`check_path`].
+pub fn fill_path(
+    path: &str,
+    vars: &mut Variables,
+    values: &mut BTreeMap<String, String>,
+) -> Result<String, Refused> {
+    let bad = |why: String| Err(refused("request.path", why));
+    let mut out = String::with_capacity(path.len());
+    let mut rest = path;
+    while let Some(open) = rest.find("{{") {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 2..];
+        let Some(close) = after.find("}}") else {
+            return bad("a {{ without its }}".into());
+        };
+        let name = after[..close].trim();
+        if !is_variable(name) && !DYNAMIC.contains(&name) {
+            return bad(format!("{name:?} is not a variable's name"));
+        }
+        let value = vars.resolve(&format!("{{{{{name}}}}}"));
+        if value.is_empty() {
+            return bad(format!("{name} is empty"));
+        }
+        if value == "." || value == ".." {
+            return bad(format!("{name} is {value}, which is no part of a path"));
+        }
+        let mut key = format!("${name}");
+        while values.contains_key(&key) {
+            key.push('$');
+        }
+        out.push_str(&format!("{{{key}}}"));
+        values.insert(key, value);
+        rest = &after[close + 2..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
 /// Where a request goes: the environment's base URL (scheme, host, port) and the exact request
 /// target. The target is kept as text because a URL parser folds `%2E` back into a dot segment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -334,12 +395,14 @@ impl Target {
 
 /// The target of a request (§3.8.1): `base` + `path` with each `{name}` replaced by the encoded
 /// value of the path parameter `name`, then `query` (already resolved) in order. The result is
-/// checked once more: under the base's path.
+/// checked once more: under the base's path. `encode` off sends the query as typed (what a request
+/// line cannot hold is still encoded); the path is always encoded.
 pub fn url(
     base: &Url,
     path: &str,
     path_values: &BTreeMap<String, String>,
     query: &[(String, String)],
+    encode: bool,
 ) -> Result<Target, Refused> {
     check_path("request.path", path)?;
     let mut filled = String::with_capacity(path.len());
@@ -363,15 +426,32 @@ pub fn url(
         rest = &rest[open + close + 1..];
     }
     filled.push_str(&literal(rest));
+    // Values beside each other or beside a typed dot: `%2E.` reads as `..` to some servers.
+    let joined = path
+        .split('/')
+        .zip(filled.split('/'))
+        .filter(|(typed, _)| typed.contains('{') && !is_one_placeholder(typed))
+        .any(|(_, sent)| matches!(sent.replace("%2E", ".").as_str(), "." | ".."));
+    if joined {
+        return Err(refused("request.path", "a part of the path is . or .."));
+    }
     let base_path = literal(base.path().trim_end_matches('/'));
     let mut path_query = format!("{base_path}{filled}");
     if !query.is_empty() {
-        let mut pairs = url::form_urlencoded::Serializer::new(String::new());
-        for (name, value) in query {
-            pairs.append_pair(name, value);
-        }
         path_query.push('?');
-        path_query.push_str(&pairs.finish());
+        path_query.push_str(&if encode {
+            let mut pairs = url::form_urlencoded::Serializer::new(String::new());
+            for (name, value) in query {
+                pairs.append_pair(name, value);
+            }
+            pairs.finish()
+        } else {
+            let pairs = query.iter().map(|(name, value)| match value.as_str() {
+                "" => as_typed(name),
+                _ => format!("{}={}", as_typed(name), as_typed(value)),
+            });
+            pairs.collect::<Vec<_>>().join("&")
+        });
     }
     let target = Target {
         base: base.clone(),
@@ -387,6 +467,27 @@ pub fn url(
         ));
     }
     Ok(target)
+}
+
+/// Whether a path segment is one `{name}` and nothing else.
+fn is_one_placeholder(segment: &str) -> bool {
+    segment
+        .strip_prefix('{')
+        .and_then(|s| s.strip_suffix('}'))
+        .is_some_and(|name| !name.contains('}'))
+}
+
+/// A part of a query as typed: only what cannot stand in a request line is encoded.
+pub fn as_typed(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        if b.is_ascii_graphic() && !b"\"#<>`\\^{|}".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// The literal part of a path: kept as typed, but anything a URL path cannot hold is encoded.
@@ -429,6 +530,39 @@ pub fn follow_path(base: &Url, from: &Url, location: &str) -> Option<String> {
         Some(q) => format!("{rest}?{q}"),
         None => rest.to_owned(),
     })
+}
+
+/// The method a redirect is followed with, as browsers and RFC 9110 have it; `None` for a status
+/// that is not followed. A `GET` in place of the method leaves the body out.
+pub fn redirect_method(status: u16, method: &str) -> Option<&str> {
+    match (status, method) {
+        (301 | 302, "POST") => Some("GET"),
+        (303, m) if m != "HEAD" => Some("GET"),
+        (301 | 302 | 303 | 307 | 308, m) => Some(m),
+        _ => None,
+    }
+}
+
+/// Where a followed redirect goes: `path` is [`follow_path`]'s, `credential` the query pair the
+/// credential adds, once.
+pub fn redirect_target(base: &Url, path: &str, credential: Option<(&str, &str)>) -> Target {
+    let mut path_query = format!("{}{path}", literal(base.path().trim_end_matches('/')));
+    if let Some((name, value)) = credential {
+        let (path, query) = path_query.split_once('?').unwrap_or((&path_query, ""));
+        let mut pairs: Vec<String> = query
+            .split('&')
+            .filter(|p| !p.is_empty())
+            .filter(|p| url::form_urlencoded::parse(p.as_bytes()).all(|(n, _)| n != name))
+            .map(str::to_owned)
+            .collect();
+        let mut own = url::form_urlencoded::Serializer::new(String::new());
+        pairs.push(own.append_pair(name, value).finish());
+        path_query = format!("{path}?{}", pairs.join("&"));
+    }
+    Target {
+        base: base.clone(),
+        path_query,
+    }
 }
 
 /// A form body (`application/x-www-form-urlencoded`).
@@ -530,6 +664,7 @@ mod tests {
             "/users/{id}/posts",
             &values(&[("id", "a b/c?d#e%f")]),
             &[],
+            true,
         )
         .unwrap();
         assert_eq!(
@@ -537,11 +672,11 @@ mod tests {
             "https://api.example/v1/users/a%20b%2Fc%3Fd%23e%25f/posts"
         );
         for (value, encoded) in [(".", "%2E"), ("..", "%2E%2E")] {
-            let got = url(&base(), "/users/{id}", &values(&[("id", value)]), &[]).unwrap();
+            let got = url(&base(), "/users/{id}", &values(&[("id", value)]), &[], true).unwrap();
             assert_eq!(got.path(), format!("/v1/users/{encoded}"));
         }
         let trailing = Url::parse("https://api.example/v1/").unwrap();
-        let got = url(&trailing, "/users", &BTreeMap::new(), &[]).unwrap();
+        let got = url(&trailing, "/users", &BTreeMap::new(), &[], true).unwrap();
         assert_eq!(got.as_string(), "https://api.example/v1/users");
     }
 
@@ -552,6 +687,7 @@ mod tests {
             "/search",
             &BTreeMap::new(),
             &[("q".into(), "a&b=c".into()), ("q".into(), "d e".into())],
+            true,
         )
         .unwrap();
         assert_eq!(got.query(), Some("q=a%26b%3Dc&q=d+e"));
@@ -577,7 +713,7 @@ mod tests {
             "/a/{{host}}",
         ] {
             assert!(
-                url(&base(), path, &BTreeMap::new(), &[]).is_err(),
+                url(&base(), path, &BTreeMap::new(), &[], true).is_err(),
                 "{path:?} was built"
             );
         }
@@ -585,10 +721,100 @@ mod tests {
 
     #[test]
     fn a_path_parameter_without_a_value_is_refused() {
-        let e = url(&base(), "/users/{id}", &BTreeMap::new(), &[]).unwrap_err();
+        let e = url(&base(), "/users/{id}", &BTreeMap::new(), &[], true).unwrap_err();
         assert_eq!(e.field, "params.path:id");
-        let e = url(&base(), "/users/{id}", &values(&[("id", "")]), &[]).unwrap_err();
+        let e = url(&base(), "/users/{id}", &values(&[("id", "")]), &[], true).unwrap_err();
         assert_eq!(e.field, "params.path:id");
+    }
+
+    /// `path` filled with the variables `pairs` and built under the base.
+    fn typed(path: &str, pairs: &[(&str, &str)]) -> Result<String, Refused> {
+        let mut vars = Variables::new(vec![(Source::Secret, values(pairs))]);
+        let mut into = BTreeMap::new();
+        let path = fill_path(path, &mut vars, &mut into)?;
+        url(&base(), &path, &into, &[], true).map(|t| t.path().to_owned())
+    }
+
+    #[test]
+    fn a_variable_in_a_path_is_one_encoded_part() {
+        let v = [
+            ("id", "4 2"),
+            ("climb", "../../admin"),
+            ("host", "//evil.example/x?a#b@c\\"),
+            ("dot", "."),
+            ("dots", ".."),
+            ("coded", "%2e%2e"),
+            ("empty", ""),
+        ];
+        let ok = |path: &str| typed(path, &v).unwrap();
+        assert_eq!(ok("/users/{{id}}"), "/v1/users/4%202");
+        assert_eq!(ok("/users/{{ id }}.json"), "/v1/users/4%202.json");
+        assert_eq!(ok("/{{id}}/{{id}}"), "/v1/4%202/4%202");
+        assert_eq!(ok("/x/{{climb}}/y"), "/v1/x/..%2F..%2Fadmin/y");
+        assert_eq!(ok("/{{host}}"), "/v1/%2F%2Fevil.example%2Fx%3Fa%23b%40c%5C");
+        // An escape in a value is text: its % is encoded.
+        assert_eq!(ok("/{{coded}}"), "/v1/%252e%252e");
+        for path in [
+            "/x/{{dot}}",
+            "/x/{{dots}}/y",
+            "/x/{{dot}}./y",
+            "/x/.{{dot}}",
+            "/{{empty}}",
+            "/{{id",
+            "/{{no name}}",
+            "{{id}}/x",
+            "/../{{id}}",
+        ] {
+            assert!(typed(path, &v).is_err(), "{path} was built");
+        }
+        // A spec's template is no place for a variable.
+        assert!(check_path("request.path", "/users/{{id}}").is_err());
+        // One found nowhere is listed, and refuses the send later.
+        let mut vars = Variables::new(Vec::new());
+        fill_path("/{{gone}}", &mut vars, &mut BTreeMap::new()).unwrap();
+        assert_eq!(vars.missing, ["gone"]);
+    }
+
+    #[test]
+    fn a_query_as_typed_keeps_its_escapes_and_no_line_end() {
+        let query = [
+            ("q".to_owned(), "a%20b+c=d&e".to_owned()),
+            ("flag".to_owned(), String::new()),
+            ("x".to_owned(), "é #\r\nHost: evil".to_owned()),
+        ];
+        let got = url(&base(), "/s", &BTreeMap::new(), &query, false).unwrap();
+        assert_eq!(
+            got.query(),
+            Some("q=a%20b+c=d&e&flag&x=%C3%A9%20%23%0D%0AHost:%20evil")
+        );
+    }
+
+    #[test]
+    fn a_followed_redirect_has_its_method_and_the_credential_once() {
+        for (status, method, next) in [
+            (301, "POST", Some("GET")),
+            (302, "POST", Some("GET")),
+            (303, "DELETE", Some("GET")),
+            (303, "HEAD", Some("HEAD")),
+            (302, "PUT", Some("PUT")),
+            (307, "POST", Some("POST")),
+            (308, "PURGE", Some("PURGE")),
+            (300, "GET", None),
+            (304, "GET", None),
+            (305, "GET", None),
+        ] {
+            assert_eq!(redirect_method(status, method), next, "{status} {method}");
+        }
+        let to = |path, credential| redirect_target(&base(), path, credential).as_string();
+        assert_eq!(to("/a?x=1", None), "https://api.example/v1/a?x=1");
+        assert_eq!(
+            to("/a?api%5Fkey=old&x=1", Some(("api_key", "k&1"))),
+            "https://api.example/v1/a?x=1&api_key=k%261"
+        );
+        assert_eq!(
+            to("/a", Some(("api_key", "k"))),
+            "https://api.example/v1/a?api_key=k"
+        );
     }
 
     #[test]
@@ -601,8 +827,22 @@ mod tests {
             assert!(check_method(m, true).is_ok());
             assert!(check_method(m, false).is_err());
         }
-        for m in ["TRACE", "CONNECT", "PURGE", "get"] {
-            assert!(check_method(m, true).is_err() && check_method(m, false).is_err());
+        // Any valid name is a Write; a tunnel, a slip and what is no name are not sent.
+        for m in ["TRACE", "PURGE", "QUERY", "purge", "M-SEARCH"] {
+            assert!(check_method(m, true).is_ok(), "{m}");
+            assert!(check_method(m, false).is_err(), "{m}");
+        }
+        for m in [
+            "CONNECT",
+            "connect",
+            "get",
+            "",
+            "A B",
+            "GET\r\nX: 1",
+            &"X".repeat(33),
+        ] {
+            assert!(check_method(m, true).is_err(), "{m:?}");
+            assert!(check_method(m, false).is_err(), "{m:?}");
         }
     }
 
