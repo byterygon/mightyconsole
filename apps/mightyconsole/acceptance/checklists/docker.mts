@@ -465,7 +465,10 @@ export default {
           await shot("host stats");
           await run(`__mc.dblclick(__mc.item("shop"))`);
           await until(`location.pathname.startsWith("/docker/lab/projects/shop/")`, "the shop project's tab");
-          await run(`__mc.click([...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim() === "Stats" && t.offsetParent !== null))`);
+          const view = `[...document.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim() === "Stats" && t.offsetParent !== null)`;
+          // The views come with the project's containers, after the address.
+          await until(view, "the project's Stats view");
+          await run(`__mc.click(${view})`);
           await until(`location.pathname === "/docker/lab/projects/shop/stats" && ${row("shop-web-1")} && ${row("Total")} && [...document.querySelectorAll("[role=tabpanel]:not([hidden]) th")].some((th) => th.textContent.trim() === "Service")`, "the project's stats with the Service column");
           await shot("project stats");
         }),
