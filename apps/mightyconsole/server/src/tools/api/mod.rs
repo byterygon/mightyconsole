@@ -8,6 +8,7 @@
 //! - `api.test { draft, basedOn? }`: the add form's Test. Discovery on the draft's link
 //!   (§3.2) and a GET of each environment's base URL, without credentials.
 
+pub mod arrange;
 pub mod auth;
 pub mod background;
 pub mod build;
@@ -31,6 +32,7 @@ pub mod requests;
 pub mod rules;
 pub mod samples;
 pub mod schemes;
+pub mod search;
 pub mod send;
 mod swagger2;
 pub mod sync;

@@ -1,5 +1,6 @@
 //! Each person's own rows of the API client (DOC-30 §3.1, §3.12): `api_requests`, my requests and
-//! folders, keyed `<profile>\x1f<user>\x1f<id>`; `api_prefs`, my settings for an API, keyed
+//! folders, keyed `<profile>\x1f<user>\x1f<id>`; `api_trash`, those I deleted, by [`trash_id`]
+//! (TSK-395); `api_prefs`, my settings for an API, keyed
 //! `<profile>\x1f<user>`; and `api_usage`, the bytes each person keeps over every API, keyed by
 //! the user (DOC-30 §3.9.5); `api_samples`, the samples of an API (§3.6), keyed
 //! `<profile>\x1f<author>\x1f<id>` so their bytes count to their author; `api_history` and
@@ -18,6 +19,8 @@ use redb::{ReadableDatabase, ReadableTable, TableDefinition};
 use super::{Store, err};
 
 pub(crate) const API_REQUESTS: TableDefinition<&str, &[u8]> = TableDefinition::new("api_requests");
+/// What I deleted, for [`TRASH_MS`]: a request's or folder's row as it was.
+pub(crate) const API_TRASH: TableDefinition<&str, &[u8]> = TableDefinition::new("api_trash");
 pub(crate) const API_PREFS: TableDefinition<&str, &[u8]> = TableDefinition::new("api_prefs");
 pub(crate) const API_USAGE: TableDefinition<&str, u64> = TableDefinition::new("api_usage");
 pub(crate) const API_SAMPLES: TableDefinition<&str, &[u8]> = TableDefinition::new("api_samples");
@@ -38,6 +41,8 @@ pub const MAX_HISTORY: usize = 200;
 /// How long a send is kept, and its response (headers and body).
 pub const HISTORY_MS: u64 = 30 * 24 * 3600 * 1000;
 pub const HISTORY_RESPONSE_MS: u64 = 7 * 24 * 3600 * 1000;
+/// How long the trash keeps a request or folder (DOC-30 OQ 58).
+pub const TRASH_MS: u64 = 30 * 24 * 3600 * 1000;
 /// A kept response body, and the kept response with its headers.
 pub const MAX_HISTORY_BODY: usize = 1024 * 1024;
 pub const MAX_HISTORY_RESPONSE: usize = 2 * 1024 * 1024;
@@ -73,6 +78,13 @@ impl From<StoreError> for MineError {
 
 fn store_err(e: impl std::fmt::Display) -> MineError {
     MineError::Store(err(e))
+}
+
+fn mine_store_err(e: MineError) -> StoreError {
+    match e {
+        MineError::Store(e) => e,
+        other => err(format!("{other:?}")),
+    }
 }
 
 fn checked(part: &str) -> Result<&str, MineError> {
@@ -111,6 +123,35 @@ fn read_items(
     Ok(out)
 }
 
+/// Writes what changed between `before` and `after`, each row at most [`MAX_ROW`].
+fn write_items(
+    table: &mut redb::Table<'_, &'static str, &'static [u8]>,
+    prefix: &str,
+    before: &Items,
+    after: &Items,
+) -> Result<(), MineError> {
+    for (id, value) in after {
+        checked(id)?;
+        if value.len() > MAX_ROW && before.get(id) != Some(value) {
+            return Err(MineError::Full(format!(
+                "a request is at most {} MiB",
+                MAX_ROW / (1024 * 1024)
+            )));
+        }
+    }
+    for id in before.keys().filter(|id| !after.contains_key(*id)) {
+        table
+            .remove(format!("{prefix}{id}").as_str())
+            .map_err(store_err)?;
+    }
+    for (id, value) in after.iter().filter(|(id, v)| before.get(*id) != Some(*v)) {
+        table
+            .insert(format!("{prefix}{id}").as_str(), value.as_slice())
+            .map_err(store_err)?;
+    }
+    Ok(())
+}
+
 /// The samples of one API, by id: their author and their JSON.
 pub type Samples = BTreeMap<String, (String, Vec<u8>)>;
 
@@ -146,7 +187,8 @@ fn move_usage(
     let next = now.saturating_sub(before).saturating_add(after);
     if after > before && next > MAX_USAGE {
         return Err(MineError::Full(format!(
-            "you keep {} MiB of requests, samples and settings: delete some first",
+            "you keep {} MiB of requests, samples and settings: delete some for good first (the \
+             trash counts too)",
             MAX_USAGE / (1024 * 1024)
         )));
     }
@@ -175,43 +217,103 @@ impl Store {
         user: &str,
         change: impl FnOnce(&mut Items) -> Result<T, MineError>,
     ) -> Result<T, MineError> {
+        self.change_items(profile, user, false, |items, _| change(items))
+    }
+
+    /// As [`Store::change_api_items`], with my trash of `profile` too, by [`trash_id`].
+    pub fn change_api_items_and_trash<T>(
+        &self,
+        profile: &str,
+        user: &str,
+        change: impl FnOnce(&mut Items, &mut Items) -> Result<T, MineError>,
+    ) -> Result<T, MineError> {
+        self.change_items(profile, user, true, change)
+    }
+
+    fn change_items<T>(
+        &self,
+        profile: &str,
+        user: &str,
+        with_trash: bool,
+        change: impl FnOnce(&mut Items, &mut Items) -> Result<T, MineError>,
+    ) -> Result<T, MineError> {
         let prefix = person_prefix(profile, user)?;
         let write = self.db.begin_write().map_err(store_err)?;
         let out = {
             let mut table = write.open_table(API_REQUESTS).map_err(store_err)?;
+            let mut trash_table = write.open_table(API_TRASH).map_err(store_err)?;
             let before = read_items(&table, &prefix)?;
-            let mut after = before.clone();
-            let out = change(&mut after)?;
+            let trash_before = match with_trash {
+                true => read_items(&trash_table, &prefix)?,
+                false => Items::new(),
+            };
+            let (mut after, mut trash_after) = (before.clone(), trash_before.clone());
+            let out = change(&mut after, &mut trash_after)?;
             if after.len() > MAX_ITEMS && after.len() > before.len() {
                 return Err(MineError::Full(format!(
                     "you keep {MAX_ITEMS} requests and folders of this API: delete one first"
                 )));
             }
-            for (id, value) in &after {
-                checked(id)?;
-                if value.len() > MAX_ROW && before.get(id) != Some(value) {
-                    return Err(MineError::Full(format!(
-                        "a request is at most {} MiB",
-                        MAX_ROW / (1024 * 1024)
-                    )));
-                }
-            }
-            for id in before.keys().filter(|id| !after.contains_key(*id)) {
-                table
-                    .remove(format!("{prefix}{id}").as_str())
-                    .map_err(store_err)?;
-            }
-            for (id, value) in after.iter().filter(|(id, v)| before.get(*id) != Some(*v)) {
-                table
-                    .insert(format!("{prefix}{id}").as_str(), value.as_slice())
-                    .map_err(store_err)?;
-            }
+            write_items(&mut table, &prefix, &before, &after)?;
+            write_items(&mut trash_table, &prefix, &trash_before, &trash_after)?;
             let mut usage = write.open_table(API_USAGE).map_err(store_err)?;
-            move_usage(&mut usage, user, size_of(&before), size_of(&after))?;
+            move_usage(
+                &mut usage,
+                user,
+                size_of(&before) + size_of(&trash_before),
+                size_of(&after) + size_of(&trash_after),
+            )?;
             out
         };
         write.commit().map_err(store_err)?;
         Ok(out)
+    }
+
+    /// My trash of `profile` at `now`, by [`trash_id`]: what is past its time is left out.
+    pub fn api_trash(&self, profile: &str, user: &str, now: u64) -> Result<Items, MineError> {
+        let read = self.db.begin_read().map_err(store_err)?;
+        let table = read.open_table(API_TRASH).map_err(store_err)?;
+        let mut rows = read_items(&table, &person_prefix(profile, user)?)?;
+        rows.retain(|id, _| in_trash_at(id, now));
+        Ok(rows)
+    }
+
+    /// Removes from everyone's trash what is past its time at `now`; gives back how many rows.
+    pub fn sweep_api_trash(&self, now: u64) -> Result<usize, StoreError> {
+        let mut old = Vec::new();
+        {
+            let read = self.db.begin_read().map_err(err)?;
+            let table = read.open_table(API_TRASH).map_err(err)?;
+            for row in table.iter().map_err(err)? {
+                let (key, _) = row.map_err(err)?;
+                let key = key.value();
+                if !in_trash_at(key.rsplit(SEP).next().unwrap_or_default(), now) {
+                    old.push(key.to_owned());
+                }
+            }
+        }
+        if old.is_empty() {
+            return Ok(0);
+        }
+        let write = self.db.begin_write().map_err(err)?;
+        let mut gone = 0;
+        {
+            let mut table = write.open_table(API_TRASH).map_err(err)?;
+            let mut usage = write.open_table(API_USAGE).map_err(err)?;
+            for key in &old {
+                let freed = table
+                    .remove(key.as_str())
+                    .map_err(err)?
+                    .map(|v| v.value().len() as u64);
+                // Restored or deleted for good meanwhile.
+                let Some(freed) = freed else { continue };
+                gone += 1;
+                move_usage(&mut usage, person_of(key).unwrap_or_default(), freed, 0)
+                    .map_err(mine_store_err)?;
+            }
+        }
+        write.commit().map_err(err)?;
+        Ok(gone)
     }
 
     /// My settings for `profile`, `None` when I set nothing.
@@ -337,7 +439,7 @@ impl Store {
         let prefix = format!("{}{SEP}", checked(profile).map_err(|_| err("not an id"))?);
         let read = self.db.begin_read().map_err(err)?;
         let mut people = std::collections::BTreeSet::new();
-        for def in [API_REQUESTS, API_PREFS] {
+        for def in [API_REQUESTS, API_TRASH, API_PREFS] {
             let rows = read.open_table(def).map_err(err)?;
             for row in rows.range(prefix.as_str()..).map_err(err)? {
                 let (key, _) = row.map_err(err)?;
@@ -367,6 +469,7 @@ pub(crate) fn forget_in(write: &redb::WriteTransaction, profile: &str) -> Result
     let mut freed: BTreeMap<String, u64> = BTreeMap::new();
     for table in [
         API_REQUESTS,
+        API_TRASH,
         API_PREFS,
         API_SAMPLES,
         API_HISTORY,
@@ -390,10 +493,7 @@ pub(crate) fn forget_in(write: &redb::WriteTransaction, profile: &str) -> Result
     }
     let mut usage = write.open_table(API_USAGE).map_err(err)?;
     for (user, bytes) in freed {
-        move_usage(&mut usage, &user, bytes, 0).map_err(|e| match e {
-            MineError::Store(e) => e,
-            other => err(format!("{other:?}")),
-        })?;
+        move_usage(&mut usage, &user, bytes, 0).map_err(mine_store_err)?;
     }
     Ok(())
 }
@@ -409,7 +509,7 @@ fn opener_of(key: &str) -> Option<&str> {
 }
 
 /// Removes `user`'s own rows on every API, in a transaction the caller holds (an account's
-/// delete, DOC-30 OQ 88): requests and folders, settings, history, kept responses, usage and
+/// delete, DOC-30 OQ 88): requests and folders, the trash, settings, history, kept responses, usage and
 /// last-opened times. The samples they published stay: they are the API's content. Gives back
 /// how many rows went.
 pub(crate) fn forget_person_in(
@@ -436,7 +536,13 @@ pub(crate) fn forget_person_in(
         Ok(keys.len())
     }
     let mut gone = 0;
-    for def in [API_REQUESTS, API_PREFS, API_HISTORY, API_HISTORY_RESPONSES] {
+    for def in [
+        API_REQUESTS,
+        API_TRASH,
+        API_PREFS,
+        API_HISTORY,
+        API_HISTORY_RESPONSES,
+    ] {
         gone += remove_keys(write, def, user, person_of)?;
     }
     gone += remove_keys(write, super::api_specs::API_OPENED, user, opener_of)?;
@@ -463,7 +569,7 @@ pub(crate) fn people_in(
         Ok(())
     }
     let mut out = std::collections::BTreeSet::new();
-    for def in [API_REQUESTS, API_PREFS, API_HISTORY] {
+    for def in [API_REQUESTS, API_TRASH, API_PREFS, API_HISTORY] {
         add(&mut out, write, def, person_of)?;
     }
     add(&mut out, write, super::api_specs::API_OPENED, opener_of)?;
@@ -474,6 +580,23 @@ pub(crate) fn people_in(
 /// A history id: the send's time, then something unique.
 pub fn history_id(at_ms: u64, unique: &str) -> String {
     format!("{at_ms:0width$}{unique}", width = TIME_DIGITS)
+}
+
+/// The id of `item` in the trash: when it was deleted, then the item the person chose (`root`),
+/// which holds it or is it. The row's value stays the item's own, so a delete never needs room.
+pub fn trash_id(at_ms: u64, root: &str, item: &str) -> String {
+    history_id(at_ms, &format!("{root}.{item}"))
+}
+
+/// When, the root and the item of a [`trash_id`].
+pub fn trash_parts(id: &str) -> Option<(u64, &str, &str)> {
+    let (root, item) = id.get(TIME_DIGITS..)?.split_once('.')?;
+    Some((history_time(id), root, item))
+}
+
+/// Whether the trash still keeps `id` at `now`.
+pub fn in_trash_at(id: &str, now: u64) -> bool {
+    now.saturating_sub(history_time(id)) <= TRASH_MS
 }
 
 fn history_time(id: &str) -> u64 {
@@ -705,6 +828,36 @@ mod tests {
             store.delete_api_history("P", "u", Some(&list[0].0)),
             Err(MineError::NotFound(_))
         ));
+    }
+
+    #[test]
+    fn the_trash_counts_to_the_person_and_is_swept_after_its_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_tests(dir.path());
+        let delete = |id: &'static str, at: u64| {
+            store
+                .change_api_items_and_trash("P", "u", |_, trash| {
+                    trash.insert(trash_id(at, id, id), b"1234".to_vec());
+                    Ok(())
+                })
+                .unwrap();
+        };
+        delete("a", NOW);
+        delete("b", NOW + DAY);
+        assert_eq!(store.api_usage("u").unwrap(), 8);
+        assert_eq!(store.api_people("P").unwrap(), 1);
+        assert_eq!(store.api_trash("P", "u", NOW + 30 * DAY).unwrap().len(), 2);
+        // Past its time it is not shown even before the sweep.
+        let later = NOW + 30 * DAY + 1;
+        assert_eq!(store.api_trash("P", "u", later).unwrap().len(), 1);
+        assert!(store.api_trash("P", "other", NOW).unwrap().is_empty());
+        assert_eq!(store.sweep_api_trash(later).unwrap(), 1);
+        assert_eq!(store.sweep_api_trash(later).unwrap(), 0);
+        assert_eq!(store.api_usage("u").unwrap(), 4);
+        assert_eq!(
+            store.api_trash("P", "u", later).unwrap().keys().next(),
+            Some(&trash_id(NOW + DAY, "b", "b"))
+        );
     }
 
     #[test]

@@ -106,7 +106,7 @@ function itemActions(connId: string, item: ApiItemSummary): ResourceAction[] {
   const remove = async () => {
     const c = client();
     if (!c) return;
-    await c.api.requests.delete({ connId, id: item.id });
+    await c.api.requests.delete({ connId, ids: [item.id] });
     await reloadItems(c, connId);
   };
   const named = (v: string) => (v.trim() === "" ? t(($) => $.tree.nameRequired, { ns: "api" }) : null);

@@ -55,7 +55,7 @@ export function CleanupTab({ profile, connId, client, tab, note, navigate }: Tab
     setBusy(true);
     setFailed(null);
     try {
-      for (const r of picked) await client.api.requests.delete({ connId, id: r.item.id });
+      await client.api.requests.delete({ connId, ids: picked.map((r) => r.item.id) });
       setChosen([]);
     } catch (e) {
       setFailed(note(e).title);

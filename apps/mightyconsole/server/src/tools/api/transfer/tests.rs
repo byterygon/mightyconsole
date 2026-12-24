@@ -414,6 +414,8 @@ fn an_export_imports_back_the_same() {
         header("X-Off", "1".into()),
     ];
     get.headers[1].off = true;
+    get.notes = Some("Run Pay first.".into());
+    get.tags = Some(vec![" smoke ".into(), "Smoke".into()]);
     save(&mut items, get);
     let mut pay = blank("Pay");
     pay.method = Some("POST".into());
@@ -431,6 +433,16 @@ fn an_export_imports_back_the_same() {
     form.body = Some(rows);
     save(&mut items, form);
 
+    let order = ["Pay", "Users", "Form"].map(|name| named(&items, name).id);
+    super::super::arrange::shift(&mut items, &[], None, Some(&order)).unwrap();
+    let names = |items: &Items| -> Vec<String> {
+        let all = requests::decode_all(items).unwrap();
+        let top = requests::in_order(&all).into_iter();
+        top.filter(|i| i.parent.is_none())
+            .map(|i| i.name.clone())
+            .collect()
+    };
+
     let environments = environments();
     let variables = BTreeMap::from([(
         "stg".to_owned(),
@@ -445,12 +457,17 @@ fn an_export_imports_back_the_same() {
     assert_eq!(essence(&again), essence(&items));
     assert_eq!(applied.variables["stg"]["q"], "x");
     assert_eq!(applied.output.secrets_to_set, ["token (Staging)"]);
+    assert_eq!(names(&again), ["Pay", "Users", "Form"]);
+    let get = named(&again, "Get");
+    assert_eq!(get.notes.as_deref(), Some("Run Pay first."));
+    assert_eq!(get.tags, ["smoke"]);
 
     let files = export.files(ApiExportFormat::Postman);
     let (collection, environment) = (files[0].1.to_string(), files[1].1.to_string());
     let read = read_postman(&collection, Some(&environment), None).unwrap();
     let (again, applied) = import(read);
     assert_eq!(essence(&again), essence(&items));
+    assert_eq!(names(&again), ["Pay", "Users", "Form"]);
     assert_eq!(applied.variables["stg"]["q"], "x");
     assert_eq!(applied.variables["stg"]["region"], "eu");
     // The secret variable travels by name, without a value.

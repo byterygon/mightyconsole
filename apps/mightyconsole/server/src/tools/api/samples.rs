@@ -168,6 +168,10 @@ pub fn copy_for_sample(mut request: ApiItem, id: &str) -> (ApiItem, Vec<String>)
     request.id = id.to_owned();
     request.parent = None;
     request.etag = String::new();
+    // My own words, not the sample's: it has a description.
+    request.notes = None;
+    request.tags = Vec::new();
+    request.position = None;
     (request, gone)
 }
 
@@ -187,7 +191,8 @@ fn dropped(request: &ApiItem, place: &str) -> bool {
                     _ => false,
                 })
         }
-        _ => false,
+        // Notes are never in a sample.
+        _ => place == "notes",
     }
 }
 
@@ -280,6 +285,8 @@ pub fn copy_draft(sample: &ApiSample) -> ApiItemDraft {
         timeout_ms: r.timeout_ms,
         settings: r.settings.clone(),
         after: None,
+        notes: None,
+        tags: None,
     }
 }
 
@@ -550,6 +557,9 @@ mod tests {
             timeout_ms: None,
             settings: None,
             after: Vec::new(),
+            notes: Some("mine".into()),
+            tags: vec!["mine".into()],
+            position: Some(3),
             basis: None,
             etag: "e".into(),
             created_at: 1,
@@ -580,6 +590,8 @@ mod tests {
             "a secret variable travels by name"
         );
         assert_eq!(r.parent, None);
+        // My own words stay mine.
+        assert_eq!((&r.notes, r.tags.len(), r.position), (&None, 0, None));
         assert_eq!(
             r.auth,
             ApiAuthChoice::Scheme {

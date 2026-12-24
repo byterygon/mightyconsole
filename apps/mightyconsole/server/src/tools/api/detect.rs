@@ -4,7 +4,7 @@
 //!
 //! Scanned: header names and every typed value (params, cookies, headers, variables, the body's
 //! text, form fields, GraphQL query and variables, a path outside the spec and what an assertion
-//! expects), with each `{{variable}}` taken out first, since a variable is
+//! expects, my notes), with each `{{variable}}` taken out first, since a variable is
 //! the right place. Never a value in a finding: only where it is and why.
 
 use base64::Engine as _;
@@ -53,7 +53,7 @@ pub enum ApiFindingWhy {
 #[serde(rename_all = "camelCase")]
 pub struct ApiFinding {
     /// `params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,
-    /// `body.graphql.query`, `body.graphql.variables`, `path`, `after.0`.
+    /// `body.graphql.query`, `body.graphql.variables`, `path`, `after.0`, `notes`.
     pub place: String,
     pub why: ApiFindingWhy,
 }
@@ -110,6 +110,9 @@ pub fn scan(item: &ApiItem) -> Vec<ApiFinding> {
             add(format!("after.{n}"), why(value));
         }
     }
+    if let Some(notes) = &item.notes {
+        add("notes".into(), why(notes));
+    }
     out
 }
 
@@ -126,12 +129,61 @@ fn typed(value: &str) -> bool {
     !rest.trim().is_empty()
 }
 
+fn between_words(c: char) -> bool {
+    c.is_whitespace() || "\"'`,;&=<>()[]{}".contains(c)
+}
+
+/// Why one word looks like a secret.
+fn word_why(word: &str) -> Option<ApiFindingWhy> {
+    if is_jwt(word) {
+        Some(ApiFindingWhy::Jwt)
+    } else if KEY_PREFIXES
+        .iter()
+        .any(|p| word.starts_with(p) && word.len() >= p.len() + 8)
+    {
+        Some(ApiFindingWhy::KeyPrefix)
+    } else if word.chars().count() >= RANDOM_LEN && bits(word) >= RANDOM_BITS {
+        Some(ApiFindingWhy::Random)
+    } else {
+        None
+    }
+}
+
+/// `value` with each word that looks like a secret as •••, for a search that never reads one:
+/// also what follows `Bearer` or `Basic`, and everything from a PEM key's first line on.
+pub(super) fn masked(value: &str) -> String {
+    let (value, key) = match value.find("-----BEGIN ") {
+        Some(at) => (&value[..at], "•••"),
+        None => (value, ""),
+    };
+    let mut out = String::with_capacity(value.len());
+    let mut after_scheme = false;
+    for piece in value.split_inclusive(between_words) {
+        let word = piece.trim_end_matches(between_words);
+        if word.is_empty() {
+            out.push_str(piece);
+            // `Bearer {{token}}` names a variable, not a value.
+            after_scheme &= piece.chars().all(char::is_whitespace);
+            continue;
+        }
+        if after_scheme || word_why(word).is_some() {
+            out.push_str("•••");
+            out.push_str(&piece[word.len()..]);
+        } else {
+            out.push_str(piece);
+        }
+        after_scheme = ["bearer", "basic"]
+            .iter()
+            .any(|s| word.eq_ignore_ascii_case(s))
+            && piece[word.len()..].chars().all(char::is_whitespace);
+    }
+    out + key
+}
+
 /// Why `value` looks like a secret, once its variables are taken out.
 pub(super) fn why(value: &str) -> Option<ApiFindingWhy> {
     let value = without_variables(value);
-    let words = value
-        .split(|c: char| c.is_whitespace() || "\"'`,;&=<>()[]{}".contains(c))
-        .filter(|w| !w.is_empty());
+    let words = value.split(between_words).filter(|w| !w.is_empty());
     let lower = value.trim_start().to_ascii_lowercase();
     if ["bearer ", "basic "]
         .iter()
@@ -143,16 +195,7 @@ pub(super) fn why(value: &str) -> Option<ApiFindingWhy> {
     }
     let mut found = None;
     for word in words {
-        let one = if is_jwt(word) {
-            ApiFindingWhy::Jwt
-        } else if KEY_PREFIXES
-            .iter()
-            .any(|p| word.starts_with(p) && word.len() >= p.len() + 8)
-        {
-            ApiFindingWhy::KeyPrefix
-        } else if word.chars().count() >= RANDOM_LEN && bits(word) >= RANDOM_BITS {
-            ApiFindingWhy::Random
-        } else {
+        let Some(one) = word_why(word) else {
             continue;
         };
         found = Some(one);

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:4bd120f10c57f6fc7172511e13d66de55073a639f43653d0578a0e67ef42fbda";
+export const SCHEMA_HASH = "sha256:d2e7f97eebf1521fa2b9720f69449d34fb5ae383dfc9dbfd50f501f4397be5bc";
 
 // ---- Types
 
@@ -459,7 +459,7 @@ uploadId?: string | null, fileName: string, size: number, };
 export type ApiFinding = { 
 /**
  * `params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,
- * `body.graphql.query`, `body.graphql.variables`, `path`, `after.0`.
+ * `body.graphql.query`, `body.graphql.variables`, `path`, `after.0`, `notes`.
  */
 place: string, why: ApiFindingWhy, };
 
@@ -726,7 +726,11 @@ authFrom?: string, headers: Array<ApiHeaderValue>, variables: { [key in string]:
 /**
  * A request or folder as kept.
  */
-export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, 
+export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, notes?: string, tags?: Array<string>, 
+/**
+ * Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
+ */
+position?: number, 
 /**
  * The types it was saved against, set by the server (DOC-30 §3.5).
  */
@@ -764,14 +768,22 @@ variables: { [key in string]: string }, timeoutMs?: number | null, settings?: Ap
  * After-response rules: set my variables, assert (DOC-30 §3.16). A folder's run for what it
  * holds, before the request's own.
  */
-after?: Array<ApiAfterRule> | null, };
+after?: Array<ApiAfterRule> | null, 
+/**
+ * My own words about it, plain text. Never sent, and never in a sample.
+ */
+notes?: string | null, tags?: Array<string> | null, };
 
 export type ApiItemKind = "request" | "folder";
 
 /**
  * One of my requests or folders in a list: no values.
  */
-export type ApiItemSummary = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, updatedAt: number, 
+export type ApiItemSummary = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, tags?: Array<string>, 
+/**
+ * Its place in its folder; without one it comes after those that have one, by name.
+ */
+position?: number, updatedAt: number, 
 /**
  * How it fits the current spec.
  */
@@ -960,7 +972,25 @@ export type ApiRequestDetail = { request: ApiItem, inherited: ApiInherited,
  */
 fit: ApiFit, };
 
+export type ApiRequestDuplicateInput = { connId: string, id: string, 
+/**
+ * The copy's name; what a folder holds keeps its names.
+ */
+name: string, };
+
+export type ApiRequestDuplicateOutput = { 
+/**
+ * The copy.
+ */
+id: string, };
+
 export type ApiRequestIdInput = { connId: string, id: string, };
+
+export type ApiRequestIdsInput = { connId: string, 
+/**
+ * Requests and folders of mine; a folder goes with what it holds.
+ */
+ids: Array<string>, };
 
 export type ApiRequestSaveInput = { connId: string, request: ApiItemDraft, 
 /**
@@ -990,6 +1020,21 @@ encodeUrl?: boolean | null,
 cookies?: boolean | null, };
 
 export type ApiRequestsListOutput = { items: Array<ApiItemSummary>, };
+
+export type ApiRequestsMoveInput = { connId: string, 
+/**
+ * What moves; none to only order the folder.
+ */
+ids: Array<string>, 
+/**
+ * The folder they go to; the top when left out.
+ */
+parent?: string | null, 
+/**
+ * The whole folder in its new order, moved ones included. One left out goes last; an id that
+ * is not in the folder any more is passed over. Left out, the moved ones have no place yet.
+ */
+order?: Array<string> | null, };
 
 /**
  * A resource type, as discovery lists it (the preferred version of each group).
@@ -1138,7 +1183,11 @@ export type ApiSaveOutput = {
 /**
  * Warnings: values that look like secrets, to move to a secret variable.
  */
-findings: Array<ApiFinding>, id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, 
+findings: Array<ApiFinding>, id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, notes?: string, tags?: Array<string>, 
+/**
+ * Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
+ */
+position?: number, 
 /**
  * The types it was saved against, set by the server (DOC-30 §3.5).
  */
@@ -1183,6 +1232,43 @@ export type ApiSchemeFound = { name: string,
  * `http bearer`, `apiKey header X-API-Key`, `oauth2`: the spec's words, shown as they are.
  */
 kind: string, };
+
+export type ApiSearchHit = { 
+/**
+ * A request or folder of mine.
+ */
+id: string, 
+/**
+ * At most 10.
+ */
+places: Array<ApiSearchPlace>, };
+
+export type ApiSearchInput = { connId: string, 
+/**
+ * 1 to 200 characters; upper and lower case are the same.
+ */
+query: string, };
+
+export type ApiSearchOutput = { 
+/**
+ * In the order of the list.
+ */
+hits: Array<ApiSearchHit>, };
+
+/**
+ * A place the word was found.
+ */
+export type ApiSearchPlace = { 
+/**
+ * As a finding's place (`params.0`, `headers.1`, `variables.<name>`, `body.text`,
+ * `body.form.2`, `body.graphql.query`, `body.graphql.variables`, `path`, `notes`), and
+ * `name`, `tags.0`.
+ */
+place: string, 
+/**
+ * The text around the word, on one line; what looks like a secret is •••.
+ */
+excerpt: string, };
 
 export type ApiSendInput = { connId: string, 
 /**
@@ -1327,6 +1413,39 @@ certificateSha256: string,
  * How many certificates the server sent.
  */
 chain: number, };
+
+export type ApiTrashDeleteInput = { connId: string, 
+/**
+ * Entries of the trash; all of it when left out.
+ */
+ids?: Array<string> | null, };
+
+/**
+ * What one delete put in my trash: a request, or a folder with what it held.
+ */
+export type ApiTrashEntry = { id: string, kind: ApiItemKind, name: string, method?: string, path?: string, 
+/**
+ * The folder it goes back to; none for the top, also when its folder is gone.
+ */
+folder?: string, 
+/**
+ * The requests in it, itself included.
+ */
+requests: number, 
+/**
+ * Unix ms.
+ */
+deletedAt: number, 
+/**
+ * When it is deleted for good.
+ */
+expiresAt: number, };
+
+export type ApiTrashListOutput = { 
+/**
+ * The latest deleted first.
+ */
+entries: Array<ApiTrashEntry>, };
 
 /**
  * An address the discovery tried that did not give the spec.
@@ -9870,14 +9989,17 @@ export interface Procedures {
   readonly "api.prefs.get": ProcedureDef<"query", ApiConnIdInput, ApiPrefsOutput, ToolError>;
   readonly "api.prefs.set": ProcedureDef<"mutation", ApiPrefsSetInput, ApiPrefsOutput, ToolError>;
   readonly "api.requests.attach": ProcedureDef<"mutation", ApiRequestAttachInput, ApiRequestDetail, ToolError>;
-  readonly "api.requests.delete": ProcedureDef<"mutation", ApiRequestIdInput, Empty, ToolError>;
+  readonly "api.requests.delete": ProcedureDef<"mutation", ApiRequestIdsInput, Empty, ToolError>;
+  readonly "api.requests.duplicate": ProcedureDef<"mutation", ApiRequestDuplicateInput, ApiRequestDuplicateOutput, ToolError>;
   readonly "api.requests.export": ProcedureDef<"query", ApiExportInput, ApiExportOutput, ToolError>;
   readonly "api.requests.get": ProcedureDef<"query", ApiRequestIdInput, ApiRequestDetail, ToolError>;
   readonly "api.requests.import": ProcedureDef<"mutation", ApiImportInput, ApiImportOutput, ToolError>;
   readonly "api.requests.importPostman": ProcedureDef<"mutation", ApiImportPostmanInput, ApiImportOutput, ToolError>;
   readonly "api.requests.list": ProcedureDef<"query", ApiConnIdInput, ApiRequestsListOutput, ToolError>;
+  readonly "api.requests.move": ProcedureDef<"mutation", ApiRequestsMoveInput, Empty, ToolError>;
   readonly "api.requests.parseCurl": ProcedureDef<"mutation", ApiCurlInput, ApiItemDraft, ToolError>;
   readonly "api.requests.save": ProcedureDef<"mutation", ApiRequestSaveInput, ApiSaveOutput, ToolError>;
+  readonly "api.requests.search": ProcedureDef<"query", ApiSearchInput, ApiSearchOutput, ToolError>;
   readonly "api.response.read": ProcedureDef<"query", ApiResponseReadInput, ApiResponsePart, ToolError>;
   readonly "api.samples.copy": ProcedureDef<"mutation", ApiSampleIdInput, ApiItem, ToolError>;
   readonly "api.samples.delete": ProcedureDef<"mutation", ApiSampleIdInput, Empty, ToolError>;
@@ -9894,6 +10016,9 @@ export interface Procedures {
   readonly "api.spec.sync": ProcedureDef<"mutation", ApiSyncInput, ApiSyncOutput, ToolError>;
   readonly "api.spec.versions": ProcedureDef<"query", ApiConnIdInput, ApiVersionsOutput, ToolError>;
   readonly "api.test": ProcedureDef<"mutation", ToolTestInput, ApiTestOutput, ToolError>;
+  readonly "api.trash.delete": ProcedureDef<"mutation", ApiTrashDeleteInput, Empty, ToolError>;
+  readonly "api.trash.list": ProcedureDef<"query", ApiConnIdInput, ApiTrashListOutput, ToolError>;
+  readonly "api.trash.restore": ProcedureDef<"mutation", ApiRequestIdsInput, Empty, ToolError>;
   readonly "api.uploads.abort": ProcedureDef<"mutation", ApiUploadIdInput, Empty, ToolError>;
   readonly "api.uploads.finish": ProcedureDef<"mutation", ApiUploadFinishInput, ApiUploadFinishOutput, ToolError>;
   readonly "api.uploads.part": ProcedureDef<"mutation", ApiUploadPartInput, ApiUploadPartOutput, ToolError>;
@@ -10353,13 +10478,16 @@ export interface Api {
     readonly requests: {
       readonly attach: Procedures["api.requests.attach"];
       readonly delete: Procedures["api.requests.delete"];
+      readonly duplicate: Procedures["api.requests.duplicate"];
       readonly export: Procedures["api.requests.export"];
       readonly get: Procedures["api.requests.get"];
       readonly import: Procedures["api.requests.import"];
       readonly importPostman: Procedures["api.requests.importPostman"];
       readonly list: Procedures["api.requests.list"];
+      readonly move: Procedures["api.requests.move"];
       readonly parseCurl: Procedures["api.requests.parseCurl"];
       readonly save: Procedures["api.requests.save"];
+      readonly search: Procedures["api.requests.search"];
     };
     readonly response: {
       readonly read: Procedures["api.response.read"];
@@ -10385,6 +10513,11 @@ export interface Api {
       readonly versions: Procedures["api.spec.versions"];
     };
     readonly test: Procedures["api.test"];
+    readonly trash: {
+      readonly delete: Procedures["api.trash.delete"];
+      readonly list: Procedures["api.trash.list"];
+      readonly restore: Procedures["api.trash.restore"];
+    };
     readonly uploads: {
       readonly abort: Procedures["api.uploads.abort"];
       readonly finish: Procedures["api.uploads.finish"];
@@ -11470,6 +11603,16 @@ export const procedures: Api = {
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
       },
+      duplicate: {
+        name: "api.requests.duplicate",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       export: {
         name: "api.requests.export",
         kind: "query",
@@ -11520,6 +11663,16 @@ export const procedures: Api = {
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
       },
+      move: {
+        name: "api.requests.move",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
       parseCurl: {
         name: "api.requests.parseCurl",
         kind: "mutation",
@@ -11535,6 +11688,16 @@ export const procedures: Api = {
         kind: "mutation",
         perm: "api.read",
         risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      search: {
+        name: "api.requests.search",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
         agent: "hidden",
         deprecated: false,
         timeoutDefaultMs: 30000,
@@ -11708,6 +11871,38 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 120000,
       timeoutMaxMs: 300000,
+    },
+    trash: {
+      delete: {
+        name: "api.trash.delete",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "api.trash.list",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      restore: {
+        name: "api.trash.restore",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
     uploads: {
       abort: {

@@ -35,7 +35,7 @@ use super::catalogue::{self, TargetKind};
 use super::confirm;
 
 /// Tool procedures whose permission is a tool permission other than the risk rule's.
-pub const EXCEPTIONS: [(&str, &str); 21] = [
+pub const EXCEPTIONS: [(&str, &str); 25] = [
     // The API client's procedures that change only the caller's own rows or secrets, keyed by
     // their own principal: a viewer keeps their own requests, settings and credentials and
     // copies a sample into their requests (DOC-30 §3.10), and manages the cookies and history
@@ -48,10 +48,14 @@ pub const EXCEPTIONS: [(&str, &str); 21] = [
     ("api.prefs.set", "api.read"),
     ("api.requests.attach", "api.read"),
     ("api.requests.delete", "api.read"),
+    ("api.requests.duplicate", "api.read"),
     ("api.requests.import", "api.read"),
     ("api.requests.importPostman", "api.read"),
+    ("api.requests.move", "api.read"),
     ("api.requests.save", "api.read"),
     ("api.samples.copy", "api.read"),
+    ("api.trash.delete", "api.read"),
+    ("api.trash.restore", "api.read"),
     // The same for a person's own schema snapshots (DOC-33, TSK-66): a rename and a delete change
     // only Mightyconsole's store, never the database.
     ("db.snapshots.delete", "db.read"),

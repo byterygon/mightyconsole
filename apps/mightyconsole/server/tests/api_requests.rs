@@ -127,8 +127,12 @@ async fn my_requests_and_settings_are_mine_and_go_with_the_api() {
     )
     .await;
     bob.error(6, Code::NotFound).await;
-    bob.call(7, "api.requests.delete", json!({ "connId": b, "id": rid }))
-        .await;
+    bob.call(
+        7,
+        "api.requests.delete",
+        json!({ "connId": b, "ids": [rid] }),
+    )
+    .await;
     bob.error(7, Code::NotFound).await;
 
     // An old etag is refused; a folder with something in it is not deleted.
@@ -150,14 +154,87 @@ async fn my_requests_and_settings_are_mine_and_go_with_the_api() {
         )
         .await;
     alice.error(7, Code::FailedPrecondition).await;
+    // The folder goes to the trash with what it holds: out of the list and of a search, and only
+    // I can bring it back.
+    let word = json!({ "connId": a, "query": "get ONE" });
+    alice.call(20, "api.requests.search", word.clone()).await;
+    assert_eq!(
+        alice.result(20).await["hits"],
+        json!([{ "id": rid, "places": [{ "place": "name", "excerpt": "Get one again" }] }])
+    );
     alice
         .call(
             8,
             "api.requests.delete",
-            json!({ "connId": a, "id": users_id }),
+            json!({ "connId": a, "ids": [users_id] }),
         )
         .await;
-    alice.error(8, Code::FailedPrecondition).await;
+    alice.result(8).await;
+    alice
+        .call(21, "api.requests.list", json!({ "connId": a }))
+        .await;
+    assert_eq!(alice.result(21).await["items"], json!([]));
+    alice.call(22, "api.requests.search", word).await;
+    assert_eq!(alice.result(22).await["hits"], json!([]));
+    alice
+        .call(23, "api.trash.list", json!({ "connId": a }))
+        .await;
+    let trash = alice.result(23).await;
+    assert_eq!(trash["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(trash["entries"][0]["id"], json!(users_id));
+    assert_eq!(trash["entries"][0]["requests"], 1);
+    bob.call(20, "api.trash.list", json!({ "connId": b })).await;
+    assert_eq!(bob.result(20).await["entries"], json!([]));
+    bob.call(
+        21,
+        "api.trash.restore",
+        json!({ "connId": b, "ids": [users_id] }),
+    )
+    .await;
+    bob.error(21, Code::NotFound).await;
+    alice
+        .call(
+            24,
+            "api.trash.restore",
+            json!({ "connId": a, "ids": [users_id] }),
+        )
+        .await;
+    alice.result(24).await;
+    alice
+        .call(
+            25,
+            "api.requests.move",
+            json!({ "connId": a, "ids": [rid], "order": [rid, users_id] }),
+        )
+        .await;
+    alice.result(25).await;
+    alice
+        .call(
+            26,
+            "api.requests.duplicate",
+            json!({ "connId": a, "id": rid, "name": "Again" }),
+        )
+        .await;
+    let copy = alice.result(26).await["id"].clone();
+    alice
+        .call(27, "api.requests.list", json!({ "connId": a }))
+        .await;
+    let ids: Vec<Value> = alice.result(27).await["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].clone())
+        .collect();
+    assert_eq!(ids, [json!(rid), copy.clone(), json!(users_id)]);
+    // One stays in the trash: it goes with the API below.
+    alice
+        .call(
+            28,
+            "api.requests.delete",
+            json!({ "connId": a, "ids": [copy] }),
+        )
+        .await;
+    alice.result(28).await;
 
     // Settings: the protected environment is never picked for me.
     alice.call(9, "api.prefs.get", json!({ "connId": a })).await;
@@ -193,6 +270,12 @@ async fn my_requests_and_settings_are_mine_and_go_with_the_api() {
         .await;
     admin.result(4).await;
     assert!(store.api_items(&id, "human:oidc:alice").unwrap().is_empty());
+    assert!(
+        store
+            .api_trash(&id, "human:oidc:alice", 0)
+            .unwrap()
+            .is_empty()
+    );
     assert_eq!(store.api_prefs(&id, "human:oidc:alice").unwrap(), None);
     assert_eq!(
         store.api_usage("human:oidc:alice").unwrap(),
@@ -925,9 +1008,21 @@ async fn only_editors_count_the_people_with_their_own_data_on_an_api() {
     )
     .await;
     dave.result(2).await;
-    dave.call(3, "api.requests.delete", json!({ "connId": cd, "id": rid }))
-        .await;
+    dave.call(
+        3,
+        "api.requests.delete",
+        json!({ "connId": cd, "ids": [rid] }),
+    )
+    .await;
     dave.result(3).await;
+
+    // What is in his trash he may still bring back: it is his until it is deleted for good.
+    let (n, input) = count(12);
+    a.call(n, "api.people", input).await;
+    assert_eq!(a.result(n).await["people"], 4);
+    dave.call(4, "api.trash.delete", json!({ "connId": cd }))
+        .await;
+    dave.result(4).await;
 
     let (n, input) = count(11);
     a.call(n, "api.people", input).await;

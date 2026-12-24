@@ -1614,7 +1614,7 @@
       "description": "A place in a request whose value looks like a secret.",
       "properties": {
         "place": {
-          "description": "`params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,\n`body.graphql.query`, `body.graphql.variables`, `path`, `after.0`.",
+          "description": "`params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,\n`body.graphql.query`, `body.graphql.variables`, `path`, `after.0`, `notes`.",
           "type": "string"
         },
         "why": {
@@ -2549,6 +2549,12 @@
         "name": {
           "type": "string"
         },
+        "notes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "params": {
           "default": [],
           "items": {
@@ -2568,6 +2574,15 @@
             "null"
           ]
         },
+        "position": {
+          "description": "Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "settings": {
           "anyOf": [
             {
@@ -2577,6 +2592,12 @@
               "type": "null"
             }
           ]
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "timeoutMs": {
           "format": "uint64",
@@ -2676,6 +2697,13 @@
         "name": {
           "type": "string"
         },
+        "notes": {
+          "description": "My own words about it, plain text. Never sent, and never in a sample.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "params": {
           "items": {
             "$ref": "#/$defs/ApiParamValue"
@@ -2708,6 +2736,15 @@
             }
           ],
           "default": null
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "timeoutMs": {
           "default": null,
@@ -2798,6 +2835,13 @@
         "name": {
           "type": "string"
         },
+        "notes": {
+          "description": "My own words about it, plain text. Never sent, and never in a sample.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "params": {
           "items": {
             "$ref": "#/$defs/ApiParamValue"
@@ -2830,6 +2874,15 @@
             }
           ],
           "default": null
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
         },
         "timeoutMs": {
           "default": null,
@@ -2913,6 +2966,21 @@
             "string",
             "null"
           ]
+        },
+        "position": {
+          "description": "Its place in its folder; without one it comes after those that have one, by name.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "updatedAt": {
           "format": "uint64",
@@ -3527,6 +3595,38 @@
       ],
       "type": "object"
     },
+    "ApiRequestDuplicateInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "description": "The copy's name; what a folder holds keeps its names.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "ApiRequestDuplicateOutput": {
+      "properties": {
+        "id": {
+          "description": "The copy.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
     "ApiRequestIdInput": {
       "properties": {
         "connId": {
@@ -3539,6 +3639,25 @@
       "required": [
         "connId",
         "id"
+      ],
+      "type": "object"
+    },
+    "ApiRequestIdsInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "ids": {
+          "description": "Requests and folders of mine; a folder goes with what it holds.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "connId",
+        "ids"
       ],
       "type": "object"
     },
@@ -3612,6 +3731,44 @@
       },
       "required": [
         "items"
+      ],
+      "type": "object"
+    },
+    "ApiRequestsMoveInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "ids": {
+          "description": "What moves; none to only order the folder.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "order": {
+          "default": null,
+          "description": "The whole folder in its new order, moved ones included. One left out goes last; an id that\nis not in the folder any more is passed over. Left out, the moved ones have no place yet.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "parent": {
+          "default": null,
+          "description": "The folder they go to; the top when left out.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "ids"
       ],
       "type": "object"
     },
@@ -4126,6 +4283,12 @@
         "name": {
           "type": "string"
         },
+        "notes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "params": {
           "default": [],
           "items": {
@@ -4145,6 +4308,15 @@
             "null"
           ]
         },
+        "position": {
+          "description": "Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "settings": {
           "anyOf": [
             {
@@ -4154,6 +4326,12 @@
               "type": "null"
             }
           ]
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "timeoutMs": {
           "format": "uint64",
@@ -4273,6 +4451,75 @@
       "required": [
         "name",
         "kind"
+      ],
+      "type": "object"
+    },
+    "ApiSearchHit": {
+      "properties": {
+        "id": {
+          "description": "A request or folder of mine.",
+          "type": "string"
+        },
+        "places": {
+          "description": "At most 10.",
+          "items": {
+            "$ref": "#/$defs/ApiSearchPlace"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "places"
+      ],
+      "type": "object"
+    },
+    "ApiSearchInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "query": {
+          "description": "1 to 200 characters; upper and lower case are the same.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "query"
+      ],
+      "type": "object"
+    },
+    "ApiSearchOutput": {
+      "properties": {
+        "hits": {
+          "description": "In the order of the list.",
+          "items": {
+            "$ref": "#/$defs/ApiSearchHit"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "hits"
+      ],
+      "type": "object"
+    },
+    "ApiSearchPlace": {
+      "description": "A place the word was found.",
+      "properties": {
+        "excerpt": {
+          "description": "The text around the word, on one line; what looks like a secret is •••.",
+          "type": "string"
+        },
+        "place": {
+          "description": "As a finding's place (`params.0`, `headers.1`, `variables.<name>`, `body.text`,\n`body.form.2`, `body.graphql.query`, `body.graphql.variables`, `path`, `notes`), and\n`name`, `tags.0`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "place",
+        "excerpt"
       ],
       "type": "object"
     },
@@ -4738,6 +4985,103 @@
         "cipher",
         "certificateSha256",
         "chain"
+      ],
+      "type": "object"
+    },
+    "ApiTrashDeleteInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "ids": {
+          "default": null,
+          "description": "Entries of the trash; all of it when left out.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId"
+      ],
+      "type": "object"
+    },
+    "ApiTrashEntry": {
+      "description": "What one delete put in my trash: a request, or a folder with what it held.",
+      "properties": {
+        "deletedAt": {
+          "description": "Unix ms.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expiresAt": {
+          "description": "When it is deleted for good.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "folder": {
+          "description": "The folder it goes back to; none for the top, also when its folder is gone.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ApiItemKind"
+        },
+        "method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requests": {
+          "description": "The requests in it, itself included.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "requests",
+        "deletedAt",
+        "expiresAt"
+      ],
+      "type": "object"
+    },
+    "ApiTrashListOutput": {
+      "properties": {
+        "entries": {
+          "description": "The latest deleted first.",
+          "items": {
+            "$ref": "#/$defs/ApiTrashEntry"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "entries"
       ],
       "type": "object"
     },
@@ -35127,13 +35471,34 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
-        "$ref": "#/$defs/ApiRequestIdInput"
+        "$ref": "#/$defs/ApiRequestIdsInput"
       },
       "kind": "mutation",
       "log_input": false,
       "name": "api.requests.delete",
       "output": {
         "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiRequestDuplicateInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.requests.duplicate",
+      "output": {
+        "$ref": "#/$defs/ApiRequestDuplicateOutput"
       },
       "perm": "api.read",
       "redact": [],
@@ -35260,6 +35625,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiRequestsMoveInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.requests.move",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiCurlInput"
       },
       "kind": "mutation",
@@ -35296,6 +35682,27 @@
         "request"
       ],
       "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSearchInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.requests.search",
+      "output": {
+        "$ref": "#/$defs/ApiSearchOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
@@ -35660,6 +36067,69 @@
       ],
       "risk": "Read",
       "timeout_default_ms": 120000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiTrashDeleteInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.trash.delete",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.trash.list",
+      "output": {
+        "$ref": "#/$defs/ApiTrashListOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiRequestIdsInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.trash.restore",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
     {
@@ -43754,5 +44224,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:4bd120f10c57f6fc7172511e13d66de55073a639f43653d0578a0e67ef42fbda"
+  "schema_hash": "sha256:d2e7f97eebf1521fa2b9720f69449d34fb5ae383dfc9dbfd50f501f4397be5bc"
 }

@@ -92,7 +92,7 @@ pub async fn check_due(hub: &Arc<Hub>, now: u64) -> usize {
     synced
 }
 
-/// Runs [`check_due`] every [`EVERY`], the first time one interval after start.
+/// Empties every trash of what is past its time and runs [`check_due`], every [`EVERY`], the first time one interval after start.
 pub fn spawn(hub: Arc<Hub>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(EVERY);
@@ -101,7 +101,12 @@ pub fn spawn(hub: Arc<Hub>) -> tokio::task::JoinHandle<()> {
         tick.tick().await;
         loop {
             tick.tick().await;
-            check_due(&hub, security_types::unix_now_ms()).await;
+            let now = security_types::unix_now_ms();
+            if let Some(store) = hub.store() {
+                // A failed sweep runs again at the next tick; a list leaves out the old rows anyway.
+                let _ = tokio::task::spawn_blocking(move || store.sweep_api_trash(now)).await;
+            }
+            check_due(&hub, now).await;
         }
     })
 }

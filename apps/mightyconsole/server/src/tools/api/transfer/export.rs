@@ -14,7 +14,7 @@ use super::super::ApiEnvironmentTarget;
 use super::super::detect::{self, ApiFindingWhy};
 use super::super::prefs::EVERY_ENVIRONMENT;
 use super::super::requests::{
-    ApiBody, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, ApiParamValue, inherited,
+    ApiBody, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, ApiParamValue, in_order, inherited,
 };
 use super::native;
 
@@ -170,7 +170,7 @@ impl Export<'_> {
         let file = native::File {
             format: native::FORMAT.to_owned(),
             version: 1,
-            requests: self.items.values().map(draft).collect(),
+            requests: in_order(&self.items).into_iter().map(draft).collect(),
             variables: self
                 .variables
                 .iter()
@@ -221,8 +221,8 @@ impl Export<'_> {
         if depth > super::super::requests::MAX_DEPTH + 1 {
             return Vec::new();
         }
-        self.items
-            .values()
+        in_order(&self.items)
+            .into_iter()
             .filter(|i| i.parent.as_deref() == parent)
             .map(|item| match item.kind {
                 ApiItemKind::Folder => json!({
@@ -419,5 +419,7 @@ fn draft(item: &ApiItem) -> ApiItemDraft {
         timeout_ms: item.timeout_ms,
         settings: item.settings.clone(),
         after: (!item.after.is_empty()).then(|| item.after.clone()),
+        notes: item.notes.clone(),
+        tags: (!item.tags.is_empty()).then(|| item.tags.clone()),
     }
 }
