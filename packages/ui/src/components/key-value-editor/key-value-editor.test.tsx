@@ -73,6 +73,19 @@ describe("KeyValueEditor", () => {
     expect(container.querySelectorAll('[aria-label^="Encoding of"]')).toHaveLength(2);
   });
 
+  test("canTurnOff: a row that is off keeps its text", async () => {
+    let rows: KeyValueEntry[] = [{ key: "a", value: "1" }, { key: "b", value: "2", off: true }];
+    const show = () => render(<KeyValueEditor aria-label="Headers" value={rows} onChange={(next) => (rows = next)} canTurnOff />).container;
+    const container = show();
+    const boxes = [...container.querySelectorAll('[role="checkbox"]')];
+    expect(boxes.map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-checked")])).toEqual([["Use row 1", "true"], ["Use row 2", "false"]]);
+    await click(boxes[0]!);
+    expect(rows).toEqual([{ key: "a", value: "1", off: true }, { key: "b", value: "2", off: true }]);
+    await click(boxes[1]!);
+    expect(rows[1]).toEqual({ key: "b", value: "2" });
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
   test("read-only shows the rows without editing controls", () => {
     const { container } = render(<Harness readOnly initial={[{ key: "a", value: "1" }]} />);
     expect(inputs(container).every((i) => i.readOnly)).toBe(true);

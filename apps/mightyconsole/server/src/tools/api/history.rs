@@ -90,6 +90,7 @@ pub fn kept_headers(headers: &[ApiHeaderValue]) -> Vec<ApiHeaderValue> {
         .map(|h| ApiHeaderValue {
             name: h.name.clone(),
             value: mask_cookies(&h.name, &h.value),
+            off: false,
         })
         .collect()
 }
@@ -318,6 +319,7 @@ mod tests {
         let h = |name: &str, value: &str| ApiHeaderValue {
             name: name.into(),
             value: value.into(),
+            off: false,
         };
         let kept = kept_headers(&[
             h("Cookie", "sid=abc; theme=dark"),

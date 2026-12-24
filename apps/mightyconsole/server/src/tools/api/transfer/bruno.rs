@@ -109,22 +109,22 @@ fn walk(out: &mut Imported, list: &Value, parent: Option<&str>) {
                 if let Some(params) = from["params"].as_array() {
                     // The rows hold the query of the URL, the switched off ones too.
                     url.truncate(url.find('?').unwrap_or(url.len()));
-                    for p in params.iter().filter(on) {
+                    for p in params {
                         let at = if p["type"] == "path" {
                             ApiParamIn::Path
                         } else {
                             ApiParamIn::Query
                         };
-                        draft
-                            .params
-                            .push(param(at, &text(&p["name"]), text(&p["value"])));
+                        let mut one = param(at, &text(&p["name"]), text(&p["value"]));
+                        one.off = !on(&p);
+                        draft.params.push(one);
                     }
                 }
                 draft.path = Some(url);
-                for h in rows(&from["headers"]).filter(on) {
-                    draft
-                        .headers
-                        .push(header(&text(&h["name"]), text(&h["value"])));
+                for h in rows(&from["headers"]) {
+                    let mut one = header(&text(&h["name"]), text(&h["value"]));
+                    one.off = !on(&h);
+                    draft.headers.push(one);
                 }
                 request_body(out, &mut draft, &from["body"]);
                 drop_extras(out, from);

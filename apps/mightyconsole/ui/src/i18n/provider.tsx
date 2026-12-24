@@ -130,6 +130,7 @@ export function uiStringsFor(t: TFunction<"ui">): UiStrings {
     encodingText: t(($) => $.encodingText),
     encodingOf: (column, row) => t(($) => $.encodingOf, { column: column.toLowerCase(), row }),
     removeRow: (row) => t(($) => $.removeRow, { row }),
+    useRow: (row) => t(($) => $.useRow, { row }),
     log: t(($) => $.log),
     noLogLines: t(($) => $.noLogLines),
     searchLog: t(($) => $.searchLog),

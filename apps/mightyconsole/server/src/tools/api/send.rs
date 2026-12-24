@@ -475,7 +475,7 @@ fn build_request(
     };
     let (mut path_values, mut query, mut headers, mut cookies) =
         (BTreeMap::new(), Vec::new(), Vec::new(), Vec::new());
-    for p in &draft.params {
+    for p in draft.params.iter().filter(|p| !p.off) {
         let field = format!("{}:{}", p.location.as_str(), p.name);
         if spec_params
             .as_ref()
@@ -508,6 +508,9 @@ fn build_request(
         }
     }
     for (n, h) in inherited.headers.iter().chain(&draft.headers).enumerate() {
+        if h.off {
+            continue;
+        }
         let at = format!("request.headers.{n}");
         build::check_header_name(&at, &h.name)?;
         let value = vars.resolve(&h.value);
@@ -1351,10 +1354,12 @@ async fn send_noted(
     let mut request_headers = vec![ApiHeaderValue {
         name: "Host".into(),
         value: host_header(&built.url.base),
+        off: false,
     }];
     request_headers.extend(built.headers.iter().map(|(name, value)| ApiHeaderValue {
         name: name.clone(),
         value: mask(value, &built.secrets),
+        off: false,
     }));
     let mut out = ApiSendOutput {
         status: answer.status,
@@ -1365,6 +1370,7 @@ async fn send_noted(
             .map(|(name, value)| ApiHeaderValue {
                 name: name.clone(),
                 value: value.clone(),
+                off: false,
             })
             .collect(),
         body: ApiResponseBody {

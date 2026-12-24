@@ -137,6 +137,7 @@ fn param(location: ApiParamIn, name: String, value: String) -> ApiParamValue {
         name,
         value,
         send_anyway: false,
+        off: false,
     }
 }
 

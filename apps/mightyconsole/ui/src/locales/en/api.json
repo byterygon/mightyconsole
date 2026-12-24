@@ -622,7 +622,7 @@
     "params": "Params",
     "paramsNote": "Path, query, header and cookie params come from the spec. Extra headers are on Headers.",
     "parts": "Parts of the request",
-    "path": "Path",
+    "path": "Path and query",
     "queryParams": "Query params",
     "required": "required",
     "save": "Save",
@@ -704,6 +704,23 @@
     "endpoints": "Endpoint",
     "request": "Request",
     "sample": "Sample"
+  },
+  "rows": {
+    "added": "Added when sending",
+    "addedLine": "Cookies kept for this environment are added too. The credential is chosen on Auth.",
+    "always": "Every request",
+    "asRows": "Edit as rows",
+    "asText": "Edit as text",
+    "counted": "counted when sending",
+    "from": "From",
+    "fromFolder": "Folder",
+    "notInSpec": "Not in the spec",
+    "off": "off",
+    "own": "Own",
+    "send": "Send {{name}}",
+    "textLine": "One per line, name: value. A line that starts with # is off.",
+    "textOf": "{{label}} as text",
+    "wrongPath": "The path of this endpoint is {{path}}. Only the parts in braces and the query can change."
   },
   "sample": {
     "bannerLine": "Read-only and holds no secret. Secret variables show as their names, and the publisher's credentials are not part of it.",

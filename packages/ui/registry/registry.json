@@ -842,6 +842,7 @@
       ],
       "registryDependencies": [
         "@byterygon/button",
+        "@byterygon/checkbox",
         "@byterygon/cn",
         "@byterygon/icon",
         "@byterygon/icon-button",

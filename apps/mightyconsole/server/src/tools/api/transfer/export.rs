@@ -13,7 +13,7 @@ use ts_rs::TS;
 use super::super::ApiEnvironmentTarget;
 use super::super::detect::{self, ApiFindingWhy};
 use super::super::prefs::EVERY_ENVIRONMENT;
-use super::super::requests::{ApiBody, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, inherited};
+use super::super::requests::{ApiBody, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, ApiParamValue, inherited};
 use super::native;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, TS, JsonSchema)]
@@ -261,18 +261,25 @@ impl Export<'_> {
                 },
             )
             .collect();
-        let query: Vec<(&str, &str)> = item
+        let query: Vec<&ApiParamValue> = item
             .params
             .iter()
             .filter(|p| p.location == ApiParamIn::Query)
-            .map(|p| (p.name.as_str(), p.value.as_str()))
             .collect();
         let mut raw = format!("{{{{baseUrl}}}}/{}", segments.join("/"));
-        if !query.is_empty() {
-            let pairs: Vec<String> = query.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        if query.iter().any(|p| !p.off) {
+            let on = query.iter().filter(|p| !p.off);
+            let pairs: Vec<String> = on.map(|p| format!("{}={}", p.name, p.value)).collect();
             raw = format!("{raw}?{}", pairs.join("&"));
         }
         let pair = |(key, value): (&str, &str)| json!({ "key": key, "value": value });
+        let row = |key: &str, value: &str, off: bool| {
+            let mut row = pair((key, value));
+            if off {
+                row["disabled"] = true.into();
+            }
+            row
+        };
         let variables: Vec<Value> = segments
             .iter()
             .filter_map(|s| s.strip_prefix(':'))
@@ -283,18 +290,18 @@ impl Export<'_> {
             .headers
             .iter()
             .chain(&item.headers)
-            .map(|h| pair((&h.name, &h.value)))
+            .map(|h| row(&h.name, &h.value, h.off))
             .collect();
         headers.extend(
             item.params
                 .iter()
                 .filter(|p| p.location == ApiParamIn::Header)
-                .map(|p| pair((&p.name, &p.value))),
+                .map(|p| row(&p.name, &p.value, p.off)),
         );
         let cookies: Vec<String> = item
             .params
             .iter()
-            .filter(|p| p.location == ApiParamIn::Cookie)
+            .filter(|p| p.location == ApiParamIn::Cookie && !p.off)
             .map(|p| format!("{}={}", p.name, p.value))
             .collect();
         if !cookies.is_empty() {
@@ -306,7 +313,7 @@ impl Export<'_> {
                 "raw": raw,
                 "host": ["{{baseUrl}}"],
                 "path": segments,
-                "query": query.into_iter().map(pair).collect::<Vec<_>>(),
+                "query": query.iter().map(|p| row(&p.name, &p.value, p.off)).collect::<Vec<_>>(),
                 "variable": variables,
             },
         });

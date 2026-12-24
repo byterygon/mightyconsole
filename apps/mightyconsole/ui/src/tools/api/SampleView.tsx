@@ -34,8 +34,8 @@ export function SampleView({ request, fit, version }: { request: ApiItem; fit?: 
       <p className="flex items-center gap-inline-sm font-mono text-body-1">
         {request.method ? <Method method={request.method} /> : null} {request.path}
       </p>
-      {list(t(($) => $.sample.params), request.params.map((p) => ({ name: p.name, value: p.value, note: p.in })))}
-      {list(t(($) => $.sample.headers), request.headers.map((h) => ({ name: h.name, value: h.value })))}
+      {list(t(($) => $.sample.params), request.params.map((p) => ({ name: p.name, value: p.value, note: p.off ? `${p.in} · ${t(($) => $.rows.off)}` : p.in })))}
+      {list(t(($) => $.sample.headers), request.headers.map((h) => ({ name: h.name, value: h.value, ...(h.off ? { note: t(($) => $.rows.off) } : {}) })))}
       {body && text !== "" ? <CodeEditor aria-label={t(($) => $.body.text)} readOnly language={languageOf(body.mediaType)} value={text} onValueChange={() => undefined} className="min-h-panel-xs" /> : null}
       {list(t(($) => $.sample.variables), Object.entries(request.variables).map(([name, value]) => ({ name, value })))}
       {fit ? <p className="text-caption-1 text-fg-muted">{fit.marks.length > 0 ? t(($) => $.sample.marks, { count: fit.marks.length, version: version ?? 0 }) : t(($) => $.sample.matches)}</p> : null}

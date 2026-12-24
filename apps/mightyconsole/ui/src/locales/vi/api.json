@@ -580,7 +580,7 @@
     "params": "Params",
     "paramsNote": "Path, query, header và cookie param đến từ spec. Header thêm nằm ở Header.",
     "parts": "Các phần của request",
-    "path": "Path",
+    "path": "Đường dẫn và query",
     "queryParams": "Query param",
     "required": "bắt buộc",
     "save": "Lưu",
@@ -661,6 +661,23 @@
     "endpoints": "Endpoint",
     "request": "Request",
     "sample": "Request mẫu"
+  },
+  "rows": {
+    "added": "Được thêm khi gửi",
+    "addedLine": "Cookie đang giữ cho môi trường này cũng được thêm. Thông tin xác thực chọn ở Xác thực.",
+    "always": "Mọi request",
+    "asRows": "Sửa theo dòng",
+    "asText": "Sửa dạng chữ",
+    "counted": "tính khi gửi",
+    "from": "Từ",
+    "fromFolder": "Thư mục",
+    "notInSpec": "Không có trong spec",
+    "off": "tắt",
+    "own": "Của request",
+    "send": "Gửi {{name}}",
+    "textLine": "Mỗi dòng một cặp, tên: giá trị. Dòng bắt đầu bằng # là đang tắt.",
+    "textOf": "{{label}} dạng chữ",
+    "wrongPath": "Đường dẫn của endpoint này là {{path}}. Chỉ sửa được các phần trong ngoặc nhọn và query."
   },
   "sample": {
     "bannerLine": "Chỉ đọc và không chứa secret. Biến secret hiện bằng tên, và thông tin xác thực của người đăng không thuộc bản mẫu.",

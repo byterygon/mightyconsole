@@ -179,6 +179,52 @@ describe("a request", () => {
     expect(JSON.stringify(saved)).toContain('"path":"/v1/pasted"');
   });
 
+  test("the URL and the rows change each other; a row that is off stays; another path is refused", async () => {
+    const { saved } = await open({ endpoint: "GET /payments/{}" });
+    const url = () => document.querySelector("input[aria-label='Path and query']") as HTMLInputElement;
+    const value = (name: string) => (document.querySelector(`input[aria-label='Value of ${name}']`) as HTMLInputElement).value;
+    await type(url(), "/payments/p%2F1?expand=events&trace=1");
+    expect([value("paymentId"), value("expand")]).toEqual(["p/1", "events"]);
+    const mine = document.querySelector("[role=group][aria-label='Not in the spec']")!;
+    expect([...mine.querySelectorAll("input:not([type=checkbox])")].map((i) => (i as HTMLInputElement).value)).toEqual(["trace", "1"]);
+    await type(url(), "/refunds");
+    expect(document.querySelector("[data-testid=wrong-path]")?.textContent).toContain("/payments/{paymentId}");
+    expect(value("paymentId")).toBe("p/1");
+    await act(async () => void url().dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    expect(document.querySelector("[data-testid=wrong-path]")).toBeNull();
+    await click(document.querySelector("[role=checkbox][aria-label='Send expand']"));
+    expect(url().value).toBe("/payments/p%2F1?trace=1");
+    expect(value("expand")).toBe("events");
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Edit as text") ?? null);
+    const text = document.querySelector("textarea[aria-label='Params as text']") as HTMLTextAreaElement;
+    expect(text.value).toBe("paymentId: p/1\n# expand: events\ntrace: 1");
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save") ?? null);
+    await settle(6);
+    expect((saved[0] as { params: unknown }).params).toEqual([
+      { in: "path", name: "paymentId", value: "p/1", sendAnyway: false },
+      { in: "query", name: "expand", value: "events", sendAnyway: false, off: true },
+      { in: "query", name: "trace", value: "1", sendAnyway: true },
+    ]);
+  });
+
+  test("Headers lists what a send adds; a folder's header left out becomes my own row, off", async () => {
+    await open({ new: "f1" }, (c) => {
+      (c.api.requests as unknown as Record<string, unknown>)["get"] = async () => ({
+        request: { id: "f1", kind: "folder", name: "Checkout flow", params: [], headers: [{ name: "X-Team", value: "checkout" }], auth: { kind: "inherit" }, variables: {}, after: [], etag: "e" },
+        inherited: { auth: { kind: "inherit" }, headers: [], variables: {} },
+      });
+    });
+    await click([...document.querySelectorAll("[role=tab]")].find((b) => b.textContent === "Headers") ?? null);
+    await settle(6);
+    const added = () => [...document.querySelectorAll("table[aria-label='Added when sending'] tbody tr")].map((r) => [...r.querySelectorAll("td")].slice(1).map((c) => c.textContent));
+    expect(added()).toEqual([["X-Team", "checkout", "Folder"], ["Host", "payments.staging.example", "Every request"], ["User-Agent", "Mightyconsole", "Every request"]]);
+    await click(document.querySelector("[role=checkbox][aria-label='Send X-Team']"));
+    expect(added().map((r) => r[0])).toEqual(["Host", "User-Agent"]);
+    expect((document.querySelector("input[aria-label='Name 1']") as HTMLInputElement).value).toBe("X-Team");
+    expect(document.querySelector("[role=checkbox][aria-label='Use row 1']")?.getAttribute("aria-checked")).toBe("false");
+    expect(await axeViolations(document.body)).toEqual([]);
+  });
+
   test("an endpoint opened and not touched is a preview: leaving it asks nothing", async () => {
     const { guarded } = await open({ endpoint: "GET /payments/{}" });
     expect(guarded()).toBe(false);
@@ -203,10 +249,11 @@ describe("a request", () => {
     const { saved, steps } = await open({ endpoint: "GET /payments/{}" });
     expect((document.querySelector("input[aria-label='Request name']") as HTMLInputElement).value).toBe("Last payment");
     expect(byText(/not saved/)).not.toBeNull();
-    const url = document.querySelector("[role=group][aria-label='Where it goes']")!;
-    expect(url.textContent).toContain("staging/payments/{paymentId}");
+    expect(document.querySelector("[role=group][aria-label='Where it goes']")!.textContent).toContain("staging");
+    const url = document.querySelector("input[aria-label='Path and query']") as HTMLInputElement;
+    expect(url.value).toBe("/payments/{paymentId}");
     await type(document.querySelector("input[aria-label='Value of paymentId']") as HTMLInputElement, "pay_8Kd2mQ");
-    expect(url.textContent).toContain("/payments/pay_8Kd2mQ");
+    expect(url.value).toBe("/payments/pay_8Kd2mQ");
     await click([...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save") ?? null);
     await settle(6);
     expect(saved).toEqual([expect.objectContaining({ kind: "request", endpoint: "GET /payments/{}", method: "GET", params: [{ in: "path", name: "paymentId", value: "pay_8Kd2mQ", sendAnyway: false }] })]);

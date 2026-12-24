@@ -17,6 +17,7 @@ import type { DescribedError, TabProps } from "../types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AfterPanel } from "./AfterPanel";
 import { AuthPanel } from "./AuthPanel";
+import { HEADER_NAMES, Rows } from "./Rows";
 import { afterOf, environmentsOf } from "./profile";
 import { reloadItems, useApiState } from "./state";
 import { Method, openRequest } from "./tree";
@@ -137,7 +138,7 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
               <p className="pt-stack-sm text-caption-1 text-fg-muted">{t(($) => $.folder.authLine)}</p>
             </TabsContent>
             <TabsContent value="headers" className="pt-stack-md">
-              <KeyValueEditor aria-label={t(($) => $.request.headers)} keyLabel={t(($) => $.request.colName)} allowDuplicates value={draft.headers.map((h) => ({ key: h.name, value: h.value }))} onChange={(rows) => setDraft({ ...draft, headers: rows.map((r) => ({ name: r.key, value: r.value })) })} addLabel={t(($) => $.request.addHeader)} size="small" />
+              <Rows label={t(($) => $.request.headers)} rows={draft.headers} onChange={(headers) => setDraft({ ...draft, headers })} addLabel={t(($) => $.request.addHeader)} suggestions={HEADER_NAMES} />
             </TabsContent>
             <TabsContent value="after" className="pt-stack-md">
               <AfterPanel rules={draft.after} onChange={(after) => setDraft({ ...draft, after })} inherited={afterOf(profile.fields).length} />

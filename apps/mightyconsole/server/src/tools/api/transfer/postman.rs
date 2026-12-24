@@ -82,12 +82,10 @@ fn address(draft: &mut ApiItemDraft, url: &Value) {
     }
     if let Some(query) = url["query"].as_array() {
         raw.truncate(raw.find('?').unwrap_or(raw.len()));
-        for q in query.iter().filter(enabled) {
-            draft.params.push(param(
-                ApiParamIn::Query,
-                &text(&q["key"]),
-                text(&q["value"]),
-            ));
+        for q in query {
+            let mut one = param(ApiParamIn::Query, &text(&q["key"]), text(&q["value"]));
+            one.off = !enabled(&q);
+            draft.params.push(one);
         }
     }
     for v in rows(&url["variable"]) {
@@ -162,10 +160,10 @@ fn headers(draft: &mut ApiItemDraft, from: &Value) {
         }
         return;
     }
-    for h in rows(from).filter(enabled) {
-        draft
-            .headers
-            .push(header(&text(&h["key"]), text(&h["value"])));
+    for h in rows(from) {
+        let mut one = header(&text(&h["key"]), text(&h["value"]));
+        one.off = !enabled(&h);
+        draft.headers.push(one);
     }
 }
 

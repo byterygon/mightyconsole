@@ -28,12 +28,10 @@ fn request(out: &mut Imported, node: &Value, parent: Option<&str>) {
     draft.parent = parent.map(str::to_owned);
     draft.method = Some(text(&node["method"]));
     draft.path = Some(text(&node["url"]));
-    for p in rows(&node["parameters"]).filter(on) {
-        draft.params.push(param(
-            ApiParamIn::Query,
-            &text(&p["name"]),
-            text(&p["value"]),
-        ));
+    for p in rows(&node["parameters"]) {
+        let mut one = param(ApiParamIn::Query, &text(&p["name"]), text(&p["value"]));
+        one.off = !on(&p);
+        draft.params.push(one);
     }
     for p in rows(&node["pathParameters"]) {
         draft.params.push(param(
@@ -42,11 +40,11 @@ fn request(out: &mut Imported, node: &Value, parent: Option<&str>) {
             text(&p["value"]),
         ));
     }
-    for h in rows(&node["headers"]).filter(on) {
+    for h in rows(&node["headers"]) {
         if has(&h["name"]) {
-            draft
-                .headers
-                .push(header(&text(&h["name"]), text(&h["value"])));
+            let mut one = header(&text(&h["name"]), text(&h["value"]));
+            one.off = !on(&h);
+            draft.headers.push(one);
         }
     }
     let from = &node["body"];

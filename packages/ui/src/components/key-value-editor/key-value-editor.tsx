@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type KeyboardEvent, type Ref } from "react";
 import { Button } from "@/components/button/button";
+import { Checkbox } from "@/components/checkbox/checkbox";
 import { Icon } from "@/components/icon/icon";
 import { IconButton } from "@/components/icon-button/icon-button";
 import { Input } from "@/components/input/input";
@@ -11,7 +12,8 @@ import { DEFAULT_UI_STRINGS, useUiStrings, type UiStrings } from "@/lib/ui-strin
 // Edit a list of key and value pairs (Mightyconsole spec section 12, TSK-80): message headers in
 // the Composer, labels, environment variables. Each row is a key Input, a value Input, an
 // optional encoding Select (text or base64) and a remove button; Enter in a value adds a row
-// below, Mod+Backspace removes the row, focus follows. Duplicate keys (when not allowed) and
+// below, Mod+Backspace removes the row, focus follows. With canTurnOff each row starts with a
+// Checkbox: a row that is off keeps its text and is not used. Duplicate keys (when not allowed) and
 // values that are not base64 are marked invalid with a message. Read-only display is
 // DescriptionList. Built on Input, Select, IconButton and Button; Base UI has no list part.
 
@@ -23,6 +25,9 @@ const classes = {
   row: "flex min-w-0 items-start gap-inline-sm",
   cell: "flex min-w-0 flex-1 flex-col gap-stack-xs",
   encoding: "w-auto shrink-0",
+  use: "flex h-control-sm shrink-0 items-center",
+  useHeader: "w-icon-md shrink-0",
+  off: "text-fg-muted",
   message: "font-sans text-caption-1 text-danger-fg",
   header: "flex min-w-0 gap-inline-sm font-sans text-caption-1-strong text-fg-muted",
   headerCell: "min-w-0 flex-1",
@@ -38,6 +43,8 @@ export interface KeyValueEntry {
   value: string;
   /** How the value is written; text when absent. */
   encoding?: KeyValueEncoding;
+  /** The row keeps its text and is not used (with `canTurnOff`). */
+  off?: boolean;
 }
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
@@ -69,6 +76,8 @@ export interface KeyValueEditorProps {
   allowDuplicates?: boolean | undefined;
   /** Encodings a value may take; with more than one, each row has a Select. */
   valueEncodings?: readonly KeyValueEncoding[] | undefined;
+  /** Whether each row has a checkbox that turns it off (`off`) without removing it. */
+  canTurnOff?: boolean | undefined;
   /** Column names: "Key" and "Value" by default ("Name" and "Value" for headers). */
   keyLabel?: string | undefined;
   valueLabel?: string | undefined;
@@ -95,6 +104,7 @@ export function KeyValueEditor({
   keySuggestions,
   allowDuplicates = true,
   valueEncodings,
+  canTurnOff = false,
   keyLabel: keyLabelProp,
   valueLabel: valueLabelProp,
   addLabel: addLabelProp,
@@ -154,6 +164,7 @@ export function KeyValueEditor({
     <div data-slot="key-value-editor" role="group" aria-label={label} ref={ref} className={cn(classes.root, className)}>
       {value.length > 0 ? (
         <div className={classes.header} aria-hidden>
+          {canTurnOff ? <span className={classes.useHeader} /> : null}
           <span className={classes.headerCell}>{keyLabel}</span>
           <span className={classes.headerCell}>{valueLabel}</span>
         </div>
@@ -173,11 +184,25 @@ export function KeyValueEditor({
         const keyMessage = `${id}-${index}-key-message`;
         const valueMessage = `${id}-${index}-value-message`;
         return (
-          <div key={index} data-slot="key-value-editor-row" data-invalid={problem.key || problem.value ? "" : undefined} className={classes.row}>
+          <div key={index} data-slot="key-value-editor-row" data-invalid={problem.key || problem.value ? "" : undefined} data-off={canTurnOff && entry.off ? "" : undefined} className={classes.row}>
+            {canTurnOff ? (
+              <span className={classes.use}>
+                <Checkbox
+                  aria-label={s.useRow(n)}
+                  checked={!entry.off}
+                  disabled={readOnly}
+                  onCheckedChange={(on) => {
+                    const { off: _off, ...rest } = entry;
+                    onChange(value.map((e, i) => (i === index ? (on ? rest : { ...rest, off: true }) : e)));
+                  }}
+                />
+              </span>
+            ) : null}
             <div className={classes.cell}>
               <Input
                 ref={bind(`${index}-key`)}
                 size={size}
+                className={cn(canTurnOff && entry.off && classes.off)}
                 value={entry.key}
                 readOnly={readOnly}
                 list={keySuggestions?.length ? listId : undefined}
@@ -199,6 +224,7 @@ export function KeyValueEditor({
               <Input
                 ref={bind(`${index}-value`)}
                 size={size}
+                className={cn(canTurnOff && entry.off && classes.off)}
                 value={entry.value}
                 readOnly={readOnly}
                 aria-label={`${valueLabel} ${n}`}

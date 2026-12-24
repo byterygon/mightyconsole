@@ -4,7 +4,7 @@
   "name": "key-value-editor",
   "title": "KeyValueEditor",
   "description": "Edit a list of key and value pairs: message headers, labels, environment variables; rows added with Enter, removed with a button or Mod+Backspace, values in text or base64.",
-  "usage": "Use KeyValueEditor where the user writes pairs whose keys they choose: the Composer's headers (keyLabel=\"Name\", valueEncodings=[\"text\", \"base64\"], repeated names allowed), resource labels (allowDuplicates={false}). It is controlled: pass value and onChange. Enter in a key moves to its value; Enter in a value adds a row below; Mod+Backspace removes the row; focus follows. keySuggestions feeds a datalist. Duplicate keys (when not allowed), a value without a key and a value that is not base64 are marked invalid with a message; the app decides whether to block sending. Show pairs read-only with DescriptionList, or readOnly here to keep the columns.",
+  "usage": "Use KeyValueEditor where the user writes pairs whose keys they choose: the Composer's headers (keyLabel=\"Name\", valueEncodings=[\"text\", \"base64\"], repeated names allowed), resource labels (allowDuplicates={false}). It is controlled: pass value and onChange. Enter in a key moves to its value; Enter in a value adds a row below; Mod+Backspace removes the row; focus follows. keySuggestions feeds a datalist. Duplicate keys (when not allowed), a value without a key and a value that is not base64 are marked invalid with a message; the app decides whether to block sending. canTurnOff gives each row a checkbox: a row that is off keeps its text, and the app leaves it out. Show pairs read-only with DescriptionList, or readOnly here to keep the columns.",
   "status": "experimental",
   "base": null,
   "dependencies": [
@@ -14,7 +14,7 @@
     {
       "name": "value",
       "type": "KeyValueEntry[]",
-      "description": "The rows: { key, value, encoding?: \"text\" | \"base64\" }."
+      "description": "The rows: { key, value, encoding?: \"text\" | \"base64\", off?: boolean }."
     },
     {
       "name": "onChange",
@@ -36,6 +36,12 @@
       "name": "valueEncodings",
       "type": "(\"text\" | \"base64\")[]",
       "description": "With more than one, each row has an encoding Select; a base64 value is checked."
+    },
+    {
+      "name": "canTurnOff",
+      "type": "boolean",
+      "default": false,
+      "description": "Each row starts with a checkbox; a row that is off keeps its text and has off: true."
     },
     {
       "name": "keyLabel",
@@ -94,7 +100,7 @@
     {
       "name": "row",
       "element": "div",
-      "description": "A key Input, a value Input, the encoding Select and the remove IconButton; data-slot=\"key-value-editor-row\", data-invalid."
+      "description": "A key Input, a value Input, the encoding Select and the remove IconButton; data-slot=\"key-value-editor-row\", data-invalid, data-off. A Checkbox first with canTurnOff."
     }
   ],
   "states": [
@@ -170,6 +176,7 @@
     "The list is a group (role=\"group\") with an accessible name; every input is labelled with its column and row (\"Name 2\", \"Value 2\"), and the column header is aria-hidden.",
     "Enter moves from a key to its value and adds a row from a value; Mod+Backspace removes the row (aria-keyshortcuts on the remove button); focus moves to the new row's key or to the previous row.",
     "Invalid inputs are aria-invalid and aria-describedby their message.",
+    "With canTurnOff each row's checkbox is labelled \"Use row n\".",
     "The remove buttons are labelled \"Remove row n\"; the add button has visible text."
   ]
 }

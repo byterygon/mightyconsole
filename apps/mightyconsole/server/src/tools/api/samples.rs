@@ -512,28 +512,33 @@ mod tests {
                     name: "id".into(),
                     value: "{{user}}".into(),
                     send_anyway: false,
+                    off: false,
                 },
                 ApiParamValue {
                     location: ApiParamIn::Header,
                     name: "X-API-Key".into(),
                     value: "k-123".into(),
                     send_anyway: false,
+                    off: false,
                 },
                 ApiParamValue {
                     location: ApiParamIn::Cookie,
                     name: "session".into(),
                     value: "s-123".into(),
                     send_anyway: false,
+                    off: false,
                 },
             ],
             headers: vec![
                 ApiHeaderValue {
                     name: "authorization".into(),
                     value: "Bearer abc".into(),
+                    off: false,
                 },
                 ApiHeaderValue {
                     name: "X-Team".into(),
                     value: "a".into(),
+                    off: false,
                 },
             ],
             body: None,

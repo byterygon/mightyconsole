@@ -521,7 +521,7 @@ variables: string, };
 /**
  * A header the spec does not declare, or one a folder adds to what it holds.
  */
-export type ApiHeaderValue = { name: string, value: string, };
+export type ApiHeaderValue = { name: string, value: string, off?: boolean, };
 
 /**
  * One send to delete, or all of mine for the API with no id.
@@ -867,7 +867,7 @@ export type ApiParamValue = { in: ApiParamIn, name: string, value: string,
 /**
  * Sent although the spec no longer has it (DOC-30 §3.5, OQ 9).
  */
-sendAnyway: boolean, };
+sendAnyway: boolean, off?: boolean, };
 
 export type ApiPeopleInput = { 
 /**
