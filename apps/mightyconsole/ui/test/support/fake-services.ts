@@ -148,6 +148,8 @@ export interface FakeServer {
   dockerImages: api.ImageRow[];
   dockerVolumes: api.VolumeRow[];
   dockerNetworks: api.NetworkRow[];
+  /** More of `docker inspect`, by image ID, volume name or network ID (a volume's `Options`, a network's `Containers`). */
+  dockerInspect: Record<string, Record<string, unknown>>;
   /** Why `/system/df` failed, to list the volumes without sizes. */
   dockerDfError: string | null;
 }
@@ -550,6 +552,7 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
     dockerImages: fakeImages(),
     dockerVolumes: fakeVolumes(),
     dockerNetworks: fakeNetworks(),
+    dockerInspect: {},
     dockerDfError: null,
   };
   const statsPushers: ((lines: object[]) => void)[] = [];
@@ -563,6 +566,7 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
   const dockerHandle = (connId: string) => {
     if (!server.dockerProfiles.has(connId)) throw dockerGone();
   };
+  const dockerMissing = (resource: string, id: string) => new RpcError("NotFound", `No such ${resource}: ${id}`, { details: { kind: "NotFound", system: "docker", message: `No such ${resource}: ${id}`, retryable: false, resource } });
   const dockerRow = (id: string) => {
     const row = server.dockerContainers.find((r) => r.name === id || r.id === id);
     if (!row) throw new RpcError("NotFound", `No such container: ${id}`, { details: { kind: "NotFound", system: "docker", message: `No such container: ${id}`, retryable: false, resource: "container" } });
@@ -1312,8 +1316,8 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
           record("docker.images.inspect", input);
           dockerHandle(input.connId);
           const image = server.dockerImages.find((i) => i.id === input.id || i.repoTags.includes(input.id));
-          if (!image) throw new RpcError("NotFound", `No such image: ${input.id}`, { details: { kind: "NotFound", system: "docker", message: `No such image: ${input.id}`, retryable: false, resource: "image" } });
-          return { inspect: { Id: image.id, RepoTags: image.repoTags, Size: image.size } };
+          if (!image) throw dockerMissing("image", input.id);
+          return { inspect: { Id: image.id, RepoTags: image.repoTags, Size: image.size, ...server.dockerInspect[image.id] } };
         },
         remove: async (input: api.ImagesRemoveInput) => {
           record("docker.images.remove", input);
@@ -1346,7 +1350,8 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
         inspect: async (input: api.VolumeNameInput) => {
           record("docker.volumes.inspect", input);
           dockerHandle(input.connId);
-          return { inspect: { Name: input.name, Driver: "local" } };
+          if (!server.dockerVolumes.some((v) => v.name === input.name)) throw dockerMissing("volume", input.name);
+          return { inspect: { Name: input.name, Driver: "local", ...server.dockerInspect[input.name] } };
         },
         remove: async (input: api.VolumesRemoveInput) => {
           record("docker.volumes.remove", input);
@@ -1370,7 +1375,8 @@ export function createFakeServices(storage: AppStorage = new MemoryStorage(), op
           record("docker.networks.inspect", input);
           dockerHandle(input.connId);
           const network = server.dockerNetworks.find((n) => n.id === input.id || n.name === input.id);
-          return { inspect: { Id: network?.id ?? input.id, Name: network?.name ?? input.id } };
+          if (!network) throw dockerMissing("network", input.id);
+          return { inspect: { Id: network.id, Name: network.name, ...server.dockerInspect[network.id] } };
         },
         remove: async (input: api.NetworksRemoveInput) => {
           record("docker.networks.remove", input);

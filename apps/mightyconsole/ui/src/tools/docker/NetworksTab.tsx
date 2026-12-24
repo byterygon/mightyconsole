@@ -4,9 +4,8 @@
 // and `none` cannot be removed, nor a network a running container is attached to (Docker refuses);
 // the reason is in Remove's tooltip. Removing asks once (§10.5) and names the stopped containers
 // that will not start without it. Live through `docker.events`.
-import { useContext, useMemo, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -14,7 +13,8 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
-import { NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, chipClass } from "@/app/page";
+import { LinkButton, Page, PageBar, PageFooter, PageHeader, PageRegion, chipClass } from "@/app/page";
+import { PlaceRowButton } from "@/app/place-link";
 import { DisconnectedState, EmptyPart, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { i18n } from "@/i18n/i18n";
@@ -22,11 +22,12 @@ import type { NetworkRow } from "@/gen/api";
 import { ArrowClockwise, Globe } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { LinkEvent, TabProps } from "../types";
-import { type InspectTarget, InspectSheet, RowMenu, UsedBy, allNames, namesText, runningUsers, useDockerList } from "./resources";
+import { type InspectTarget, InspectSheet, RowMenu, UsedBy, allNames, runningUsers, useDockerList } from "./resources";
 import { useGateFor } from "@/app/access-ui";
-import { fmt, verbDone } from "./format";
-import { FailureAlert, FullText, ListBody, Matched, ReadError, cutCell, listTable, listWidths, useDockerAction } from "./parts";
-import { containerPlace } from "./places";
+import { fmt } from "./format";
+import { FullText, ListBody, Matched, ReadError, cutCell, listTable, listWidths } from "./parts";
+import { containerPlace, networkPlace } from "./places";
+import { RemoveNetworkDialog } from "./remove-dialogs";
 
 const WIDTH = listWidths({ driverScope: [170, 210], subnet: [206, 340], usedBy: [276, 480], actions: [52, 52] });
 
@@ -74,14 +75,11 @@ export function NetworksTab({ tab, navigate, profile, connId, client, useTabActi
   });
   const removeGate = useGateFor("docker.networks.remove", t(($) => $.refusal.removeNetwork), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
-  const notify = useContext(NoticeContext);
   const list = useDockerList({ client, connId, note, active, kind: "network", load: (id) => client.docker.networks.list({ connId: id }), count: (rows) => rows.length });
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<NetworkFilter>("all");
   const [inspect, setInspect] = useState<InspectTarget | null>(null);
   const [confirm, setConfirm] = useState<NetworkRow | null>(null);
-  const removing = useDockerAction(note);
-  const busy = removing.busy !== null;
   useTabActions({ refresh: list.reload });
 
   // The predefined networks first, then by name.
@@ -90,22 +88,11 @@ export function NetworksTab({ tab, navigate, profile, connId, client, useTabActi
   const shown = sort.rows((filter === "unused" ? unused : networks).filter((n) => matchesNetwork(n, search)));
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
+  // Two networks may share a name: then only the ID tells them apart.
+  const placeOf = (row: NetworkRow) => networkPlace(row, networks.some((n) => n !== row && n.name === row.name));
   const openContainer = (name: string, event?: LinkEvent) => go(containerPlace(name), event);
 
-  const close = () => {
-    removing.clear();
-    setConfirm(null);
-  };
-  const remove = async (row: NetworkRow) => {
-    const out = await removing.run("remove", [{ id: row.id, name: row.name }], () => client.docker.networks.remove({ connId, ids: [row.id] }));
-    if (out && out.failed.length === 0) {
-      notify({ title: verbDone("remove", row.name), type: "success" });
-      setConfirm(null);
-    }
-    list.reload();
-  };
 
-  const stopped = confirm ? confirm.usedBy.filter((u) => u.state !== "running") : [];
   const filtered = search.trim() !== "" || filter !== "all";
   const clearFilters = () => {
     setSearch("");
@@ -176,7 +163,10 @@ export function NetworksTab({ tab, navigate, profile, connId, client, useTabActi
                 <TableRow key={row.id}>
                   <TableCell className={cutCell}>
                     <span className="flex min-w-0 items-center gap-inline-sm">
-                      <FullText text={row.name} className="font-mono text-code" />
+                      <FullText text={row.name} link className="font-mono text-code">
+                        <LinkButton className="font-mono text-code" place={placeOf(row)} onOpen={(e) => go(placeOf(row), e)}>{row.name}</LinkButton>
+                      </FullText>
+                      <PlaceRowButton place={placeOf(row)} />
                       {row.builtIn ? (
                         <Badge size="sm" variant="neutral" className="shrink-0">
                           {t(($) => $.networks.predefined)}
@@ -213,30 +203,7 @@ export function NetworksTab({ tab, navigate, profile, connId, client, useTabActi
         ) : null}
       </PageRegion>
       <InspectSheet target={inspect} host={profile.name} note={note} onClose={() => setInspect(null)} />
-      <AlertDialog open={confirm !== null} onOpenChange={(o) => !o && !busy && close()}>
-        <AlertDialogContent>
-          {confirm ? (
-            <AlertDialogHeader>
-              <AlertDialogTitle>
-                <Trans t={t} i18nKey={($) => $.networks.removeTitle} values={{ name: confirm.name }} components={{ code: <span className="font-mono" /> }} />
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                {confirm.subnets[0] ? t(($) => $.networks.textSubnets, { driver: confirm.driver, host: profile.name, subnets: confirm.subnets.map((s) => s.subnet).join(", ") }) : t(($) => $.networks.text, { driver: confirm.driver, host: profile.name })}{" "}
-                {stopped.length > 0 ? t(($) => $.networks.stoppedAttached, { count: stopped.length, names: namesText(stopped) }) : t(($) => $.networks.noneAttached)}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-          ) : null}
-          <FailureAlert failure={removing.failure} onClose={removing.clear} />
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
-            {confirm ? (
-              <AlertDialogAction appearance="danger" loading={busy} onClick={() => void remove(confirm)}>
-                {t(($) => $.networks.removeButton)}
-              </AlertDialogAction>
-            ) : null}
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <RemoveNetworkDialog target={confirm} host={profile.name} connId={connId} client={client} note={note} onClose={() => setConfirm(null)} onDone={list.reload} />
     </Page>
   );
 }

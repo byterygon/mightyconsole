@@ -265,6 +265,29 @@ export default {
         lab("lab_images_volumes_and_networks_with_docker_s_refusals"),
         vitest("test/docker-resources.test.tsx", "images"),
         vitest("test/docker-resources.test.tsx", "volumes and networks"),
+        vitest("test/docker-pages.test.tsx"),
+        browser("from a container to its image, its volume and its network, and back", async ({ page, origin, lab: credentials, until, run, shot }) => {
+          const at = (path: string) => `decodeURIComponent(location.pathname) === ${JSON.stringify(path)}`;
+          const overview = `${at("/docker/lab/containers/stopped/overview")} && __mc.has("Environment")`;
+          await page.navigate(`${origin}/`);
+          await labTree({ lab: credentials, until, run, shot });
+          await run(`__mc.dblclick(__mc.item("Containers"))`);
+          await until(visible("stopped"), "the containers");
+          await run(`__mc.click(${visible("stopped")})`);
+          await until(overview, "the container's overview");
+          /** Opens a link of the overview, checks the page, and comes back by its Used by. */
+          const visit = async (label: string, path: string, text: string, what: string) => {
+            await run(`__mc.click(${visible(label)})`);
+            await until(`${path} && __mc.has("Live") && __mc.has(${JSON.stringify(text)}) && ${visible("stopped")}`, what);
+            await shot(what);
+            await run(`__mc.click(${visible("stopped")})`);
+            await until(overview, `the overview again, from ${what}`);
+          };
+          // The seed pulls busybox by its digest, so the image has no tag: its page is opened by the image ID.
+          await visit("busybox:1.37", `/^\\/docker\\/lab\\/images\\/sha256:[0-9a-f]{64}$/.test(decodeURIComponent(location.pathname))`, "What its containers run by default", "the image's page");
+          await visit("lab-cache", at("/docker/lab/volumes/lab-cache"), "/var/lib/docker/volumes/lab-cache/_data", "the volume's page");
+          await visit("lab-net", at("/docker/lab/networks/lab-net"), "Gateway", "the network's page");
+        }),
         // The walk removes lab-scratch and lab-scratch-net; the seed brings them back.
         command("lab: seed the docker host again (lab-scratch, lab-scratch-net)", ["node", "apps/mightyconsole/lab/lab.mts", "seed", "docker"]),
         browser("images, volumes and networks: in use refused, inspect, unused ones removed; the host", async ({ page, origin, lab: credentials, until, run, shot }) => {
@@ -308,7 +331,7 @@ export default {
           await run(`__mc.dblclick(__mc.item("Volumes"))`);
           await until(`location.pathname === "/docker/lab/volumes" && ${row("Volumes", "lab-scratch")}`, "the volumes");
           await shot("volumes");
-          // The mountpoint left the table (TSK-372); Inspect has it.
+          // The mountpoint left the table (TSK-372); the volume's page and Inspect have it.
           await openMenu("lab-cache");
           await run(`__mc.click([...document.querySelectorAll("[role=menuitem]")].find((m) => m.textContent.includes("Inspect")))`);
           await until(`document.querySelector("[role=dialog]")?.textContent.includes("Mountpoint")`, "the volume's mountpoint in Inspect");

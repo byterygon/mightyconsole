@@ -248,7 +248,7 @@ export function FullText({ text, children = text, link = false, more, className 
   const measure = useCallback(
     (element: HTMLElement | null) => {
       if (!element) return undefined;
-      const check = () => setCut([element, ...element.children].some((e) => e.scrollWidth > e.clientWidth));
+      const check = () => setCut([element, ...element.querySelectorAll("*")].some((e) => e.scrollWidth > e.clientWidth));
       check();
       if (typeof ResizeObserver === "undefined") return undefined;
       const observer = new ResizeObserver(check);
@@ -269,16 +269,21 @@ export function FullText({ text, children = text, link = false, more, className 
 }
 
 /** An image reference on one line: the registry and path are cut first, then the name, never the tag. The whole one, with its digest, is in the tooltip. */
-export function ImageText({ image }: { image: string }) {
+export function ImageText({ image, link }: { image: string; /** Makes the text a link. */ link?: (text: ReactNode) => ReactNode }) {
   const label = imageLabel(image);
   const name = label.lastIndexOf("/") + 1;
   const colon = label.lastIndexOf(":");
   const tag = colon > name ? colon : label.length;
-  return (
-    <FullText text={image} {...(label === image ? {} : { more: "focus" })} className="flex">
+  const text = (
+    <>
       {name > 0 ? <span className="min-w-[var(--by-border-width-0)] shrink-10000 truncate">{label.slice(0, name)}</span> : null}
       <span className="min-w-inline-lg truncate">{label.slice(name, tag)}</span>
       {tag < label.length ? <span className="max-w-full shrink-0 truncate">{label.slice(tag)}</span> : null}
+    </>
+  );
+  return (
+    <FullText text={image} link={link !== undefined} {...(label === image ? {} : { more: "focus" })} className="flex">
+      {link ? link(text) : text}
     </FullText>
   );
 }

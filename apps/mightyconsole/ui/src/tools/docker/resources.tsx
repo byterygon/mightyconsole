@@ -16,7 +16,7 @@ import type { MightyClient } from "@/app/client";
 import { LinkButton } from "@/app/page";
 import { ErrorState, LoadingRows } from "@/app/states";
 import type { ContainerUse } from "@/gen/api";
-import { Code, Delete, MoreHorizontal } from "@/lib/icons";
+import { ArrowClockwise, Code, Delete, MoreHorizontal } from "@/lib/icons";
 import type { DescribedError, LinkEvent } from "../types";
 import { type DockerEvent, changesRows, fmt } from "./format";
 import { type EventsState, useDockerEvents } from "./live";
@@ -41,7 +41,7 @@ export function changesUsers(event: DockerEvent): boolean {
 
 export interface DockerList<T> {
   data: T | null;
-  /** When `data` was read. */
+  /** When the read that gave `data` began. */
   at: number | null;
   error: DescribedError | null;
   loading: boolean;
@@ -51,7 +51,7 @@ export interface DockerList<T> {
 
 /**
  * Loads a list while connected and again after the host's events of `kind` or a container's that
- * changes what uses it; the latest answer wins.
+ * changes what uses it, one read at a time: what is asked for during a read is one more read after it.
  */
 export function useDockerList<T>({ client, connId, note, kind, load, count, active }: { /** The tab is shown (TSK-107). */ active: boolean; client: MightyClient; connId: string | null; note(e: unknown): DescribedError; kind: "image" | "volume" | "network"; load(connId: string): Promise<T>; count(data: T): number }): DockerList<T> {
   const [data, setData] = useState<T | null>(null);
@@ -59,6 +59,8 @@ export function useDockerList<T>({ client, connId, note, kind, load, count, acti
   const [error, setError] = useState<DescribedError | null>(null);
   const [loading, setLoading] = useState(false);
   const generation = useRef(0);
+  const running = useRef(false);
+  const again = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loader = useRef(load);
   loader.current = load;
@@ -67,24 +69,37 @@ export function useDockerList<T>({ client, connId, note, kind, load, count, acti
 
   const reload = useCallback(async () => {
     if (connId === null) return;
-    const mine = ++generation.current;
+    again.current = running.current;
+    if (running.current) return;
+    running.current = true;
+    const mine = generation.current;
     setLoading(true);
-    try {
-      const next = await loader.current(connId);
-      if (mine !== generation.current) return;
-      setData(next);
-      setAt(Date.now());
-      setError(null);
-      setTreeCount(connId, TREE_COUNT[kind], counter.current(next));
-    } catch (e) {
-      if (mine === generation.current) setError(note(e));
-    } finally {
-      if (mine === generation.current) setLoading(false);
-    }
+    do {
+      again.current = false;
+      const began = Date.now();
+      try {
+        const next = await loader.current(connId);
+        if (mine !== generation.current) return;
+        setData(next);
+        setAt(began);
+        setError(null);
+        setTreeCount(connId, TREE_COUNT[kind], counter.current(next));
+      } catch (e) {
+        if (mine !== generation.current) return;
+        setError(note(e));
+      }
+    } while (again.current);
+    running.current = false;
+    setLoading(false);
   }, [connId, note]);
 
   useEffect(() => {
     void reload();
+    return () => {
+      // Another connection starts at once, and the answer for this one is dropped.
+      generation.current += 1;
+      running.current = false;
+    };
   }, [reload]);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
 
@@ -197,20 +212,21 @@ export function InspectSheet({ target, host, note, onClose }: { target: InspectT
 }
 
 /**
- * A row's ⋯ menu: Inspect, `children` (more items of its own), then Remove…. While Remove is off its
+ * The ⋯ menu of a row, which starts with Inspect, or of the thing's own page, which has a button for
+ * Inspect and starts with Refresh; then `children` (more items of its own) and Remove…. While Remove is off its
  * reason is written in the item, so the arrow keys and a screen reader reach it.
  */
-export function RowMenu({ name, onInspect, onRemove, refusal, denied = null, children }: { name: string; onInspect(): void; onRemove(): void; refusal: string | null; denied?: Refusal | null; children?: ReactNode }) {
+export function RowMenu({ name, onInspect, onRefresh, onRemove, refusal, denied = null, children }: { name: string; onRemove(): void; refusal: string | null; denied?: Refusal | null; children?: ReactNode } & ({ onInspect(): void; onRefresh?: never } | { onRefresh(): void; onInspect?: never })) {
   const { t } = useTranslation("docker");
   const reason = deniedItem(denied).title ?? refusal;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<IconButton size="small" appearance="subtle" aria-label={t(($) => $.images.actionsFor, { name })} />}>
+      <DropdownMenuTrigger render={<IconButton size={onRefresh ? "medium" : "small"} appearance="subtle" aria-label={t(($) => $.images.actionsFor, { name })} />}>
         <Icon icon={MoreHorizontal} />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="max-w-panel-xs">
-        <DropdownMenuItem onClick={onInspect}>
-          <Icon icon={Code} /> {t(($) => $.action.inspect)}
+      <DropdownMenuContent align="end" style={{ maxWidth: "min(var(--by-size-panel-sm), var(--available-width))" }}>
+        <DropdownMenuItem onClick={onRefresh ?? onInspect}>
+          <Icon icon={onRefresh ? ArrowClockwise : Code} /> {onRefresh ? t(($) => $.action.refresh) : t(($) => $.action.inspect)}
         </DropdownMenuItem>
         {children}
         <DropdownMenuSeparator />

@@ -4,19 +4,17 @@
 // label. Remove is off while any container, running or stopped, uses the volume, with which ones
 // in its tooltip; removing asks for the volume's name typed (§10.5) because the data cannot come
 // back. Live through `docker.events`.
-import { useContext, useMemo, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
-import { AlertDialog, AlertDialogAction, AlertDialogBody, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Field, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
-import { Input } from "@/components/ui/input";
 import { SearchInput } from "@/components/ui/search-input";
 import { Table, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
-import { NoticeContext, Page, PageBar, PageFooter, PageHeader, PageRegion, chipClass } from "@/app/page";
+import { LinkButton, Page, PageBar, PageFooter, PageHeader, PageRegion, chipClass } from "@/app/page";
+import { PlaceRowButton } from "@/app/place-link";
 import { DisconnectedState, EmptyPart, LoadingRows, NoMatch } from "@/app/states";
 import { linkTo } from "@/app/tab-view";
 import { i18n } from "@/i18n/i18n";
@@ -24,11 +22,12 @@ import type { VolumeRow } from "@/gen/api";
 import { ArrowClockwise, HardDrive } from "@/lib/icons";
 import { cn } from "@/lib/cn";
 import type { LinkEvent, TabProps } from "../types";
-import { fmt, formatBytes, verbDone } from "./format";
+import { fmt, formatBytes } from "./format";
 import { type InspectTarget, InspectSheet, RowMenu, UsedBy, allNames, useDockerList } from "./resources";
 import { useGateFor } from "@/app/access-ui";
-import { FailureAlert, FullText, ListBody, Matched, ReadError, cutCell, listTable, listWidths, useDockerAction } from "./parts";
-import { containerPlace } from "./places";
+import { FullText, ListBody, Matched, ReadError, cutCell, listTable, listWidths } from "./parts";
+import { containerPlace, volumePlace } from "./places";
+import { RemoveVolumeDialog } from "./remove-dialogs";
 
 const WIDTH = listWidths({ driver: [110, 160], size: [122, 130], usedBy: [340, 520], actions: [52, 52] });
 
@@ -55,15 +54,11 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
   });
   const removeGate = useGateFor("docker.volumes.remove", t(($) => $.refusal.removeVolume), profile);
   const go = linkTo({ openTab, ...(goProp ? { go: goProp } : {}) });
-  const notify = useContext(NoticeContext);
   const list = useDockerList({ client, connId, note, active, kind: "volume", load: (id) => client.docker.volumes.list({ connId: id }), count: (out) => out.volumes.length });
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<VolumeFilter>("all");
   const [inspect, setInspect] = useState<InspectTarget | null>(null);
   const [confirm, setConfirm] = useState<VolumeRow | null>(null);
-  const [typed, setTyped] = useState("");
-  const removing = useDockerAction(note);
-  const busy = removing.busy !== null;
   useTabActions({ refresh: list.reload });
 
   const volumes = useMemo(() => [...(list.data?.volumes ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [list.data]);
@@ -75,18 +70,6 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   const openContainer = (name: string, event?: LinkEvent) => go(containerPlace(name), event);
 
-  const close = () => {
-    removing.clear();
-    setConfirm(null);
-  };
-  const remove = async (row: VolumeRow) => {
-    const out = await removing.run("remove", [{ id: row.name, name: row.name }], () => client.docker.volumes.remove({ connId, names: [row.name] }));
-    if (out && out.failed.length === 0) {
-      notify({ title: verbDone("remove", row.name), type: "success" });
-      setConfirm(null);
-    }
-    list.reload();
-  };
 
   const filtered = search.trim() !== "" || filter !== "all";
   const clearFilters = () => {
@@ -157,7 +140,12 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
               render={(row) => (
                 <TableRow key={row.name}>
                   <TableCell className={cn(cutCell, "font-mono text-code")}>
-                    <FullText text={row.name} />
+                    <span className="flex min-w-0 items-center gap-inline-xs">
+                      <FullText text={row.name} link>
+                        <LinkButton className="font-mono text-code" place={volumePlace(row.name)} onOpen={(e) => go(volumePlace(row.name), e)}>{row.name}</LinkButton>
+                      </FullText>
+                      <PlaceRowButton place={volumePlace(row.name)} />
+                    </span>
                   </TableCell>
                   <TableCell className="text-fg-muted">
                     <FullText text={row.driver} />
@@ -174,10 +162,7 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
                       name={row.name}
                       refusal={volumeRefusal(row)}
                       onInspect={() => setInspect({ what: "volume", name: row.name, load: () => client.docker.volumes.inspect({ connId, name: row.name }) })}
-                      onRemove={() => {
-                        setTyped("");
-                        setConfirm(row);
-                      }}
+                      onRemove={() => setConfirm(row)}
                     />
                   </TableCell>
                 </TableRow>
@@ -193,48 +178,7 @@ export function VolumesTab({ tab, navigate, profile, connId, client, useTabActio
         ) : null}
       </PageRegion>
       <InspectSheet target={inspect} host={profile.name} note={note} onClose={() => setInspect(null)} />
-      <AlertDialog open={confirm !== null} onOpenChange={(o) => !o && !busy && close()}>
-        <AlertDialogContent>
-          {confirm ? (
-            <>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  <Trans t={t} i18nKey={($) => $.volumes.removeTitle} values={{ name: confirm.name }} components={{ code: <span className="font-mono" /> }} />
-                </AlertDialogTitle>
-                <AlertDialogDescription>
-                  {confirm.size ? t(($) => $.volumes.textSize, { size: formatBytes(confirm.size), host: profile.name }) : t(($) => $.volumes.text, { host: profile.name })}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogBody>
-                <Field>
-                  <FieldLabel>
-                    <Trans t={t} i18nKey={($) => $.volumes.type} values={{ name: confirm.name }} components={{ code: <span className="font-mono" /> }} />
-                  </FieldLabel>
-                  <Input
-                    value={typed}
-                    onValueChange={setTyped}
-                    autoComplete="off"
-                    spellCheck={false}
-                    className="font-mono"
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && typed === confirm.name && !busy) void remove(confirm);
-                    }}
-                  />
-                </Field>
-              </AlertDialogBody>
-            </>
-          ) : null}
-          <FailureAlert failure={removing.failure} onClose={removing.clear} />
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>{t(($) => $.action.cancel, { ns: "common" })}</AlertDialogCancel>
-            {confirm ? (
-              <AlertDialogAction appearance="danger" disabled={typed !== confirm.name} loading={busy} onClick={() => void remove(confirm)}>
-                {t(($) => $.volumes.removeButton)}
-              </AlertDialogAction>
-            ) : null}
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <RemoveVolumeDialog target={confirm} host={profile.name} connId={connId} client={client} note={note} onClose={() => setConfirm(null)} onDone={list.reload} />
     </Page>
   );
 }
