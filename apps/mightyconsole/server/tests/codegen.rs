@@ -394,6 +394,20 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "api.requests.replace",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "api.requests.replacePreview",
+            Query,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
             "api.requests.save",
             Mutation,
             "api.read",

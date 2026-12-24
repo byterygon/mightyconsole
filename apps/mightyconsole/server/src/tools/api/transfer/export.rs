@@ -14,7 +14,7 @@ use super::super::ApiEnvironmentTarget;
 use super::super::detect::{self, ApiFindingWhy};
 use super::super::prefs::EVERY_ENVIRONMENT;
 use super::super::requests::{
-    ApiBody, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, ApiParamValue, in_order, inherited,
+    ApiBody, ApiItem, ApiItemKind, ApiParamIn, ApiParamValue, draft_of, in_order, inherited,
 };
 use super::native;
 
@@ -170,7 +170,7 @@ impl Export<'_> {
         let file = native::File {
             format: native::FORMAT.to_owned(),
             version: 1,
-            requests: in_order(&self.items).into_iter().map(draft).collect(),
+            requests: in_order(&self.items).into_iter().map(draft_of).collect(),
             variables: self
                 .variables
                 .iter()
@@ -405,27 +405,4 @@ pub(super) fn postman_body(body: &ApiBody) -> (Value, Option<&str>) {
         "options": { "raw": { "language": language } },
     });
     (made, Some(&body.media_type))
-}
-
-/// An item as a file holds it: what a save takes, without the server's basis, etag and times.
-fn draft(item: &ApiItem) -> ApiItemDraft {
-    ApiItemDraft {
-        id: Some(item.id.clone()),
-        kind: item.kind,
-        name: item.name.clone(),
-        parent: item.parent.clone(),
-        endpoint: item.endpoint.clone(),
-        method: item.method.clone(),
-        path: item.path.clone(),
-        params: item.params.clone(),
-        headers: item.headers.clone(),
-        body: item.body.clone(),
-        auth: item.auth.clone(),
-        variables: item.variables.clone(),
-        timeout_ms: item.timeout_ms,
-        settings: item.settings.clone(),
-        after: (!item.after.is_empty()).then(|| item.after.clone()),
-        notes: item.notes.clone(),
-        tags: (!item.tags.is_empty()).then(|| item.tags.clone()),
-    }
 }

@@ -3566,6 +3566,262 @@
       ],
       "type": "object"
     },
+    "ApiReplaceChange": {
+      "description": "One place of a request where the word is.",
+      "properties": {
+        "lines": {
+          "description": "At most 3.",
+          "items": {
+            "$ref": "#/$defs/ApiReplaceLine"
+          },
+          "type": "array"
+        },
+        "moreLines": {
+          "description": "Lines that change and are not in `lines`.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "place": {
+          "description": "As a search's place (`headers.1`, `body.text`, `name`).",
+          "type": "string"
+        },
+        "secret": {
+          "description": "The word is in what looks like a secret: shown so, and never changed.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "place",
+        "secret",
+        "lines",
+        "moreLines"
+      ],
+      "type": "object"
+    },
+    "ApiReplaceInput": {
+      "description": "What to look for and what to put in its place.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "find": {
+          "description": "1 to 200 characters, spaces around it included.",
+          "type": "string"
+        },
+        "folder": {
+          "default": null,
+          "description": "Only in this folder of mine and what it holds; everywhere when left out.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "matchCase": {
+          "type": "boolean"
+        },
+        "with": {
+          "description": "At most 200 characters; empty takes the word away.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "find",
+        "with",
+        "matchCase"
+      ],
+      "type": "object"
+    },
+    "ApiReplaceItem": {
+      "description": "A request or folder of mine with changes.",
+      "properties": {
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/ApiReplaceChange"
+          },
+          "type": "array"
+        },
+        "etag": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ApiItemKind"
+        },
+        "method": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "etag",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "ApiReplaceLeft": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "why": {
+          "$ref": "#/$defs/ApiReplaceLeftWhy"
+        }
+      },
+      "required": [
+        "id",
+        "why"
+      ],
+      "type": "object"
+    },
+    "ApiReplaceLeftWhy": {
+      "oneOf": [
+        {
+          "const": "changed",
+          "description": "It was saved, or deleted, since the list was made.",
+          "type": "string"
+        },
+        {
+          "const": "invalid",
+          "description": "The change would leave it without a name, or break another rule of a save.",
+          "type": "string"
+        }
+      ]
+    },
+    "ApiReplaceLine": {
+      "description": "A line that changes.",
+      "properties": {
+        "after": {
+          "description": "None for a match in a secret, which is not changed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "before": {
+          "description": "What looks like a secret beside the word is •••.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "before"
+      ],
+      "type": "object"
+    },
+    "ApiReplacePick": {
+      "description": "The changes to make in one request.",
+      "properties": {
+        "etag": {
+          "description": "The etag of the list; another one stored leaves the request as it is.",
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "places": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "etag",
+        "places"
+      ],
+      "type": "object"
+    },
+    "ApiReplacePreviewOutput": {
+      "properties": {
+        "items": {
+          "description": "In the order of the list.",
+          "items": {
+            "$ref": "#/$defs/ApiReplaceItem"
+          },
+          "type": "array"
+        },
+        "more": {
+          "description": "There are more places than are listed at once.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "items",
+        "more"
+      ],
+      "type": "object"
+    },
+    "ApiReplaceRunInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "find": {
+          "type": "string"
+        },
+        "matchCase": {
+          "type": "boolean"
+        },
+        "picks": {
+          "items": {
+            "$ref": "#/$defs/ApiReplacePick"
+          },
+          "type": "array"
+        },
+        "with": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "find",
+        "with",
+        "matchCase",
+        "picks"
+      ],
+      "type": "object"
+    },
+    "ApiReplaceRunOutput": {
+      "properties": {
+        "before": {
+          "description": "Each changed request as it was, with the etag it has now: saving one with that etag undoes\nits changes, unless it was saved again.",
+          "items": {
+            "$ref": "#/$defs/ApiItem"
+          },
+          "type": "array"
+        },
+        "changed": {
+          "description": "Places changed.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "left": {
+          "items": {
+            "$ref": "#/$defs/ApiReplaceLeft"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "before",
+        "changed",
+        "left"
+      ],
+      "type": "object"
+    },
     "ApiRequestAttachInput": {
       "properties": {
         "connId": {
@@ -35690,6 +35946,51 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiReplaceRunInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.requests.replace",
+      "output": {
+        "$ref": "#/$defs/ApiReplaceRunOutput"
+      },
+      "perm": "api.read",
+      "redact": [
+        "find",
+        "with"
+      ],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiReplaceInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.requests.replacePreview",
+      "output": {
+        "$ref": "#/$defs/ApiReplacePreviewOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiRequestSaveInput"
       },
       "kind": "mutation",
@@ -44245,5 +44546,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:194d90b8922e73edac76680d8ada1b15332c51f1b73cfe5aeba606330481f472"
+  "schema_hash": "sha256:b9abcdbe42904483d336aa4091618b0da7c36ee6d1d77035bdd1e18027933e58"
 }

@@ -5,7 +5,7 @@
   "specs": ["DOC-30", "docs/design/guidelines.md"],
   "status": "approved",
   "approved": "2026-12-24",
-  "approvedVersion": "by Uy Son, with all seven decisions as proposed; tokens frozen in tokens.snapshot.css at approval; the t-replace frames (TSK-399) came later and are in review",
+  "approvedVersion": "by Uy Son, with all seven decisions as proposed; tokens frozen in tokens.snapshot.css at approval; the t-replace frames (TSK-399) came later, approved by Uy Son on 2026-12-24",
   "artifact": "none (mockups are kept in git, not published as artifacts)",
   "frameLinks": "?solo=<screen id>&size=1280|1920&theme=light|dark&density=comfortable|compact&lang=en|vi",
   "fonts": "none",

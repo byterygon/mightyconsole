@@ -132,7 +132,7 @@ fn chosen(all: &All, ids: &[String]) -> Result<Vec<String>, MineError> {
 }
 
 /// `id` and the folders above it, nearest first. A missing parent or a loop ends it.
-fn within(all: &All, id: &str) -> Vec<String> {
+pub(super) fn within(all: &All, id: &str) -> Vec<String> {
     let mut out = vec![id.to_owned()];
     while let Some(up) = all
         .get(&out[out.len() - 1])

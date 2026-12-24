@@ -55,7 +55,7 @@ import { SnippetsDialog } from "./SnippetsDialog";
 import { shapeOf } from "./snippets";
 import { moveToSecret, placeLabel, whereOf } from "./secrets";
 import { fileNameOf, procedureOf, readBody, redirectOf } from "./send";
-import { chooseEnvironment, reloadItems, reloadSamples, toggleFavourite, touchRecent, useApiState } from "./state";
+import { chooseEnvironment, reloadItems, reloadSamples, toggleFavourite, touchRecent, useApiState, useReread } from "./state";
 import { Method } from "./tree";
 import { VariableSuggest } from "./VariableSuggest";
 import { variablesOf } from "./variables";
@@ -229,6 +229,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     }
   });
   useLeaveGuard(dirty);
+  const showing = useReread(connId, params.request, dirty || saving, () => setReloadKey((k) => k + 1));
   const fieldId = useId();
   // The request the first save made: the tab moves to it, and has it already.
   const justSaved = useRef<string | null>(null);
@@ -285,6 +286,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       setDraft(d);
       setStart(d);
       setSaved(item ? d : null);
+      if (item) showing(item.updatedAt);
     })().catch((e: unknown) => !gone && setError(e));
     return () => {
       gone = true;
@@ -335,6 +337,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       // What was typed while it saved stays, unsaved, on the saved id and etag: the next save updates it.
       setDraft((now) => (now === null || same(now, draft) ? next : typedOver(draft, now, next)));
       setSaved(next);
+      showing(out.updatedAt);
       const again = reloadItems(client, connId).catch(() => undefined);
       if (!params.request) {
         // The tree has the row before the tab becomes the request's, so it can show it.

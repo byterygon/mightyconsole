@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:194d90b8922e73edac76680d8ada1b15332c51f1b73cfe5aeba606330481f472";
+export const SCHEMA_HASH = "sha256:b9abcdbe42904483d336aa4091618b0da7c36ee6d1d77035bdd1e18027933e58";
 
 // ---- Types
 
@@ -967,6 +967,98 @@ export type ApiPrefsSetInput = { connId: string, activeEnvironment?: string | nu
  * under the base path, §3.8.5).
  */
 export type ApiRedirect = { location: string, follow?: string, };
+
+/**
+ * One place of a request where the word is.
+ */
+export type ApiReplaceChange = { 
+/**
+ * As a search's place (`headers.1`, `body.text`, `name`).
+ */
+place: string, 
+/**
+ * The word is in what looks like a secret: shown so, and never changed.
+ */
+secret: boolean, 
+/**
+ * At most 3.
+ */
+lines: Array<ApiReplaceLine>, 
+/**
+ * Lines that change and are not in `lines`.
+ */
+moreLines: number, };
+
+/**
+ * What to look for and what to put in its place.
+ */
+export type ApiReplaceInput = { connId: string, 
+/**
+ * 1 to 200 characters, spaces around it included.
+ */
+find: string, 
+/**
+ * At most 200 characters; empty takes the word away.
+ */
+with: string, matchCase: boolean, 
+/**
+ * Only in this folder of mine and what it holds; everywhere when left out.
+ */
+folder?: string | null, };
+
+/**
+ * A request or folder of mine with changes.
+ */
+export type ApiReplaceItem = { id: string, kind: ApiItemKind, name: string, method?: string, etag: string, changes: Array<ApiReplaceChange>, };
+
+export type ApiReplaceLeft = { id: string, why: ApiReplaceLeftWhy, };
+
+export type ApiReplaceLeftWhy = "changed" | "invalid";
+
+/**
+ * A line that changes.
+ */
+export type ApiReplaceLine = { 
+/**
+ * What looks like a secret beside the word is •••.
+ */
+before: string, 
+/**
+ * None for a match in a secret, which is not changed.
+ */
+after?: string, };
+
+/**
+ * The changes to make in one request.
+ */
+export type ApiReplacePick = { id: string, 
+/**
+ * The etag of the list; another one stored leaves the request as it is.
+ */
+etag: string, places: Array<string>, };
+
+export type ApiReplacePreviewOutput = { 
+/**
+ * In the order of the list.
+ */
+items: Array<ApiReplaceItem>, 
+/**
+ * There are more places than are listed at once.
+ */
+more: boolean, };
+
+export type ApiReplaceRunInput = { connId: string, find: string, with: string, matchCase: boolean, picks: Array<ApiReplacePick>, };
+
+export type ApiReplaceRunOutput = { 
+/**
+ * Each changed request as it was, with the etag it has now: saving one with that etag undoes
+ * its changes, unless it was saved again.
+ */
+before: Array<ApiItem>, 
+/**
+ * Places changed.
+ */
+changed: number, left: Array<ApiReplaceLeft>, };
 
 export type ApiRequestAttachInput = { connId: string, id: string, 
 /**
@@ -10010,6 +10102,8 @@ export interface Procedures {
   readonly "api.requests.list": ProcedureDef<"query", ApiConnIdInput, ApiRequestsListOutput, ToolError>;
   readonly "api.requests.move": ProcedureDef<"mutation", ApiRequestsMoveInput, Empty, ToolError>;
   readonly "api.requests.parseCurl": ProcedureDef<"mutation", ApiCurlInput, ApiItemDraft, ToolError>;
+  readonly "api.requests.replace": ProcedureDef<"mutation", ApiReplaceRunInput, ApiReplaceRunOutput, ToolError>;
+  readonly "api.requests.replacePreview": ProcedureDef<"query", ApiReplaceInput, ApiReplacePreviewOutput, ToolError>;
   readonly "api.requests.save": ProcedureDef<"mutation", ApiRequestSaveInput, ApiSaveOutput, ToolError>;
   readonly "api.requests.search": ProcedureDef<"query", ApiSearchInput, ApiSearchOutput, ToolError>;
   readonly "api.response.read": ProcedureDef<"query", ApiResponseReadInput, ApiResponsePart, ToolError>;
@@ -10498,6 +10592,8 @@ export interface Api {
       readonly list: Procedures["api.requests.list"];
       readonly move: Procedures["api.requests.move"];
       readonly parseCurl: Procedures["api.requests.parseCurl"];
+      readonly replace: Procedures["api.requests.replace"];
+      readonly replacePreview: Procedures["api.requests.replacePreview"];
       readonly save: Procedures["api.requests.save"];
       readonly search: Procedures["api.requests.search"];
     };
@@ -11688,6 +11784,26 @@ export const procedures: Api = {
       parseCurl: {
         name: "api.requests.parseCurl",
         kind: "mutation",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      replace: {
+        name: "api.requests.replace",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      replacePreview: {
+        name: "api.requests.replacePreview",
+        kind: "query",
         perm: "api.read",
         risk: "Read",
         agent: "hidden",

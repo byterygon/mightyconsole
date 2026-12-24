@@ -2,7 +2,7 @@
 // last attempt, the endpoint index (every page), and my settings (the active environment). The
 // tree and the tabs read it; a sync or a change of my settings loads it again. One load per
 // connection; a quiet reload keeps what is shown until the answer comes.
-import { useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { MightyClient } from "@/app/client";
 import type { ApiChanges, ApiDriftOutput, ApiEndpoint, ApiIndexPage, ApiItemSummary, ApiPrefsOutput, ApiSampleSummary, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
 import type { SidebarData } from "../types";
@@ -184,6 +184,20 @@ export function useApiState(connId: string | null): ApiState {
 export async function reloadItems(client: MightyClient, connId: string): Promise<void> {
   const { items } = await client.api.requests.list({ connId });
   set(connId, { items: inOrder(items) });
+}
+
+/**
+ * Reads an open request or folder again when it was changed elsewhere (find and replace, Rename in the
+ * tree) and nothing is typed here. Tell the returned function the `updatedAt` of what is shown.
+ */
+export function useReread(connId: string | null, id: string | undefined, dirty: boolean, reread: () => void): (updatedAt: number) => void {
+  const shown = useRef<number | null>(null);
+  const stored = useApiState(connId).items.find((i) => i.id === id)?.updatedAt;
+  useEffect(() => {
+    if (!dirty && stored !== undefined && shown.current !== null && stored > shown.current) reread();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each change, not for each render
+  }, [stored, dirty]);
+  return useCallback((updatedAt) => void (shown.current = updatedAt), []);
 }
 
 // ---- Breaking versions announced on app.events (§3.17.6) -------------------------------------------
