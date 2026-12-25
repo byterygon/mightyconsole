@@ -21,6 +21,8 @@ export interface ApiState {
   samples: ApiSampleSummary[];
   /** The size of the drift report when it was last read; null before. */
   drift: { rows: number; endpoints: number } | null;
+  /** What the tree's search found in my requests, by item: where first, and the text around it. */
+  found: { query: string; places: ReadonlyMap<string, { place: string; excerpt: string }> } | null;
   loading: boolean;
   /** A sync in flight (Sync now, or the first one). */
   syncing: boolean;
@@ -29,7 +31,7 @@ export interface ApiState {
   error: unknown;
 }
 
-const EMPTY: ApiState = { versions: null, index: null, prefs: null, items: [], changes: null, samples: [], drift: null, loading: true, syncing: false, synced: null, error: null };
+const EMPTY: ApiState = { versions: null, index: null, prefs: null, items: [], changes: null, samples: [], drift: null, found: null, loading: true, syncing: false, synced: null, error: null };
 const states = new Map<string, ApiState>();
 const listeners = new Set<() => void>();
 let generation = 0;
@@ -205,6 +207,27 @@ export function clearNotice(profileId: string): void {
 }
 
 export const noticeOf = (profileId: string) => notices.get(profileId);
+
+let searches = 0;
+/** Looks for `query` in my requests of these APIs (§3.16): params, headers, bodies and notes, which the tree does not show. */
+export async function searchItems(connIds: readonly string[], query: string): Promise<void> {
+  const mine = ++searches;
+  const q = query.trim();
+  // One letter is in nearly every request; the rows' own names still answer it.
+  if (q.length < 2 || q.length > 200) {
+    for (const id of connIds) if (stateOf(id).found) set(id, { found: null });
+    return;
+  }
+  await Promise.all(
+    connIds.map(async (connId) => {
+      const client = clients.get(connId);
+      if (!client) return;
+      const { hits } = await client.api.requests.search({ connId, query: q });
+      // An answer that comes after the next question is not shown.
+      if (mine === searches) set(connId, { found: { query: q, places: new Map(hits.map((h) => [h.id, h.places[0]!])) } });
+    }),
+  );
+}
 
 /** The samples read again, after one was published, copied or deleted. */
 export async function reloadSamples(client: MightyClient, connId: string): Promise<void> {

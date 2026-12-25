@@ -19,17 +19,17 @@ export async function folderIdOf(client: MightyClient, connId: string, choice: F
   return id;
 }
 
-/** My folders with the way to each ("Checkout / Refunds"), without `except` and what it holds. */
-export function folderPaths(items: readonly ApiItemSummary[], except?: string): { id: string; path: string }[] {
+/** My folders with the way to each ("Checkout / Refunds"), without those in `except` and what they hold. */
+export function folderPaths(items: readonly ApiItemSummary[], except: readonly string[] = []): { id: string; path: string }[] {
   const under = (parent: string | undefined, way: string[]): { id: string; path: string }[] =>
-    items.flatMap((f) => (f.kind === "folder" && f.parent === parent && f.id !== except ? [{ id: f.id, path: [...way, f.name].join(" / ") }, ...under(f.id, [...way, f.name])] : []));
+    items.flatMap((f) => (f.kind === "folder" && f.parent === parent && !except.includes(f.id) ? [{ id: f.id, path: [...way, f.name].join(" / ") }, ...under(f.id, [...way, f.name])] : []));
   return under(undefined, []);
 }
 
 const TOP = "top";
 const NEW = "new";
 
-export function FolderField({ items, except, value, onChange }: { items: readonly ApiItemSummary[]; except?: string; value: FolderChoice; onChange: (choice: FolderChoice) => void }) {
+export function FolderField({ items, except, value, onChange }: { items: readonly ApiItemSummary[]; except?: readonly string[]; value: FolderChoice; onChange: (choice: FolderChoice) => void }) {
   const { t } = useTranslation("api");
   const creating = value !== null && typeof value === "object";
   // An id never is "top" or "new": the server makes them.

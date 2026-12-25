@@ -10,6 +10,7 @@ import { Send } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ToolModule } from "../types";
 import { ApiPage } from "./ApiPage";
+import { apiArrange } from "./arrange";
 import { ConnectionForm } from "./ConnectionForm";
 import { FolderTab } from "./FolderTab";
 import { partTitle } from "./page-parts";
@@ -17,7 +18,7 @@ import { profile, unencrypted } from "./profile";
 import { RequestTab } from "./RequestTab";
 import { apiHrefs, apiRoutes } from "./routes";
 import { SampleTab } from "./SampleTab";
-import { apiTreeData, connOf, noticeOf, release } from "./state";
+import { apiTreeData, connOf, noticeOf, release, searchItems } from "./state";
 import { apiTree, lineageOf, newItems, node, samplesLineage } from "./tree";
 
 /** The parts of the API's page: one component, so the page stays as it is when its tab changes. */
@@ -62,6 +63,13 @@ export const apiTool: ToolModule = {
     items: ({ profile: p, connId }) => newItems(p, connId),
   },
   sidebarTree: ({ profile: p, connId }) => apiTree(p, connId),
+  arrange: apiArrange,
+  search: {
+    get hint() {
+      return i18n.t(($) => $.tree.searchHint, { ns: "api" });
+    },
+    run: searchItems,
+  },
   sidebarData: apiTreeData,
   nodeOfTab: ({ kind, params }, p) => {
     if (PARTS.includes(kind)) return [node.spec(p.id)];

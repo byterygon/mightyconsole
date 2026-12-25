@@ -106,7 +106,7 @@ describe("the tree's actions", () => {
     await folders.actions!.find((a) => a.label === "New folder")!.run({ value: " Refunds ", updateProfile: async () => undefined, openTab: () => undefined, notify: () => undefined });
     expect(calls.at(-1)).toEqual(["save", expect.objectContaining({ request: expect.objectContaining({ kind: "folder", name: "Refunds", parent: null }), etag: null })]);
     const folder = find(tree, "01API/fd/f1")!;
-    expect(folder.actions!.map((a) => a.label)).toEqual(["New request", "New folder", "Rename", "Duplicate", "Move…", "Sort by name", "Delete"]);
+    expect(folder.actions!.map((a) => a.label)).toEqual(["New request", "New folder", "Rename", "Duplicate", "Move…", "Sort by name", "Delete…"]);
     expect(folder.actions![2]!.prompt!.validate!(" ")).toBe("Type a name");
     await folder.actions![2]!.run({ value: "Checkout", updateProfile: async () => undefined, openTab: () => undefined, notify: () => undefined });
     expect(calls.at(-1)).toEqual(["save", expect.objectContaining({ request: expect.objectContaining({ id: "f1", name: "Checkout" }), etag: "e1" })]);

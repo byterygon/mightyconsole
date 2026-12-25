@@ -37,6 +37,21 @@ describe("Tree", () => {
     }
   });
 
+  test("ticks while rows are chosen, and where a drag would land", async () => {
+    const { container } = render(<Tree nodes={[{ id: "a", label: "a", checked: true }, { id: "b", label: "b", checked: false }, { id: "c", label: "c" }]} drop={{ id: "b", at: "before" }} aria-label="Rows" />);
+    expect(items().map((i) => i.getAttribute("aria-checked"))).toEqual(["true", "false", null]);
+    expect($$('[data-slot="tree-tick"]')).toHaveLength(2);
+    expect($('[data-slot="tree-drop"]')!.closest("[role=treeitem]")!.getAttribute("data-node")).toBe("b");
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  test("Alt and an arrow is left to the app", () => {
+    render(<Tree nodes={nodes} aria-label="Schema" />);
+    const before = active();
+    tree().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true }));
+    expect(active()).toBe(before);
+  });
+
   test("a named tree of treeitems with level, position and expanded state", async () => {
     const { container } = render(<Tree nodes={nodes} defaultExpanded={["public"]} aria-label="Schema" />);
     expect(tree().getAttribute("aria-label")).toBe("Schema");

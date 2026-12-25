@@ -8,11 +8,11 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Badge } from "@/components/ui/badge";
 import type { ApiEndpoint, ApiItemSummary } from "@/gen/api";
 import type { MightyClient } from "@/app/client";
-import { describeError } from "@/app/messages";
 import { i18n } from "@/i18n/i18n";
-import { ArrowClockwise, ArrowImport, ArrowSort, BoxMultiple, Clock, Code, Copy, Delete, Document, Edit, Folder, FolderOpen, Info, Send, Star, Warning } from "@/lib/icons";
+import { ArrowClockwise, ArrowDown, ArrowImport, ArrowSort, ArrowUp, BoxMultiple, Clock, Code, Copy, Document, Edit, Folder, FolderOpen, Info, Send, Star, Warning } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceAction, ResourceNode } from "../types";
+import { FOLDERS, deleteAction, moveBeside, neighbour, neverInSpec, requestsAmong } from "./arrange";
 import { treeMarks } from "./changes";
 import { ImportDialog } from "./ImportExport";
 import { MoveDialog } from "./MoveDialog";
@@ -34,7 +34,7 @@ export const node = {
   tag: (p: string, tag: string) => `${p}/tag/${tag}`,
   endpoint: (p: string, key: string) => `${p}/ep/${key}`,
   request: (p: string, id: string) => `${p}/rq/${id}`,
-  folders: (p: string) => `${p}/folders`,
+  folders: FOLDERS,
   folder: (p: string, id: string) => `${p}/fd/${id}`,
   notInSpec: (p: string) => `${p}/notin`,
   samples: (p: string, key: string) => `${p}/smp/${key}`,
@@ -54,8 +54,6 @@ const markBadge = (mark: "new" | "changed" | "moved"): ReactNode => (
 /** The tag an endpoint is drawn under: its first, or the group of endpoints without one. */
 export const tagOf = (e: Pick<ApiEndpoint, "tags">): string => e.tags[0] ?? "";
 
-/** Outside the spec from the start: it was made without an endpoint and is attached to none. */
-export const neverInSpec = (r: ApiItemSummary): boolean => !r.endpoint && r.fit.match.state === "notInSpec";
 
 /** A request's tab: its saved copy, or a new one filled from the endpoint (§3.5). */
 export function openRequest(item: Pick<ApiItemSummary, "id" | "name">): NonNullable<ResourceNode["open"]> {
@@ -99,11 +97,6 @@ function specNode(p: ProfileRecord, connId: string): ResourceNode {
     open: { kind: "api.overview", params: {}, title: t(($) => $.tree.overview, { ns: "api" }) },
     actions: [{ label: t(($) => $.spec.syncNow, { ns: "api" }), run: sync }],
   };
-}
-
-/** The requests in a folder of mine, in the folders inside it too. */
-export function requestsIn(items: readonly ApiItemSummary[], folder: string): number {
-  return items.reduce((n, i) => (i.parent !== folder ? n : n + (i.kind === "request" ? 1 : requestsIn(items, i.id))), 0);
 }
 
 const named = (v: string) => (v.trim() === "" ? t(($) => $.tree.nameRequired, { ns: "api" }) : null);
@@ -152,10 +145,15 @@ function itemActions(p: ProfileRecord, connId: string, item: ApiItemSummary): Re
       icon: FolderOpen,
       dialog: ({ onClose }) => {
         const c = clientOf(connId);
-        return c ? <MoveDialog client={c} connId={connId} item={item} onClose={onClose} /> : null;
+        return c ? <MoveDialog client={c} connId={connId} moved={[item]} onClose={onClose} /> : null;
       },
       run: () => undefined,
     },
+    ...([-1, 1] as const).flatMap((by): ResourceAction[] => {
+      const next = neighbour(stateOf(connId).items, item, by);
+      if (!next) return [];
+      return [{ label: by < 0 ? t(($) => $.tree.moveUp, { ns: "api" }) : t(($) => $.tree.moveDown, { ns: "api" }), icon: by < 0 ? ArrowUp : ArrowDown, shortcut: by < 0 ? "Alt+Up" : "Alt+Down", run: () => moveBeside(connId, [item.id], next, by < 0 ? "before" : "after") }];
+    }),
     ...(folder
       ? [
           {
@@ -184,26 +182,13 @@ function itemActions(p: ProfileRecord, connId: string, item: ApiItemSummary): Re
             },
           } satisfies ResourceAction,
         ]),
-    {
-      label: t(($) => $.tree.delete, { ns: "api" }),
-      icon: Delete,
-      danger: true,
-      separator: true,
-      // A request comes back with Undo, so only a folder, which may hold many, asks.
-      ...(folder ? { confirm: { title: t(($) => $.tree.deleteTitle, { ns: "api", name: item.name }), description: t(($) => $.tree.deleteFolderLine, { ns: "api", requests: requestsIn(stateOf(connId).items, item.id) }), submit: t(($) => $.tree.delete, { ns: "api" }) } } : {}),
-      run: async ({ notify }) => {
-        await change((c) => c.api.requests.delete({ connId, ids: [item.id] }));
-        notify({
-          type: "success",
-          title: t(($) => $.tree.deleted, { ns: "api", name: item.name }),
-          action: {
-            label: t(($) => $.tree.undo, { ns: "api" }),
-            onClick: () =>
-              void change((c) => c.api.trash.restore({ connId, ids: [item.id] })).catch((e: unknown) => notify({ type: "warning", title: t(($) => $.tree.notUndone, { ns: "api", name: item.name }), description: describeError(e).title })),
-          },
-        });
-      },
-    },
+    // A request comes back with Undo, so only a folder, which may hold many, asks.
+    deleteAction(
+      connId,
+      [item.id],
+      { name: item.name },
+      folder ? { title: t(($) => $.tree.deleteTitle, { ns: "api", name: item.name }), description: t(($) => $.tree.deleteFolderLine, { ns: "api", requests: requestsAmong(stateOf(connId).items, [item.id]) }), submit: t(($) => $.tree.delete, { ns: "api" }) } : undefined,
+    ),
   ];
 }
 
@@ -261,16 +246,50 @@ export function newItems(p: ProfileRecord, connId: string): ResourceAction[] {
   ];
 }
 
-const requestNode = (p: ProfileRecord, item: ApiItemSummary, connId: string, id: string = node.request(p.id, item.id)): ResourceNode => ({
-  id,
-  label: item.name,
-  keywords: [item.method, item.path].filter(Boolean).join(" "),
-  icon: item.endpoint || !item.method ? <Icon icon={Document} /> : <Method method={item.method} />,
-  ...(item.fit.marks.length > 0 ? { meta: <Icon icon={Warning} size="sm" className="text-warning-fg" aria-label={t(($) => $.tree.marks, { ns: "api", count: item.fit.marks.length })} /> } : {}),
-  open: openRequest(item),
-  actions: itemActions(p, connId, item),
-  ownMenu: true,
-});
+/** What a search found in the item: its query as a keyword, so the row stays while it is typed, and where. */
+function foundIn(connId: string, item: ApiItemSummary): { keywords?: string; meta?: ReactNode } {
+  const { found } = stateOf(connId);
+  const at = found?.places.get(item.id);
+  if (!found || !at) return {};
+  // A word in the name shows there; one in the path is told, for the row does not show it.
+  return { keywords: found.query, ...(at.place === "name" ? {} : { meta: <span className="text-caption-1 text-fg-muted" title={at.excerpt}>{placeName(at.place)}</span> }) };
+}
+
+/** A search place ("body.form.2") as the request's screen names that part. */
+function placeName(place: string): string {
+  switch (place.split(".")[0]) {
+    case "path":
+      return t(($) => $.tree.inUrl, { ns: "api" });
+    case "params":
+      return t(($) => $.request.params, { ns: "api" });
+    case "headers":
+      return t(($) => $.request.headers, { ns: "api" });
+    case "variables":
+      return t(($) => $.request.variables, { ns: "api" });
+    case "body":
+      return t(($) => $.request.body, { ns: "api" });
+    default:
+      return t(($) => $.request.docs, { ns: "api" });
+  }
+}
+
+/** `listed`: its row among the favourites or the recent ones, which stands for the request but is not where it lives. */
+const requestNode = (p: ProfileRecord, item: ApiItemSummary, connId: string, listed?: string): ResourceNode => {
+  // Among the favourites and the recent ones it would be the same find twice.
+  const found = listed ? {} : foundIn(connId, item);
+  return {
+    id: listed ?? node.request(p.id, item.id),
+    label: item.name,
+    icon: item.endpoint || !item.method ? <Icon icon={Document} /> : <Method method={item.method} />,
+    ...(item.fit.marks.length > 0 ? { meta: <Icon icon={Warning} size="sm" className="text-warning-fg" aria-label={t(($) => $.tree.marks, { ns: "api", count: item.fit.marks.length })} /> } : {}),
+    ...found,
+    keywords: [item.method, item.path, found.keywords].filter(Boolean).join(" "),
+    open: openRequest(item),
+    actions: itemActions(p, connId, item),
+    ownMenu: true,
+    ...(listed ? {} : { item: item.id }),
+  };
+};
 
 /** The whole tree under a connected API. */
 export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
@@ -293,7 +312,7 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
   // My folders come before the spec's tags (mockup t-many).
   const folders = items.filter((i) => i.kind === "folder");
   const inFolder = (parent: string | undefined): ResourceNode[] => [
-    ...folders.filter((f) => f.parent === parent).map((f) => ({ id: node.folder(p.id, f.id), label: f.name, icon: <Icon icon={Folder} />, open: openFolder(f), actions: itemActions(p, connId, f), ownMenu: true, children: inFolder(f.id) })),
+    ...folders.filter((f) => f.parent === parent).map((f) => ({ id: node.folder(p.id, f.id), label: f.name, icon: <Icon icon={Folder} />, ...foundIn(connId, f), open: openFolder(f), actions: itemActions(p, connId, f), ownMenu: true, item: f.id, children: inFolder(f.id) })),
     // One that was never in the spec and has no folder stands beside the folders.
     ...requests.filter((r) => (parent ? r.parent === parent : !r.parent && neverInSpec(r))).map((r) => requestNode(p, r, connId)),
   ];

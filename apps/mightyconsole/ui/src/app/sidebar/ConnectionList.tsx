@@ -18,7 +18,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from "@/components/ui/tooltip";
 import { Tree, type TreeActionDetails, type TreeNode, type TreeSelectDetails } from "@/components/ui/tree";
-import { Add, ArrowImport, CheckmarkCircle, Circle, Clock, ErrorCircle, Folder as FolderIcon, FolderOpen, Info, Person, Settings, Warning } from "@/lib/icons";
+import { Add, ArrowImport, Checkmark, CheckmarkCircle, Circle, Clock, ErrorCircle, Folder as FolderIcon, FolderOpen, Info, Person, Settings, Warning } from "@/lib/icons";
 import type { Folder } from "@/gen/api";
 import type { RecordState } from "@/profiles/migrate";
 import type { ProfileRecord } from "@/profiles/record";
@@ -31,8 +31,10 @@ import { type OwnerKey, creatableOwners, ownerKey, ownerLabel, workspaceNames, w
 import { isTenantAdmin, openWorkspaceSettings } from "../workspaces/WorkspaceSettingsDialog";
 import { COLOR_CLASS } from "../dialogs/ProfileDialogs";
 import { actionLabel, ariaBindingOf, bindingOf } from "../shortcuts";
+import { describeError } from "../messages";
 import { LoadingRows } from "../states";
 import type { ConnState, Reveal, TreeExpanded } from "../store";
+import { type Chosen, useArrange } from "./arrange";
 import { ResourceActionDialog, useResourceActions } from "./ResourceActionDialog";
 import { useTranslation } from "react-i18next";
 import { browserTabsOn, type OpenIntent, openIntent } from "../open-intent";
@@ -76,7 +78,7 @@ export function parseNode(id: string): { profileId: string; resource: string | n
 }
 
 /** The tree nodes of a profile's resources; a node that opens a place gets the Open in new tab button. */
-function resourceNodes(profileId: string, nodes: readonly ResourceNode[], rowButton?: (n: ResourceNode) => ReactNode): TreeNode[] {
+function resourceNodes(profileId: string, nodes: readonly ResourceNode[], rowButton?: (n: ResourceNode) => ReactNode, chosen?: Chosen | null): TreeNode[] {
   return nodes.map((n) => {
     const out: TreeNode = { id: `p:${profileId}/${n.id}`, label: n.label };
     if (n.icon !== undefined) out.icon = n.icon;
@@ -87,7 +89,8 @@ function resourceNodes(profileId: string, nodes: readonly ResourceNode[], rowBut
     if (n.loading) out.loading = true;
     if (n.error !== undefined) out.error = n.error;
     if (n.open && rowButton) out.action = rowButton(n);
-    if (n.children) out.children = resourceNodes(profileId, n.children, rowButton);
+    if (n.item && chosen?.profileId === profileId) out.checked = chosen.items.has(n.item);
+    if (n.children) out.children = resourceNodes(profileId, n.children, rowButton, chosen);
     return out;
   });
 }
@@ -315,6 +318,36 @@ export function ConnectionList(props: ConnectionListProps) {
   openRef.current = props.onOpenResource;
   const addSource = useRef(props.onAddSource);
   addSource.current = props.onAddSource;
+  /** The resource a tree id names, under its connected profile. */
+  const contextOf = (profileId: string) => {
+    const p = profiles?.find((x) => x.id === profileId);
+    const connId = p ? conns[p.id]?.connId : null;
+    return p && connId ? { profile: p, connId } : undefined;
+  };
+  const rowOf = (id: string) => {
+    const parsed = parseNode(id);
+    const context = parsed?.resource ? contextOf(parsed.profileId) : undefined;
+    const node = context ? findResource(tool.sidebarTree(context), parsed!.resource!) : undefined;
+    return context && node ? { ...context, node } : undefined;
+  };
+  const { pick: pickFor, asked } = useResourceActions(props);
+  const arrange = useArrange({ tool, contextOf, rowOf, pick: pickFor });
+  const chosen = arrange.chosen;
+  const chosenKey = chosen ? [chosen.profileId, ...chosen.items].join(" ") : "";
+  /** How the last row was selected: a double click comes after two clicks. */
+  const pressed = useRef<TreeSelectDetails["reason"] | null>(null);
+  // The tool looks inside things for what is typed (a request's body), a moment after the typing.
+  const { search } = tool;
+  const connIds = search ? (profiles ?? []).flatMap((p) => conns[p.id]?.connId ?? []).join(" ") : "";
+  useEffect(() => {
+    if (!search || connIds === "") return;
+    const timer = setTimeout(() => {
+      search.run(connIds.split(" "), filter).catch((e: unknown) => setNotice(ts(($) => $.sidebar.notSearched, { why: describeError(e).title })));
+    }, filter === "" ? 0 : 250);
+    return () => clearTimeout(timer);
+  }, [search, connIds, filter, ts]);
+  // What a search says beside a name takes the row's button's place.
+  const roomy = !(search && filter !== "");
   const nodes = useMemo<TreeNode[]>(() => {
     const profileNode = (p: ProfileRecord): TreeNode => {
         const conn = conns[p.id] ?? { status: "disconnected" as const, connId: null };
@@ -354,7 +387,7 @@ export function ConnectionList(props: ConnectionListProps) {
         if (conn.status === "connected" && conn.connId) {
           // The button reads the latest handler through a ref, so the nodes do not change with it.
           const rowButton = (n: ResourceNode) => <OpenInNewTabButton title={n.label} className="opacity-100" onOpen={(intent) => openRef.current(p.id, n, intent)} />;
-          node.children = resourceNodes(p.id, tool.sidebarTree({ profile: p, connId: conn.connId }), rowButton);
+          node.children = resourceNodes(p.id, tool.sidebarTree({ profile: p, connId: conn.connId }), roomy ? rowButton : undefined, chosen);
         }
         if (conn.status === "failed" && conn.error) node.error = conn.error.title;
         return node;
@@ -437,7 +470,7 @@ export function ConnectionList(props: ConnectionListProps) {
     }), ...last];
     // dataVersion: the tool's tree data changed; ts: the language (the tree's words and labels).
     // eslint-disable-next-line react-hooks/exhaustive-deps -- askFolder is rebuilt each render and reads only state
-  }, [visible, sources, sections, grouped, collapsed, dropTarget, names, conns, tool, props.recordStates, props.addRefusal, dataVersion, ts, t]);
+  }, [visible, sources, sections, grouped, collapsed, dropTarget, names, conns, tool, props.recordStates, props.addRefusal, dataVersion, chosenKey, roomy, ts, t]);
   // Nodes that open the first time they show (the namespace a Temporal profile names).
   const opened = useRef(new Set<string>());
   useEffect(() => {
@@ -469,9 +502,10 @@ export function ConnectionList(props: ConnectionListProps) {
   const selectedConn = profile ? conns[profile.id] : undefined;
   const selectedResource = profile && selectedProfile?.resource && selectedConn?.status === "connected" && selectedConn.connId ? findResource(tool.sidebarTree({ profile, connId: selectedConn.connId }), selectedProfile.resource) : undefined;
   const placeNode = selectedResource?.open ? selectedResource : undefined;
-  const resourceActions = selectedResource?.actions ?? [];
+  // On a chosen row the menu is about all the chosen ones.
+  const forChosen = selectedResource?.item !== undefined && arrange.chosen?.profileId === profile?.id && arrange.chosen?.items.has(selectedResource.item) === true;
+  const resourceActions = forChosen ? arrange.actions : (selectedResource?.actions ?? []);
   const ownMenu = selectedResource?.ownMenu === true;
-  const { pick: pickFor, asked } = useResourceActions(props);
   const pick = (item: ResourceAction) => profile && pickFor(profile.id, item);
 
   const expandProfile = (id: string) => setExpanded((e) => (e.includes(id) ? e : [...e, id]));
@@ -493,13 +527,6 @@ export function ConnectionList(props: ConnectionListProps) {
     const parsed = parseNode(node.id);
     if (!isExpanded || !parsed || parsed.resource !== null) return;
     if ((conns[parsed.profileId]?.status ?? "disconnected") === "disconnected") void props.onConnect(parsed.profileId);
-  };
-  /** The resource node a tree id names, under its connected profile. */
-  const resourceOf = (id: string): ResourceNode | undefined => {
-    const parsed = parseNode(id);
-    const p = parsed?.resource ? profiles?.find((x) => x.id === parsed.profileId) : undefined;
-    const connId = p ? conns[p.id]?.connId : null;
-    return p && connId && parsed?.resource ? findResource(tool.sidebarTree({ profile: p, connId }), parsed.resource) : undefined;
   };
   // A resource whose children load when it opens (a table's columns), open now or from before.
   useEffect(() => {
@@ -528,6 +555,8 @@ export function ConnectionList(props: ConnectionListProps) {
     const conn = conns[p.id];
     if (!conn?.connId) return;
     const resource = findResource(tool.sidebarTree({ profile: p, connId: conn.connId }), parsed.resource);
+    // While rows are chosen a double click is two ticks; Enter still opens.
+    if (resource?.item && arrange.chosen && pressed.current === "click") return;
     if (resource?.open) props.onOpenResource(p.id, resource, openIntent(details?.modifiers));
   };
 
@@ -609,7 +638,7 @@ export function ConnectionList(props: ConnectionListProps) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="px-inset-md pb-stack-sm">
-        <SearchInput aria-label={ts(($) => $.connections.filterLabel)} placeholder={ts(($) => $.connections.filter)} value={filter} onValueChange={setFilter} />
+        {arrange.bar ?? <SearchInput aria-label={tool.search?.hint ?? ts(($) => $.connections.filterLabel)} placeholder={tool.search?.hint ?? ts(($) => $.connections.filter)} value={filter} onValueChange={setFilter} />}
         {notice ? (
           <p role="status" className="pt-stack-xs text-caption-1 text-warning-fg" data-testid="folder-notice">
             {notice}
@@ -621,6 +650,7 @@ export function ConnectionList(props: ConnectionListProps) {
           className="min-h-0 flex-1"
           data-pane="sidebar"
           onKeyDown={(e) => {
+            if (e.key === "Escape" && arrange.chosen) return arrange.clear();
             const item = (e.target as Element).closest?.("[role=tree]") ? resourceActions.find((a) => a.shortcut && matchesBinding(e.nativeEvent, a.shortcut)) : undefined;
             if (!item) return;
             e.preventDefault();
@@ -632,8 +662,10 @@ export function ConnectionList(props: ConnectionListProps) {
           onPointerDownCapture={(e) => {
             const row = (e.target as Element).closest?.("[role=treeitem]");
             if (grouped && row?.querySelector("[data-profile-id]")) row.setAttribute("draggable", "true");
+            arrange.drag.down(e);
           }}
           onDragStart={(e) => {
+            if (arrange.drag.start(e)) return;
             const id = dragNode(e.target as Element);
             if (!id?.startsWith("p:")) return;
             dragged.current = id.slice(2);
@@ -641,12 +673,14 @@ export function ConnectionList(props: ConnectionListProps) {
             e.dataTransfer.setData("text/plain", id.slice(2));
           }}
           onDragOver={(e) => {
+            if (arrange.drag.over(e)) return;
             const id = dragNode(e.target as Element);
             if (!dragged.current || !id || id.startsWith("p:")) return setDropTarget(null);
             e.preventDefault();
             setDropTarget(id);
           }}
           onDrop={(e) => {
+            if (arrange.drag.drop(e)) return;
             const id = dragNode(e.target as Element);
             const profileId = dragged.current;
             dragged.current = null;
@@ -662,6 +696,7 @@ export function ConnectionList(props: ConnectionListProps) {
             if (target) file(profileId, target);
           }}
           onDragEnd={(e) => {
+            arrange.drag.end();
             dragged.current = null;
             setDropTarget(null);
             (e.target as Element).closest?.("[role=treeitem]")?.removeAttribute("draggable");
@@ -677,19 +712,21 @@ export function ConnectionList(props: ConnectionListProps) {
             selected={selected}
             onSelectedChange={(id, _node, details) => {
               props.onSelect(id);
-              open(id, details);
+              pressed.current = details.reason;
+              if (!arrange.select(id, details, nodes, expanded, filter)) open(id, details);
             }}
             onAction={action}
             onRetry={(node) => {
               const parsed = parseNode(node.id);
               if (parsed?.resource) {
-                const r = resourceOf(node.id);
+                const r = rowOf(node.id)?.node;
                 (r?.retry ?? r?.load)?.();
               }
               else if (parsed) void props.onConnect(parsed.profileId);
             }}
             filter={filter}
             scrollTo={scrollTo}
+            drop={arrange.drop}
             emptyText={ts(($) => $.connections.noMatch)}
           />
         </ContextMenuTrigger>
@@ -739,7 +776,7 @@ export function ConnectionList(props: ConnectionListProps) {
             </>
           ) : (
           <>
-          {profile && placeNode ? (
+          {profile && placeNode && !forChosen ? (
             <>
               {/* The place items first (Open question 68 (l)), then the node's own. */}
               <PlaceMenuItems
@@ -771,7 +808,12 @@ export function ConnectionList(props: ConnectionListProps) {
           )}
           {resourceActions.length > 0 ? (
             <>
-              <ContextMenuSeparator />
+              {forChosen ? null : <ContextMenuSeparator />}
+              {tool.arrange && selectedResource?.item && selected ? (
+                <ContextMenuItem onClick={() => arrange.toggle(selected)}>
+                  <Icon icon={Checkmark} /> {forChosen ? ts(($) => $.sidebar.deselect) : ts(($) => $.sidebar.select)} <ContextMenuShortcut>{displayBinding("Space")}</ContextMenuShortcut>
+                </ContextMenuItem>
+              ) : null}
               {resourceActions.map((item) => (
                 <Fragment key={item.label}>
                   {item.separator ? <ContextMenuSeparator /> : null}

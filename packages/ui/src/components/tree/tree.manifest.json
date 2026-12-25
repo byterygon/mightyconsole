@@ -13,7 +13,7 @@
       "name": "nodes",
       "type": "TreeNode[]",
       "required": true,
-      "description": "The top-level nodes; a TreeNode is { id, label, icon?, meta?, metaShrinks?, children?, hasChildren?, loading?, error?, disabled?, action? }; metaShrinks cuts a long text meta before the label; action is a button at the row's end, shown on hover or on the focused row (tabIndex -1), whose click neither selects nor runs onAction."
+      "description": "The top-level nodes; a TreeNode is { id, label, icon?, meta?, metaShrinks?, children?, hasChildren?, loading?, error?, disabled?, action?, checked? }; checked (true or false) shows a tick, while the app lets people choose several rows for one action; metaShrinks cuts a long text meta before the label; action is a button at the row's end, shown on hover or on the focused row (tabIndex -1), whose click neither selects nor runs onAction."
     },
     {
       "name": "expanded",
@@ -55,6 +55,11 @@
       "name": "scrollTo",
       "type": "{ id: string; seq: number } | null",
       "description": "Brings a node into view and makes it the active row without moving focus, once per seq, as soon as the node is shown (a tree that follows another part of the app)."
+    },
+    {
+      "name": "drop",
+      "type": "{ id: string; at: \"before\" | \"after\" | \"into\" } | null",
+      "description": "Where a drag over the tree would land: a line before or after the node, or the node filled. The app runs the drag (each row carries its node's id in data-node)."
     },
     {
       "name": "aria-label",

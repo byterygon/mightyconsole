@@ -12,7 +12,7 @@ import { apiTool } from "@/tools/api";
 import { folderPaths } from "@/tools/api/FolderField";
 import { RequestTab } from "@/tools/api/RequestTab";
 import { apiTreeData, release } from "@/tools/api/state";
-import { requestsIn } from "@/tools/api/tree";
+import { besideOrder, neighbour, requestsAmong } from "@/tools/api/arrange";
 import { axeViolations, byRole, cleanup, click, render, settle, type, waitFor } from "./support/render";
 
 afterEach(() => {
@@ -49,6 +49,7 @@ function fakeClient() {
         delete: log("delete"),
         duplicate: log("duplicate", { id: "r8" }),
         move: log("move"),
+        search: async (arg: { query: string }) => (calls.push(["search", arg]), { hits: [{ id: "r2", places: [{ place: "body.text", excerpt: "a cardToken" }] }] }),
       },
       trash: { restore: log("restore") },
     },
@@ -98,7 +99,7 @@ describe("a row's menu", () => {
   test("Delete a request: no question, a notice with Undo that brings it back", async () => {
     const { calls, notices } = await mount();
     await menu("Pay");
-    await click(item(/^Delete$/));
+    await click(item(/^Delete…?$/));
     await settle(6);
     expect(calls).toEqual([["delete", { connId: "c1", ids: ["r1"] }]]);
     expect([notices[0]!.title, notices[0]!.action!.label]).toEqual(["Pay deleted", "Undo"]);
@@ -110,7 +111,7 @@ describe("a row's menu", () => {
   test("Delete a folder asks, and says how many requests go with it", async () => {
     const { calls } = await mount();
     await menu("Checkout");
-    await click(item(/^Delete$/));
+    await click(item(/^Delete…?$/));
     await waitFor(() => inDialog("Delete") !== null, "the question");
     expect(document.querySelector("[role=alertdialog]")?.textContent).toContain("Requests in it: 2.");
     expect(calls).toEqual([]);
@@ -171,8 +172,8 @@ describe("a row's menu", () => {
 
 test("a folder cannot be moved into itself or what it holds; its requests are counted at every level", () => {
   expect(folderPaths(ITEMS).map((f) => f.path)).toEqual(["Checkout", "Checkout / Refunds"]);
-  expect(folderPaths(ITEMS, "f1")).toEqual([]);
-  expect(requestsIn(ITEMS, "f1")).toBe(2);
+  expect(folderPaths(ITEMS, ["f1"])).toEqual([]);
+  expect(requestsAmong(ITEMS, ["f1", "f2"])).toBe(2);
 });
 
 describe("New", () => {
@@ -223,4 +224,82 @@ test("the first Save of a new request asks for its name and folder, and the requ
   await settle(8);
   expect(calls).toEqual([["save", expect.objectContaining({ kind: "request", name: "Ping", parent: "f2" })]]);
   expect(document.querySelector("[role=dialog]")).toBeNull();
+});
+
+describe("several rows at once (mockup t-multi)", () => {
+  const press = (name: string, init: MouseEventInit = {}) => act(async () => void row(name).dispatchEvent(new MouseEvent("click", { bubbles: true, ...init })));
+  const key = (k: string, init: KeyboardEventInit = {}) => act(async () => void document.querySelector("[role=tree]")!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...init })));
+  const ticked = () => [...document.querySelectorAll("[role=treeitem][aria-checked=true]")].map((r) => r.getAttribute("data-node")!.split("/").at(-1));
+
+  test("a click opens until choosing starts; then it ticks, Shift takes the run, Escape ends it", async () => {
+    const { opened } = await mount();
+    await press("Pay");
+    expect(opened).toHaveLength(1);
+    expect(document.querySelector("[aria-checked]")).toBeNull();
+    await key(" ");
+    expect(ticked()).toEqual(["r1"]);
+    expect(document.querySelector("[role=toolbar]")?.textContent).toContain("1 selected");
+    expect(document.querySelector("input")).toBeNull();
+    // Refunds and Pay stand next to each other under Checkout.
+    await press("Refunds", { shiftKey: true });
+    expect(new Set(ticked())).toEqual(new Set(["r1", "f2"]));
+    await press("Pay");
+    expect(ticked()).toEqual(["f2"]);
+    expect(opened).toHaveLength(1);
+    expect(await axeViolations(document.body)).toEqual([]);
+    await key("Escape");
+    expect(document.querySelector("[aria-checked]")).toBeNull();
+  });
+
+  test("Delete asks with the number of requests, one inside a chosen folder goes with it, and Undo restores", async () => {
+    const { calls, notices } = await mount();
+    await press("Pay");
+    await key(" ");
+    await press("Checkout");
+    await click([...document.querySelectorAll("[role=toolbar] button")].find((b) => b.getAttribute("aria-label") === "Delete…")!);
+    await settle(3);
+    expect(document.querySelector("[role=alertdialog]")?.textContent).toContain("Requests among them: 2");
+    await click(inDialog("Delete"));
+    await waitFor(() => calls.some(([n]) => n === "delete"), "the answer");
+    expect(calls.find(([n]) => n === "delete")![1]).toMatchObject({ ids: ["f1"] });
+    await waitFor(() => notices.length > 0, "the answer");
+    await act(async () => notices[0]!.action!.onClick());
+    expect(calls.find(([n]) => n === "restore")![1]).toMatchObject({ ids: ["f1"] });
+  });
+});
+
+describe("the order by hand", () => {
+  const ctx = { profile: p, connId: "c1" };
+  const at = (item: string, id = item) => ({ id, label: "", item });
+  test("a row lands among its own kind, in a folder, never in itself", async () => {
+    await mount();
+    const { dropAt } = apiTool.arrange!;
+    expect(dropAt(ctx, ["r2"], at("r1"), 0.2)).toBe("before");
+    expect(dropAt(ctx, ["r2"], at("r1"), 0.8)).toBe("after");
+    expect(dropAt(ctx, ["r2"], at("f1"), 0.1)).toBe("into");
+    expect(dropAt(ctx, ["f2"], at("f1"), 0.1)).toBe("before");
+    expect(dropAt(ctx, ["f2"], at("r1"), 0.1)).toBeNull();
+    expect(dropAt(ctx, ["f1"], at("f2"), 0.5)).toBeNull();
+    expect(dropAt(ctx, ["f1"], at("r2"), 0.5)).toBeNull();
+    expect(dropAt(ctx, ["r1"], { id: "01API/folders", label: "" }, 0.5)).toBe("into");
+    expect(dropAt(ctx, ["r1"], { id: "01API/t/users", label: "" }, 0.5)).toBeNull();
+  });
+  test("the new order holds the whole folder; a request under an endpoint has no order", () => {
+    const list = ["a", "b", "c", "d"].map((id): ApiItemSummary => ({ id, kind: "request", name: id, parent: "f1", updatedAt: 1, fit }));
+    expect(besideOrder(list, ["a", "d"], list[1]!, "after")).toEqual(["b", "a", "d", "c"]);
+    expect(besideOrder(list, ["d"], list[0]!, "before")).toEqual(["d", "a", "b", "c"]);
+    expect(neighbour(list, list[1]!, -1)?.id).toBe("a");
+    expect(neighbour(list, list[3]!, 1)).toBeUndefined();
+    const { parent: _p, ...loose } = list[0]!;
+    expect(neighbour([{ ...loose, endpoint: "GET /a" }, { ...loose, id: "z", endpoint: "GET /a" }], { ...loose, endpoint: "GET /a" }, 1)).toBeUndefined();
+  });
+});
+
+test("the search asks the server for what the rows do not show, and says where it was", async () => {
+  const { calls } = await mount();
+  await type(document.querySelector<HTMLInputElement>("[data-slot=search-input] input, input")!, "cardToken");
+  await waitFor(() => calls.some(([n]) => n === "search"), "the answer");
+  await waitFor(() => row("Give back") !== undefined, "the answer");
+  expect(row("Give back").textContent).toContain("Body");
+  expect(row("Pay")).toBeUndefined();
 });

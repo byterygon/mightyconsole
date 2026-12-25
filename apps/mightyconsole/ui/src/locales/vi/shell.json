@@ -399,12 +399,18 @@
   },
   "sidebar": {
     "byHand": "Cây sẽ quay về {{tool}} khi bạn chọn một tab.",
+    "chosen": "Đã chọn {{n}}",
+    "clearChosen": "Bỏ chọn tất cả",
     "count_other": "{{count, number}} kết nối · {{connected}} đang kết nối",
+    "deselect": "Bỏ chọn",
     "label": "Kết nối {{tool}}",
     "locked": "{{headline}}.",
     "new": "Tạo mới",
     "newIn": "Tạo mới trong {{name}}",
-    "none": "Chưa có kết nối"
+    "none": "Chưa có kết nối",
+    "notMoved": "Không di chuyển được",
+    "notSearched": "Chỉ tìm theo tên. {{why}}",
+    "select": "Chọn"
   },
   "sidebarAndWorkspace": "Thanh bên và vùng làm việc",
   "start": {

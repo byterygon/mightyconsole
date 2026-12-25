@@ -1,6 +1,7 @@
 // The UI side of the tool contract (Mightyconsole spec §2.2, §4.4): a tool is one module,
 // `src/tools/<tool>/index.ts`, exporting a ToolModule. The shell knows tools only through
 // `src/tools/registry.ts`, so a later plugin system can supply the same object.
+import type { TreeDrop } from "@/components/ui/tree";
 import type { AnyRoute } from "@tanstack/react-router";
 import type { ComponentType, ReactNode } from "react";
 import type { IconDefinition } from "@/lib/icons";
@@ -88,6 +89,23 @@ export interface ResourceNode {
   error?: string;
   /** Loads the children again after `error` (`load` does not, so a failure is not asked again and again). */
   retry?: () => void;
+  /** The tool's own id of the thing this row is, which can be chosen with others and dragged (`ToolModule.arrange`). */
+  item?: string;
+}
+
+/** A connected profile, as the tree's hooks get it. */
+export interface TreeContext {
+  profile: ProfileRecord;
+  connId: string;
+}
+
+/** What people do with several rows of the tree at once, and by dragging them. */
+export interface TreeArrange {
+  /** What the bar over the tree offers for the chosen items. */
+  actions(context: TreeContext, items: readonly string[]): readonly (ResourceAction & { icon: IconDefinition })[];
+  /** Where `items` would land on the row `on`, `y` (0 to 1) down it; null when they cannot. */
+  dropAt(context: TreeContext, items: readonly string[], on: ResourceNode, y: number): TreeDrop["at"] | null;
+  drop(context: TreeContext, items: readonly string[], on: ResourceNode, at: TreeDrop["at"]): Promise<void>;
 }
 
 /**
@@ -335,6 +353,10 @@ export interface ToolModule {
   sidebarTree(context: { profile: ProfileRecord; connId: string }): readonly ResourceNode[];
   /** What the pane's New menu makes in a connected profile, above the tool's own "add a connection" item; without it New adds a connection at once. */
   readonly newMenu?: { readonly connection: string; items(context: { profile: ProfileRecord; connId: string }): readonly ResourceAction[] };
+  /** Choosing several rows and dragging them; the rows with an `item`. */
+  readonly arrange?: TreeArrange;
+  /** The pane's filter also asks the tool, for what the rows do not show: `sidebarTree` then gives the found rows the query as a keyword. */
+  readonly search?: { readonly hint: string; run(connIds: readonly string[], query: string): Promise<void> };
   /** What the tree loads after connecting; none when absent. */
   readonly sidebarData?: SidebarData;
   readonly tabKinds: Readonly<Record<string, TabKind>>;

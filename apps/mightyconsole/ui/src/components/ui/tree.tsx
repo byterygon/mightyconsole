@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
-import { ChevronRight } from "@/lib/icons";
+import { Checkmark, ChevronRight } from "@/lib/icons";
 import { tokenPx } from "@/lib/theme-scope";
 import { useUiStrings } from "@/lib/ui-strings";
 
@@ -59,6 +59,14 @@ export interface TreeNode {
    * same action from the row. A click on it neither selects the row nor runs onAction.
    */
   action?: ReactNode;
+  /** Shows a tick, on or off: the app is choosing several rows for one action. Undefined: no tick. */
+  checked?: boolean;
+}
+
+/** Where something dragged would land: beside a node, or in it. */
+export interface TreeDrop {
+  id: string;
+  at: "before" | "after" | "into";
 }
 
 /** A visible row: a node, or the loading or error row under an expanded node. */
@@ -83,11 +91,14 @@ const classes = {
     "absolute inset-x-inset-xs flex cursor-default select-none items-center gap-inline-sm pe-inline-md whitespace-nowrap",
     "rounded-md hover:bg-hover active:bg-pressed data-selected:bg-selected data-selected:hover:bg-selected-hover",
     "data-active:outline-none in-focus-visible:data-active:outline-solid in-focus-visible:data-active:outline-[length:var(--by-ring-width)] in-focus-visible:data-active:-outline-offset-[var(--by-ring-width)] in-focus-visible:data-active:outline-ring in-focus-visible:data-active:ring-inset in-focus-visible:data-active:ring-[length:var(--by-ring-inner-width)] in-focus-visible:data-active:ring-ring-inner",
-    "data-disabled:text-fg-disabled",
+    "data-disabled:text-fg-disabled data-[drop=into]:bg-selected",
     "[&_svg]:size-icon-md [&_svg]:shrink-0",
   ],
   chevron: "flex size-icon-md shrink-0 items-center justify-center text-fg-muted transition-transform duration-[var(--by-motion-duration-faster)] ease-easy-ease motion-reduce:transition-none data-expanded:rotate-90",
   icon: "flex shrink-0 text-fg-muted",
+  // The look of a small Checkbox; the row itself is what one presses, and says aria-checked.
+  tick: "flex size-icon-sm shrink-0 items-center justify-center rounded-xs border border-border-strong bg-layer-alt text-accent-compound-fg data-checked:border-transparent data-checked:bg-accent-compound [&_svg]:size-icon-xs",
+  drop: "pointer-events-none absolute inset-x-0 border-t-2 border-accent-solid data-[at=after]:bottom-0 data-[at=before]:top-0",
   label: "min-w-0 flex-1 truncate",
   // Its own width, so the meta beside it shrinks first.
   labelFirst: "min-w-0 grow truncate",
@@ -103,7 +114,7 @@ const classes = {
 const expandable = (node: TreeNode) => (node.children !== undefined && node.children.length > 0) || node.hasChildren === true || node.loading === true || node.error !== undefined;
 
 /** The nodes that match `query`, with their ancestors (and the ids of those ancestors). */
-function filterNodes(nodes: readonly TreeNode[], query: string): { nodes: TreeNode[]; open: Set<string> } {
+export function filterNodes(nodes: readonly TreeNode[], query: string): { nodes: TreeNode[]; open: Set<string> } {
   const open = new Set<string>();
   const needle = query.trim().toLowerCase();
   const walk = (list: readonly TreeNode[]): TreeNode[] => {
@@ -198,10 +209,12 @@ export interface TreeItemProps {
   size?: TreeSize;
   /** The indent guides (`guidesFor`); a straight line per ancestor level when omitted. */
   guides?: readonly (TreeGuide | null)[];
+  /** Something dragged would land here. */
+  drop?: TreeDrop["at"] | undefined;
 }
 
 /** One node's row (role="treeitem"): chevron, icon, label and meta, indented by level. Tree renders one per visible node. */
-export function TreeItem({ id, node, level, setSize, posInSet, top, expanded, selected, active, onClick, onDoubleClick, onContextMenu, size = "small", guides }: TreeItemProps) {
+export function TreeItem({ id, node, level, setSize, posInSet, top, expanded, selected, active, onClick, onDoubleClick, onContextMenu, size = "small", guides, drop }: TreeItemProps) {
   return (
     <div
       id={id}
@@ -211,9 +224,12 @@ export function TreeItem({ id, node, level, setSize, posInSet, top, expanded, se
       aria-posinset={posInSet}
       aria-expanded={expanded}
       aria-selected={selected}
+      aria-checked={node.checked}
       aria-disabled={node.disabled || undefined}
       aria-busy={node.loading || undefined}
       data-slot="tree-item"
+      data-node={node.id}
+      data-drop={drop}
       data-size={size}
       data-active={active ? "" : undefined}
       data-selected={selected ? "" : undefined}
@@ -232,12 +248,17 @@ export function TreeItem({ id, node, level, setSize, posInSet, top, expanded, se
       ) : (
         <span className="size-icon-md shrink-0" />
       )}
+      {node.checked !== undefined ? (
+        <span aria-hidden="true" data-slot="tree-tick" data-checked={node.checked ? "" : undefined} className={classes.tick}>
+          {node.checked ? <Icon icon={Checkmark} /> : null}
+        </span>
+      ) : null}
       {node.icon ? (
         <span aria-hidden="true" className={classes.icon}>
           {node.icon}
         </span>
       ) : null}
-      <span className={node.meta && node.metaShrinks ? classes.labelFirst : classes.label}>{node.label}</span>
+      <span title={node.label} className={node.meta && node.metaShrinks ? classes.labelFirst : classes.label}>{node.label}</span>
       {node.meta ? (
         <span data-slot="tree-meta" className={node.metaShrinks ? classes.metaShrinks : classes.meta}>
           {node.meta}
@@ -248,6 +269,7 @@ export function TreeItem({ id, node, level, setSize, posInSet, top, expanded, se
           {node.action}
         </span>
       ) : null}
+      {drop === "before" || drop === "after" ? <span aria-hidden="true" data-slot="tree-drop" data-at={drop} className={classes.drop} /> : null}
     </div>
   );
 }
@@ -322,6 +344,8 @@ export interface TreeProps {
    * whose parent is still loading is scrolled to when it appears).
    */
   scrollTo?: { id: string; seq: number } | null;
+  /** Where a drag over the tree would land: a line beside the node, or the node itself filled. The app runs the drag; each row carries its node's id in data-node. */
+  drop?: TreeDrop | null;
   /** Extra classes (give the tree a height: h-full in a sized panel), merged after the component's own. */
   className?: string;
   /** Reaches the tree element. */
@@ -347,6 +371,7 @@ export function Tree({
   retryText: retryTextProp,
   emptyText: emptyTextProp,
   scrollTo = null,
+  drop = null,
   className,
   ref,
 }: TreeProps) {
@@ -449,7 +474,8 @@ export function Tree({
   const typeahead = useRef({ text: "", at: 0 });
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!active) return;
+    // Alt with an arrow is the app's (Mightyconsole moves the row with it).
+    if (!active || (event.altKey && event.key.startsWith("Arrow"))) return;
     const node = active.node;
     const isOpen = expandedSet.has(node.id);
     const handled = () => {
@@ -596,6 +622,7 @@ export function Tree({
               selected={node.id === selected}
               active={row.key === active?.key}
               guides={guidesFor(row.lineage, strongGuide)}
+              drop={drop?.id === node.id ? drop.at : undefined}
               onClick={(event) => onRowClick(row, event)}
               onDoubleClick={(event) => {
                 if (node.disabled || (event.target as Element).closest('[data-slot="tree-action"]')) return;

@@ -856,8 +856,8 @@ describe("the schema tree", () => {
     await waitFor(() => raw.db.schema["columns"]!.mock.calls.length === 2, "the columns again");
     await waitFor(() => item("id") !== null, "the column");
     expect(item("id")?.textContent).toContain("bigint Primary key");
-    expect(item("customer_id")?.querySelector("[title]")?.getAttribute("title")).toBe("bigint · nullable · References public.customers");
-    const rows = item("orders")!.querySelector("[title]")!;
+    expect(item("customer_id")?.querySelector("[data-slot=tree-meta] [title]")?.getAttribute("title")).toBe("bigint · nullable · References public.customers");
+    const rows = item("orders")!.querySelector("[data-slot=tree-meta] [title]")!;
     // The letter's case is the locale data's.
     expect(rows.textContent).toMatch(/^1\.2m$/i);
     expect(rows.getAttribute("title")).toBe("About 1,234,567 rows");

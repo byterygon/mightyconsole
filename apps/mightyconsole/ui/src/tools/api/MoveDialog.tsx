@@ -9,11 +9,13 @@ import type { ApiItemSummary } from "@/gen/api";
 import { type FolderChoice, FolderField, chosenWell, folderIdOf } from "./FolderField";
 import { reloadItems, useApiState } from "./state";
 
-export function MoveDialog({ client, connId, item, onClose }: { client: MightyClient; connId: string; item: ApiItemSummary; onClose: () => void }) {
+export function MoveDialog({ client, connId, moved, onClose }: { client: MightyClient; connId: string; moved: readonly Pick<ApiItemSummary, "id" | "name" | "parent">[]; onClose: () => void }) {
   const { t } = useTranslation("api");
   const { items } = useApiState(connId);
-  const from = item.parent ?? null;
-  const [to, setTo] = useState<FolderChoice>(from);
+  const ids = moved.map((i) => i.id);
+  // Several from different folders: any folder is a move for one of them.
+  const from = moved.every((i) => i.parent === moved[0]?.parent) ? (moved[0]?.parent ?? null) : undefined;
+  const [to, setTo] = useState<FolderChoice>(from ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const move = async (e: FormEvent) => {
@@ -25,7 +27,7 @@ export function MoveDialog({ client, connId, item, onClose }: { client: MightyCl
       const parent = await folderIdOf(client, connId, to);
       // A folder made for it is kept in the field, so a second try does not make another.
       setTo(parent);
-      await client.api.requests.move({ connId, ids: [item.id], parent });
+      await client.api.requests.move({ connId, ids, parent });
       onClose();
     } catch (err) {
       setError(describeError(err).title);
@@ -39,10 +41,10 @@ export function MoveDialog({ client, connId, item, onClose }: { client: MightyCl
       <DialogContent>
         <form className="contents" onSubmit={(e) => void move(e)}>
           <DialogHeader>
-            <DialogTitle>{t(($) => $.tree.moveTitle, { name: item.name })}</DialogTitle>
+            <DialogTitle>{moved.length === 1 ? t(($) => $.tree.moveTitle, { name: moved[0]!.name }) : t(($) => $.tree.moveManyTitle, { n: moved.length })}</DialogTitle>
           </DialogHeader>
           <DialogBody>
-            <FolderField items={items} except={item.id} value={to} onChange={setTo} />
+            <FolderField items={items} except={ids} value={to} onChange={setTo} />
             {error ? (
               <p role="alert" className="text-body-1 text-danger-fg">
                 {error}
