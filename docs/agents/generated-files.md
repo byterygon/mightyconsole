@@ -41,3 +41,9 @@ changing `packages/ui`, also run `pnpm --filter @byterygon/mightyconsole sync:ui
 The script engine (TSK-404): `apps/mightyconsole/server/script-engine/engine.wasm` is built from the
 C sources beside it by `build.sh` with wasi-sdk 35 and committed; the CI job "Script engine" builds it
 again and compares the bytes. Its README says how to change it.
+
+The libraries a script may use (TSK-405): `apps/mightyconsole/server/script-engine/library.js` is
+bundled from `apps/mightyconsole/script-lib` (`pm` and the npm packages) by
+`pnpm --filter @byterygon/mightyconsole-script-lib bundle` and committed; the package's `test` bundles it
+again and fails when the two differ. The server's `build.rs` runs the engine once with it and keeps the
+memory it leaves in `$OUT_DIR/script.img`, which is not committed.

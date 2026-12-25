@@ -297,28 +297,34 @@ function get(port: number, path: string): Promise<Answer> {
   });
 }
 
-/** The script sandbox's limits in the release binary (DOC-39 §3.3): each runaway script ends with its
- * own error, and the same process then runs the next one. */
+/** The script sandbox in the release binary (DOC-39 §3.3): `pm` and its libraries are there, each
+ * runaway script ends with its own error, and the same process then runs the next one. */
 function scriptWorkerProblems(binary: string): string[] {
+  const works = "pm.expect(require('crypto-js').SHA256('a').toString().slice(0, 8)).to.equal('ca978112')";
   const cases: [string, string | undefined][] = [
-    ["1 + 1", undefined],
+    [works, undefined],
     ["for (;;) {}", "timedOut"],
-    ["const all = []; for (;;) all.push('x'.repeat(1e5) + all.length)", "memory"],
+    ["const all = []; for (;;) all.push(new Uint8Array(1e5))", "memory"],
     ["function f(n) { return f(n + 1) + 1 } f(0)", "stack"],
-    ["1 + 1", undefined],
+    [works, undefined],
   ];
+  const input = JSON.stringify({ event: "test", request: { method: "GET", url: "/", headers: [], body: null }, scopes: {}, info: {} });
   const ask = (scripts: string[]) =>
     spawnSync(binary, ["script-worker"], {
-      input: scripts.map((source) => `${JSON.stringify({ run: { source, input: "" } })}\n`).join(""),
+      input: scripts.map((source) => `${JSON.stringify({ run: { source, input } })}\n`).join(""),
       encoding: "utf8",
       env: {},
       timeout: 60_000,
     });
-  const from = performance.now();
-  ask(["1 + 1"]);
-  console.log(`script worker: one script in a new process took ${Math.round(performance.now() - from)} ms`);
+  // The first start of a new file is slower: the OS reads and checks it.
+  const times = [1, 2, 3].map(() => {
+    const from = performance.now();
+    ask([works]);
+    return Math.round(performance.now() - from);
+  });
+  console.log(`script worker: one script in a new process took ${times.join(", ")} ms`);
   const { stdout, stderr, status } = ask(cases.map(([source]) => source));
-  const said = stdout.trim().split("\n").map((line) => (line === '"finished"' ? undefined : (JSON.parse(line || "{}").failed?.kind ?? line)));
+  const said = stdout.trim().split("\n").filter((line) => !line.startsWith('{"message"')).map((line) => (line === '"finished"' ? undefined : (JSON.parse(line || "{}").failed?.kind ?? line)));
   const wanted = cases.map(([, kind]) => kind);
   return status === 0 && JSON.stringify(said) === JSON.stringify(wanted) ? [] : [`the script worker answered ${JSON.stringify(said)} (exit ${status}), not ${JSON.stringify(wanted)}: ${stderr}`];
 }

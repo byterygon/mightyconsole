@@ -6,7 +6,8 @@
 //   - Rust: the normal (runtime) dependency closure of the product's binary crate from `cargo metadata`
 //     (all platforms, a superset of any one installer), taken from Cargo.lock.
 //   - npm: the runtime `dependencies` closure of the product's UI package (what the UI bundle may
-//     contain), resolved through the installed pnpm store.
+//     contain), resolved through the installed pnpm store. For Mightyconsole also that of
+//     apps/mightyconsole/script-lib: the libraries a script may use, compiled into the server.
 //   - Vendored fonts and icons: packages/*/fonts and packages/*/icons manifests.
 //   - The script engine compiled into the server: apps/mightyconsole/server/script-engine/licenses.
 // Licence texts are read from the crates' and packages' own files; nothing is fetched, so it runs
@@ -23,7 +24,7 @@ import { dirname, join } from "node:path";
 const outIndex = process.argv.indexOf("--out");
 const out = outIndex > 0 ? process.argv[outIndex + 1] : "THIRD-PARTY-NOTICES.txt";
 const PRODUCTS = {
-  mightyconsole: { name: "Mightyconsole", crate: "mightyconsole-server", ui: "apps/mightyconsole/ui" },
+  mightyconsole: { name: "Mightyconsole", crate: "mightyconsole-server", ui: "apps/mightyconsole/ui", scripts: "apps/mightyconsole/script-lib" },
   "ui-site": {
     name: "Byterygon UI site",
     ui: "packages/ui-site",
@@ -112,6 +113,7 @@ const walk = (dir, also = []) => {
   }
 };
 walk(uiDir, product.also);
+if (product.scripts) walk(product.scripts);
 let workspaceNpm = 0;
 for (const path of npmSeen.keys()) {
   const json = JSON.parse(readFileSync(join(path, "package.json"), "utf8"));
@@ -193,11 +195,12 @@ const templates = {
   "Apache-2.0": harvest(/Apache License\s+Version 2\.0, January 2004/),
   "MPL-2.0": harvest(/Mozilla Public License Version 2\.0/),
   "BSD-3-Clause": BSD3,
+  ISC: harvest(/Permission to use, copy, modify, and\/or distribute this software/),
 };
 for (const c of components) {
   if (c.texts.length > 0) continue;
   const terms = c.license.split(/\s+OR\s+|\//).map((t) => t.trim());
-  const id = ["MIT", "Apache-2.0", "BSD-3-Clause", "MPL-2.0"].find((t) => terms.includes(t) && templates[t]);
+  const id = ["MIT", "Apache-2.0", "BSD-3-Clause", "MPL-2.0", "ISC"].find((t) => terms.includes(t) && templates[t]);
   if (!id) continue;
   const holder = c.authors?.length ? c.authors.join(", ") : `the ${c.name} authors${c.source ? ` (${c.source})` : ""}`;
   const copyright = id === "Apache-2.0" || id === "MPL-2.0" ? "" : `Copyright (c) ${holder}\n\n`;
