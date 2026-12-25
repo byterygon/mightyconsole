@@ -2847,6 +2847,8 @@ fn the_procedures_of_the_spec() {
                 "request.body.form.value",
                 "request.body.graphql.query",
                 "request.body.graphql.variables",
+                "request.scripts.before",
+                "request.scripts.after",
             ]
         );
     }

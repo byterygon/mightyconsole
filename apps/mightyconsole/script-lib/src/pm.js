@@ -1,8 +1,9 @@
 // Postman's `pm` on the worker's `host` (DOC-39 §4). The server reads every message as untrusted, so
 // nothing here is a security check: what a script may send, read or change is decided there.
 //
-// `host.input` is JSON: { event, request, response?, scopes: { environment, collection, data, local },
-// dynamic, cookies, info }. The script's changes go back in one `done` message.
+// `host.input` is JSON: { event, request, response?, scopes: { environment, shared, collection, folders,
+// data, local }, cookies, info }. A variable's change is told at once, so it stays when the script
+// fails later; the changed request goes back in the `done` message.
 import { modules } from "./modules.js";
 
 const { chai, lodash, ajv: Ajv, tv4 } = modules;
@@ -222,28 +223,33 @@ chai.use(({ Assertion }, { flag }) => {
 });
 
 // Variables ----------------------------------------------------------------------------------
-let changes = [];
 const NAME = /\{\{([^{}]+)\}\}/g;
 class Scope {
   #values;
   #scope;
-  constructor(scope, values) { this.#scope = scope; this.#values = new Map(Object.entries(values ?? {})); }
-  has(name) { return this.#values.has(name); }
-  get(name) { return this.#values.get(name); }
+  #under;
+  /** `under`: the environment's shared values, read where the person has none of their own. */
+  constructor(scope, values, under) { this.#scope = scope; this.#values = new Map(Object.entries(values ?? {})); this.#under = new Map(Object.entries(under ?? {})); }
+  has(name) { return this.#values.has(name) || this.#under.has(name); }
+  get(name) { return this.#values.has(name) ? this.#values.get(name) : this.#under.get(name); }
   set(name, value) {
     if (this.#scope === "data") throw new Error("pm.iterationData is read only");
     const text = value === undefined || value === null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
+    ask({ type: "set", scope: this.#scope, name: String(name), value: text });
     this.#values.set(String(name), value);
-    changes.push({ scope: this.#scope, name: String(name), value: text });
   }
   unset(name) {
     if (this.#scope === "data") throw new Error("pm.iterationData is read only");
-    if (this.#values.delete(name)) changes.push({ scope: this.#scope, name: String(name), value: null });
+    if (!this.#values.has(name)) return;
+    ask({ type: "set", scope: this.#scope, name: String(name), value: null });
+    this.#values.delete(name);
   }
   clear() { for (const name of [...this.#values.keys()]) this.unset(name); }
-  toObject() { return Object.fromEntries(this.#values); }
+  toObject() { return { ...Object.fromEntries(this.#under), ...Object.fromEntries(this.#values) }; }
   toJSON() { return this.toObject(); }
   replaceIn(template) { return replaceIn(template, (name) => this.get(name)); }
+  /** Without the shared values. */
+  static own(scope) { return { has: (name) => scope.#values.has(name), get: (name) => scope.#values.get(name), toObject: () => Object.fromEntries(scope.#values) }; }
 }
 const replaceIn = (template, read) => {
   if (typeof template === "object" && template !== null) return JSON.parse(replaceIn(JSON.stringify(template), read));
@@ -258,12 +264,13 @@ class Skipped extends Error {}
 globalThis.start = (theirs) => {
 host = theirs;
 const input = JSON.parse(host.input);
-changes = [];
-const environment = new Scope("environment", input.scopes.environment);
+const environment = new Scope("environment", input.scopes.environment, input.scopes.shared);
 const collection = new Scope("collection", input.scopes.collection);
 const iterationData = new Scope("data", input.scopes.data);
 const local = new Scope("local", input.scopes.local);
-const order = [local, iterationData, environment, collection];
+const folders = new Scope("data", input.scopes.folders);
+// DOC-30 §3.7: mine for the environment, mine for every one, the folders', the environment's shared.
+const order = [local, iterationData, Scope.own(environment), collection, folders, environment];
 const variables = {
   has: (name) => order.some((s) => s.has(name)),
   get: (name) => order.find((s) => s.has(name))?.get(name),
@@ -406,7 +413,7 @@ const finish = () => {
   if (finished) return;
   finished = true;
   for (const [name, passed] of Object.entries(tests)) report(name, passed ? "passed" : "failed");
-  say({ type: "done", result: { request: input.event === "prerequest" ? plain(request) : null, changes, skip, next: next ?? null } });
+  say({ type: "done", result: { request: input.event === "prerequest" ? plain(request) : null, skip, next: next ?? null } });
 };
 return (error) => {
   if (error !== undefined) return error instanceof Skipped;

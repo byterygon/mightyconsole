@@ -29,7 +29,7 @@ use crate::store::api_mine::{Items, MineError};
 pub const MAX_DEPTH: usize = 4;
 pub(super) const MAX_NAME: usize = 200;
 const MAX_PATH: usize = 2048;
-const MAX_PARAMS: usize = 500;
+pub(super) const MAX_PARAMS: usize = 500;
 const MAX_VARIABLES: usize = 200;
 const MAX_NOTES: usize = 10_000;
 const MAX_TAGS: usize = 20;
@@ -269,6 +269,10 @@ pub struct ApiItemDraft {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub after: Option<Vec<super::rules::ApiAfterRule>>,
+    /// JavaScript before and after the send (DOC-39). A folder's run for what it holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub scripts: Option<super::scripts::ApiScripts>,
     /// My own words about it, plain text. Never sent, and never in a sample.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
@@ -316,6 +320,9 @@ pub struct ApiItem {
     pub settings: Option<ApiRequestSettings>,
     #[serde(default)]
     pub after: Vec<super::rules::ApiAfterRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub scripts: Option<super::scripts::ApiScripts>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub notes: Option<String>,
@@ -505,7 +512,10 @@ pub fn in_order(all: &BTreeMap<String, ApiItem>) -> Vec<&ApiItem> {
 
 /// The folders from `item`'s parent to the top, nearest first. A missing parent or a loop ends
 /// it.
-fn ancestors<'a>(all: &'a BTreeMap<String, ApiItem>, item: &ApiItem) -> Vec<&'a ApiItem> {
+pub(super) fn ancestors<'a>(
+    all: &'a BTreeMap<String, ApiItem>,
+    item: &ApiItem,
+) -> Vec<&'a ApiItem> {
     let mut out: Vec<&ApiItem> = Vec::new();
     let mut next = item.parent.as_deref();
     while let Some(id) = next {
@@ -580,6 +590,7 @@ pub(super) fn levels_below(all: &BTreeMap<String, ApiItem>, folder: &str) -> usi
 pub(super) fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
     check_text("request.name", &draft.name, MAX_NAME)?;
     super::rules::check(draft.after.as_deref().unwrap_or_default())?;
+    super::scripts::check(draft.scripts.as_ref())?;
     if draft.params.len() > MAX_PARAMS || draft.headers.len() > MAX_PARAMS {
         return Err(invalid(
             "request.params",
@@ -739,6 +750,7 @@ pub(super) fn draft_of(item: &ApiItem) -> ApiItemDraft {
         timeout_ms: item.timeout_ms,
         settings: item.settings.clone(),
         after: (!item.after.is_empty()).then(|| item.after.clone()),
+        scripts: item.scripts.clone(),
         notes: item.notes.clone(),
         tags: (!item.tags.is_empty()).then(|| item.tags.clone()),
     }
@@ -800,6 +812,7 @@ pub fn save(
             .settings
             .filter(|s| *s != ApiRequestSettings::default()),
         after: draft.after.unwrap_or_default(),
+        scripts: draft.scripts.filter(|s| !s.is_empty()),
         notes: draft.notes.filter(|n| !n.trim().is_empty()),
         tags: tidy_tags(draft.tags.unwrap_or_default()),
         position,
@@ -1068,6 +1081,7 @@ pub(super) mod tests {
             timeout_ms: None,
             settings: None,
             after: None,
+            scripts: None,
             notes: None,
             tags: None,
         }

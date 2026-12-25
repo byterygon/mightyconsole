@@ -112,6 +112,7 @@ pub fn blank(name: &str) -> ApiItemDraft {
         timeout_ms: None,
         settings: None,
         after: None,
+        scripts: None,
         notes: None,
         tags: None,
     }
@@ -625,6 +626,8 @@ pub fn apply(
             continue;
         }
         draft.parent.clone_from(&parent);
+        // Whatever the file says: code from outside runs once the person turned it on (DOC-39 §1).
+        draft.scripts = draft.scripts.map(super::scripts::ApiScripts::switched_off);
         if !is_folder {
             draft.method = draft.method.map(|m| m.to_ascii_uppercase());
             if !read.native {

@@ -33,6 +33,7 @@ pub mod requests;
 pub mod rules;
 pub mod samples;
 pub mod schemes;
+pub mod scripts;
 pub mod search;
 pub mod send;
 mod swagger2;
@@ -151,6 +152,9 @@ pub struct ConnectApiProfile {
     /// The API's after-response rules (DOC-30 §3.16), checked when the profile is saved.
     #[serde(default)]
     pub after: Vec<rules::ApiAfterRule>,
+    /// The API's own scripts (DOC-39 §9.2), checked when the profile is saved.
+    #[serde(default)]
+    pub scripts: Option<scripts::ApiScripts>,
     /// The schemes the API's editors add beside the spec's (DOC-30 OQ 66).
     #[serde(default)]
     pub extra_schemes: Vec<schemes::ApiExtraScheme>,

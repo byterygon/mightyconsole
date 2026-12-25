@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::tests::{refuse, start};
+use super::tests::{Running, refuse, start};
 use super::*;
 
 fn input(event: &str) -> Value {
@@ -24,6 +24,8 @@ fn input(event: &str) -> Value {
         },
         "scopes": {
             "environment": { "both": "environment", "e": "1" },
+            "shared": { "e": "0", "f": "shared", "c": "shared" },
+            "folders": { "f": "folder", "c": "folder" },
             "collection": { "both": "collection", "c": "2" },
             "data": { "row": 7 },
             "local": {},
@@ -41,12 +43,14 @@ async fn server(ask: Ask) -> Result<Value, String> {
             "code": 200, "status": "OK", "headers": [], "timeMs": 1, "size": 1,
             "body": request.to_string(),
         })),
+        Ask::Set(change) if change.name == "a b" => Err("not a variable's name".into()),
+        Ask::Set(_) => Ok(Value::Null),
         Ask::Dynamic(name) => Ok(json!(format!("<{name}>"))),
         Ask::Cookies(call) => Ok(json!([format!("{:?}", call.action), call.url, call.args])),
     }
 }
 
-async fn run(event: &str, source: &str) -> (Result<Value, ScriptError>, ScriptWorker) {
+async fn run(event: &str, source: &str) -> (Result<Value, ScriptError>, Running) {
     let mut worker = start().await;
     let mut input = input(event);
     if event == "prerequest" {
@@ -60,7 +64,7 @@ async fn run(event: &str, source: &str) -> (Result<Value, ScriptError>, ScriptWo
     (result.map(Option::unwrap), worker)
 }
 
-fn lines(worker: &ScriptWorker) -> Vec<&str> {
+fn lines(worker: &Running) -> Vec<&str> {
     worker.log.iter().map(|l| l.text.as_str()).collect()
 }
 
@@ -139,32 +143,54 @@ pm.request.body.raw = JSON.stringify({ b: 2 });"#,
 }
 
 #[tokio::test]
-async fn variables_are_read_in_order_and_changes_are_reported() {
-    let (result, worker) = run(
-        "test",
-        r#"console.log(pm.variables.get("both"), pm.globals.get("both"), pm.iterationData.get("row"));
+async fn variables_are_read_in_order_and_each_change_is_told_at_once() {
+    let source = r#"console.log(pm.variables.get("both"), pm.globals.get("both"), pm.iterationData.get("row"));
 pm.variables.set("both", "local");
-console.log(pm.variables.get("both"), pm.variables.replaceIn("{{c}}/{{nope}}/{{$guid}}"));
+console.log(pm.variables.get("both"), pm.variables.replaceIn("{{c}}/{{f}}/{{nope}}/{{$guid}}"));
 pm.environment.set("n", { a: 1 });
 postman.clearEnvironmentVariable("e");
-console.log(pm.environment.has("e"), pm.environment.get("n"));
-try { pm.iterationData.set("row", 1) } catch (error) { console.warn(error.message) }"#,
-    )
-    .await;
+console.log(pm.environment.get("e"), pm.environment.get("n"), pm.environment.get("f"));
+try { pm.iterationData.set("row", 1) } catch (error) { console.warn(error.message) }
+pm.globals.set("a b", 1);"#;
+    let mut worker = start().await;
+    let changes = std::sync::Mutex::new(Vec::new());
+    let script = Script {
+        source: source.to_owned(),
+        input: input("test").to_string(),
+    };
+    let ended = worker
+        .run(script, |ask| {
+            if let Ask::Set(change) = &ask {
+                changes.lock().unwrap().push(change.clone());
+            }
+            server(ask)
+        })
+        .await;
+    // The server's refusal is the script's error, at its line; what it set before stays told.
+    let error = ended.unwrap_err();
+    assert_eq!(error.message, "Error: not a variable's name");
+    assert_eq!(error.line, Some(8));
+    let change = |scope, name: &str, value: Option<&str>| Change {
+        scope,
+        name: name.to_owned(),
+        value: value.map(str::to_owned),
+    };
     assert_eq!(
-        result.unwrap()["changes"],
-        json!([
-            { "scope": "local", "name": "both", "value": "local" },
-            { "scope": "environment", "name": "n", "value": "{\"a\":1}" },
-            { "scope": "environment", "name": "e", "value": null },
-        ])
+        changes.into_inner().unwrap(),
+        [
+            change(Scope::Local, "both", Some("local")),
+            change(Scope::Environment, "n", Some("{\"a\":1}")),
+            change(Scope::Environment, "e", None),
+            change(Scope::Collection, "a b", Some("1")),
+        ]
     );
     assert_eq!(
         lines(&worker),
         [
             "environment collection 7",
-            "local 2/{{nope}}/<$guid>",
-            "false {\n  \"a\": 1\n}",
+            "local 2/folder/{{nope}}/<$guid>",
+            // Mine is gone: the shared one shows.
+            "0 {\n  \"a\": 1\n} shared",
             "pm.iterationData is read only",
         ]
     );

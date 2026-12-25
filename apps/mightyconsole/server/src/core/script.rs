@@ -20,12 +20,14 @@ use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
+use ts_rs::TS;
 use wasmi::{
     Caller, Engine, Instance, Linker, Memory, Module, Store, StoreLimits, StoreLimitsBuilder,
 };
@@ -96,7 +98,9 @@ pub enum Message {
     /// Empties the console.
     Clear {},
     Test(TestResult),
-    /// What the script changed.
+    /// Sets or removes a variable; the script waits for the server's yes.
+    Set(Change),
+    /// The request as the script left it, and what to do next.
     Done {
         result: Value,
     },
@@ -108,6 +112,29 @@ pub enum Ask {
     Send(Value),
     Cookies(CookieCall),
     Dynamic(String),
+    Set(Change),
+}
+
+/// A variable a script changes: kept as it comes, so what a script set before it failed stays
+/// (DOC-39 §13, question 5).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Change {
+    pub scope: Scope,
+    pub name: String,
+    /// None removes it.
+    pub value: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Scope {
+    /// Of the active environment.
+    Environment,
+    /// Of every environment.
+    Collection,
+    /// Of this send only.
+    Local,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -135,10 +162,17 @@ pub struct LogLine {
     pub text: String,
     #[serde(default)]
     pub line: Option<u32>,
+    /// Which run of the send wrote it, from 0, and after how many requests of its scripts.
+    #[serde(skip)]
+    pub run: usize,
+    #[serde(skip)]
+    pub sends: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename = "ApiLogLevel")]
+#[schemars(rename = "ApiLogLevel")]
 pub enum LogLevel {
     Debug,
     Log,
@@ -157,10 +191,14 @@ pub struct TestResult {
     pub error: Option<String>,
     #[serde(default)]
     pub line: Option<u32>,
+    #[serde(skip)]
+    pub run: usize,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename = "ApiTestOutcome")]
+#[schemars(rename = "ApiTestOutcome")]
 pub enum TestOutcome {
     Passed,
     Failed,
@@ -257,18 +295,24 @@ impl ScriptWorkers {
         }
     }
 
-    /// Starts the worker of one send of `person`, waiting for a place until the send's deadline.
-    /// Dropping it kills the process.
-    pub async fn start(&self, person: &str) -> Result<ScriptWorker, ScriptError> {
-        self.start_within(person, SEND_TIME).await
-    }
-
-    async fn start_within(
+    /// Starts a worker for the scripts before or after one send of `person`, waiting for a place
+    /// as long as the send's scripts have time left. Dropping it kills the process.
+    pub async fn start(
         &self,
         person: &str,
-        time: Duration,
+        tally: &mut Tally,
     ) -> Result<ScriptWorker, ScriptError> {
-        let deadline = Instant::now() + time;
+        let from = Instant::now();
+        let started = self.start_until(person, from + tally.left).await;
+        tally.left = tally.left.saturating_sub(from.elapsed());
+        started
+    }
+
+    async fn start_until(
+        &self,
+        person: &str,
+        deadline: Instant,
+    ) -> Result<ScriptWorker, ScriptError> {
         // The person's place first: someone who waits for their own scripts holds no place of the
         // server's.
         let theirs = {
@@ -312,19 +356,16 @@ impl ScriptWorkers {
                     .spawn()
             })
             .map_err(|e| ScriptError::worker(format!("cannot start it: {e}")))?;
-        Ok(ScriptWorker::new(child, places, deadline))
+        Ok(ScriptWorker::new(child, places))
     }
 }
 
-/// The worker of one send: its scripts run here one after another.
-pub struct ScriptWorker {
-    to: ChildStdin,
-    from: BufReader<ChildStdout>,
-    _child: Child,
-    _places: [OwnedSemaphorePermit; 2],
-    deadline: Instant,
-    /// A run ended in the middle of the exchange: no other script may run here.
-    broken: bool,
+/// What the scripts of one send used and said, over its workers.
+pub struct Tally {
+    /// Of [`SEND_TIME`]. The request itself does not count.
+    left: Duration,
+    /// Scripts run.
+    pub runs: usize,
     sends: usize,
     log_bytes: usize,
     test_bytes: usize,
@@ -332,28 +373,91 @@ pub struct ScriptWorker {
     pub log: Vec<LogLine>,
     /// Later lines were dropped.
     pub log_cut: bool,
+    /// The requests made before the console was last emptied.
+    pub cleared: usize,
     /// What the scripts tested, up to [`MAX_TESTS`] and [`MAX_TEST_BYTES`].
     pub tests: Vec<TestResult>,
     pub tests_cut: bool,
 }
 
-impl ScriptWorker {
-    fn new(mut child: Child, places: [OwnedSemaphorePermit; 2], deadline: Instant) -> Self {
+impl Default for Tally {
+    fn default() -> Self {
         Self {
-            to: child.stdin.take().expect("piped stdin"),
-            from: BufReader::new(child.stdout.take().expect("piped stdout")),
-            _child: child,
-            _places: places,
-            deadline,
-            broken: false,
+            left: SEND_TIME,
+            runs: 0,
             sends: 0,
             log_bytes: 0,
             test_bytes: 0,
             log: Vec::new(),
             log_cut: false,
+            cleared: 0,
             tests: Vec::new(),
             tests_cut: false,
         }
+    }
+}
+
+impl Tally {
+    fn log(&mut self, line: LogLine) {
+        let bytes = self.log_bytes + line.text.len();
+        if self.log_cut || self.log.len() == MAX_LOG_LINES || bytes > MAX_LOG_BYTES {
+            self.log_cut = true;
+            return;
+        }
+        self.log_bytes = bytes;
+        self.log.push(LogLine {
+            run: self.runs - 1,
+            sends: self.sends,
+            ..line
+        });
+    }
+
+    fn test(&mut self, test: TestResult) {
+        let bytes = self.test_bytes + test.name.len() + test.error.as_ref().map_or(0, String::len);
+        if self.tests_cut || self.tests.len() == MAX_TESTS || bytes > MAX_TEST_BYTES {
+            self.tests_cut = true;
+            return;
+        }
+        self.test_bytes = bytes;
+        self.tests.push(TestResult {
+            run: self.runs - 1,
+            ..test
+        });
+    }
+
+    fn clear(&mut self) {
+        self.log.clear();
+        self.log_bytes = 0;
+        self.log_cut = false;
+        self.cleared = self.sends;
+    }
+}
+
+/// A worker: the scripts before a send, or after it, run here one after another. It does not wait
+/// through the send itself, so a slow API keeps no place from other people's scripts.
+pub struct ScriptWorker {
+    to: ChildStdin,
+    from: BufReader<ChildStdout>,
+    _child: Child,
+    _places: [OwnedSemaphorePermit; 2],
+    /// A run ended in the middle of the exchange: no other script may run here.
+    broken: bool,
+}
+
+impl ScriptWorker {
+    fn new(mut child: Child, places: [OwnedSemaphorePermit; 2]) -> Self {
+        Self {
+            to: child.stdin.take().expect("piped stdin"),
+            from: BufReader::new(child.stdout.take().expect("piped stdout")),
+            _child: child,
+            _places: places,
+            broken: false,
+        }
+    }
+
+    /// Whether no other script can run here.
+    pub fn is_broken(&self) -> bool {
+        self.broken
     }
 
     /// Runs one script and returns the result it reported, if any. `ask` checks and does what the
@@ -362,6 +466,7 @@ impl ScriptWorker {
     pub async fn run<F>(
         &mut self,
         script: Script,
+        tally: &mut Tally,
         mut ask: impl FnMut(Ask) -> F,
     ) -> Result<Option<Value>, ScriptError>
     where
@@ -378,17 +483,20 @@ impl ScriptWorker {
         }
         // Until this script's last line has been read.
         self.broken = true;
-        let ended = tokio::time::timeout_at(self.deadline, self.exchange(script, &mut ask))
-            .await
-            .map_err(|_| {
-                ScriptError::new(
-                    ScriptErrorKind::TimedOut,
-                    format!(
-                        "the scripts of this send took more than {} s and were stopped",
-                        SEND_TIME.as_secs()
-                    ),
-                )
-            })??;
+        tally.runs += 1;
+        let from = Instant::now();
+        let deadline = from + tally.left;
+        let ended = tokio::time::timeout_at(deadline, self.exchange(script, tally, &mut ask)).await;
+        tally.left = tally.left.saturating_sub(from.elapsed());
+        let ended = ended.map_err(|_| {
+            ScriptError::new(
+                ScriptErrorKind::TimedOut,
+                format!(
+                    "the scripts of this send took more than {} s and were stopped",
+                    SEND_TIME.as_secs()
+                ),
+            )
+        })??;
         self.broken = false;
         ended
     }
@@ -397,6 +505,7 @@ impl ScriptWorker {
     async fn exchange<F>(
         &mut self,
         script: Script,
+        tally: &mut Tally,
         ask: &mut impl FnMut(Ask) -> F,
     ) -> Result<Result<Option<Value>, ScriptError>, ScriptError>
     where
@@ -417,27 +526,13 @@ impl ScriptWorker {
                 }
             };
             match serde_json::from_str(&text) {
-                Ok(Message::Log(line)) => self.log(line),
-                Ok(Message::Test(test)) => {
-                    let bytes = self.test_bytes
-                        + test.name.len()
-                        + test.error.as_ref().map_or(0, String::len);
-                    if self.tests_cut || self.tests.len() == MAX_TESTS || bytes > MAX_TEST_BYTES {
-                        self.tests_cut = true;
-                    } else {
-                        self.test_bytes = bytes;
-                        self.tests.push(test);
-                    }
-                }
+                Ok(Message::Log(line)) => tally.log(line),
+                Ok(Message::Test(test)) => tally.test(test),
                 Ok(Message::Done { result: value }) => result = Some(value),
-                Ok(Message::Clear {}) => {
-                    self.log.clear();
-                    self.log_bytes = 0;
-                    self.log_cut = false;
-                }
+                Ok(Message::Clear {}) => tally.clear(),
                 Ok(Message::Send { request }) => {
-                    self.sends += 1;
-                    let answer = if self.sends > MAX_SENDS {
+                    tally.sends += 1;
+                    let answer = if tally.sends > MAX_SENDS {
                         Err(format!("scripts may make {MAX_SENDS} requests in one send"))
                     } else {
                         ask(Ask::Send(request)).await
@@ -450,6 +545,10 @@ impl ScriptWorker {
                 }
                 Ok(Message::Dynamic { name }) => {
                     let answer = ask(Ask::Dynamic(name)).await;
+                    self.answer(answer).await?;
+                }
+                Ok(Message::Set(change)) => {
+                    let answer = ask(Ask::Set(change)).await;
                     self.answer(answer).await?;
                 }
                 Ok(Message::Wait { ms }) => {
@@ -466,16 +565,6 @@ impl ScriptWorker {
                 }
             }
         }
-    }
-
-    fn log(&mut self, line: LogLine) {
-        let bytes = self.log_bytes + line.text.len();
-        if self.log_cut || self.log.len() == MAX_LOG_LINES || bytes > MAX_LOG_BYTES {
-            self.log_cut = true;
-            return;
-        }
-        self.log_bytes = bytes;
-        self.log.push(line);
     }
 
     async fn answer(&mut self, answer: Result<Value, String>) -> Result<(), ScriptError> {
@@ -838,8 +927,46 @@ mod tests {
         }
     }
 
-    pub(super) async fn start() -> ScriptWorker {
-        ScriptWorkers::new().start("ada").await.unwrap()
+    /// A worker with what its scripts said.
+    pub(super) struct Running(ScriptWorker, Tally);
+
+    impl Running {
+        pub(super) async fn run<F>(
+            &mut self,
+            script: Script,
+            ask: impl FnMut(Ask) -> F,
+        ) -> Result<Option<Value>, ScriptError>
+        where
+            F: Future<Output = Result<Value, String>>,
+        {
+            self.0.run(script, &mut self.1, ask).await
+        }
+    }
+
+    impl std::ops::Deref for Running {
+        type Target = Tally;
+        fn deref(&self) -> &Tally {
+            &self.1
+        }
+    }
+
+    async fn start_within(
+        workers: &ScriptWorkers,
+        person: &str,
+        left: Duration,
+    ) -> Result<Running, ScriptError> {
+        let mut tally = Tally {
+            left,
+            ..Tally::default()
+        };
+        let worker = workers.start(person, &mut tally).await?;
+        Ok(Running(worker, tally))
+    }
+
+    pub(super) async fn start() -> Running {
+        start_within(&ScriptWorkers::new(), "ada", SEND_TIME)
+            .await
+            .unwrap()
     }
 
     /// Runs one script in a worker of its own and returns what it logged with `done(...)`.
@@ -891,8 +1018,7 @@ mod tests {
     #[tokio::test]
     async fn the_deadline_of_the_send_ends_a_worker_that_waits() {
         let workers = ScriptWorkers::new();
-        let mut worker = workers
-            .start_within("ada", Duration::from_secs(3))
+        let mut worker = start_within(&workers, "ada", Duration::from_secs(3))
             .await
             .unwrap();
         let ask = script("await pm.sendRequest('/')");
@@ -1057,7 +1183,7 @@ mod tests {
                 places.clone().try_acquire_owned().unwrap(),
                 places.try_acquire_owned().unwrap(),
             ];
-            let mut worker = ScriptWorker::new(child, places, Instant::now() + SEND_TIME);
+            let mut worker = Running(ScriptWorker::new(child, places), Tally::default());
             for _ in 0..2 {
                 let error = worker.run(script("1"), refuse).await.unwrap_err();
                 assert_eq!(error.kind, ScriptErrorKind::Worker, "{line}");
@@ -1091,14 +1217,20 @@ mod tests {
     async fn one_person_has_two_places_and_the_server_four() {
         let workers = ScriptWorkers::new();
         let short = Duration::from_millis(200);
-        let ada = [workers.start("ada").await, workers.start("ada").await];
-        let error = workers.start_within("ada", short).await.err().unwrap();
+        let ada = [
+            start_within(&workers, "ada", SEND_TIME).await,
+            start_within(&workers, "ada", SEND_TIME).await,
+        ];
+        let error = start_within(&workers, "ada", short).await.err().unwrap();
         assert_eq!(error.kind, ScriptErrorKind::Busy);
-        let _bob = [workers.start("bob").await, workers.start("bob").await];
-        let error = workers.start_within("cy", short).await.err().unwrap();
+        let _bob = [
+            start_within(&workers, "bob", SEND_TIME).await,
+            start_within(&workers, "bob", SEND_TIME).await,
+        ];
+        let error = start_within(&workers, "cy", short).await.err().unwrap();
         assert_eq!(error.kind, ScriptErrorKind::Busy);
         drop(ada);
-        workers.start("cy").await.unwrap();
+        start_within(&workers, "cy", SEND_TIME).await.unwrap();
         // People with no worker are forgotten.
         assert!(workers.people.lock().unwrap().len() <= 2);
     }

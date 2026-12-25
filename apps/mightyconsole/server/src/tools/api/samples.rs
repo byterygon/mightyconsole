@@ -172,6 +172,9 @@ pub fn copy_for_sample(mut request: ApiItem, id: &str) -> (ApiItem, Vec<String>)
     request.notes = None;
     request.tags = Vec::new();
     request.position = None;
+    request.scripts = request
+        .scripts
+        .map(super::scripts::ApiScripts::switched_off);
     (request, gone)
 }
 
@@ -285,6 +288,11 @@ pub fn copy_draft(sample: &ApiSample) -> ApiItemDraft {
         timeout_ms: r.timeout_ms,
         settings: r.settings.clone(),
         after: None,
+        // Another person's code: it runs once its reader turned it on (DOC-39 §1, question 4).
+        scripts: r
+            .scripts
+            .clone()
+            .map(super::scripts::ApiScripts::switched_off),
         notes: None,
         tags: None,
     }
@@ -557,6 +565,7 @@ mod tests {
             timeout_ms: None,
             settings: None,
             after: Vec::new(),
+            scripts: None,
             notes: Some("mine".into()),
             tags: vec!["mine".into()],
             position: Some(3),

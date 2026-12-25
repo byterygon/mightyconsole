@@ -167,7 +167,46 @@ impl Windows {
 pub struct SecretCallLimits<T> {
     inner: T,
     clock: Arc<dyn Clock>,
-    windows: Mutex<Windows>,
+    windows: Arc<Mutex<Windows>>,
+}
+
+/// The budget of sends, for the requests a script makes inside one (DOC-39 §3.4).
+#[derive(Clone)]
+pub struct SendBudget {
+    clock: Arc<dyn Clock>,
+    windows: Arc<Mutex<Windows>>,
+}
+
+impl SendBudget {
+    /// Spends one send of `user`, or says how long to wait.
+    pub fn spend(&self, user: &str) -> Result<(), String> {
+        hit(&self.windows, &*self.clock, user, Budget::Send).map_err(|e| e.message)
+    }
+}
+
+fn hit(
+    windows: &Mutex<Windows>,
+    clock: &dyn Clock,
+    user: &str,
+    budget: Budget,
+) -> Result<(), ErrorPayload> {
+    let now = clock.now_unix_ms();
+    let mut windows = windows
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    windows.hit(user, budget, now).map_err(|wait_ms| {
+        let mut err = ErrorPayload::new(
+            Code::ResourceExhausted,
+            format!(
+                "too many {} (at most {} a minute for one person); try again in {} s",
+                budget.what(),
+                budget.per_minute(),
+                wait_ms.div_ceil(1000)
+            ),
+        );
+        err.retryable = true;
+        err
+    })
 }
 
 impl<T> SecretCallLimits<T> {
@@ -175,7 +214,15 @@ impl<T> SecretCallLimits<T> {
         SecretCallLimits {
             inner,
             clock,
-            windows: Mutex::default(),
+            windows: Arc::default(),
+        }
+    }
+
+    /// The same budget of sends, for scripts.
+    pub fn sends(&self) -> SendBudget {
+        SendBudget {
+            clock: Arc::clone(&self.clock),
+            windows: Arc::clone(&self.windows),
         }
     }
 
@@ -192,24 +239,7 @@ impl<T> SecretCallLimits<T> {
         if budget != Budget::Send && !carries_secret(meta, input) {
             return Ok(());
         }
-        let now = self.clock.now_unix_ms();
-        let mut windows = self
-            .windows
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        windows.hit(user, budget, now).map_err(|wait_ms| {
-            let mut err = ErrorPayload::new(
-                Code::ResourceExhausted,
-                format!(
-                    "too many {} (at most {} a minute for one person); try again in {} s",
-                    budget.what(),
-                    budget.per_minute(),
-                    wait_ms.div_ceil(1000)
-                ),
-            );
-            err.retryable = true;
-            err
-        })
+        hit(&self.windows, &*self.clock, user, budget)
     }
 }
 

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:b9abcdbe42904483d336aa4091618b0da7c36ee6d1d77035bdd1e18027933e58";
+export const SCHEMA_HASH = "sha256:323c568810c6f8b7e143b6beea77bfe2f8fa7eb3d84bfb02a85c426114244c57";
 
 // ---- Types
 
@@ -232,6 +232,19 @@ export type ApiConnectInput = {
 profileId: string, };
 
 export type ApiConnectOutput = { connId: string, };
+
+/**
+ * A line of the console: what a script logged, or a request it made.
+ */
+export type ApiConsoleLine = { "kind": "log", script: ApiScriptRef, level: ApiLogLevel, text: string, line?: number, } | { "kind": "request", script: ApiScriptRef, method: string, url: string, 
+/**
+ * None when it got no answer.
+ */
+status?: number, totalMs?: number, 
+/**
+ * Why it was not sent or got no answer.
+ */
+error?: string, };
 
 /**
  * A kept cookie.
@@ -459,7 +472,8 @@ uploadId?: string | null, fileName: string, size: number, };
 export type ApiFinding = { 
 /**
  * `params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,
- * `body.graphql.query`, `body.graphql.variables`, `path`, `after.0`, `notes`.
+ * `body.graphql.query`, `body.graphql.variables`, `path`, `after.0`,
+ * `scripts.before`, `scripts.after`, `notes`.
  */
 place: string, why: ApiFindingWhy, };
 
@@ -734,7 +748,7 @@ authFrom?: string, headers: Array<ApiHeaderValue>, variables: { [key in string]:
 /**
  * A request or folder as kept.
  */
-export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, notes?: string, tags?: Array<string>, 
+export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, scripts?: ApiScripts, notes?: string, tags?: Array<string>, 
 /**
  * Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
  */
@@ -778,6 +792,10 @@ variables: { [key in string]: string }, timeoutMs?: number | null, settings?: Ap
  */
 after?: Array<ApiAfterRule> | null, 
 /**
+ * JavaScript before and after the send (DOC-39). A folder's run for what it holds.
+ */
+scripts?: ApiScripts | null, 
+/**
  * My own words about it, plain text. Never sent, and never in a sample.
  */
 notes?: string | null, tags?: Array<string> | null, };
@@ -796,6 +814,8 @@ position?: number, updatedAt: number,
  * How it fits the current spec.
  */
 fit: ApiFit, };
+
+export type ApiLogLevel = "debug" | "log" | "info" | "warn" | "error";
 
 /**
  * A token from a token endpoint, never its value.
@@ -892,6 +912,11 @@ from: string,
  * The endpoint now.
  */
 to: ApiEndpoint, };
+
+/**
+ * Why a request was not sent.
+ */
+export type ApiNotSent = "scriptFailed" | "skipped";
 
 /**
  * A parameter: where it goes, its name and its type with its format (`string uuid`).
@@ -1287,7 +1312,7 @@ export type ApiSaveOutput = {
 /**
  * Warnings: values that look like secrets, to move to a secret variable.
  */
-findings: Array<ApiFinding>, id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, notes?: string, tags?: Array<string>, 
+findings: Array<ApiFinding>, id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, scripts?: ApiScripts, notes?: string, tags?: Array<string>, 
 /**
  * Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
  */
@@ -1336,6 +1361,66 @@ export type ApiSchemeFound = { name: string,
  * `http bearer`, `apiKey header X-API-Key`, `oauth2`: the spec's words, shown as they are.
  */
 kind: string, };
+
+export type ApiScriptEvent = "before" | "after";
+
+/**
+ * Why a script did not finish.
+ */
+export type ApiScriptFailure = { script: ApiScriptRef, message: string, line?: number, };
+
+/**
+ * Which script.
+ */
+export type ApiScriptRef = { on: ApiRuleOn, 
+/**
+ * The folder it is on.
+ */
+folder?: string, event: ApiScriptEvent, };
+
+/**
+ * What a `pm.test` gave.
+ */
+export type ApiScriptTest = { script: ApiScriptRef, name: string, outcome: ApiTestOutcome, 
+/**
+ * Why it failed.
+ */
+error?: string, line?: number, };
+
+/**
+ * JavaScript before and after a send, in Postman's `pm`.
+ */
+export type ApiScripts = { before: string, after: string, 
+/**
+ * Off: kept and shown, never run. So is every script that came from an import or a sample,
+ * until the person turns it on.
+ */
+on: boolean, };
+
+/**
+ * What the scripts of a send did; the person's secrets are `•••` in all of it.
+ */
+export type ApiScriptsRun = { tests: Array<ApiScriptTest>, 
+/**
+ * More than 500 tests, or 256 KiB of them: the rest are left out.
+ */
+testsCut: boolean, console: Array<ApiConsoleLine>, 
+/**
+ * More than 500 lines, or 256 KiB of them: the rest are left out.
+ */
+consoleCut: boolean, 
+/**
+ * One before the send stops it; after it, the other scripts still run.
+ */
+errors: Array<ApiScriptFailure>, 
+/**
+ * Variables the scripts set that could not be kept, and why.
+ */
+notKept?: string, 
+/**
+ * Set when the request was not sent: the answer's other fields are empty.
+ */
+notSent?: ApiNotSent, };
 
 export type ApiSearchHit = { 
 /**
@@ -1420,7 +1505,11 @@ check?: ApiResponseCheck,
 /**
  * The after-response rules' results: the folders' first, then the request's (§3.16).
  */
-rules: Array<ApiRuleResult>, timeline: ApiTimeline, };
+rules: Array<ApiRuleResult>, 
+/**
+ * What the scripts did; none when none ran (DOC-39 §9.1).
+ */
+scripts?: ApiScriptsRun, timeline: ApiTimeline, };
 
 export type ApiSendPreview = { 
 /**
@@ -1466,6 +1555,8 @@ error?: string,
  * Endpoints added, removed, moved and changed by a new version.
  */
 counts?: ApiChangeCounts, };
+
+export type ApiTestOutcome = "passed" | "failed" | "skipped";
 
 export type ApiTestOutput = { 
 /**

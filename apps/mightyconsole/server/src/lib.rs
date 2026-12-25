@@ -1000,6 +1000,11 @@ impl Server {
         });
         // The router offers every call and refusal to the filter in front of the log; which reads
         // are sensitive is read from the router's own table once everything is mounted.
+        let targets = authz::limits::SecretCallLimits::new(
+            McTargets::new(Arc::clone(&hub)),
+            Arc::clone(&clock),
+        );
+        hub.set_send_budget(targets.sends());
         let router =
             Router::with_approvals(authorizer, SharedConfirmations(Arc::clone(&confirmations)))
                 .with_audit(
@@ -1007,10 +1012,7 @@ impl Server {
                         .with_notes(notes)
                         .with_confirmations(confirmations),
                 )
-                .with_targets(authz::limits::SecretCallLimits::new(
-                    McTargets::new(Arc::clone(&hub)),
-                    Arc::clone(&clock),
-                ))
+                .with_targets(targets)
                 .with_denial_details();
         mount(&router, &state);
         sensitive.fill(&router);

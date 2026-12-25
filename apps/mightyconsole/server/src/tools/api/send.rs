@@ -49,7 +49,7 @@ pub const HELD_FOR: Duration = Duration::from_secs(5 * 60);
 /// Bodies held per connection at most; the oldest go first.
 const HELD_BYTES: usize = 128 * 1024 * 1024;
 /// A typed path in the audit entry, at most (§3.9.4).
-const AUDIT_PATH_BYTES: usize = 256;
+pub(super) const AUDIT_PATH_BYTES: usize = 256;
 /// What replaces a secret in what the timeline shows.
 const MASK: &str = "•••";
 
@@ -72,7 +72,7 @@ pub struct ApiSendInput {
 }
 
 /// Whose credential a send used, never its value.
-#[derive(Debug, Clone, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiCredentialUsed {
     /// `mine`, `api` or `none`.
@@ -99,7 +99,7 @@ pub struct ApiLoginUsed {
     pub resent: bool,
 }
 
-#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiResponseBody {
     /// The body (or its first part), base64.
@@ -143,7 +143,7 @@ pub struct ApiRedirect {
     pub follow: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiTimings {
     /// To the end of the TCP connection or the line's last hop.
@@ -175,7 +175,7 @@ pub struct ApiDynamicValue {
 }
 
 /// The raw exchange (§3.16 Timeline): credentials and secret values masked as •••.
-#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiTimeline {
     /// `GET /v1/users/42?x=1 HTTP/1.1`
@@ -195,7 +195,7 @@ pub struct ApiTimeline {
     pub dynamic: Vec<ApiDynamicValue>,
 }
 
-#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiSendOutput {
     pub status: u16,
@@ -223,6 +223,10 @@ pub struct ApiSendOutput {
     pub check: Option<super::check::ApiResponseCheck>,
     /// The after-response rules' results: the folders' first, then the request's (§3.16).
     pub rules: Vec<super::rules::ApiRuleResult>,
+    /// What the scripts did; none when none ran (DOC-39 §9.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub scripts: Option<super::scripts::ApiScriptsRun>,
     pub timeline: ApiTimeline,
 }
 
@@ -317,7 +321,7 @@ pub(super) fn refused(e: Refused) -> ToolError {
 }
 
 /// `text` with every secret replaced by •••.
-fn mask(text: &str, secrets: &[String]) -> String {
+pub(super) fn mask(text: &str, secrets: &[String]) -> String {
     secrets
         .iter()
         .filter(|s| !s.is_empty())
@@ -339,6 +343,8 @@ struct Mine {
     files: BTreeMap<String, super::uploads::Ready>,
     /// The API's extra schemes (DOC-30 OQ 66), from its profile.
     extra: Vec<super::schemes::ApiExtraScheme>,
+    /// What the scripts before the send left; the draft is then [`flat`].
+    scripted: Option<super::scripts::Scripted>,
 }
 
 fn read_mine(
@@ -392,6 +398,7 @@ fn read_mine(
             .unwrap_or(0),
         files: BTreeMap::new(),
         extra: Vec::new(),
+        scripted: None,
     })
 }
 
@@ -416,27 +423,17 @@ struct Built {
     digest: Option<(String, String)>,
 }
 
-/// Builds the request `draft` for the environment `env` of `profile` (§3.7, §3.8.1, §3.8.3,
-/// §3.8.4): pure, so every refusal is tested without a network.
-fn build_request(
-    draft: &ApiItemDraft,
-    env: &super::ApiEnvironmentTarget,
-    mine: &Mine,
-) -> Result<Built, Refused> {
-    // An unsaved draft's rules are checked as a saved one's are: a kept name becomes a store key.
-    if let Err(crate::store::api_mine::MineError::Invalid { field, message }) =
-        super::rules::check(draft.after.as_deref().unwrap_or_default())
-            .and_then(|()| requests::check_settings(draft.settings.as_ref()))
-    {
-        return Err(Refused { field, message });
-    }
-    let base = Url::parse(env.base_url.trim()).map_err(|_| Refused {
+fn base_of(env: &super::ApiEnvironmentTarget) -> Result<Url, Refused> {
+    Url::parse(env.base_url.trim()).map_err(|_| Refused {
         field: "environment".into(),
         message: format!("{} has no usable base URL", env.name),
-    })?;
-    // The draft as a row, with the basis of its stored self (a moved endpoint is found by it).
+    })
+}
+
+/// The draft as a row, with the basis of its stored self (a moved endpoint is found by it).
+fn item_of(draft: &ApiItemDraft, mine: &Mine) -> ApiItem {
     let stored = draft.id.as_deref().and_then(|id| mine.items.get(id));
-    let item = ApiItem {
+    ApiItem {
         id: draft.id.clone().unwrap_or_default(),
         kind: ApiItemKind::Request,
         name: draft.name.clone(),
@@ -452,6 +449,7 @@ fn build_request(
         timeout_ms: draft.timeout_ms,
         settings: None,
         after: draft.after.clone().unwrap_or_default(),
+        scripts: draft.scripts.clone(),
         notes: None,
         tags: Vec::new(),
         position: None,
@@ -459,22 +457,77 @@ fn build_request(
         etag: String::new(),
         created_at: 0,
         updated_at: 0,
-    };
+    }
+}
+
+/// `draft` as scripts get it: only the rows that are sent, the folders' headers among its own,
+/// and a header parameter as the header it is.
+fn flat(draft: &ApiItemDraft, item: &ApiItem, mine: &Mine) -> ApiItemDraft {
+    let root = mine.spec.as_deref();
+    let known = root.and_then(|root| {
+        let (op, _) = super::marks::matched(root, item)?;
+        Some(super::marks::params(root, &op))
+    });
+    let mut out = draft.clone();
+    out.params.retain(|p| {
+        let field = format!("{}:{}", p.location.as_str(), p.name);
+        !p.off && (p.send_anyway || known.as_ref().is_none_or(|k| k.contains_key(&field)))
+    });
+    out.params.iter_mut().for_each(|p| p.send_anyway = true);
+    let (headers, params): (Vec<_>, Vec<_>) = std::mem::take(&mut out.params)
+        .into_iter()
+        .partition(|p| p.location == ApiParamIn::Header);
+    out.params = params;
+    let typed = headers.into_iter().map(|p| ApiHeaderValue {
+        name: p.name,
+        value: p.value,
+        off: false,
+    });
+    out.headers = typed
+        .chain(requests::inherited(&mine.items, item).headers)
+        .chain(std::mem::take(&mut out.headers))
+        .filter(|h| !h.off)
+        .collect();
+    out
+}
+
+/// Builds the request `draft` for the environment `env` of `profile` (§3.7, §3.8.1, §3.8.3,
+/// §3.8.4): pure, so every refusal is tested without a network.
+fn build_request(
+    draft: &ApiItemDraft,
+    env: &super::ApiEnvironmentTarget,
+    mine: &Mine,
+) -> Result<Built, Refused> {
+    // An unsaved draft's rules are checked as a saved one's are: a kept name becomes a store key.
+    if let Err(crate::store::api_mine::MineError::Invalid { field, message }) =
+        super::rules::check(draft.after.as_deref().unwrap_or_default())
+            .and_then(|()| requests::check_settings(draft.settings.as_ref()))
+            .and_then(|()| super::scripts::check(draft.scripts.as_ref()))
+    {
+        return Err(Refused { field, message });
+    }
+    let base = base_of(env)?;
+    let item = item_of(draft, mine);
+    let scripted = mine.scripted.clone().unwrap_or_default();
     let root = mine.spec.as_deref();
     let op = root
         .and_then(|r| super::marks::matched(r, &item))
         .map(|(op, _)| op);
-    let path = match &op {
-        Some(op) => op.path.to_owned(),
-        None => draft.path.clone().unwrap_or_default(),
+    let path = match (&scripted.path, &op) {
+        (Some(path), _) => path.clone(),
+        (None, Some(op)) => op.path.to_owned(),
+        (None, None) => draft.path.clone().unwrap_or_default(),
     };
+    // One a script sent elsewhere is not the endpoint's: no check against the spec (DOC-39 §3.5).
+    let elsewhere = scripted.path.is_some() || scripted.method.is_some();
     let endpoint = match &op {
-        Some(op) => op.key.clone(),
-        None => clip(&path, AUDIT_PATH_BYTES),
+        Some(op) if !elsewhere => op.key.clone(),
+        _ => clip(&path, AUDIT_PATH_BYTES),
     };
     let inherited = requests::inherited(&mine.items, &item);
     let empty = BTreeMap::new();
     let mut vars = Variables::new(vec![
+        (Source::Plain, scripted.local.clone()),
         (Source::Secret, mine.variables.clone()),
         (
             Source::Plain,
@@ -491,6 +544,8 @@ fn build_request(
         (Source::Plain, inherited.variables.clone()),
         (Source::Plain, env.variables.clone()),
     ]);
+
+    vars.secrets_used.clone_from(&scripted.secrets);
 
     // The parameters, without those the spec no longer has unless ticked (§3.5, OQ 9).
     let spec_params = match (&op, root) {
@@ -531,7 +586,11 @@ fn build_request(
             }
         }
     }
-    for (n, h) in inherited.headers.iter().chain(&draft.headers).enumerate() {
+    let above: &[ApiHeaderValue] = match mine.scripted {
+        Some(_) => &[],
+        None => &inherited.headers,
+    };
+    for (n, h) in above.iter().chain(&draft.headers).enumerate() {
         if h.off {
             continue;
         }
@@ -543,8 +602,8 @@ fn build_request(
     }
     // Variables in a path the person typed (§3.7, OQ 64); a spec's template has none.
     let path = match &op {
-        Some(_) => path,
-        None => build::fill_path(&path, &mut vars, &mut path_values)?,
+        Some(_) if scripted.path.is_none() => path,
+        _ => build::fill_path(&path, &mut vars, &mut path_values)?,
     };
     let file = |at: &str, f: &super::requests::ApiFileRef| {
         f.upload_id
@@ -818,7 +877,7 @@ fn build_request(
     })
 }
 
-fn clip(text: &str, max: usize) -> String {
+pub(super) fn clip(text: &str, max: usize) -> String {
     let mut end = text.len().min(max);
     while !text.is_char_boundary(end) {
         end -= 1;
@@ -827,7 +886,7 @@ fn clip(text: &str, max: usize) -> String {
 }
 
 /// `host[:port]` of `url`, for the `Host` header.
-fn host_header(url: &Url) -> String {
+pub(super) fn host_header(url: &Url) -> String {
     let host = url.host_str().unwrap_or_default();
     match url.port() {
         Some(port) => format!("{host}:{port}"),
@@ -1127,8 +1186,7 @@ async fn send(
     out
 }
 
-/// What a send and its preview start from: the environment, my settings and secrets, and the
-/// request built. Nothing is sent.
+/// What a send and its preview start from: the environment, my settings and secrets.
 struct Ready {
     profile: ConnectApiProfile,
     target: security_types::TargetRef,
@@ -1137,7 +1195,6 @@ struct Ready {
     store: Arc<crate::store::Store>,
     user: String,
     mine: Mine,
-    built: Built,
 }
 
 async fn ready(
@@ -1190,7 +1247,6 @@ async fn ready(
         }
     }
     mine.extra = profile.extra_schemes.clone();
-    let built = build_request(draft, &env, &mine).map_err(refused)?;
     Ok(Ready {
         profile,
         target,
@@ -1199,7 +1255,6 @@ async fn ready(
         store,
         user,
         mine,
-        built,
     })
 }
 
@@ -1324,6 +1379,57 @@ fn body_length(body: &[Piece]) -> u64 {
         .sum()
 }
 
+/// Adds `names` to the call's audited `variables_set`.
+fn note_variables(notes: &mut Vec<(&'static str, String)>, names: &[String]) {
+    if names.is_empty() {
+        return;
+    }
+    let mut all: Vec<String> = Vec::new();
+    notes.retain(|(key, value)| {
+        let other = *key != "variables_set";
+        if !other {
+            all.extend(value.split(", ").map(str::to_owned));
+        }
+        other
+    });
+    for name in names {
+        if !all.contains(name) {
+            all.push(name.clone());
+        }
+    }
+    notes.push(("variables_set", all.join(", ")));
+}
+
+/// Keeps the variables the scripts changed; gives back why, when they could not be kept.
+async fn keep_variables(
+    host: &super::scripts::Host<'_>,
+    store: &Arc<crate::store::Store>,
+    notes: &mut Vec<(&'static str, String)>,
+) -> Option<String> {
+    let (names, error) = host.keep(store).await;
+    match error {
+        None => {
+            note_variables(notes, &names);
+            None
+        }
+        Some(e) => Some(format!("{}: not kept: {}", names.join(", "), e.message)),
+    }
+}
+
+/// The audited counts of the scripts so far; never a script's text or a test's name.
+fn note_scripts(
+    host: &super::scripts::Host<'_>,
+    tally: &crate::core::script::Tally,
+    notes: &mut Vec<(&'static str, String)>,
+) {
+    use crate::core::script::TestOutcome;
+    notes.retain(|(key, _)| !["scripts", "tests_failed"].contains(key));
+    let failed = tally.tests.iter();
+    let failed = failed.filter(|t| t.outcome == TestOutcome::Failed).count();
+    notes.push(("scripts", host.ran().to_string()));
+    notes.push(("tests_failed", failed.to_string()));
+}
+
 async fn send_noted(
     hub: &Arc<Hub>,
     uploads: &super::uploads::Uploads,
@@ -1341,7 +1447,13 @@ async fn send_noted(
     if draft.kind != ApiItemKind::Request {
         return Err(ToolError::invalid(TOOL, "request.kind", "a folder is not sent").into());
     }
-    build::check_method(&method, write).map_err(refused)?;
+    // A read goes through `api.send.write` too when its scripts are on, since they may write: known
+    // once the folders are read (DOC-39 §1, question 6).
+    match write {
+        true => build::check_method_name(&method),
+        false => build::check_method(&method, write),
+    }
+    .map_err(refused)?;
     let Ready {
         profile,
         target,
@@ -1349,8 +1461,7 @@ async fn send_noted(
         env,
         store,
         user,
-        mine,
-        mut built,
+        mut mine,
     } = ready(
         hub,
         uploads,
@@ -1361,6 +1472,100 @@ async fn send_noted(
         &draft,
     )
     .await?;
+    let item = item_of(&draft, &mine);
+    let placed = super::scripts::placed(&profile, &mine.items, &item);
+    if placed.is_empty() {
+        build::check_method(&method, write).map_err(refused)?;
+    }
+    let confirm =
+        |path: &str| match write && env.protected && input.protected_confirmed != Some(true) {
+            true => Err(ToolError::invalid(
+                TOOL,
+                "protectedConfirmed",
+                format!(
+                    "{} is protected: confirm sending {} {path} to it",
+                    env.name,
+                    draft.method.as_deref().unwrap_or_default(),
+                ),
+            )),
+            false => Ok(()),
+        };
+    let mut scripts = None;
+    let mut flight = None;
+    if !placed.is_empty() {
+        requests::check_settings(draft.settings.as_ref())
+            .and_then(|()| super::scripts::check(draft.scripts.as_ref()))
+            .map_err(mine_error)?;
+        confirm(draft.path.as_deref().unwrap_or_default())?;
+        flight = Some(Flight::start(&user, &profile_id)?);
+        let empty = BTreeMap::new();
+        let mine_at = |at: &str| mine.prefs.variables.get(at).unwrap_or(&empty).clone();
+        let host = super::scripts::Host::new(
+            super::scripts::Scene {
+                hub,
+                ctx,
+                profile: &profile,
+                profile_id: &profile_id,
+                via: &via,
+                target: &target,
+                env: &env,
+                cookies: &handle.value.cookies,
+                base: base_of(&env).map_err(refused)?,
+                write,
+                folder_variables: requests::inherited(&mine.items, &item).variables,
+                location: requests::ancestors(&mine.items, &item)
+                    .into_iter()
+                    .rev()
+                    .map(|f| f.name.clone())
+                    .chain([draft.name.clone()])
+                    .collect(),
+            },
+            [
+                mine.variables.clone(),
+                mine_at(&env.id),
+                mine_at(super::prefs::EVERY_ENVIRONMENT),
+            ],
+            &mine.schemes,
+        );
+        let mut work = super::scripts::Work {
+            draft: flat(&draft, &item, &mine),
+            method: None,
+            path: None,
+        };
+        let mut tally = crate::core::script::Tally::default();
+        let not_sent = host.before(&placed, &mut work, &mut tally).await;
+        // Before the send: what a script set stays, whatever comes next (DOC-39 §13, question 5).
+        let problem = keep_variables(&host, &store, notes).await;
+        note_scripts(&host, &tally, notes);
+        if not_sent.is_some() {
+            notes.push(("sent", "false".to_owned()));
+            return Ok(ApiSendOutput {
+                environment: env.id.clone(),
+                scripts: Some(host.outcome(&tally, problem)),
+                ..ApiSendOutput::default()
+            });
+        }
+        let ([secret, own, every], scripted) = host.variables();
+        mine.variables = secret;
+        mine.prefs.variables.insert(env.id.clone(), own);
+        let every_at = super::prefs::EVERY_ENVIRONMENT.to_owned();
+        mine.prefs.variables.insert(every_at, every);
+        mine.scripted = Some(super::scripts::Scripted {
+            method: work.method.clone(),
+            path: work.path.clone(),
+            ..scripted
+        });
+        if let Some(changed) = &work.method {
+            method.clone_from(changed);
+            notes.retain(|(key, _)| *key != "method");
+            notes.push(("method", clip(&method, build::MAX_METHOD)));
+        }
+        scripts = Some((host, work, tally, problem));
+    }
+    let sent = scripts
+        .as_ref()
+        .map_or(&draft, |(_, work, _, _)| &work.draft);
+    let mut built = build_request(sent, &env, &mine).map_err(refused)?;
     let api_rules = profile.after.iter().enumerate();
     let api_rules =
         api_rules.map(|(n, r)| (super::rules::ApiRuleOn::Api, None, n as u32, r.clone()));
@@ -1369,20 +1574,13 @@ async fn send_noted(
     let use_jar = settings.cookies.unwrap_or(true);
     let sign = built.sign.take();
     notes.push(("endpoint", built.endpoint.clone()));
-    if write && env.protected && input.protected_confirmed != Some(true) {
-        return Err(ToolError::invalid(
-            TOOL,
-            "protectedConfirmed",
-            format!(
-                "{} is protected: confirm sending {method} {} to it",
-                env.name,
-                built.url.path()
-            ),
-        )
-        .into());
-    }
+    confirm(built.url.path())?;
     notes.push(("credential", built.applied.whose.as_str().to_owned()));
-    let _flight = Flight::start(&user, &profile_id)?;
+    let _flight = match flight {
+        Some(flight) => flight,
+        None => Flight::start(&user, &profile_id)?,
+    };
+    let first_method = method.clone();
 
     let files: Vec<String> = built
         .body
@@ -1684,6 +1882,7 @@ async fn send_noted(
         in_history: false,
         check: None,
         rules: Vec::new(),
+        scripts: None,
         timeline: ApiTimeline {
             request_line: shown.line,
             request_headers: shown.headers,
@@ -1784,8 +1983,13 @@ async fn send_noted(
         let ran = run_rules(&built.rules, value).await;
         let (mut results, set) = super::rules::outcome(&built.rules, &ran);
         if !set.is_empty() {
-            let names: Vec<&str> = set.iter().map(|s| s.name.as_str()).collect();
-            notes.push(("variables_set", names.join(", ")));
+            let names: Vec<String> = set.iter().map(|s| s.name.clone()).collect();
+            note_variables(notes, &names);
+            if let Some((host, ..)) = &scripts {
+                for s in &set {
+                    host.rule_set(&s.name, &s.value, s.secret);
+                }
+            }
             let (store, profile_id, user, env_id) = (
                 Arc::clone(&store),
                 profile_id.clone(),
@@ -1793,13 +1997,13 @@ async fn send_noted(
                 env.id.clone(),
             );
             let kept = blocking(move || {
-                let plain: Vec<(String, String)> = set
+                let plain: Vec<super::prefs::VariableChange> = set
                     .iter()
                     .filter(|s| !s.secret)
-                    .map(|s| (s.name.clone(), s.value.clone()))
+                    .map(|s| (env_id.clone(), s.name.clone(), Some(s.value.clone())))
                     .collect();
                 if !plain.is_empty() {
-                    super::prefs::set_variables(&store, &profile_id, &user, &env_id, &plain)?;
+                    super::prefs::change_variables(&store, &profile_id, &user, &plain)?;
                 }
                 for s in set.into_iter().filter(|s| s.secret) {
                     let field = format!("environments.{env_id}.variables.{}", s.name);
@@ -1820,6 +2024,24 @@ async fn send_noted(
         out.rules = results;
     }
 
+    // The scripts after it, on the same answer (DOC-39 §3.5).
+    if let Some((host, work, mut tally, mut problem)) = scripts {
+        host.hide(built.secrets.iter().cloned());
+        let answered = super::scripts::Answered {
+            status: answer.status,
+            reason: &answer.reason,
+            headers: &answer.headers,
+            body: &body,
+            cut: answer.cut,
+            total_ms: answer.total_ms,
+        };
+        host.after(&placed, &work, &answered, &built.url.url(), &mut tally)
+            .await;
+        problem = keep_variables(&host, &store, notes).await.or(problem);
+        note_scripts(&host, &tally, notes);
+        out.scripts = Some(host.outcome(&tally, problem));
+    }
+
     // History (DOC-30 OQ 23): the request as sent, credentials and cookie values masked; the
     // response only when I keep them, with the send's secrets masked in it too (an API may echo
     // them back, and history is plain at rest).
@@ -1828,7 +2050,7 @@ async fn send_noted(
             id: String::new(),
             at: sent_at,
             environment: env.id.clone(),
-            method: draft.method.clone().unwrap_or_default(),
+            method: first_method,
             url: first.url,
             endpoint: (!built.endpoint.is_empty()).then(|| built.endpoint.clone()),
             // Read from the kept request when it is listed.
@@ -1898,6 +2120,8 @@ impl ApiSendApi {
             "request.body.form.value",
             "request.body.graphql.query",
             "request.body.graphql.variables",
+            "request.scripts.before",
+            "request.scripts.after",
         ],
         timeout_default = "5m",
         timeout_max = "6m",
@@ -1918,6 +2142,8 @@ impl ApiSendApi {
             "request.body.form.value",
             "request.body.graphql.query",
             "request.body.graphql.variables",
+            "request.scripts.before",
+            "request.scripts.after",
         ],
     )]
     async fn preview(&self, ctx: Ctx, input: ApiSendPreviewInput) -> ToolResult<ApiSendPreview> {
@@ -1933,16 +2159,14 @@ impl ApiSendApi {
             &draft,
         )
         .await?;
+        let built = build_request(&draft, &ready.env, &ready.mine).map_err(refused)?;
         let use_jar = draft.settings.as_ref().and_then(|s| s.cookies);
         let jar = match use_jar.unwrap_or(true) {
-            true => handle
-                .value
-                .cookies
-                .pairs(&ready.env.id, &ready.built.url.url()),
+            true => handle.value.cookies.pairs(&ready.env.id, &built.url.url()),
             false => Vec::new(),
         };
         Ok(ApiSendPreview {
-            added: added_headers(&draft, &ready.built, &jar),
+            added: added_headers(&draft, &built, &jar),
         })
     }
 
@@ -1958,6 +2182,8 @@ impl ApiSendApi {
             "request.body.form.value",
             "request.body.graphql.query",
             "request.body.graphql.variables",
+            "request.scripts.before",
+            "request.scripts.after",
         ],
         timeout_default = "5m",
         timeout_max = "6m",

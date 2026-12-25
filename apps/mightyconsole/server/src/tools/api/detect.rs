@@ -4,7 +4,7 @@
 //!
 //! Scanned: header names and every typed value (params, cookies, headers, variables, the body's
 //! text, form fields, GraphQL query and variables, a path outside the spec and what an assertion
-//! expects, my notes), with each `{{variable}}` taken out first, since a variable is
+//! expects, scripts, my notes), with each `{{variable}}` taken out first, since a variable is
 //! the right place. Never a value in a finding: only where it is and why.
 
 use base64::Engine as _;
@@ -53,7 +53,8 @@ pub enum ApiFindingWhy {
 #[serde(rename_all = "camelCase")]
 pub struct ApiFinding {
     /// `params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,
-    /// `body.graphql.query`, `body.graphql.variables`, `path`, `after.0`, `notes`.
+    /// `body.graphql.query`, `body.graphql.variables`, `path`, `after.0`,
+    /// `scripts.before`, `scripts.after`, `notes`.
     pub place: String,
     pub why: ApiFindingWhy,
 }
@@ -109,6 +110,10 @@ pub fn scan(item: &ApiItem) -> Vec<ApiFinding> {
         if let ApiAfterRule::Assert { value, .. } = rule {
             add(format!("after.{n}"), why(value));
         }
+    }
+    if let Some(scripts) = &item.scripts {
+        add("scripts.before".into(), why(&scripts.before));
+        add("scripts.after".into(), why(&scripts.after));
     }
     if let Some(notes) = &item.notes {
         add("notes".into(), why(notes));

@@ -196,13 +196,24 @@ impl Variables {
     }
 }
 
+/// The names of the `{{variables}}` in `text`, as [`Variables::resolve`] reads them.
+pub fn names(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = text;
+    std::iter::from_fn(move || {
+        let after = &rest[rest.find("{{")? + 2..];
+        let close = after.find("}}")?;
+        rest = &after[close + 2..];
+        Some(after[..close].trim())
+    })
+}
+
 fn random_bytes<const N: usize>() -> [u8; N] {
     let mut bytes = [0u8; N];
     getrandom::fill(&mut bytes).expect("OS randomness");
     bytes
 }
 
-fn dynamic(name: &str) -> String {
+pub(super) fn dynamic(name: &str) -> String {
     const LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
     const NAMES: [&str; 8] = [
         "Alex Morgan",
