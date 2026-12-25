@@ -26,6 +26,8 @@ export function partTitle(kind: string): string | undefined {
       return i18n.t(($) => $.sample.title, { ns: "api" });
     case "api.history":
       return i18n.t(($) => $.history.tab, { ns: "api" });
+    case "api.scripts":
+      return i18n.t(($) => $.scripts.title, { ns: "api" });
     case "api.trash":
       return i18n.t(($) => $.trash.tab, { ns: "api" });
     default:

@@ -3154,6 +3154,10 @@
             "null"
           ]
         },
+        "scripts": {
+          "description": "Its own scripts are on, so they run around a send of it, or of each request in the folder.",
+          "type": "boolean"
+        },
         "tags": {
           "items": {
             "type": "string"
@@ -44942,5 +44946,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:a956567701c76fec8a68ef3659f8a7e3794a157f13210c1a3f0fadbaa06b44c0"
+  "schema_hash": "sha256:ff6d0feb152a198d00b4975d7705c502410f91b7c0b0d480104f9e65b62fe0e5"
 }

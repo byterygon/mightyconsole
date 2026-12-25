@@ -12,8 +12,8 @@ import type { ApiItemDraft, ApiItemSummary } from "@/gen/api";
 import { type FolderChoice, FolderField, chosenWell } from "./FolderField";
 
 /** What makes two requests the same: where they go and everything they send, not their name or when they were saved. */
-const sameness = (r: Pick<ApiItemDraft, "endpoint" | "method" | "path" | "params" | "headers" | "body" | "auth" | "variables" | "after" | "timeoutMs">) =>
-  JSON.stringify([r.endpoint ?? null, r.method ?? null, r.path ?? null, r.params, r.headers, r.body ?? null, r.auth, r.variables, r.after ?? [], r.timeoutMs ?? null]);
+const sameness = (r: Pick<ApiItemDraft, "endpoint" | "method" | "path" | "params" | "headers" | "body" | "auth" | "variables" | "after" | "scripts" | "timeoutMs">) =>
+  JSON.stringify([r.endpoint ?? null, r.method ?? null, r.path ?? null, r.params, r.headers, r.body ?? null, r.auth, r.variables, r.after ?? [], r.scripts ?? null, r.timeoutMs ?? null]);
 
 /** One of my other requests on the same endpoint that is the same as `draft`, or null. */
 export async function findTwin(client: MightyClient, connId: string, draft: ApiItemDraft, items: readonly ApiItemSummary[]): Promise<ApiItemSummary | null> {

@@ -233,7 +233,7 @@ describe("the API's page", () => {
     expect(byText("Payments API 2.4.0")).not.toBeNull();
     expect(byTestId("spec-copy")?.textContent).toMatch(/^Spec v7 · /);
     expect(document.querySelector("[role=radio]")).toBeNull();
-    expect([...document.querySelectorAll("[role=tab]")].map((x) => x.textContent)).toEqual(["Docs", "Changes", "Drift report", "Samples", "History", "Trash"]);
+    expect([...document.querySelectorAll("[role=tab]")].map((x) => x.textContent)).toEqual(["Docs", "Changes", "Drift report", "Samples", "History", "Scripts", "Trash"]);
     expect(await axeViolations()).toEqual([]);
   });
 

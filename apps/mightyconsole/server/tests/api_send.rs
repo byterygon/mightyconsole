@@ -1985,7 +1985,12 @@ console.log(made.json().method, made.json().body);"#
     ann.result(405).await;
     ann.call(406, "api.requests.list", json!({ "connId": conn }))
         .await;
-    let id = ann.result(406).await["items"][0]["id"].clone();
+    let listed = ann.result(406).await["items"][0].clone();
+    assert!(
+        listed.get("scripts").is_none(),
+        "off, so not told: {listed}"
+    );
+    let id = listed["id"].clone();
     ann.call(407, "api.requests.get", json!({ "connId": conn, "id": id }))
         .await;
     let mut mine = ann.result(407).await["request"].clone();
@@ -2001,6 +2006,9 @@ console.log(made.json().method, made.json().body);"#
     )
     .await;
     ann.result(408).await;
+    ann.call(4060, "api.requests.list", json!({ "connId": conn }))
+        .await;
+    assert_eq!(ann.result(4060).await["items"][0]["scripts"], true);
     ann.call(
         409,
         "api.samples.publish",

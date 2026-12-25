@@ -145,6 +145,7 @@ describe("URLs (DOC-21 §3.7)", () => {
     { tool: "api", place: { kind: "api.sample", params: { sample: "s1" } }, href: "/api/prod.eu%2F1/samples/s1/sample" },
     { tool: "api", place: { kind: "api.samples", params: {} }, href: "/api/prod.eu%2F1/samples" },
     { tool: "api", place: { kind: "api.drift", params: {} }, href: "/api/prod.eu%2F1/drift" },
+    { tool: "api", place: { kind: "api.scripts", params: {} }, href: "/api/prod.eu%2F1/scripts" },
     { tool: "api", place: { kind: "api.docs", params: {} }, href: "/api/prod.eu%2F1/docs" },
     { tool: "api", place: { kind: "api.cleanup", params: {} }, href: "/api/prod.eu%2F1/cleanup" },
     { tool: "api", place: { kind: "api.trash", params: {} }, href: "/api/prod.eu%2F1/trash" },

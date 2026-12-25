@@ -30,7 +30,6 @@ import { BoxMultiple, Code, Link, LockClosed, MoreHorizontal, Save, Send, Shield
 import { useValueQuery } from "@/messaging/query";
 import { download } from "../db/download";
 import type { DescribedError, TabProps } from "../types";
-import { AfterPanel } from "./AfterPanel";
 import { AttachDialog } from "./AttachDialog";
 import { AuthPanel } from "./AuthPanel";
 import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
@@ -48,6 +47,8 @@ import { Rows, RowsText, TextSwitch } from "./Rows";
 import { isSent, paramsOfRows, urlOf, withUrl, withoutBlank } from "./row-text";
 import { folderIdOf } from "./FolderField";
 import { SaveAsDialog, findTwin } from "./SaveAsDialog";
+import { ScriptsPanel, type ScriptSpot, countParts } from "./ScriptsPanel";
+import { running, withScripts } from "./scripts";
 import { SendButton, usePlan } from "./SendButton";
 import { SettingsPanel } from "./SettingsPanel";
 import { hasSettings } from "./settings";
@@ -55,8 +56,9 @@ import { SnippetsDialog } from "./SnippetsDialog";
 import { shapeOf } from "./snippets";
 import { moveToSecret, placeLabel, whereOf } from "./secrets";
 import { fileNameOf, procedureOf, readBody, redirectOf } from "./send";
+import { placeOf } from "./page-parts";
 import { chooseEnvironment, reloadItems, reloadSamples, toggleFavourite, touchRecent, useApiState, useReread } from "./state";
-import { Method } from "./tree";
+import { Method, openFolder } from "./tree";
 import { VariableSuggest } from "./VariableSuggest";
 import { variablesOf } from "./variables";
 import { VariablesPanel } from "./VariablesPanel";
@@ -195,7 +197,10 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const [findings, setFindings] = useState<ApiFinding[]>([]);
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved ?? start);
   const [shown, setShown] = useState<Shown>({ kind: "none" });
-  const [confirming, setConfirming] = useState(false);
+  // What waits for the person's word before it goes to a protected environment.
+  const [confirming, setConfirming] = useState<Draft | null>(null);
+  const [part, setPart] = useState("params");
+  const [spot, setSpot] = useState<ScriptSpot | null>(null);
   const sending = useRef<AbortController | null>(null);
   const writeGate = useGateFor("api.send.write", t(($) => $.send.refusal), profile);
   const publishGate = useGateFor("api.samples.publish", t(($) => $.publish.refusal), profile);
@@ -219,7 +224,12 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const toFile = useRef(false);
   // What a delay or a repeat was started for: another environment, or a write that must ask, ends it.
   const activeId = state.prefs?.activeEnvironment;
-  const asksFirst = procedureOf(draft?.method ?? "GET") === "write" && environmentsOf(profile.fields).find((e) => e.id === activeId)?.protected === true;
+  /** A script may write whatever the method is: with one that runs, a person who may write sends as a write. */
+  const procedureFor = (what: Draft): "read" | "write" => {
+    const around = running(what, state.items, profile.fields);
+    return procedureOf(what.method ?? "GET") === "write" || ((around.own || around.above) && writeGate === null) ? "write" : "read";
+  };
+  const asksFirst = draft !== null && procedureFor(draft) === "write" && environmentsOf(profile.fields).find((e) => e.id === activeId)?.protected === true;
   useEffect(() => setPlan(null), [activeId, asksFirst, setPlan]);
   const sentAgain = useRef(false);
   useEffect(() => {
@@ -388,12 +398,12 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const send = async (what: Draft = draft, confirmed = false): Promise<boolean> => {
     if (!active || shown.kind === "sending") return false;
     setTried(true);
-    const procedure = procedureOf(what.method ?? "GET");
+    const procedure = procedureFor(what);
     if (procedure === "write" && active.protected && !confirmed) {
-      setConfirming(true);
+      setConfirming(what);
       return false;
     }
-    setConfirming(false);
+    setConfirming(null);
     const controller = new AbortController();
     sending.current = controller;
     const env = active.id;
@@ -404,8 +414,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       // The server's own limit is 300 s; the call waits a little longer for its answer.
       const out = await client.api.send[procedure](input, { signal: controller.signal, timeoutMs: 310_000 });
       setShown({ kind: "done", out });
-      if (toFile.current) await saveBody(out, controller.signal);
-      return true;
+      if (toFile.current && !out.scripts?.notSent) await saveBody(out, controller.signal);
+      // A script that stops the send ends a repeat too.
+      return out.scripts?.notSent !== "scriptFailed";
     } catch (e) {
       setShown(controller.signal.aborted ? { kind: "none" } : { kind: "error", error: note(e), env });
     } finally {
@@ -700,7 +711,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
           </div>
           <Resizable orientation={beside ? "horizontal" : "vertical"} className="min-h-0 flex-1 border-t border-border-subtle" aria-label={t(($) => $.send.split)}>
           <ResizablePanel defaultSize={50} minSize={30} className="flex min-h-0 min-w-0 flex-col overflow-auto px-inset-lg pt-stack-sm">
-          <Tabs defaultValue="params">
+          <Tabs value={part} onValueChange={(v) => setPart(String(v))}>
             <TabsList aria-label={t(($) => $.request.parts)}>
               <TabsTrigger value="params">
                 {t(($) => $.request.params)}
@@ -714,9 +725,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               <TabsTrigger value="auth">{t(($) => $.request.auth)}</TabsTrigger>
               <TabsTrigger value="headers">{t(($) => $.request.headers)}{countOf(draft.headers.filter((h) => !h.off && h.name !== "").length)}</TabsTrigger>
               <TabsTrigger value="variables">{t(($) => $.request.variables)}</TabsTrigger>
-              <TabsTrigger value="after">
-                {t(($) => $.request.after)}
-                {countOf(draft.after?.length ?? 0)}
+              <TabsTrigger value="scripts">
+                {t(($) => $.scripts.title)}
+                {countOf(countParts(draft.scripts, draft.after))}
               </TabsTrigger>
               <TabsTrigger value="docs">{t(($) => $.request.docs)}</TabsTrigger>
               <TabsTrigger value="settings">
@@ -803,8 +814,8 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               <BodyPanel client={client} connId={connId} detail={operation} variables={variables} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} onChange={(body) => setDraft({ ...draft, body })} />
             </TabsContent>
             </VariableSuggest>
-            <TabsContent value="after" className="pt-stack-md">
-              <AfterPanel rules={draft.after ?? []} onChange={(after) => setDraft({ ...draft, after })} inherited={afterOf(profile.fields).length} />
+            <TabsContent value="scripts" className="pt-stack-md">
+              <ScriptsPanel of="request" name={draft.name} api={profile.name} scripts={draft.scripts} rules={draft.after ?? []} onScripts={(scripts) => setDraft(withScripts(draft, scripts))} onRules={(after) => setDraft({ ...draft, after })} inherited={afterOf(profile.fields).length} spot={spot} onSpot={() => setSpot(null)} />
             </TabsContent>
             <TabsContent value="docs" className="flex flex-col gap-stack-lg pt-stack-md">
               <NotesPanel draft={draft} onChange={setDraft} />
@@ -828,7 +839,17 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
           <ResizableHandle />
           <ResizablePanel defaultSize={50} minSize={25} className="flex min-h-0 min-w-0 flex-col" id="api-response">
             <section aria-label={t(($) => $.response.region)} className="flex min-h-0 flex-1 flex-col">
-              <ResponsePane beside={beside} onBeside={setBeside} shown={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", ...redirectOf(path), body: null })} onClear={() => setShown({ kind: "none" })} history={<RequestHistory client={client} connId={connId} draft={draft} sent={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} onOpen={openPast} note={note} />} />
+              <ResponsePane beside={beside} onBeside={setBeside} shown={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", ...redirectOf(path), body: null })} onClear={() => setShown({ kind: "none" })}
+                scriptOwner={(script) => (script.on === "api" ? profile.name : script.on === "folder" ? (state.items.find((i) => i.id === script.folder)?.name ?? "") : null)}
+                onScript={({ script, line }) => {
+                  if (script.on === "api") return openTab(placeOf("api.scripts"));
+                  const folder = state.items.find((i) => i.id === script.folder);
+                  if (folder) return openTab(openFolder(folder));
+                  setPart("scripts");
+                  setSpot({ event: script.event, line });
+                }}
+                onWithoutScripts={running(draft, state.items, profile.fields).above || !draft.scripts ? undefined : () => void send(withScripts(draft, { ...draft.scripts!, on: false }))}
+                history={<RequestHistory client={client} connId={connId} draft={draft} sent={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} onOpen={openPast} note={note} />} />
             </section>
           </ResizablePanel>
           </Resizable>
@@ -877,10 +898,10 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
           setPublished(out.sample.name);
         }}
       />
-      <AlertDialog open={confirming} onOpenChange={(open) => {
+      <AlertDialog open={confirming !== null} onOpenChange={(open) => {
         if (open) return;
         toFile.current = false;
-        setConfirming(false);
+        setConfirming(null);
       }}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -889,7 +910,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t(($) => $.auth.cancel)}</AlertDialogCancel>
-            <AlertDialogAction appearance="danger" onClick={() => void send(draft, true)}>
+            <AlertDialogAction appearance="danger" onClick={() => void send(confirming ?? draft, true)}>
               <Icon icon={Send} /> {t(($) => $.send.toProtected, { name: active?.name ?? "" })}
             </AlertDialogAction>
           </AlertDialogFooter>

@@ -22,7 +22,7 @@ import { apiTreeData, connOf, noticeOf, release, searchItems } from "./state";
 import { apiTree, lineageOf, newItems, node, samplesLineage } from "./tree";
 
 /** The parts of the API's page: one component, so the page stays as it is when its tab changes. */
-const PARTS = ["api.overview", "api.docs", "api.changes", "api.cleanup", "api.drift", "api.history", "api.trash"];
+const PARTS = ["api.overview", "api.docs", "api.changes", "api.cleanup", "api.drift", "api.history", "api.scripts", "api.trash"];
 const k = (key: (t: typeof i18n.t) => string) => key(i18n.t);
 // A request opened from a link has its endpoint's key and no name yet.
 const requestTitle = (params: Record<string, unknown>) =>
