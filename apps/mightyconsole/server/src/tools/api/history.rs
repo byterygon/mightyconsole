@@ -60,6 +60,9 @@ pub struct ApiHistoryDetail {
     pub request: ApiItemDraft,
     pub request_line: String,
     pub request_headers: Vec<ApiHeaderValue>,
+    /// What the send's scripts tested, secrets masked.
+    #[serde(default)]
+    pub tests: Vec<super::scripts::ApiScriptTest>,
     /// The kept response's headers; none when the response is not kept.
     pub response_headers: Vec<ApiHeaderValue>,
     /// The kept response's body, base64; none when it is not kept or was over 1 MiB.

@@ -471,6 +471,8 @@
     "postman": "Postman",
     "postmanLine": "collection v2.1, môi trường, globals",
     "problems": "Vấn đề",
+    "scripts": "Script",
+    "scriptsLine_other": "{{count}} request và thư mục có script. Script được giữ lại và đang tắt.",
     "secrets": "Secret tìm thấy",
     "skipped": "Không nhập",
     "skippedLine_other": "{{count}} request",
@@ -479,6 +481,7 @@
     "title": "Nhập",
     "toSet": "Còn phải đặt",
     "toSetLine": "Tệp nêu các biến secret này mà không có giá trị: {{names}}.",
+    "unsupported": "{{name}} dùng phần Mightyconsole không có: {{uses}}",
     "variables": "Biến",
     "variablesLine_other": "{{count}} vào biến của bạn cho {{env}}, {{secret}} biến secret vào kho secret của bạn"
   },
@@ -852,7 +855,7 @@
     "copied": "Đã chép",
     "copy": "Sao chép",
     "language": "Ngôn ngữ",
-    "line": "Request này bằng ngôn ngữ khác, secret chỉ là chỗ giữ chỗ.",
+    "line": "Bằng ngôn ngữ khác: secret để chỗ trống, không gồm script.",
     "title": "Code"
   },
   "spec": {

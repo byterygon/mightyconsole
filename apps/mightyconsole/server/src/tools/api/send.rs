@@ -2069,6 +2069,10 @@ async fn send_noted(
         },
         request_line: first.line,
         request_headers: super::history::kept_headers(&first.headers),
+        tests: out
+            .scripts
+            .as_ref()
+            .map_or_else(Vec::new, |s| s.tests.clone()),
         response_headers: Vec::new(),
         body_base64: None,
     };

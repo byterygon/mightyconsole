@@ -70,6 +70,66 @@ impl ApiScripts {
     }
 }
 
+/// Parts of Postman's `pm` that throw here (DOC-39 §4.2).
+const NOT_HERE: [&str; 8] = [
+    "pm.vault",
+    "pm.visualizer",
+    "pm.require",
+    "pm.mock",
+    "pm.message",
+    "pm.state",
+    "pm.datasets",
+    "pm.execution.runRequest",
+];
+/// What `require` gives, as `script-lib/src/modules.js` has it.
+const MODULES: [&str; 19] = [
+    "ajv",
+    "assert",
+    "atob",
+    "btoa",
+    "buffer",
+    "chai",
+    "cheerio",
+    "crypto-js",
+    "csv-parse/lib/sync",
+    "events",
+    "lodash",
+    "moment",
+    "path",
+    "querystring",
+    "tv4",
+    "url",
+    "util",
+    "uuid",
+    "xml2js",
+];
+
+/// What `source` uses that throws here, as it is written there. It reads words, not JavaScript: a
+/// call in a comment is named too, and one made of parts is not.
+pub fn unsupported(source: &str) -> BTreeSet<String> {
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    let starts = |at: usize| !source[..at].ends_with(|c| word(c) || c == '.');
+    let mut out = BTreeSet::new();
+    for name in NOT_HERE {
+        for (at, _) in source.match_indices(name) {
+            if starts(at) && !source[at + name.len()..].starts_with(word) {
+                out.insert(name.to_owned());
+            }
+        }
+    }
+    for (at, call) in source.match_indices("require(") {
+        let rest = source[at + call.len()..].trim_start();
+        let quote = rest.chars().next().filter(|c| "'\"`".contains(*c));
+        if let Some(quote) = quote.filter(|_| starts(at))
+            && let Some((name, _)) = rest[1..].split_once(quote)
+            && !MODULES.contains(&name)
+        {
+            out.insert(format!("require('{}')", clip(name, 60)));
+        }
+    }
+    out
+}
+
 /// Checks scripts when they are saved or sent.
 pub fn check(scripts: Option<&ApiScripts>) -> Result<(), MineError> {
     let Some(scripts) = scripts else {
@@ -86,7 +146,7 @@ pub fn check(scripts: Option<&ApiScripts>) -> Result<(), MineError> {
     Ok(())
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ApiScriptEvent {
     Before,
@@ -94,7 +154,7 @@ pub enum ApiScriptEvent {
 }
 
 /// Which script.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiScriptRef {
     pub on: ApiRuleOn,
@@ -106,7 +166,7 @@ pub struct ApiScriptRef {
 }
 
 /// What a `pm.test` gave.
-#[derive(Debug, Clone, PartialEq, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiScriptTest {
     pub script: ApiScriptRef,

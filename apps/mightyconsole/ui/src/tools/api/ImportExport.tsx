@@ -199,6 +199,21 @@ export function ImportResult({ out }: { out: ApiImportOutput }) {
         {out.folders > 0 ? row(t(($) => $.import.folders), t(($) => $.import.foldersLine, { count: out.folders })) : null}
         {out.variables + out.secretVariables > 0 ? row(t(($) => $.import.variables), t(($) => $.import.variablesLine, { count: out.variables, env: out.environment ?? "", secret: out.secretVariables })) : null}
         {out.keptMine > 0 ? row(t(($) => $.import.kept), t(($) => $.import.keptLine, { count: out.keptMine })) : null}
+        {out.scripts > 0
+          ? row(
+              t(($) => $.import.scripts),
+              <>
+                <p>{t(($) => $.import.scriptsLine, { count: out.scripts })}</p>
+                {out.unsupported.length > 0 ? (
+                  <ul>
+                    {out.unsupported.map((s) => (
+                      <li key={s.id}>{t(($) => $.import.unsupported, { name: s.name, uses: s.uses.join(", ") })}</li>
+                    ))}
+                  </ul>
+                ) : null}
+              </>,
+            )
+          : null}
         {droppedList.length > 0 ? row(t(($) => $.import.dropped), droppedList.join(", ")) : null}
         {out.findings.length > 0
           ? row(

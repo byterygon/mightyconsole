@@ -3,8 +3,8 @@
 //! variables go to my settings, and what looks like a secret goes to my secret store. Every
 //! request is saved by [`requests::save`], so the limits and checks of a save hold.
 //!
-//! Nothing a file says is fetched or run: scripts, tests and auth helpers are dropped and
-//! counted.
+//! Nothing a file says is fetched or run: Postman's scripts are kept switched off (DOC-39 §9.4),
+//! other scripts, tests and auth helpers are dropped and counted.
 
 pub mod address;
 mod bruno;
@@ -32,6 +32,7 @@ use super::requests::{
     self, ApiAuthChoice, ApiBody, ApiFileRef, ApiFormField, ApiHeaderValue, ApiItem, ApiItemDraft,
     ApiItemKind, ApiParamIn, ApiParamValue, MAX_DEPTH,
 };
+use super::scripts::{self, ApiScripts};
 use crate::profiles::api_tool::is_variable;
 use crate::store::api_mine::{Items, MAX_ITEMS, MAX_ROW, MineError};
 
@@ -78,6 +79,24 @@ pub struct ApiImportDropped {
     pub files: u32,
     /// Entries that are not requests this client sends.
     pub entries: u32,
+}
+
+impl ApiImportDropped {
+    fn add_scripts(&mut self, scripts: &ApiScripts) {
+        self.scripts += u32::from(!scripts.before.trim().is_empty());
+        self.tests += u32::from(!scripts.after.trim().is_empty());
+    }
+}
+
+/// An imported request or folder whose scripts use what is not here (DOC-39 §4.2, §4.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiImportScript {
+    /// The saved request or folder.
+    pub id: String,
+    pub name: String,
+    /// `pm.vault`, `require('postman-collection')`.
+    pub uses: Vec<String>,
 }
 
 /// What a parser read.
@@ -303,6 +322,10 @@ pub struct ApiImportOutput {
     pub variables_left_out: u32,
     pub findings: Vec<ApiImportFinding>,
     pub dropped: ApiImportDropped,
+    /// Requests and folders that came with scripts, kept switched off.
+    pub scripts: u32,
+    /// Those of them that would fail when turned on; at most 100.
+    pub unsupported: Vec<ApiImportScript>,
     /// Requests not imported.
     pub skipped: u32,
     pub problems: Vec<String>,
@@ -607,6 +630,7 @@ pub fn apply(
     // The file's folder ids: where their content goes, its name prefix and depth.
     let mut folders: HashMap<String, (Option<String>, String, usize)> = HashMap::new();
     let mut moved = HashMap::new();
+    let mut dropped = read.dropped;
     // The folders made here, all a save needs to check a parent: not every row of mine.
     let mut tree = Items::new();
     for mut draft in read.items {
@@ -619,6 +643,10 @@ pub fn apply(
         let is_folder = draft.kind == ApiItemKind::Folder;
         let kind = if is_folder { "Folder" } else { "Request" };
         if is_folder && depth >= MAX_DEPTH {
+            // Its requests keep its name, but nothing here would run its scripts for them.
+            if let Some(scripts) = &draft.scripts {
+                dropped.add_scripts(scripts);
+            }
             if let Some(theirs) = theirs {
                 let own = clean_name(&format!("{prefix}{}", draft.name), kind);
                 folders.insert(theirs, (parent, format!("{own} / "), depth));
@@ -627,7 +655,7 @@ pub fn apply(
         }
         draft.parent.clone_from(&parent);
         // Whatever the file says: code from outside runs once the person turned it on (DOC-39 §1).
-        draft.scripts = draft.scripts.map(super::scripts::ApiScripts::switched_off);
+        draft.scripts = draft.scripts.map(ApiScripts::switched_off);
         if !is_folder {
             draft.method = draft.method.map(|m| m.to_ascii_uppercase());
             if !read.native {
@@ -684,6 +712,18 @@ pub fn apply(
             saved.position = Some(place);
             place += 1;
         }
+        if let Some(scripts) = saved.scripts.as_ref().filter(|s| !s.is_empty()) {
+            keep.out.output.scripts += 1;
+            let mut uses = scripts::unsupported(&scripts.before);
+            uses.extend(scripts::unsupported(&scripts.after));
+            if !uses.is_empty() && keep.out.output.unsupported.len() < MAX_LISTED {
+                keep.out.output.unsupported.push(ApiImportScript {
+                    id: saved.id.clone(),
+                    name: saved.name.clone(),
+                    uses: uses.into_iter().collect(),
+                });
+            }
+        }
         items.insert(saved.id.clone(), requests::encode(&saved)?);
         names.insert((parent, name));
         if is_folder {
@@ -715,7 +755,7 @@ pub fn apply(
     }
     let mut out = keep.out;
     out.output.environment.clone_from(&to.environment);
-    out.output.dropped = read.dropped;
+    out.output.dropped = dropped;
     out.output.secrets_to_set = read.to_set;
     Ok(out)
 }

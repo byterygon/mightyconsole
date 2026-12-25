@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:323c568810c6f8b7e143b6beea77bfe2f8fa7eb3d84bfb02a85c426114244c57";
+export const SCHEMA_HASH = "sha256:a956567701c76fec8a68ef3659f8a7e3794a157f13210c1a3f0fadbaa06b44c0";
 
 // ---- Types
 
@@ -587,6 +587,10 @@ export type ApiHistoryDetail = { entry: ApiHistoryEntry,
  */
 request: ApiItemDraft, requestLine: string, requestHeaders: Array<ApiHeaderValue>, 
 /**
+ * What the send's scripts tested, secrets masked.
+ */
+tests: Array<ApiScriptTest>, 
+/**
  * The kept response's headers; none when the response is not kept.
  */
 responseHeaders: Array<ApiHeaderValue>, 
@@ -697,6 +701,14 @@ keptMine: number,
  */
 variablesLeftOut: number, findings: Array<ApiImportFinding>, dropped: ApiImportDropped, 
 /**
+ * Requests and folders that came with scripts, kept switched off.
+ */
+scripts: number, 
+/**
+ * Those of them that would fail when turned on; at most 100.
+ */
+unsupported: Array<ApiImportScript>, 
+/**
  * Requests not imported.
  */
 skipped: number, problems: Array<string>, 
@@ -718,6 +730,19 @@ environment?: string | null,
  * A globals file: its variables are for every environment.
  */
 globals?: string | null, into?: string | null, };
+
+/**
+ * An imported request or folder whose scripts use what is not here (DOC-39 §4.2, §4.3).
+ */
+export type ApiImportScript = { 
+/**
+ * The saved request or folder.
+ */
+id: string, name: string, 
+/**
+ * `pm.vault`, `require('postman-collection')`.
+ */
+uses: Array<string>, };
 
 export type ApiIndexInput = { connId: string, 
 /**
@@ -1450,8 +1475,8 @@ hits: Array<ApiSearchHit>, };
 export type ApiSearchPlace = { 
 /**
  * As a finding's place (`params.0`, `headers.1`, `variables.<name>`, `body.text`,
- * `body.form.2`, `body.graphql.query`, `body.graphql.variables`, `path`, `notes`), and
- * `name`, `tags.0`.
+ * `body.form.2`, `body.graphql.query`, `body.graphql.variables`, `path`,
+ * `scripts.before`, `scripts.after`, `notes`), and `name`, `tags.0`.
  */
 place: string, 
 /**

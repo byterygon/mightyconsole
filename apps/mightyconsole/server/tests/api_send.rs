@@ -1793,7 +1793,9 @@ for (const request of ["ROOT/admin", "http://localhost:1/v1/echo/1", "ROOT/v1/..
         json!({ "connId": conn, "id": kept }),
     )
     .await;
-    let kept = bob.result(306).await.to_string();
+    let kept = bob.result(306).await;
+    assert_eq!(kept["tests"], *tests, "history shows the tests");
+    let kept = kept.to_string();
     assert!(!kept.contains("s3cret-pin"), "{kept}");
 
     let entries = log.entries();

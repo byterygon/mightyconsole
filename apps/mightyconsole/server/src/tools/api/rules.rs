@@ -75,7 +75,7 @@ impl ApiAfterRule {
 }
 
 /// Where a rule is: on the API (editors set it), a folder or the request; run in that order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ApiRuleOn {
     Api,
