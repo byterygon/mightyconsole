@@ -245,6 +245,10 @@ fn the_sensitive_reads_are_the_ones_the_spec_names() {
             "api.connect",
             // An export that keeps a finding on purpose is audited (DOC-30 §3.17.7, TSK-267).
             "api.requests.export",
+            // A run's results leave as a file; a run that only reads is recorded as its sends are
+            // (DOC-39 §9.1, TSK-407).
+            "api.runs.export",
+            "api.runs.startRead",
             // A send that reads is recorded too (DOC-30 §3.9.4, TSK-266); one that writes is by
             // its risk.
             "api.send.read",

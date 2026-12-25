@@ -509,6 +509,18 @@ pub enum Event {
         risk: Risk,
         fields: Vec<Note>,
     },
+    /// `api.runs.send` and `api.runs.end` (DOC-39 §9.3): a send of a run, and how the run ended.
+    /// The call that started the run is their parent. `fields`: identifiers and counts only, the
+    /// run's id among them.
+    ApiRun {
+        principal: Principal,
+        target: Option<security_types::TargetRef>,
+        parent: String,
+        end: bool,
+        risk: Risk,
+        fields: Vec<Note>,
+        error: Option<String>,
+    },
     /// A request to an OAuth 2 token endpoint made for a send (DOC-30 §3.17.1): "every login is
     /// a send in the audit log (`credential: login`)". The send's call is its parent. `fields`:
     /// identifiers only (profile, environment, scheme, whose, grant, the endpoint's origin,
@@ -574,6 +586,8 @@ impl Event {
             Event::ApiSync { .. } => "api.spec.sync",
             Event::ApiLogin { .. } => "api.send.login",
             Event::ApiScriptSend { .. } => "api.send.script",
+            Event::ApiRun { end: false, .. } => "api.runs.send",
+            Event::ApiRun { end: true, .. } => "api.runs.end",
             Event::Codec { operation, .. } => match operation.as_str() {
                 "decode" => "codec.decode",
                 "encode" => "codec.encode",
@@ -858,6 +872,30 @@ impl Event {
                         all,
                     )
                 }
+                Event::ApiRun {
+                    principal,
+                    fields,
+                    error,
+                    ..
+                } => {
+                    let mut all = vec![("tool", "api".to_owned())];
+                    all.extend(fields.iter().map(|(k, v)| (*k, clip(v))));
+                    let outcome = match error {
+                        None => Outcome::Success,
+                        Some(e) => {
+                            all.push(("error", clip(e)));
+                            Outcome::Error {
+                                code: "Failed".into(),
+                            }
+                        }
+                    };
+                    (
+                        AuditPrincipal::chain_of(principal),
+                        AuditDecision::Allow,
+                        outcome,
+                        all,
+                    )
+                }
                 Event::ApiLogin {
                     principal,
                     fields,
@@ -901,13 +939,16 @@ impl Event {
             Event::ApiSync { target, .. } | Event::ApiLogin { target, .. } => {
                 (target.clone(), Risk::Read, Digest::ZERO)
             }
-            Event::ApiScriptSend { target, risk, .. } => (target.clone(), *risk, Digest::ZERO),
+            Event::ApiScriptSend { target, risk, .. } | Event::ApiRun { target, risk, .. } => {
+                (target.clone(), *risk, Digest::ZERO)
+            }
             _ => (None, Risk::Read, Digest::ZERO),
         };
         let parent_correlation_id = match self {
             Event::ApiSync { parent, .. }
             | Event::ApiLogin { parent, .. }
-            | Event::ApiScriptSend { parent, .. } => Some(parent.clone()),
+            | Event::ApiScriptSend { parent, .. }
+            | Event::ApiRun { parent, .. } => Some(parent.clone()),
             _ => None,
         };
         AuditEntry {
@@ -1057,8 +1098,12 @@ impl Event {
             ),
             Event::ApiScriptSend {
                 principal, fields, ..
+            }
+            | Event::ApiRun {
+                principal, fields, ..
             } => format!(
-                "api.send.script by {}: {}",
+                "{} by {}: {}",
+                self.name(),
                 principal.id,
                 fields
                     .iter()

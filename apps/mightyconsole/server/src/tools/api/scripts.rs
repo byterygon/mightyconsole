@@ -182,7 +182,7 @@ pub struct ApiScriptTest {
 }
 
 /// A line of the console: what a script logged, or a request it made.
-#[derive(Debug, Clone, PartialEq, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -216,7 +216,7 @@ pub enum ApiConsoleLine {
 }
 
 /// Why a script did not finish.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiScriptFailure {
     pub script: ApiScriptRef,
@@ -777,7 +777,12 @@ pub struct Scene<'a> {
     pub folder_variables: BTreeMap<String, String>,
     /// The names of the API, the folders and the request.
     pub location: Vec<String>,
+    /// The run the send is of (DOC-39 §5).
+    pub run: Option<&'a super::runs::RunSend>,
 }
+
+/// Variables changed and not yet kept, by where and name; true for a secret one.
+pub type Changed = BTreeMap<(String, String), (Option<String>, bool)>;
 
 /// The variables as the scripts change them.
 struct State {
@@ -786,8 +791,7 @@ struct State {
     mine: BTreeMap<String, String>,
     every: BTreeMap<String, String>,
     local: BTreeMap<String, String>,
-    /// What to keep, by where and name; true for a secret one.
-    changed: BTreeMap<(String, String), (Option<String>, bool)>,
+    changed: Changed,
     /// Secret values that must not be shown.
     hide: Vec<String>,
     /// The requests scripts made, in order.
@@ -796,6 +800,8 @@ struct State {
     ran: Vec<ApiScriptRef>,
     errors: Vec<ApiScriptFailure>,
     not_sent: Option<ApiNotSent>,
+    /// `setNextRequest`: the last one called, none in it for the end of the iteration.
+    next: Option<Option<String>>,
 }
 
 pub struct Host<'a> {
@@ -872,6 +878,7 @@ impl<'a> Host<'a> {
                 ran: Vec::new(),
                 errors: Vec::new(),
                 not_sent: None,
+                next: None,
             }),
             scene,
         };
@@ -908,10 +915,13 @@ impl<'a> Host<'a> {
     /// for every one, and what the send needs besides.
     pub fn variables(&self) -> ([BTreeMap<String, String>; 3], Scripted) {
         let state = self.state();
+        // The row of the data file goes after the send's own values (DOC-39 §3.6).
+        let mut local = self.row();
+        local.extend(state.local.clone());
         let scripted = Scripted {
             method: None,
             path: None,
-            local: state.local.clone(),
+            local,
             secrets: state.hide.clone(),
         };
         let all = [
@@ -922,12 +932,38 @@ impl<'a> Host<'a> {
         (all, scripted)
     }
 
-    /// A variable an after-response rule set and kept.
+    /// The row of the data file as variables: text as it is, other values as JSON.
+    fn row(&self) -> BTreeMap<String, String> {
+        let row = self.scene.run.iter().flat_map(|r| r.row.iter());
+        row.map(|(name, value)| (name.clone(), text(value)))
+            .collect()
+    }
+
+    /// The secrets known so far.
+    pub fn hidden(&self) -> Vec<String> {
+        self.state().hide.clone()
+    }
+
+    /// The variables changed since the last call or [`Host::keep`].
+    pub fn take_changed(&self) -> Changed {
+        std::mem::take(&mut self.state().changed)
+    }
+
+    /// The request a script named to come next in a run.
+    pub fn next(&self) -> Option<Option<String>> {
+        self.state().next.clone()
+    }
+
+    /// A variable an after-response rule set. In a run it is kept with the scripts' own.
     pub fn rule_set(&self, name: &str, value: &str, secret: bool) {
         if secret {
             self.hide([value.to_owned()]);
         }
         let mut state = self.state();
+        if self.scene.run.is_some() {
+            let at = (self.scene.env.id.clone(), name.to_owned());
+            state.changed.insert(at, (Some(value.to_owned()), secret));
+        }
         let into = match secret {
             true => &mut state.secret,
             false => &mut state.mine,
@@ -952,6 +988,11 @@ impl<'a> Host<'a> {
             .iter()
             .map(|(name, value)| json!({ "name": name, "value": value }))
             .collect();
+        let (iteration, iterations) = self
+            .scene
+            .run
+            .map_or((0, 1), |r| (r.iteration, r.iterations));
+        let row = self.scene.run.map(|r| &*r.row);
         let mut input = json!({
             "event": if answer.is_some() { "test" } else { "prerequest" },
             "request": seen,
@@ -960,7 +1001,7 @@ impl<'a> Host<'a> {
                 "shared": self.scene.env.variables,
                 "collection": state.every,
                 "folders": self.scene.folder_variables,
-                "data": {},
+                "data": row.unwrap_or(&BTreeMap::new()),
                 "local": state.local,
             },
             "cookies": cookies,
@@ -968,6 +1009,9 @@ impl<'a> Host<'a> {
                 "requestName": draft.name,
                 "requestId": draft.id,
                 "location": self.scene.location,
+                "run": self.scene.run.is_some(),
+                "iteration": iteration,
+                "iterationCount": iterations,
             },
         });
         if let Some(answer) = answer {
@@ -978,6 +1022,13 @@ impl<'a> Host<'a> {
             mask_all(&mut input, &state.hide);
         }
         input
+    }
+
+    /// Notes the `setNextRequest` of a script that ended.
+    fn named(&self, result: &Value) {
+        if let Some(next) = result["next"].as_object() {
+            self.state().next = Some(next["name"].as_str().map(str::to_owned));
+        }
     }
 
     fn failed(&self, script: ApiScriptRef, error: ScriptError) {
@@ -1048,6 +1099,7 @@ impl<'a> Host<'a> {
                     return Err(ApiNotSent::ScriptFailed);
                 }
             };
+            self.named(&result);
             if result["skip"] == Value::Bool(true) {
                 return Err(ApiNotSent::Skipped);
             }
@@ -1136,10 +1188,13 @@ impl<'a> Host<'a> {
             let ran = worker
                 .run(script, tally, |ask| self.ask(placed, event, ask))
                 .await;
-            if let Err(e) = ran {
-                self.failed(at, e);
-                if worker.is_broken() {
-                    break;
+            match ran {
+                Ok(result) => self.named(&result.unwrap_or_default()),
+                Err(e) => {
+                    self.failed(at, e);
+                    if worker.is_broken() {
+                        break;
+                    }
                 }
             }
         }
@@ -1161,11 +1216,14 @@ impl<'a> Host<'a> {
 
     /// My variable `name`, as a request resolves it.
     fn lookup(&self, theirs: bool, name: &str) -> Option<String> {
+        if let Some(value) = self.state().local.get(name) {
+            return Some(value.clone());
+        }
+        if let Some(value) = self.scene.run.and_then(|r| r.row.get(name)) {
+            return Some(text(value));
+        }
         let state = self.state();
-        state
-            .local
-            .get(name)
-            .or_else(|| state.secret.get(name).filter(|_| theirs))
+        None.or_else(|| state.secret.get(name).filter(|_| theirs))
             .or_else(|| state.mine.get(name))
             .or_else(|| state.every.get(name))
             .or_else(|| self.scene.folder_variables.get(name))
@@ -1236,39 +1294,16 @@ impl<'a> Host<'a> {
     /// Keeps the variables changed since the last call; gives back their names and, when they
     /// could not be kept, why.
     pub async fn keep(&self, store: &Arc<Store>) -> (Vec<String>, Option<ToolError>) {
-        let changed = std::mem::take(&mut self.state().changed);
-        if changed.is_empty() {
-            return (Vec::new(), None);
-        }
-        let names: BTreeSet<String> = changed.keys().map(|(_, name)| name.clone()).collect();
-        let (store, profile, user, env) = (
-            Arc::clone(store),
-            self.scene.profile_id.to_owned(),
-            self.scene.ctx.principal().id.clone(),
-            self.scene.env.id.clone(),
-        );
-        let kept = blocking(move || {
-            let field = |name: &str| format!("environments.{env}.variables.{name}");
-            let mut plain: Vec<VariableChange> = Vec::new();
-            for ((at, name), (value, secret)) in changed {
-                // A secret variable is one environment's: one for every environment goes to this.
-                match value {
-                    Some(value) if secret => {
-                        mine_secrets::put(&store, &profile, &user, &field(&name), value)?;
-                        plain.push((at, name, None));
-                    }
-                    value => {
-                        if at == env {
-                            mine_secrets::remove(&store, &profile, &user, &field(&name))?;
-                        }
-                        plain.push((at, name, value));
-                    }
-                }
-            }
-            prefs::change_variables(&store, &profile, &user, &plain)
-        })
-        .await;
-        (names.into_iter().collect(), kept.err())
+        let changed = self.take_changed();
+        let user = &self.scene.ctx.principal().id;
+        keep_changed(
+            store,
+            self.scene.profile_id,
+            user,
+            &self.scene.env.id,
+            changed,
+        )
+        .await
     }
 
     fn cookies_at(&self, path: &str) -> Vec<(String, String)> {
@@ -1504,7 +1539,10 @@ impl<'a> Host<'a> {
         let Scene {
             hub, ctx, profile, ..
         } = self.scene;
-        hub.spend_send(&ctx.principal().id)?;
+        match self.scene.run {
+            Some(run) => run.budget.take().await?,
+            None => hub.spend_send(&ctx.principal().id)?,
+        }
         let url = made.target.url();
         let mut request = hyper::Request::builder()
             .method(made.method.as_str())
@@ -1523,23 +1561,26 @@ impl<'a> Host<'a> {
             _ => None,
         };
         let path = mask(made.target.path(), &self.state().hide);
+        let mut fields = vec![
+            ("profile", self.scene.profile_id.to_owned()),
+            ("environment", self.scene.env.id.clone()),
+            ("method", made.method.clone()),
+            ("endpoint", clip(&path, AUDIT_PATH_BYTES)),
+            ("credential", "none".to_owned()),
+        ];
+        if let Some(run) = self.scene.run {
+            fields.push(("run", run.run_id.clone()));
+        }
         hub.audit_event(&crate::audit::Event::ApiScriptSend {
             principal: ctx.principal().clone(),
             target: Some(self.scene.target.clone()),
-            parent: ambidex::CallScope::current()
-                .map(|s| s.correlation_id().to_owned())
-                .unwrap_or_default(),
+            // The context's own: a run goes on after its call ended.
+            parent: ctx.correlation_id().to_owned(),
             risk: match build::READ_METHODS.contains(&made.method.as_str()) {
                 true => Risk::Read,
                 false => Risk::Write,
             },
-            fields: vec![
-                ("profile", self.scene.profile_id.to_owned()),
-                ("environment", self.scene.env.id.clone()),
-                ("method", made.method.clone()),
-                ("endpoint", clip(&path, AUDIT_PATH_BYTES)),
-                ("credential", "none".to_owned()),
-            ],
+            fields,
         });
         let connector = super::client::connector(profile, self.scene.via.clone());
         super::http::exchange(connector, tls, &url, request, SCRIPT_SEND_TIME)
@@ -1605,6 +1646,49 @@ impl<'a> Host<'a> {
             not_sent: state.not_sent,
         }
     }
+}
+
+/// Keeps `changed` as `user`'s variables; gives back their names and, when they could not be kept,
+/// why.
+pub async fn keep_changed(
+    store: &Arc<Store>,
+    profile: &str,
+    user: &str,
+    env: &str,
+    changed: Changed,
+) -> (Vec<String>, Option<ToolError>) {
+    if changed.is_empty() {
+        return (Vec::new(), None);
+    }
+    let names: BTreeSet<String> = changed.keys().map(|(_, name)| name.clone()).collect();
+    let (store, profile, user, env) = (
+        Arc::clone(store),
+        profile.to_owned(),
+        user.to_owned(),
+        env.to_owned(),
+    );
+    let kept = blocking(move || {
+        let field = |name: &str| format!("environments.{env}.variables.{name}");
+        let mut plain: Vec<VariableChange> = Vec::new();
+        for ((at, name), (value, secret)) in changed {
+            // A secret variable is one environment's: one for every environment goes to this.
+            match value {
+                Some(value) if secret => {
+                    mine_secrets::put(&store, &profile, &user, &field(&name), value)?;
+                    plain.push((at, name, None));
+                }
+                value => {
+                    if at == env {
+                        mine_secrets::remove(&store, &profile, &user, &field(&name))?;
+                    }
+                    plain.push((at, name, value));
+                }
+            }
+        }
+        prefs::change_variables(&store, &profile, &user, &plain)
+    })
+    .await;
+    (names.into_iter().collect(), kept.err())
 }
 
 /// A request of a script, ready to go.

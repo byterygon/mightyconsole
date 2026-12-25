@@ -1177,11 +1177,12 @@ async fn send(
     input: ApiSendInput,
     write: bool,
 ) -> ToolResult<ApiSendOutput> {
+    let value = conn(hub, ctx, &input.conn_id)?.value;
     let mut notes: Vec<(&'static str, String)> = vec![
         ("tool", TOOL.to_owned()),
         ("environment", input.environment.clone()),
     ];
-    let out = send_noted(hub, uploads, ctx, input, write, &mut notes).await;
+    let out = send_noted(hub, uploads, ctx, value, input, write, None, &mut notes).await;
     hub.audit_notes().add(ctx, notes);
     out
 }
@@ -1404,8 +1405,14 @@ fn note_variables(notes: &mut Vec<(&'static str, String)>, names: &[String]) {
 async fn keep_variables(
     host: &super::scripts::Host<'_>,
     store: &Arc<crate::store::Store>,
+    run: Option<&super::runs::RunSend>,
     notes: &mut Vec<(&'static str, String)>,
 ) -> Option<String> {
+    if let Some(run) = run {
+        // The run's own until it ends (DOC-39 §5.2).
+        run.take(host);
+        return None;
+    }
     let (names, error) = host.keep(store).await;
     match error {
         None => {
@@ -1430,16 +1437,20 @@ fn note_scripts(
     notes.push(("tests_failed", failed.to_string()));
 }
 
-async fn send_noted(
+/// One send on the connection `value`; `run`: it is one of a run (DOC-39 §5), whose variables,
+/// budget and results are the run's own.
+#[allow(clippy::too_many_arguments, reason = "the parts of one send")]
+pub(super) async fn send_noted(
     hub: &Arc<Hub>,
     uploads: &super::uploads::Uploads,
     ctx: &Ctx,
+    value: Arc<super::ApiConn>,
     input: ApiSendInput,
     write: bool,
+    run: Option<&super::runs::RunSend>,
     notes: &mut Vec<(&'static str, String)>,
 ) -> ToolResult<ApiSendOutput> {
-    let handle = conn(hub, ctx, &input.conn_id)?;
-    let profile_id = handle.value.profile_id.clone();
+    let profile_id = value.profile_id.clone();
     notes.push(("profile", profile_id.clone()));
     let draft = input.request;
     let mut method = draft.method.clone().unwrap_or_default();
@@ -1474,11 +1485,17 @@ async fn send_noted(
     .await?;
     let item = item_of(&draft, &mine);
     let placed = super::scripts::placed(&profile, &mine.items, &item);
-    if placed.is_empty() {
+    if placed.is_empty() && run.is_none() {
         build::check_method(&method, write).map_err(refused)?;
     }
-    let confirm =
-        |path: &str| match write && env.protected && input.protected_confirmed != Some(true) {
+    if let Some(run) = run {
+        run.may_send(&env, &method, !placed.is_empty())
+            .map_err(|why| ToolError::new(ToolErrorKind::Conflict, TOOL, why))?;
+        run.start(&mut mine.variables, &mut mine.prefs, &env.id);
+    }
+    let confirm = |path: &str| {
+        let ask = write && env.protected && run.is_none();
+        match ask && input.protected_confirmed != Some(true) {
             true => Err(ToolError::invalid(
                 TOOL,
                 "protectedConfirmed",
@@ -1489,15 +1506,19 @@ async fn send_noted(
                 ),
             )),
             false => Ok(()),
-        };
+        }
+    };
     let mut scripts = None;
     let mut flight = None;
-    if !placed.is_empty() {
+    // A send of a run always has the scripts' side: its row and variables go through it.
+    if !placed.is_empty() || run.is_some() {
         requests::check_settings(draft.settings.as_ref())
             .and_then(|()| super::scripts::check(draft.scripts.as_ref()))
             .map_err(mine_error)?;
         confirm(draft.path.as_deref().unwrap_or_default())?;
-        flight = Some(Flight::start(&user, &profile_id)?);
+        if run.is_none() {
+            flight = Some(Flight::start(&user, &profile_id)?);
+        }
         let empty = BTreeMap::new();
         let mine_at = |at: &str| mine.prefs.variables.get(at).unwrap_or(&empty).clone();
         let host = super::scripts::Host::new(
@@ -1509,7 +1530,7 @@ async fn send_noted(
                 via: &via,
                 target: &target,
                 env: &env,
-                cookies: &handle.value.cookies,
+                cookies: &value.cookies,
                 base: base_of(&env).map_err(refused)?,
                 write,
                 folder_variables: requests::inherited(&mine.items, &item).variables,
@@ -1519,6 +1540,7 @@ async fn send_noted(
                     .map(|f| f.name.clone())
                     .chain([draft.name.clone()])
                     .collect(),
+                run,
             },
             [
                 mine.variables.clone(),
@@ -1527,6 +1549,9 @@ async fn send_noted(
             ],
             &mine.schemes,
         );
+        if let Some(run) = run {
+            run.hide(host.hidden());
+        }
         let mut work = super::scripts::Work {
             draft: flat(&draft, &item, &mine),
             method: None,
@@ -1535,7 +1560,7 @@ async fn send_noted(
         let mut tally = crate::core::script::Tally::default();
         let not_sent = host.before(&placed, &mut work, &mut tally).await;
         // Before the send: what a script set stays, whatever comes next (DOC-39 §13, question 5).
-        let problem = keep_variables(&host, &store, notes).await;
+        let problem = keep_variables(&host, &store, run, notes).await;
         note_scripts(&host, &tally, notes);
         if not_sent.is_some() {
             notes.push(("sent", "false".to_owned()));
@@ -1577,8 +1602,8 @@ async fn send_noted(
     confirm(built.url.path())?;
     notes.push(("credential", built.applied.whose.as_str().to_owned()));
     let _flight = match flight {
-        Some(flight) => flight,
-        None => Flight::start(&user, &profile_id)?,
+        None if run.is_none() => Some(Flight::start(&user, &profile_id)?),
+        flight => flight,
     };
     let first_method = method.clone();
 
@@ -1624,9 +1649,7 @@ async fn send_noted(
     {
         replaced(&mut built.replaced, "Authorization");
     }
-    let parent = ambidex::CallScope::current()
-        .map(|s| s.correlation_id().to_owned())
-        .unwrap_or_default();
+    let parent = ctx.correlation_id().to_owned();
     // What each hop starts from: without the jar's cookies, a signature or a Digest answer.
     let mut plain = built.headers.clone();
     let mut streamed = !files.is_empty();
@@ -1642,7 +1665,7 @@ async fn send_noted(
         built.headers = plain.clone();
         // The jar's cookies first; the request's own and the credential's win (DOC-30 OQ 24).
         let jar = match use_jar {
-            true => handle.value.cookies.pairs(&env.id, &built.url.url()),
+            true => value.cookies.pairs(&env.id, &built.url.url()),
             false => Vec::new(),
         };
         if !jar.is_empty() {
@@ -1701,7 +1724,7 @@ async fn send_noted(
                         whose: built.applied.whose,
                         parent: &parent,
                     },
-                    &handle.value.tokens,
+                    &value.tokens,
                     login,
                     again,
                     left(),
@@ -1787,7 +1810,7 @@ async fn send_noted(
                 .filter(|(h, _)| h.eq_ignore_ascii_case("set-cookie"))
                 .map(|(_, v)| v.as_str())
                 .collect();
-            cookies_set.extend(handle.value.cookies.store(&env.id, &built.url.url(), &set));
+            cookies_set.extend(value.cookies.store(&env.id, &built.url.url(), &set));
         }
         let shown = Shown::of(&method, &built);
         if first.is_none() {
@@ -1846,7 +1869,7 @@ async fn send_noted(
     let total = answer.body.len();
     let body = Arc::new(answer.body);
     let response_id =
-        (total > INLINE_BYTES).then(|| handle.value.responses.keep(Arc::clone(&body)));
+        (total > INLINE_BYTES && run.is_none()).then(|| value.responses.keep(Arc::clone(&body)));
     let shown = Shown::of(&method, &built);
     let first = first.unwrap_or_else(|| shown.clone());
     let mut out = ApiSendOutput {
@@ -1979,8 +2002,8 @@ async fn send_noted(
             .iter()
             .map(|c| (c.name.clone(), c.value.clone()))
             .collect();
-        let value = super::rules::input(answer.status, &answer.headers, &cookies, &body);
-        let ran = run_rules(&built.rules, value).await;
+        let input = super::rules::input(answer.status, &answer.headers, &cookies, &body);
+        let ran = run_rules(&built.rules, input).await;
         let (mut results, set) = super::rules::outcome(&built.rules, &ran);
         if !set.is_empty() {
             let names: Vec<String> = set.iter().map(|s| s.name.clone()).collect();
@@ -1996,7 +2019,11 @@ async fn send_noted(
                 user.clone(),
                 env.id.clone(),
             );
+            let in_run = run.is_some();
             let kept = blocking(move || {
+                if in_run {
+                    return Ok(());
+                }
                 let plain: Vec<super::prefs::VariableChange> = set
                     .iter()
                     .filter(|s| !s.secret)
@@ -2037,9 +2064,9 @@ async fn send_noted(
         };
         host.after(&placed, &work, &answered, &built.url.url(), &mut tally)
             .await;
-        problem = keep_variables(&host, &store, notes).await.or(problem);
+        problem = keep_variables(&host, &store, run, notes).await.or(problem);
         note_scripts(&host, &tally, notes);
-        out.scripts = Some(host.outcome(&tally, problem));
+        out.scripts = (!placed.is_empty()).then(|| host.outcome(&tally, problem));
     }
 
     // History (DOC-30 OQ 23): the request as sent, credentials and cookie values masked; the
@@ -2076,7 +2103,9 @@ async fn send_noted(
         response_headers: Vec::new(),
         body_base64: None,
     };
-    let response = mine.prefs.history_bodies.then(|| {
+    let keep = run.map_or(mine.prefs.history_bodies, |_| true);
+    let keep_body = run.is_none_or(|r| r.keep_bodies);
+    let response = keep.then(|| {
         // shortcut: a jar cookie value under 8 bytes is left in a kept body so it stays readable;
         // session ids are longer.
         hide.retain(|v: &String| v.len() >= 8);
@@ -2089,10 +2118,14 @@ async fn send_noted(
                 ..h
             })
             .collect();
-        let body = (!answer.cut && total <= crate::store::api_mine::MAX_HISTORY_BODY)
+        let body = (keep_body && !answer.cut && total <= crate::store::api_mine::MAX_HISTORY_BODY)
             .then(|| super::history::mask_bytes(&body, &hide));
         (headers, body)
     });
+    if let Some(run) = run {
+        run.kept(detail, response);
+        return Ok(out);
+    }
     out.in_history = blocking(move || {
         Ok(super::history::record(
             &store,

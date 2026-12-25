@@ -423,6 +423,47 @@ fn the_procedures_of_the_spec() {
         ),
         // A large response body in parts (TSK-266).
         ("api.response.read", Query, "api.read", Risk::Read, defaults),
+        // My runs (TSK-407, DOC-39 §5).
+        (
+            "api.runs.cancel",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "api.runs.delete",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        ("api.runs.detail", Query, "api.read", Risk::Read, defaults),
+        ("api.runs.export", Query, "api.read", Risk::Read, defaults),
+        ("api.runs.get", Query, "api.read", Risk::Read, defaults),
+        ("api.runs.list", Query, "api.read", Risk::Read, defaults),
+        ("api.runs.readData", Query, "api.read", Risk::Read, defaults),
+        (
+            "api.runs.startRead",
+            Mutation,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "api.runs.startWrite",
+            Mutation,
+            "api.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "api.runs.watch",
+            Subscription,
+            "api.read",
+            Risk::Read,
+            (None, None),
+        ),
         // Samples: publishing and deleting write what every reader sees (api.write); a copy
         // is a request of mine (api.read).
         (
@@ -2851,6 +2892,10 @@ fn the_procedures_of_the_spec() {
                 "request.scripts.after",
             ]
         );
+    }
+    // The rows of a run's data file (DOC-39 §5).
+    for run in ["readData", "startRead", "startWrite"] {
+        assert_eq!(redact(&format!("api.runs.{run}")), ["data.text"]);
     }
     // No connect takes a secret (DOC-25 §3.4.7): the server opens the stored profile's.
     for tool in [

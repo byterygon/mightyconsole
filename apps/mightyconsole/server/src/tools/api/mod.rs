@@ -31,6 +31,7 @@ pub mod read;
 pub mod replace;
 pub mod requests;
 pub mod rules;
+pub mod runs;
 pub mod samples;
 pub mod schemes;
 pub mod scripts;

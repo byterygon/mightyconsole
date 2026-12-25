@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:97f844654ab30767ef4e87fd4bd126acc07473fde5f2058f6c0b1d5dce6899c8";
+export const SCHEMA_HASH = "sha256:ca521332818dde74149fb9ef59803d6b4e602f696e8946a48b0161e908860d4f";
 
 // ---- Types
 
@@ -1276,6 +1276,158 @@ variable?: string,
  * What the expression gave, as JSON text (cut at 1 KiB); `•••` for a secret variable.
  */
 actual: string, error?: string, };
+
+/**
+ * A run, as the list shows it.
+ */
+export type ApiRun = { id: string, settings: ApiRunSettings, state: ApiRunState, 
+/**
+ * Why it ended before its time.
+ */
+why?: string, 
+/**
+ * Unix milliseconds.
+ */
+startedAt: number, endedAt?: number, passed: number, failed: number, skipped: number, 
+/**
+ * Sends made, those of scripts included.
+ */
+sends: number, 
+/**
+ * Passed requests whose details were dropped, since the run is large.
+ */
+detailsDropped: number, 
+/**
+ * Its results were not kept: my 64 MiB are full, or the server stopped at once.
+ */
+withoutResults: boolean, 
+/**
+ * Variables it set that could not be written to mine, and why.
+ */
+notKept?: string, };
+
+export type ApiRunData = { name: string, rows: number, };
+
+export type ApiRunDataInput = { connId: string, data: ApiRunFile, };
+
+export type ApiRunDataPreview = { rows: number, 
+/**
+ * The first five.
+ */
+first: Array<Record<string, unknown>>, };
+
+/**
+ * A request of a run as sent, masked, with what its scripts logged.
+ */
+export type ApiRunDetail = { requestLine: string, requestHeaders: Array<ApiHeaderValue>, responseHeaders: Array<ApiHeaderValue>, 
+/**
+ * Only when the run keeps response bodies; base64.
+ */
+bodyBase64?: string, console: Array<ApiConsoleLine>, errors: Array<ApiScriptFailure>, };
+
+export type ApiRunDetailInput = { connId: string, runId: string, 
+/**
+ * [`ApiRunRow::n`].
+ */
+n: number, };
+
+export type ApiRunExportInput = { connId: string, runId: string, format: ApiRunFormat, };
+
+/**
+ * A data file: CSV with a header row, or a JSON array of objects when its name ends in `.json`.
+ */
+export type ApiRunFile = { name: string, 
+/**
+ * At most 5 MiB and 1,000 rows.
+ */
+text: string, };
+
+export type ApiRunFormat = "json" | "junit" | "html";
+
+export type ApiRunGetInput = { connId: string, runId: string, 
+/**
+ * The rows from this one on; from the first when left out.
+ */
+from?: number | null, };
+
+export type ApiRunIdInput = { connId: string, runId: string, };
+
+export type ApiRunInput = { connId: string, environment: string, 
+/**
+ * What the run is called: its folder's name, or the API's.
+ */
+name: string, 
+/**
+ * The folder it was started on.
+ */
+folder?: string | null, 
+/**
+ * My saved requests, in the order to send them.
+ */
+requests: Array<string>, 
+/**
+ * 1 to 1,000; one per row of the data file when left out, else 1.
+ */
+iterations?: number | null, data?: ApiRunFile | null, 
+/**
+ * Between two requests; at most 60 s.
+ */
+delayMs?: number | null, stopOnFailure: boolean, keepBodies: boolean, 
+/**
+ * Writes the variables the run set to mine when it ends.
+ */
+keepVariables: boolean, };
+
+export type ApiRunList = { 
+/**
+ * The newest first.
+ */
+runs: Array<ApiRun>, };
+
+export type ApiRunOutcome = "passed" | "failed" | "skipped";
+
+/**
+ * A run and some of its rows.
+ */
+export type ApiRunPage = { run: ApiRun, rows: Array<ApiRunRow>, 
+/**
+ * More rows follow these now.
+ */
+more: boolean, };
+
+/**
+ * One request of one iteration.
+ */
+export type ApiRunRow = { 
+/**
+ * Its place in the run, from 0.
+ */
+n: number, 
+/**
+ * From 0.
+ */
+iteration: number, request: string, name: string, method: string, 
+/**
+ * The URL sent to, secrets masked; empty when it was not sent.
+ */
+url: string, outcome: ApiRunOutcome, status?: number, totalMs?: number, bytesIn?: number, 
+/**
+ * Checks that passed, and all of them that were not skipped.
+ */
+checksPassed: number, checks: number, 
+/**
+ * Why it got no answer, was skipped, or which script failed.
+ */
+error?: string, tests: Array<ApiScriptTest>, rules: Array<ApiRuleResult>, mismatches: Array<ApiMismatch>, };
+
+/**
+ * What a run was started with, to start it again. The data file is not kept.
+ */
+export type ApiRunSettings = { environment: string, name: string, folder?: string, requests: Array<string>, iterations: number, data?: ApiRunData, delayMs: number, stopOnFailure: boolean, keepBodies: boolean, keepVariables: boolean, };
+
+export type ApiRunStarted = { runId: string, };
+
+export type ApiRunState = "running" | "done" | "stoppedAtFailure" | "cancelled" | "interrupted" | "limit" | "accessLost";
 
 /**
  * A sample as kept.
@@ -10223,6 +10375,16 @@ export interface Procedures {
   readonly "api.requests.save": ProcedureDef<"mutation", ApiRequestSaveInput, ApiSaveOutput, ToolError>;
   readonly "api.requests.search": ProcedureDef<"query", ApiSearchInput, ApiSearchOutput, ToolError>;
   readonly "api.response.read": ProcedureDef<"query", ApiResponseReadInput, ApiResponsePart, ToolError>;
+  readonly "api.runs.cancel": ProcedureDef<"mutation", ApiRunIdInput, Empty, ToolError>;
+  readonly "api.runs.delete": ProcedureDef<"mutation", ApiRunIdInput, Empty, ToolError>;
+  readonly "api.runs.detail": ProcedureDef<"query", ApiRunDetailInput, ApiRunDetail, ToolError>;
+  readonly "api.runs.export": ProcedureDef<"query", ApiRunExportInput, ApiExportFile, ToolError>;
+  readonly "api.runs.get": ProcedureDef<"query", ApiRunGetInput, ApiRunPage, ToolError>;
+  readonly "api.runs.list": ProcedureDef<"query", ApiConnIdInput, ApiRunList, ToolError>;
+  readonly "api.runs.readData": ProcedureDef<"query", ApiRunDataInput, ApiRunDataPreview, ToolError>;
+  readonly "api.runs.startRead": ProcedureDef<"mutation", ApiRunInput, ApiRunStarted, ToolError>;
+  readonly "api.runs.startWrite": ProcedureDef<"mutation", ApiRunInput, ApiRunStarted, ToolError>;
+  readonly "api.runs.watch": ProcedureDef<"subscription", ApiRunIdInput, ApiRunPage, ToolError>;
   readonly "api.samples.copy": ProcedureDef<"mutation", ApiSampleIdInput, ApiItem, ToolError>;
   readonly "api.samples.delete": ProcedureDef<"mutation", ApiSampleIdInput, Empty, ToolError>;
   readonly "api.samples.get": ProcedureDef<"query", ApiSampleIdInput, ApiSampleDetail, ToolError>;
@@ -10715,6 +10877,18 @@ export interface Api {
     };
     readonly response: {
       readonly read: Procedures["api.response.read"];
+    };
+    readonly runs: {
+      readonly cancel: Procedures["api.runs.cancel"];
+      readonly delete: Procedures["api.runs.delete"];
+      readonly detail: Procedures["api.runs.detail"];
+      readonly export: Procedures["api.runs.export"];
+      readonly get: Procedures["api.runs.get"];
+      readonly list: Procedures["api.runs.list"];
+      readonly readData: Procedures["api.runs.readData"];
+      readonly startRead: Procedures["api.runs.startRead"];
+      readonly startWrite: Procedures["api.runs.startWrite"];
+      readonly watch: Procedures["api.runs.watch"];
     };
     readonly samples: {
       readonly copy: Procedures["api.samples.copy"];
@@ -11958,6 +12132,108 @@ export const procedures: Api = {
         deprecated: false,
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
+      },
+    },
+    runs: {
+      cancel: {
+        name: "api.runs.cancel",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      delete: {
+        name: "api.runs.delete",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      detail: {
+        name: "api.runs.detail",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      export: {
+        name: "api.runs.export",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      get: {
+        name: "api.runs.get",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      list: {
+        name: "api.runs.list",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      readData: {
+        name: "api.runs.readData",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      startRead: {
+        name: "api.runs.startRead",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      startWrite: {
+        name: "api.runs.startWrite",
+        kind: "mutation",
+        perm: "api.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      watch: {
+        name: "api.runs.watch",
+        kind: "subscription",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: null,
+        timeoutMaxMs: null,
       },
     },
     samples: {

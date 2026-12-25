@@ -4463,6 +4463,652 @@
       ],
       "type": "object"
     },
+    "ApiRun": {
+      "description": "A run, as the list shows it.",
+      "properties": {
+        "detailsDropped": {
+          "description": "Passed requests whose details were dropped, since the run is large.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "endedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "failed": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "notKept": {
+          "description": "Variables it set that could not be written to mine, and why.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "passed": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sends": {
+          "description": "Sends made, those of scripts included.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "settings": {
+          "$ref": "#/$defs/ApiRunSettings"
+        },
+        "skipped": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "startedAt": {
+          "description": "Unix milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "state": {
+          "$ref": "#/$defs/ApiRunState"
+        },
+        "why": {
+          "description": "Why it ended before its time.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "withoutResults": {
+          "description": "Its results were not kept: my 64 MiB are full, or the server stopped at once.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "settings",
+        "state",
+        "startedAt",
+        "passed",
+        "failed",
+        "skipped",
+        "sends",
+        "detailsDropped",
+        "withoutResults"
+      ],
+      "type": "object"
+    },
+    "ApiRunData": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "rows": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "ApiRunDataInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "data": {
+          "$ref": "#/$defs/ApiRunFile"
+        }
+      },
+      "required": [
+        "connId",
+        "data"
+      ],
+      "type": "object"
+    },
+    "ApiRunDataPreview": {
+      "properties": {
+        "first": {
+          "description": "The first five.",
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "rows": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rows",
+        "first"
+      ],
+      "type": "object"
+    },
+    "ApiRunDetail": {
+      "description": "A request of a run as sent, masked, with what its scripts logged.",
+      "properties": {
+        "bodyBase64": {
+          "description": "Only when the run keeps response bodies; base64.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "console": {
+          "items": {
+            "$ref": "#/$defs/ApiConsoleLine"
+          },
+          "type": "array"
+        },
+        "errors": {
+          "items": {
+            "$ref": "#/$defs/ApiScriptFailure"
+          },
+          "type": "array"
+        },
+        "requestHeaders": {
+          "items": {
+            "$ref": "#/$defs/ApiHeaderValue"
+          },
+          "type": "array"
+        },
+        "requestLine": {
+          "type": "string"
+        },
+        "responseHeaders": {
+          "items": {
+            "$ref": "#/$defs/ApiHeaderValue"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "requestLine",
+        "requestHeaders",
+        "responseHeaders",
+        "console",
+        "errors"
+      ],
+      "type": "object"
+    },
+    "ApiRunDetailInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "n": {
+          "description": "[`ApiRunRow::n`].",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "runId",
+        "n"
+      ],
+      "type": "object"
+    },
+    "ApiRunExportInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "format": {
+          "$ref": "#/$defs/ApiRunFormat"
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "runId",
+        "format"
+      ],
+      "type": "object"
+    },
+    "ApiRunFile": {
+      "description": "A data file: CSV with a header row, or a JSON array of objects when its name ends in `.json`.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "text": {
+          "description": "At most 5 MiB and 1,000 rows.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "text"
+      ],
+      "type": "object"
+    },
+    "ApiRunFormat": {
+      "enum": [
+        "json",
+        "junit",
+        "html"
+      ],
+      "type": "string"
+    },
+    "ApiRunGetInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "from": {
+          "default": null,
+          "description": "The rows from this one on; from the first when left out.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "runId"
+      ],
+      "type": "object"
+    },
+    "ApiRunIdInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "runId"
+      ],
+      "type": "object"
+    },
+    "ApiRunInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiRunFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "delayMs": {
+          "default": null,
+          "description": "Between two requests; at most 60 s.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "environment": {
+          "type": "string"
+        },
+        "folder": {
+          "default": null,
+          "description": "The folder it was started on.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "iterations": {
+          "default": null,
+          "description": "1 to 1,000; one per row of the data file when left out, else 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "keepBodies": {
+          "type": "boolean"
+        },
+        "keepVariables": {
+          "description": "Writes the variables the run set to mine when it ends.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "What the run is called: its folder's name, or the API's.",
+          "type": "string"
+        },
+        "requests": {
+          "description": "My saved requests, in the order to send them.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "stopOnFailure": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "connId",
+        "environment",
+        "name",
+        "requests",
+        "stopOnFailure",
+        "keepBodies",
+        "keepVariables"
+      ],
+      "type": "object"
+    },
+    "ApiRunList": {
+      "properties": {
+        "runs": {
+          "description": "The newest first.",
+          "items": {
+            "$ref": "#/$defs/ApiRun"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "runs"
+      ],
+      "type": "object"
+    },
+    "ApiRunOutcome": {
+      "oneOf": [
+        {
+          "enum": [
+            "passed",
+            "skipped"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "A failed test, rule or check against the spec, a script's error, or no answer.",
+          "type": "string"
+        }
+      ]
+    },
+    "ApiRunPage": {
+      "description": "A run and some of its rows.",
+      "properties": {
+        "more": {
+          "description": "More rows follow these now.",
+          "type": "boolean"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/ApiRunRow"
+          },
+          "type": "array"
+        },
+        "run": {
+          "$ref": "#/$defs/ApiRun"
+        }
+      },
+      "required": [
+        "run",
+        "rows",
+        "more"
+      ],
+      "type": "object"
+    },
+    "ApiRunRow": {
+      "description": "One request of one iteration.",
+      "properties": {
+        "bytesIn": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "checks": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "checksPassed": {
+          "description": "Checks that passed, and all of them that were not skipped.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "error": {
+          "description": "Why it got no answer, was skipped, or which script failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "iteration": {
+          "description": "From 0.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "method": {
+          "type": "string"
+        },
+        "mismatches": {
+          "items": {
+            "$ref": "#/$defs/ApiMismatch"
+          },
+          "type": "array"
+        },
+        "n": {
+          "description": "Its place in the run, from 0.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/ApiRunOutcome"
+        },
+        "request": {
+          "type": "string"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/ApiRuleResult"
+          },
+          "type": "array"
+        },
+        "status": {
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tests": {
+          "items": {
+            "$ref": "#/$defs/ApiScriptTest"
+          },
+          "type": "array"
+        },
+        "totalMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "url": {
+          "description": "The URL sent to, secrets masked; empty when it was not sent.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "n",
+        "iteration",
+        "request",
+        "name",
+        "method",
+        "url",
+        "outcome",
+        "checksPassed",
+        "checks",
+        "tests",
+        "rules",
+        "mismatches"
+      ],
+      "type": "object"
+    },
+    "ApiRunSettings": {
+      "description": "What a run was started with, to start it again. The data file is not kept.",
+      "properties": {
+        "data": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiRunData"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "delayMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "folder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "iterations": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "keepBodies": {
+          "type": "boolean"
+        },
+        "keepVariables": {
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "requests": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "stopOnFailure": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "environment",
+        "name",
+        "requests",
+        "iterations",
+        "delayMs",
+        "stopOnFailure",
+        "keepBodies",
+        "keepVariables"
+      ],
+      "type": "object"
+    },
+    "ApiRunStarted": {
+      "properties": {
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "type": "object"
+    },
+    "ApiRunState": {
+      "oneOf": [
+        {
+          "enum": [
+            "running",
+            "cancelled"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "done",
+          "description": "Every iteration ended.",
+          "type": "string"
+        },
+        {
+          "const": "stoppedAtFailure",
+          "description": "At the first failure, as asked.",
+          "type": "string"
+        },
+        {
+          "const": "interrupted",
+          "description": "The server stopped while it ran.",
+          "type": "string"
+        },
+        {
+          "const": "limit",
+          "description": "10,000 sends or one hour.",
+          "type": "string"
+        },
+        {
+          "const": "accessLost",
+          "description": "The person may no longer use the API, or send such a request.",
+          "type": "string"
+        }
+      ]
+    },
     "ApiSample": {
       "description": "A sample as kept.",
       "properties": {
@@ -36443,6 +37089,224 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiRunIdInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.runs.cancel",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiRunIdInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.runs.delete",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiRunDetailInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.runs.detail",
+      "output": {
+        "$ref": "#/$defs/ApiRunDetail"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiRunExportInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.runs.export",
+      "output": {
+        "$ref": "#/$defs/ApiExportFile"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiRunGetInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.runs.get",
+      "output": {
+        "$ref": "#/$defs/ApiRunPage"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.runs.list",
+      "output": {
+        "$ref": "#/$defs/ApiRunList"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiRunDataInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.runs.readData",
+      "output": {
+        "$ref": "#/$defs/ApiRunDataPreview"
+      },
+      "perm": "api.read",
+      "redact": [
+        "data.text"
+      ],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiRunInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.runs.startRead",
+      "output": {
+        "$ref": "#/$defs/ApiRunStarted"
+      },
+      "perm": "api.read",
+      "redact": [
+        "data.text"
+      ],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiRunInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.runs.startWrite",
+      "output": {
+        "$ref": "#/$defs/ApiRunStarted"
+      },
+      "perm": "api.write",
+      "redact": [
+        "data.text"
+      ],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiRunIdInput"
+      },
+      "kind": "subscription",
+      "log_input": false,
+      "name": "api.runs.watch",
+      "output": {
+        "$ref": "#/$defs/ApiRunPage"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": null,
+      "timeout_max_ms": null
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiSampleIdInput"
       },
       "kind": "mutation",
@@ -44939,5 +45803,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:97f844654ab30767ef4e87fd4bd126acc07473fde5f2058f6c0b1d5dce6899c8"
+  "schema_hash": "sha256:ca521332818dde74149fb9ef59803d6b4e602f696e8946a48b0161e908860d4f"
 }
