@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:ff6d0feb152a198d00b4975d7705c502410f91b7c0b0d480104f9e65b62fe0e5";
+export const SCHEMA_HASH = "sha256:97f844654ab30767ef4e87fd4bd126acc07473fde5f2058f6c0b1d5dce6899c8";
 
 // ---- Types
 
@@ -703,11 +703,7 @@ variablesLeftOut: number, findings: Array<ApiImportFinding>, dropped: ApiImportD
 /**
  * Requests and folders that came with scripts, kept switched off.
  */
-scripts: number, 
-/**
- * Those of them that would fail when turned on; at most 100.
- */
-unsupported: Array<ApiImportScript>, 
+scripts: Array<ApiImportScript>, 
 /**
  * Requests not imported.
  */
@@ -732,7 +728,7 @@ environment?: string | null,
 globals?: string | null, into?: string | null, };
 
 /**
- * An imported request or folder whose scripts use what is not here (DOC-39 §4.2, §4.3).
+ * An imported request or folder with scripts, and what they use that is not here (DOC-39 §4.2, §4.3).
  */
 export type ApiImportScript = { 
 /**

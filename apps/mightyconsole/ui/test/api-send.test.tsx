@@ -151,8 +151,8 @@ describe("Send", () => {
     expect(calls).toEqual([["read", expect.objectContaining({ connId: "c1", environment: "staging", protectedConfirmed: null, request: expect.objectContaining({ method: "GET", endpoint: "GET /payments" }) })]]);
     expect(document.querySelector("[data-testid=response-status]")?.textContent).toBe("201 Created");
     // The spec check is the only one: the request has no rules.
-    expect(document.querySelector("[data-testid=checks-count]")?.textContent).toBe("1/1");
-    await part("Checks");
+    expect(document.querySelector("[data-testid=tests-count]")?.textContent).toBe("1/1");
+    await part("Tests");
     expect(byText("Matches the spec")).not.toBeNull();
     await part("Timeline");
     expect(document.querySelector("[data-testid=response-source]")?.textContent).toContain("the API's credential (bearerAuth)");

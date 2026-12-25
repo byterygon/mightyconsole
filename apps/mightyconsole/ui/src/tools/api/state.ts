@@ -2,6 +2,7 @@
 // last attempt, the endpoint index (every page), and my settings (the active environment). The
 // tree and the tabs read it; a sync or a change of my settings loads it again. One load per
 // connection; a quiet reload keeps what is shown until the answer comes.
+import { forget } from "./console";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { MightyClient } from "@/app/client";
 import type { ApiChanges, ApiDriftOutput, ApiEndpoint, ApiIndexPage, ApiItemSummary, ApiPrefsOutput, ApiSampleSummary, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
@@ -132,6 +133,7 @@ export function release(connId: string): void {
   states.delete(connId);
   started.delete(connId);
   clients.delete(connId);
+  forget(connId);
   for (const [p, c] of conns) if (c === connId) conns.delete(p);
   generation++;
   for (const l of listeners) l();

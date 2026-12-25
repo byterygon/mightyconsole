@@ -40,7 +40,7 @@ function fakeClient() {
       history: {
         list: async () => ({ entries }),
         delete: async (input: unknown) => (calls.push(["delete", input]), (entries = []), { removed: 2 }),
-        get: async ({ id }: { id: string }) => ({ entry: ENTRIES.find((e) => e.id === id), request: { id: "r1", kind: "request", name: "Card payment", endpoint: null, method: "POST", path: "/payments", params: [], headers: [], auth: { kind: "inherit" }, variables: {} }, requestLine: "", requestHeaders: [], responseHeaders: [] }),
+        get: async ({ id }: { id: string }) => ({ entry: ENTRIES.find((e) => e.id === id), request: { id: "r1", kind: "request", name: "Card payment", endpoint: null, method: "POST", path: "/payments", params: [], headers: [], auth: { kind: "inherit" }, variables: {} }, requestLine: "", requestHeaders: [], tests: [], responseHeaders: [] }),
       },
       send: { read: async (i: unknown) => (calls.push(["read", i]), null), write: async (i: unknown) => (calls.push(["write", i]), new Promise(() => undefined)) },
     },

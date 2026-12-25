@@ -88,7 +88,7 @@ impl ApiImportDropped {
     }
 }
 
-/// An imported request or folder whose scripts use what is not here (DOC-39 §4.2, §4.3).
+/// An imported request or folder with scripts, and what they use that is not here (DOC-39 §4.2, §4.3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiImportScript {
@@ -323,9 +323,7 @@ pub struct ApiImportOutput {
     pub findings: Vec<ApiImportFinding>,
     pub dropped: ApiImportDropped,
     /// Requests and folders that came with scripts, kept switched off.
-    pub scripts: u32,
-    /// Those of them that would fail when turned on; at most 100.
-    pub unsupported: Vec<ApiImportScript>,
+    pub scripts: Vec<ApiImportScript>,
     /// Requests not imported.
     pub skipped: u32,
     pub problems: Vec<String>,
@@ -713,16 +711,13 @@ pub fn apply(
             place += 1;
         }
         if let Some(scripts) = saved.scripts.as_ref().filter(|s| !s.is_empty()) {
-            keep.out.output.scripts += 1;
             let mut uses = scripts::unsupported(&scripts.before);
             uses.extend(scripts::unsupported(&scripts.after));
-            if !uses.is_empty() && keep.out.output.unsupported.len() < MAX_LISTED {
-                keep.out.output.unsupported.push(ApiImportScript {
-                    id: saved.id.clone(),
-                    name: saved.name.clone(),
-                    uses: uses.into_iter().collect(),
-                });
-            }
+            keep.out.output.scripts.push(ApiImportScript {
+                id: saved.id.clone(),
+                name: saved.name.clone(),
+                uses: uses.into_iter().collect(),
+            });
         }
         items.insert(saved.id.clone(), requests::encode(&saved)?);
         names.insert((parent, name));

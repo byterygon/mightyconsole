@@ -3,7 +3,7 @@
 // do is decided there.
 import type { CodeCompletion, CodeCompletionItem } from "@/components/ui/code-editor";
 import { i18n } from "@/i18n/i18n";
-import type { ApiItemDraft, ApiItemSummary, ApiScriptEvent, ApiScripts } from "@/gen/api";
+import type { ApiItemDraft, ApiItemSummary, ApiScriptEvent, ApiScriptRef, ApiScripts } from "@/gen/api";
 
 export const NO_SCRIPTS: ApiScripts = { before: "", after: "", on: true };
 const holds = (s: ApiScripts | null | undefined) => !!s && (s.before.trim() !== "" || s.after.trim() !== "");
@@ -11,6 +11,12 @@ export const areOff = (s: ApiScripts | null | undefined) => holds(s) && !s!.on;
 const run = (s: ApiScripts | null | undefined) => holds(s) && s!.on;
 /** The API's own scripts, which run before every folder's and request's. */
 export const scriptsOf = (fields: Record<string, unknown>): ApiScripts | undefined => (fields["scripts"] as ApiScripts | null | undefined) ?? undefined;
+
+/** "After", or "After of Checkout flow" for a script that is not the request's own. */
+export function scriptName(script: ApiScriptRef, owner: string | null): string {
+  const event = script.event === "before" ? i18n.t(($) => $.scripts.before, { ns: "api" }) : i18n.t(($) => $.scripts.after, { ns: "api" });
+  return owner === null ? event : i18n.t(($) => $.scripts.ofOwner, { ns: "api", script: event, owner });
+}
 
 /** Which scripts run around a send of `draft`: its own, and those of the folders above it or the API. */
 export function running(draft: Pick<ApiItemDraft, "parent" | "scripts">, items: readonly ApiItemSummary[], fields: Record<string, unknown>): { own: boolean; above: boolean } {

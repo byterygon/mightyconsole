@@ -1,6 +1,6 @@
 // The response of a send (DOC-30 §3.8.5, §3.16; mockup s-*, e-*): its status, time and size beside its
-// parts; which environment and credential the server used on Timeline, the spec check on Checks; the body (BodyView), headers,
-// the cookies it set and the jar (values shown to their person, OQ 78), the timeline, the checks and this
+// parts; which environment and credential the server used on Timeline, the scripts' tests, the rules and the spec check on Tests, what the scripts logged on Console; the body (BodyView), headers,
+// the cookies it set and the jar (values shown to their person, OQ 78), the timeline and this
 // request's history. A send that failed keeps the request in view. A kept response has only its body and headers.
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -15,16 +15,19 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiHistoryDetail, ApiScriptFailure, ApiScriptRef, ApiSendOutput } from "@/gen/api";
-import { ArrowRight, CheckmarkCircle, Delete, MoreHorizontal, PanelBottom, Send, SplitVertical, Warning } from "@/lib/icons";
+import { ArrowRight, Delete, MoreHorizontal, PanelBottom, Send, SplitVertical } from "@/lib/icons";
 import type { MightyClient } from "@/app/client";
 import type { ValueQuery } from "@/messaging/query";
 import type { DescribedError } from "../types";
 import { BodyView } from "./BodyView";
+import { ConsolePanel } from "./ConsolePanel";
 import { CookieJar, CookieName } from "./CookieJar";
+import { scriptName } from "./scripts";
 import { toneOf } from "./send";
+import { type SentRules, TestsPanel, scriptRows, testsOf } from "./TestsPanel";
 
 /** What the pane shows; `env` is the environment it went to, which stays when the active one changes. */
-export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string } | { kind: "done"; out: ApiSendOutput } | { kind: "kept"; detail: ApiHistoryDetail };
+export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string } | { kind: "done"; out: ApiSendOutput; rules: SentRules } | { kind: "kept"; detail: ApiHistoryDetail };
 
 /** What a send in history kept, as the pane shows a response; `body` is null when none was kept. */
 const keptOut = ({ entry, responseHeaders, bodyBase64 }: ApiHistoryDetail) => ({
@@ -51,8 +54,7 @@ function Elapsed({ since }: { since: number }) {
 function ScriptStopped({ failure, notSent, owner, onScript, onWithoutScripts }: { failure: ApiScriptFailure; notSent: boolean; owner: string | null; onScript(failure: ApiScriptFailure): void; onWithoutScripts?: (() => void) | undefined }) {
   const { t } = useTranslation("api");
   const { script, line: n, message } = failure;
-  const event = script.event === "before" ? t(($) => $.scripts.before) : t(($) => $.scripts.after);
-  const name = owner === null ? event : t(($) => $.scripts.ofOwner, { script: event, owner });
+  const name = scriptName(script, owner);
   const title = notSent
     ? n === undefined ? t(($) => $.scripts.notSent, { script: name }) : t(($) => $.scripts.notSentLine, { script: name, n })
     : n === undefined ? t(($) => $.scripts.stopped, { script: name }) : t(($) => $.scripts.stoppedLine, { script: name, n });
@@ -74,7 +76,7 @@ function ScriptStopped({ failure, notSent, owner, onScript, onWithoutScripts }: 
   );
 }
 
-export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, onClear, scriptOwner, onScript, onWithoutScripts, history }: {
+export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, onClear, scriptOwner, onScript, onWithoutScripts, onAddTest, tab, history }: {
   /** Beside the request; else below it. */
   beside: boolean;
   onBeside(beside: boolean): void;
@@ -91,7 +93,11 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
   /** The folder or the API a script is on; null for the request itself. */
   scriptOwner(script: ApiScriptRef): string | null;
   /** Shows a script where it is written. */
-  onScript(failure: ApiScriptFailure): void;
+  onScript(at: { script: ApiScriptRef; line?: number | undefined }): void;
+  /** Opens the request's rules, or its script after the response. */
+  onAddTest(what: "rules" | "after"): void;
+  /** The workspace tab, whose lines the console shows first. */
+  tab: string;
   /** Sends the request with its scripts off; undefined while a folder or the API has some too. */
   onWithoutScripts?: (() => void) | undefined;
   /** The request's sends, on the History part. */
@@ -138,6 +144,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
       <AlertDescription>{scripts.notKept}</AlertDescription>
     </Alert>
   ) : null;
+  const console = <ConsolePanel connId={connId} tab={tab} shown={shown.kind === "done" ? shown.out : null} owner={scriptOwner} onTimeline={() => setPart("timeline")} />;
   // Not sent by a script: the answer is empty, so nothing of it is shown.
   if (shown.kind === "none" || shown.kind === "error" || (shown.kind === "done" && scripts?.notSent))
     return (
@@ -145,6 +152,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
         <div className="flex min-w-0 items-center gap-inline-md px-inset-lg pt-stack-xs">
           <TabsList aria-label={t(($) => $.response.parts)} className="min-w-0 flex-1">
             <TabsTrigger value="body">{t(($) => $.response.region)}</TabsTrigger>
+            <TabsTrigger value="console">{t(($) => $.console.title)}</TabsTrigger>
             <TabsTrigger value="history">{t(($) => $.history.tab)}</TabsTrigger>
           </TabsList>
           {shown.kind === "none" ? null : <span className="text-body-1 text-fg-muted">{envNameOf(shown.kind === "done" ? shown.out.environment : shown.env)}</span>}
@@ -179,6 +187,9 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
             </div>
           )}
         </TabsContent>
+        <TabsContent value="console" className="flex min-h-0 flex-1 flex-col overflow-auto p-inset-lg">
+          {console}
+        </TabsContent>
         <TabsContent value="history" className="flex min-h-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-lg">
           {history}
         </TabsContent>
@@ -188,9 +199,14 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
   const out = shown.kind === "done" ? shown.out : null;
   const { status, reason, headers, totalMs, bytes } = kept ?? { ...out!, totalMs: out!.timeline.timings.totalMs, bytes: out!.body.bytes };
   const tone = toneOf(status);
-  // The spec's check and each rule, one count for all.
-  const checks = !out ? [] : [...(out.check && !out.check.unchecked ? [out.check.mismatches.length === 0] : []), ...out.rules.map((r) => r.passed !== false && !r.error)];
-  const passed = checks.filter(Boolean).length;
+  const tests = shown.kind === "kept" ? scriptRows(shown.detail.tests) : shown.kind === "done" ? testsOf(shown.out, shown.rules) : [];
+  const passed = tests.filter((x) => x.outcome === "passed").length;
+  const testNotes = !out
+    ? []
+    : [
+        ...(!out.check ? [t(($) => $.response.notInSpec)] : out.check.unchecked !== undefined ? [`${t(($) => $.response.unchecked)}: ${out.check.unchecked}`] : out.check.more ? [t(($) => $.response.moreDifferences)] : []),
+        ...(scripts?.testsCut ? [t(($) => $.tests.cut)] : []),
+      ];
   const whose = out?.credential.whose === "mine" ? t(($) => $.response.credMine) : out?.credential.whose === "api" ? t(($) => $.response.credApi) : t(($) => $.response.credNone);
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="response">
@@ -203,19 +219,24 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
               {t(($) => $.response.headers)}
             </TabsTrigger>
             {out ? (
-              <>
             <TabsTrigger value="cookies" count={out.cookiesSet.length}>
               {t(($) => $.response.cookies)}
             </TabsTrigger>
-            <TabsTrigger value="checks">
-              {t(($) => $.response.checks)}
-              {checks.length > 0 ? (
-                <span className={`ps-inline-xs text-caption-1 ${passed === checks.length ? "text-fg-muted" : "text-warning-fg"}`} data-testid="checks-count">
-                  {passed}/{checks.length}
+            ) : null}
+            {out || tests.length > 0 ? (
+            <TabsTrigger value="tests">
+              {t(($) => $.tests.title)}
+              {tests.length > 0 ? (
+                <span className={`ps-inline-xs text-caption-1 ${tests.some((x) => x.outcome === "failed") ? "text-warning-fg" : "text-fg-muted"}`} data-testid="tests-count">
+                  {passed}/{tests.length}
                 </span>
               ) : null}
             </TabsTrigger>
-            <TabsTrigger value="timeline">{t(($) => $.response.timeline)}</TabsTrigger>
+            ) : null}
+            {out ? (
+              <>
+                <TabsTrigger value="console">{t(($) => $.console.title)}</TabsTrigger>
+                <TabsTrigger value="timeline">{t(($) => $.response.timeline)}</TabsTrigger>
               </>
             ) : null}
             <TabsTrigger value="history">{t(($) => $.history.tab)}</TabsTrigger>
@@ -340,11 +361,14 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
           {!out.inHistory ? <p className="text-body-1 text-fg-muted">{t(($) => $.response.notInHistory)}</p> : null}
           <Timeline out={out} ms={ms} />
         </TabsContent>
-        <TabsContent value="checks" className="flex flex-col gap-stack-sm overflow-auto p-inset-lg">
-          <Checks out={out} />
-        </TabsContent>
           </>
         ) : null}
+        <TabsContent value="tests" className="flex min-h-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-lg">
+          <TestsPanel rows={tests} notes={testNotes} owner={scriptOwner} onScript={onScript} onAdd={onAddTest} />
+        </TabsContent>
+        <TabsContent value="console" className="flex min-h-0 flex-1 flex-col overflow-auto p-inset-lg">
+          {console}
+        </TabsContent>
         <TabsContent value="history" className="flex min-h-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-lg">
           {history}
         </TabsContent>
@@ -412,53 +436,6 @@ function Timeline({ out, ms }: { out: ApiSendOutput; ms: (n: number) => string }
         </div>
       ) : null}
       <p className="text-caption-1 text-fg-muted">{t(($) => $.response.timelineLine)}</p>
-    </>
-  );
-}
-
-function Checks({ out }: { out: ApiSendOutput }) {
-  const { t } = useTranslation("api");
-  const check = out.check;
-  return (
-    <>
-      <span className="text-body-1-strong">{t(($) => $.response.theSpec)}</span>
-      {!check ? (
-        <p className="text-body-1 text-fg-muted">{t(($) => $.response.notInSpec)}</p>
-      ) : check.unchecked ? (
-        <p className="text-body-1 text-fg-muted">
-          {t(($) => $.response.unchecked)}: {check.unchecked}
-        </p>
-      ) : check.mismatches.length === 0 ? (
-        <p className="flex items-center gap-inline-xs text-body-1 text-success-fg">
-          <Icon icon={CheckmarkCircle} size="sm" /> {t(($) => $.response.matches)}
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-stack-xs" data-testid="mismatches">
-          {check.mismatches.map((m, i) => (
-            <li key={`${m.path}-${i}`} className="flex flex-col rounded-md border border-border-subtle p-inset-sm">
-              <span className="flex items-center gap-inline-xs font-mono text-body-1-strong">
-                <Icon icon={Warning} size="sm" className="text-warning-fg" /> {m.path || "$"}
-              </span>
-              <span className="text-body-1">{m.message}</span>
-            </li>
-          ))}
-          {check.more ? <li className="text-caption-1 text-fg-muted">{t(($) => $.response.moreDifferences)}</li> : null}
-        </ul>
-      )}
-      {out.rules.length > 0 ? (
-        <>
-          <span className="pt-stack-sm text-body-1-strong">{t(($) => $.response.rules)}</span>
-          <ul className="flex flex-col gap-stack-xs">
-            {out.rules.map((r) => (
-              <li key={`${r.on}-${r.folder ?? ""}-${r.index}`} className="flex items-center gap-inline-xs font-mono text-caption-1">
-                {r.passed === false || r.error ? <Icon icon={Warning} size="sm" className="text-danger-fg" /> : <Icon icon={CheckmarkCircle} size="sm" className="text-success-fg" />}
-                {r.variable ? `${r.variable} = ${r.actual}` : r.actual}
-                {r.error ? ` · ${r.error}` : ""}
-              </li>
-            ))}
-          </ul>
-        </>
-      ) : null}
     </>
   );
 }

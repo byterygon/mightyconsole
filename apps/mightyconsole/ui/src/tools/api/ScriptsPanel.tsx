@@ -17,10 +17,11 @@ import { AfterPanel } from "./AfterPanel";
 import "./formats"; // registers the JavaScript grammar
 import { NO_SCRIPTS, areOff, blocks, completionOf, unsupported } from "./scripts";
 
-type Part = ApiScriptEvent | "rules";
+export type ScriptPart = ApiScriptEvent | "rules";
+type Part = ScriptPart;
 /** A script to show, at a line when it is known. */
 export interface ScriptSpot {
-  event: ApiScriptEvent;
+  event: ScriptPart;
   line?: number | undefined;
 }
 

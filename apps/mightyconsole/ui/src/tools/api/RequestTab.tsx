@@ -35,6 +35,7 @@ import { AuthPanel } from "./AuthPanel";
 import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
 import { EndpointDocs } from "./EndpointDocs";
 import { HeadersPanel } from "./HeadersPanel";
+import { linesOf, record } from "./console";
 import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
 import { ENV_TEXT, type Environment, afterOf, envColor, environmentsOf, setupOf } from "./profile";
 import { progressOf } from "./SetupList";
@@ -407,18 +408,22 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     const controller = new AbortController();
     sending.current = controller;
     const env = active.id;
+    const sentFrom = { tab: tab.id, name: what.name };
     setShown({ kind: "sending", since: Date.now(), env });
     const { etag: _etag, ...request } = withoutBlank(what);
     try {
       const input = { connId, environment: env, request, timeoutMs: null, protectedConfirmed: confirmed ? true : null };
       // The server's own limit is 300 s; the call waits a little longer for its answer.
       const out = await client.api.send[procedure](input, { signal: controller.signal, timeoutMs: 310_000 });
-      setShown({ kind: "done", out });
+      setShown({ kind: "done", out, rules: { api: afterOf(profile.fields), request: what.after ?? [] } });
+      record(connId, sentFrom, linesOf(out, what.method ?? "GET"));
       if (toFile.current && !out.scripts?.notSent) await saveBody(out, controller.signal);
       // A script that stops the send ends a repeat too.
       return out.scripts?.notSent !== "scriptFailed";
     } catch (e) {
-      setShown(controller.signal.aborted ? { kind: "none" } : { kind: "error", error: note(e), env });
+      const error = controller.signal.aborted ? null : note(e);
+      setShown(error ? { kind: "error", error, env } : { kind: "none" });
+      if (error) record(connId, sentFrom, [{ kind: "error", text: `${what.method ?? "GET"} ${what.path ?? ""} · ${error.title}` }]);
     } finally {
       toFile.current = false;
       if (sending.current === controller) sending.current = null;
@@ -849,6 +854,11 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                   setSpot({ event: script.event, line });
                 }}
                 onWithoutScripts={running(draft, state.items, profile.fields).above || !draft.scripts ? undefined : () => void send(withScripts(draft, { ...draft.scripts!, on: false }))}
+                onAddTest={(event) => {
+                  setPart("scripts");
+                  setSpot({ event });
+                }}
+                tab={tab.id}
                 history={<RequestHistory client={client} connId={connId} draft={draft} sent={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} onOpen={openPast} note={note} />} />
             </section>
           </ResizablePanel>

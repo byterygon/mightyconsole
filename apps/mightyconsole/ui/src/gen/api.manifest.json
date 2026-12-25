@@ -2367,9 +2367,10 @@
         },
         "scripts": {
           "description": "Requests and folders that came with scripts, kept switched off.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
+          "items": {
+            "$ref": "#/$defs/ApiImportScript"
+          },
+          "type": "array"
         },
         "secretVariables": {
           "format": "uint32",
@@ -2388,13 +2389,6 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
-        },
-        "unsupported": {
-          "description": "Those of them that would fail when turned on; at most 100.",
-          "items": {
-            "$ref": "#/$defs/ApiImportScript"
-          },
-          "type": "array"
         },
         "variables": {
           "format": "uint32",
@@ -2420,7 +2414,6 @@
         "findings",
         "dropped",
         "scripts",
-        "unsupported",
         "skipped",
         "problems",
         "secretsToSet"
@@ -2467,7 +2460,7 @@
       "type": "object"
     },
     "ApiImportScript": {
-      "description": "An imported request or folder whose scripts use what is not here (DOC-39 §4.2, §4.3).",
+      "description": "An imported request or folder with scripts, and what they use that is not here (DOC-39 §4.2, §4.3).",
       "properties": {
         "id": {
           "description": "The saved request or folder.",
@@ -44946,5 +44939,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:ff6d0feb152a198d00b4975d7705c502410f91b7c0b0d480104f9e65b62fe0e5"
+  "schema_hash": "sha256:97f844654ab30767ef4e87fd4bd126acc07473fde5f2058f6c0b1d5dce6899c8"
 }
