@@ -2,6 +2,7 @@ packages:
   - "packages/*"
   - "apps/*"
   - "apps/mightyconsole/ui"
+  - "apps/mightyconsole/script-lib"
 
 # @swc/core (i18next-cli, TSK-171): its postinstall only checks the native binding and may fetch a
 # WASM fallback over the network; the per-platform binary package is enough, so it never runs.

@@ -66,6 +66,16 @@ opt-level = 3
 [profile.dev.package.wasmi_ir]
 opt-level = 3
 
+# The same for the release's build script, which runs the engine once (server/build.rs).
+[profile.release.package.wasmi]
+opt-level = 3
+
+[profile.release.package.wasmi_core]
+opt-level = 3
+
+[profile.release.package.wasmi_ir]
+opt-level = 3
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

@@ -1,0 +1,21 @@
+import "./globals.js";
+import ajv from "ajv";
+import assert from "assert/";
+import buffer from "buffer/";
+import chai from "chai";
+import * as cheerio from "cheerio/slim"; // htmlparser2, as the cheerio of Postman's sandbox
+import cryptoJs from "crypto-js";
+import csvParse from "csv-parse/lib/sync.js";
+import events from "events/";
+import lodash from "lodash";
+import moment from "moment";
+import path from "path-browserify";
+import querystring from "querystring-es3";
+import tv4 from "tv4";
+import url from "url/";
+import util from "util/";
+import * as uuid from "uuid";
+import xml2js from "xml2js";
+const { atob, btoa } = globalThis;
+export const modules = { ajv, assert, atob, btoa, buffer, chai, cheerio, "crypto-js": cryptoJs, "csv-parse/lib/sync": csvParse, events, lodash, moment, path, querystring, tv4, url, util, uuid, xml2js };
+delete globalThis.WritableStream;

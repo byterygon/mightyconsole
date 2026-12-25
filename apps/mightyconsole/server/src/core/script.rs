@@ -63,16 +63,18 @@ const MAX_LINE_BYTES: u64 = 8 * 1024 * 1024;
 const PROCESS_MEMORY_BYTES: u64 = 512 * 1024 * 1024;
 
 static ENGINE_WASM: &[u8] = include_bytes!("../../script-engine/engine.wasm");
+/// Its memory with `library.js` loaded, zstd (build.rs).
+static IMAGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/script.img"));
 
 /// One script to run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Script {
     pub source: String,
-    /// What the script finds as the text `host.input`.
+    /// What `pm` is made from, as JSON text (`script-lib/src/pm.js` lists the fields).
     pub input: String,
 }
 
-/// What a script tells the server, as JSON text through `host.write`.
+/// What `pm` tells the server, as JSON text through `host.write`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Message {
@@ -80,12 +82,50 @@ pub enum Message {
     Send {
         request: Value,
     },
+    /// `pm.cookies.jar()`.
+    Cookies(CookieCall),
+    /// The value of a `{{$name}}`.
+    Dynamic {
+        name: String,
+    },
+    /// A timer: go on after this time.
+    Wait {
+        ms: f64,
+    },
     Log(LogLine),
+    /// Empties the console.
+    Clear {},
     Test(TestResult),
     /// What the script changed.
     Done {
         result: Value,
     },
+}
+
+/// What a script asks and waits for.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Ask {
+    Send(Value),
+    Cookies(CookieCall),
+    Dynamic(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CookieCall {
+    pub action: CookieAction,
+    pub url: String,
+    pub args: Vec<Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CookieAction {
+    Get,
+    GetAll,
+    Set,
+    Unset,
+    Clear,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -115,6 +155,8 @@ pub struct TestResult {
     /// Why it failed.
     #[serde(default)]
     pub error: Option<String>,
+    #[serde(default)]
+    pub line: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -252,7 +294,7 @@ impl ScriptWorkers {
         })?
         .map_err(ScriptError::worker)?;
 
-        let mut child = super::jq::worker_program()
+        let child = super::jq::worker_program()
             .and_then(|program| {
                 tokio::process::Command::new(program)
                     .arg(WORKER_ARG)
@@ -270,21 +312,7 @@ impl ScriptWorkers {
                     .spawn()
             })
             .map_err(|e| ScriptError::worker(format!("cannot start it: {e}")))?;
-        Ok(ScriptWorker {
-            to: child.stdin.take().expect("piped stdin"),
-            from: BufReader::new(child.stdout.take().expect("piped stdout")),
-            _child: child,
-            _places: places,
-            deadline,
-            broken: false,
-            sends: 0,
-            log_bytes: 0,
-            test_bytes: 0,
-            log: Vec::new(),
-            log_cut: false,
-            tests: Vec::new(),
-            tests_cut: false,
-        })
+        Ok(ScriptWorker::new(child, places, deadline))
     }
 }
 
@@ -310,13 +338,31 @@ pub struct ScriptWorker {
 }
 
 impl ScriptWorker {
-    /// Runs one script and returns the result it reported, if any. `send` checks and sends each
-    /// request the script makes and returns its answer, or the reason it was refused; the script
-    /// gets `{"answer": ...}` or `{"error": ...}`.
+    fn new(mut child: Child, places: [OwnedSemaphorePermit; 2], deadline: Instant) -> Self {
+        Self {
+            to: child.stdin.take().expect("piped stdin"),
+            from: BufReader::new(child.stdout.take().expect("piped stdout")),
+            _child: child,
+            _places: places,
+            deadline,
+            broken: false,
+            sends: 0,
+            log_bytes: 0,
+            test_bytes: 0,
+            log: Vec::new(),
+            log_cut: false,
+            tests: Vec::new(),
+            tests_cut: false,
+        }
+    }
+
+    /// Runs one script and returns the result it reported, if any. `ask` checks and does what the
+    /// script asks for and returns its answer, or the reason it was refused; the script gets
+    /// `{"answer": ...}` or `{"error": ...}`.
     pub async fn run<F>(
         &mut self,
         script: Script,
-        mut send: impl FnMut(Value) -> F,
+        mut ask: impl FnMut(Ask) -> F,
     ) -> Result<Option<Value>, ScriptError>
     where
         F: Future<Output = Result<Value, String>>,
@@ -332,7 +378,7 @@ impl ScriptWorker {
         }
         // Until this script's last line has been read.
         self.broken = true;
-        let ended = tokio::time::timeout_at(self.deadline, self.exchange(script, &mut send))
+        let ended = tokio::time::timeout_at(self.deadline, self.exchange(script, &mut ask))
             .await
             .map_err(|_| {
                 ScriptError::new(
@@ -351,7 +397,7 @@ impl ScriptWorker {
     async fn exchange<F>(
         &mut self,
         script: Script,
-        send: &mut impl FnMut(Value) -> F,
+        ask: &mut impl FnMut(Ask) -> F,
     ) -> Result<Result<Option<Value>, ScriptError>, ScriptError>
     where
         F: Future<Output = Result<Value, String>>,
@@ -384,18 +430,34 @@ impl ScriptWorker {
                     }
                 }
                 Ok(Message::Done { result: value }) => result = Some(value),
+                Ok(Message::Clear {}) => {
+                    self.log.clear();
+                    self.log_bytes = 0;
+                    self.log_cut = false;
+                }
                 Ok(Message::Send { request }) => {
                     self.sends += 1;
                     let answer = if self.sends > MAX_SENDS {
                         Err(format!("scripts may make {MAX_SENDS} requests in one send"))
                     } else {
-                        send(request).await
+                        ask(Ask::Send(request)).await
                     };
-                    let answer = match answer {
-                        Ok(answer) => serde_json::json!({ "answer": answer }),
-                        Err(error) => serde_json::json!({ "error": error }),
-                    };
-                    self.order(&Order::Answer(answer.to_string())).await?;
+                    self.answer(answer).await?;
+                }
+                Ok(Message::Cookies(call)) => {
+                    let answer = ask(Ask::Cookies(call)).await;
+                    self.answer(answer).await?;
+                }
+                Ok(Message::Dynamic { name }) => {
+                    let answer = ask(Ask::Dynamic(name)).await;
+                    self.answer(answer).await?;
+                }
+                Ok(Message::Wait { ms }) => {
+                    // The send's deadline ends a longer wait.
+                    let longest = SEND_TIME.as_secs_f64() * 1000.0;
+                    let time = Duration::from_secs_f64(ms.clamp(0.0, longest) / 1000.0);
+                    tokio::time::sleep(time).await;
+                    self.answer(Ok(Value::Null)).await?;
                 }
                 Err(_) => {
                     return Err(ScriptError::worker(
@@ -414,6 +476,14 @@ impl ScriptWorker {
         }
         self.log_bytes = bytes;
         self.log.push(line);
+    }
+
+    async fn answer(&mut self, answer: Result<Value, String>) -> Result<(), ScriptError> {
+        let answer = match answer {
+            Ok(answer) => serde_json::json!({ "answer": answer }),
+            Err(error) => serde_json::json!({ "error": error }),
+        };
+        self.order(&Order::Answer(answer.to_string())).await
     }
 
     async fn order(&mut self, order: &Order) -> Result<(), ScriptError> {
@@ -479,6 +549,7 @@ fn serve(input: impl BufRead + 'static, output: impl Write + 'static) -> Result<
     let engine = Engine::default();
     let module = Module::new(&engine, ENGINE_WASM)?;
     let linker = linker(&engine)?;
+    let image = zstd::decode_all(IMAGE)?;
     let mut pipe = Pipe {
         input: Box::new(input),
         output: Box::new(output),
@@ -504,7 +575,7 @@ fn serve(input: impl BufRead + 'static, output: impl Write + 'static) -> Result<
             },
         );
         store.limiter(|host| &mut host.limits);
-        let ended = run(&mut store, &linker, &module, &script);
+        let ended = run(&mut store, &linker, &module, &image, &script);
         let host = store.into_data();
         pipe = host.pipe;
         pipe.say(&match verdict(ended, host.error, &host.stack) {
@@ -520,12 +591,20 @@ fn run(
     store: &mut Store<Host>,
     linker: &Linker<Host>,
     module: &Module,
+    image: &[u8],
     script: &Script,
 ) -> Result<i32, wasmi::Error> {
     let instance = linker.instantiate_and_start(&mut *store, module)?;
-    instance
-        .get_typed_func::<(), ()>(&*store, "_initialize")?
-        .call(&mut *store, ())?;
+    let memory = instance
+        .get_memory(&*store, "memory")
+        .ok_or_else(|| wasmi::Error::new("no memory"))?;
+    let missing = image.len().saturating_sub(memory.data_size(&*store));
+    memory
+        .grow(&mut *store, missing.div_ceil(64 * 1024) as u64)
+        .map_err(|e| wasmi::Error::new(e.to_string()))?;
+    memory
+        .write(&mut *store, 0, image)
+        .map_err(|e| wasmi::Error::new(e.to_string()))?;
     let source = put(store, &instance, &script.source)?;
     let input = put(store, &instance, &script.input)?;
     instance
@@ -733,34 +812,43 @@ fn linker(engine: &Engine) -> Result<Linker<Host>, wasmi::Error> {
 }
 
 #[cfg(test)]
+#[path = "script_pm_tests.rs"]
+mod pm_tests;
+
+#[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
-    async fn refuse(_: Value) -> Result<Value, String> {
+    pub(super) async fn refuse(_: Ask) -> Result<Value, String> {
         Err("no requests in this test".to_owned())
     }
 
     fn script(source: &str) -> Script {
         Script {
             source: source.to_owned(),
-            input: String::new(),
+            input: json!({
+                "event": "test",
+                "request": { "method": "GET", "url": "/", "headers": [], "body": null },
+                "scopes": {},
+                "info": {},
+            })
+            .to_string(),
         }
     }
 
-    async fn start() -> ScriptWorker {
+    pub(super) async fn start() -> ScriptWorker {
         ScriptWorkers::new().start("ada").await.unwrap()
     }
 
-    /// Runs one script in a worker of its own and returns what it reported with `done(...)`.
+    /// Runs one script in a worker of its own and returns what it logged with `done(...)`.
     async fn value(source: &str) -> Result<Value, ScriptError> {
-        let source = format!(
-            "const done = (result) => host.write(JSON.stringify({{ type: 'done', result }})); {source}"
-        );
         let mut worker = start().await;
-        Ok(worker
-            .run(script(&source), refuse)
-            .await?
-            .unwrap_or(Value::Null))
+        let source =
+            format!("const done = (value) => console.log(JSON.stringify(value)); {source}");
+        worker.run(script(&source), refuse).await?;
+        Ok(serde_json::from_str(&worker.log[0].text).unwrap())
     }
 
     #[tokio::test]
@@ -777,7 +865,7 @@ mod tests {
                 ScriptErrorKind::TimedOut,
             ),
             (
-                "const all = []; for (;;) all.push('x'.repeat(1e5) + all.length)",
+                "const all = []; for (;;) all.push(new Uint8Array(1e5))",
                 ScriptErrorKind::Memory,
             ),
             ("new Uint8Array(200 * 1024 * 1024)", ScriptErrorKind::Memory),
@@ -795,7 +883,7 @@ mod tests {
             let mut worker = start().await;
             let error = worker.run(script(source), refuse).await.unwrap_err();
             assert_eq!(error.kind, kind, "{source}: {error:?}");
-            assert_eq!(worker.run(script("1 + 1"), refuse).await, Ok(None));
+            assert!(worker.run(script("1 + 1"), refuse).await.is_ok());
         }))
         .await;
     }
@@ -807,7 +895,7 @@ mod tests {
             .start_within("ada", Duration::from_secs(3))
             .await
             .unwrap();
-        let ask = script("host.write(JSON.stringify({ type: 'send', request: 1 })); host.read()");
+        let ask = script("await pm.sendRequest('/')");
         let error = worker
             .run(ask, |_| std::future::pending())
             .await
@@ -820,7 +908,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_script_finds_nothing_but_the_language() {
-        // The language's own names in QuickJS-NG 0.19.0, and `host`. A new name here is a new way
+        // The language's own names in QuickJS-NG 0.19.0, and Postman's. A new name here is a new way
         // out to look at.
         let names = value("done(Object.getOwnPropertyNames(globalThis).sort().join(' '))")
             .await
@@ -840,25 +928,27 @@ mod tests {
     }
 
     const GLOBALS: &str = "AggregateError Array ArrayBuffer AsyncDisposableStack BigInt BigInt64Array \
-        BigUint64Array Boolean DOMException DataView Date DisposableStack Error EvalError \
-        FinalizationRegistry Float16Array Float32Array Float64Array Function Infinity \
-        Int16Array Int32Array Int8Array InternalError Iterator JSON Map Math NaN Number Object \
-        Promise Proxy RangeError ReferenceError Reflect RegExp Set SharedArrayBuffer String \
-        SuppressedError Symbol SyntaxError TypeError URIError Uint16Array Uint32Array \
-        Uint8Array Uint8ClampedArray WeakMap WeakRef WeakSet atob btoa decodeURI \
-        decodeURIComponent encodeURI encodeURIComponent escape eval globalThis host isFinite \
-        isNaN parseFloat parseInt performance queueMicrotask undefined unescape";
+        BigUint64Array Boolean Buffer CryptoJS DOMException DataView Date \
+        DisposableStack Error EvalError FinalizationRegistry Float16Array Float32Array \
+        Float64Array Function Infinity Int16Array Int32Array Int8Array InternalError \
+        Iterator JSON Map Math NaN Number Object Promise Proxy RangeError ReferenceError \
+        Reflect RegExp Set SharedArrayBuffer String SuppressedError Symbol SyntaxError \
+        TypeError URIError Uint16Array Uint32Array Uint8Array Uint8ClampedArray WeakMap \
+        WeakRef WeakSet _ atob btoa cheerio clearImmediate clearInterval clearTimeout \
+        console crypto data decodeURI decodeURIComponent encodeURI encodeURIComponent \
+        environment escape eval globalThis globals isFinite isNaN iteration parseFloat \
+        parseInt performance pm postman queueMicrotask request require setImmediate \
+        setInterval setTimeout tests tv4 undefined unescape xml2Json";
 
     #[tokio::test]
     async fn a_script_cannot_change_the_next_one() {
         let mut worker = start().await;
-        let first = "Array.prototype.map = () => 'mine'; globalThis.left = 1; host.write = null";
-        assert_eq!(worker.run(script(first), refuse).await, Ok(None));
-        let second = "host.write(JSON.stringify({ type: 'done', result: [typeof left, [1].map((x) => x + 1)] }))";
-        assert_eq!(
-            worker.run(script(second), refuse).await,
-            Ok(Some(serde_json::json!(["undefined", [2]])))
-        );
+        let first = "Array.prototype.map = () => 'mine'; globalThis.left = 1; pm.expect = null; require('lodash').get = null";
+        worker.run(script(first), refuse).await.unwrap();
+        let second =
+            "console.log(typeof left, [1].map((x) => x + 1)[0], typeof pm.expect, typeof _.get)";
+        worker.run(script(second), refuse).await.unwrap();
+        assert_eq!(worker.log[0].text, "undefined 2 function function");
     }
 
     #[tokio::test]
@@ -886,43 +976,46 @@ mod tests {
         let mut worker = start().await;
         let source = "const out = [];
             for (let i = 0; i < 12; i++) {
-              host.write(JSON.stringify({ type: 'send', request: { i } }));
-              out.push(JSON.parse(host.read()));
+              try { out.push((await pm.sendRequest('/' + i)).json()); }
+              catch (error) { out.push(error.message); }
             }
-            host.write(JSON.stringify({ type: 'done', result: out }))";
-        let answer = async |request: Value| match request["i"].as_u64() {
-            Some(3) => Err("outside the base URL".to_owned()),
-            i => Ok(serde_json::json!({ "é\n": i })),
+            console.log(JSON.stringify(out))";
+        let answer = async |ask: Ask| match ask {
+            Ask::Send(request) if request["url"] == "/3" => Err("outside the base URL".to_owned()),
+            Ask::Send(request) => Ok(json!({
+                "code": 200, "status": "OK", "headers": [], "timeMs": 1, "size": 1,
+                "body": json!({ "é\n": request["url"] }).to_string(),
+            })),
+            other => Err(format!("{other:?}")),
         };
-        let first = worker.run(script(source), answer).await.unwrap().unwrap();
-        assert_eq!(first[0], serde_json::json!({ "answer": { "é\n": 0 } }));
-        assert_eq!(
-            first[3],
-            serde_json::json!({ "error": "outside the base URL" })
-        );
+        worker.run(script(source), answer).await.unwrap();
         // 12 were used: 8 are left for the next script of this send.
-        let second = worker.run(script(source), answer).await.unwrap().unwrap();
-        assert!(second[7]["answer"].is_object());
-        assert_eq!(
-            second[8]["error"],
-            "scripts may make 20 requests in one send"
-        );
+        worker.run(script(source), answer).await.unwrap();
+        let out = |at: usize| serde_json::from_str::<Value>(&worker.log[at].text).unwrap();
+        assert_eq!(out(0)[0], json!({ "é\n": "/0" }));
+        assert_eq!(out(0)[3], "outside the base URL");
+        assert!(out(1)[7].is_object());
+        assert_eq!(out(1)[8], "scripts may make 20 requests in one send");
     }
 
     #[tokio::test]
     async fn the_console_and_the_tests_are_cut_at_their_limits() {
         let mut worker = start().await;
-        let log = "for (let i = 0; i < 600; i++) host.write(JSON.stringify({ type: 'log', level: 'info', text: 'a' }))";
+        let log = "for (let i = 0; i < 600; i++) console.info('a')";
         worker.run(script(log), refuse).await.unwrap();
         assert_eq!((worker.log.len(), worker.log_cut), (MAX_LOG_LINES, true));
-        let test = "for (let i = 0; i < 501; i++) host.write(JSON.stringify({ type: 'test', name: 'a', outcome: 'passed' }))";
+        let test = "for (let i = 0; i < 501; i++) pm.test('a', () => {})";
         worker.run(script(test), refuse).await.unwrap();
         assert_eq!((worker.tests.len(), worker.tests_cut), (MAX_TESTS, true));
         let mut worker = start().await;
-        let long = "for (let i = 0; i < 3; i++) host.write(JSON.stringify({ type: 'log', level: 'log', text: 'a'.repeat(1e5) }))";
+        let long = "for (let i = 0; i < 3; i++) console.log('a'.repeat(1e5))";
         worker.run(script(long), refuse).await.unwrap();
         assert_eq!((worker.log.len(), worker.log_cut), (2, true));
-        let long = "for (let i = 0; i < 3; i++) host.write(JSON.stringify({ type: 'test', name: 'a'.repeat(1e5), outcome: 'failed', error: 'b'.repeat(1e4) }))";
+        let clear = "console.clear(); console.log('after')";
+        worker.run(script(clear), refuse).await.unwrap();
+        assert_eq!((worker.log.len(), worker.log_cut), (1, false));
+        let long =
+            "for (let i = 0; i < 3; i++) pm.test('a'.repeat(1e5), () => { throw 'b'.repeat(1e4) })";
         worker.run(script(long), refuse).await.unwrap();
         assert_eq!((worker.tests.len(), worker.tests_cut), (2, true));
         let error = worker
@@ -933,31 +1026,61 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn what_the_server_cannot_read_ends_the_worker() {
-        for text in ["'nothing'", "JSON.stringify({ type: 'exec' })"] {
-            let mut worker = start().await;
-            let source = script(&format!("host.write({text})"));
-            let error = worker.run(source, refuse).await.unwrap_err();
-            assert_eq!(error.kind, ScriptErrorKind::Worker, "{text}");
-            let error = worker.run(script("1"), refuse).await.unwrap_err();
-            assert_eq!(error.kind, ScriptErrorKind::Worker, "{text}");
-        }
+    async fn a_script_that_is_too_long_is_refused() {
         let mut worker = start().await;
         let long = script(&" ".repeat(MAX_SOURCE_BYTES + 1));
         let error = worker.run(long, refuse).await.unwrap_err();
         assert_eq!(error.kind, ScriptErrorKind::TooLarge);
-        assert_eq!(worker.run(script("1"), refuse).await, Ok(None));
+        assert!(worker.run(script("1"), refuse).await.is_ok());
+    }
+
+    /// A worker that was taken over writes what it likes.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn what_the_server_cannot_read_ends_the_worker() {
+        for line in [
+            "nothing",
+            r#"{"message":"nothing"}"#,
+            r#"{"message":"{\"type\":\"exec\"}"}"#,
+            r#"{"message":"{\"type\":\"clear\",\"more\":1}"}"#,
+            "",
+        ] {
+            let child = tokio::process::Command::new("/bin/sh")
+                .args(["-c", "read order; printf '%s\\n' \"$0\"; read order", line])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .kill_on_drop(true)
+                .spawn()
+                .unwrap();
+            let places = Arc::new(Semaphore::new(2));
+            let places = [
+                places.clone().try_acquire_owned().unwrap(),
+                places.try_acquire_owned().unwrap(),
+            ];
+            let mut worker = ScriptWorker::new(child, places, Instant::now() + SEND_TIME);
+            for _ in 0..2 {
+                let error = worker.run(script("1"), refuse).await.unwrap_err();
+                assert_eq!(error.kind, ScriptErrorKind::Worker, "{line}");
+            }
+        }
     }
 
     #[tokio::test]
     async fn a_body_of_eight_mebibytes_fits_and_time_and_randomness_are_real() {
         let mut worker = start().await;
-        let script = Script {
-            source: "host.write(JSON.stringify({ type: 'done', result: [host.input.length, Date.now(), Math.random()] }))".to_owned(),
-            input: "\"".repeat(8 * 1024 * 1024),
-        };
-        let a = worker.run(script.clone(), refuse).await.unwrap().unwrap();
-        let b = worker.run(script, refuse).await.unwrap().unwrap();
+        let source =
+            "console.log(JSON.stringify([pm.response.text().length, Date.now(), Math.random()]))";
+        let mut script = script(source);
+        let mut input: Value = serde_json::from_str(&script.input).unwrap();
+        input["response"] = json!({
+            "code": 200, "status": "OK", "headers": [], "timeMs": 1, "size": 1,
+            "body": "\"".repeat(8 * 1024 * 1024),
+        });
+        script.input = input.to_string();
+        worker.run(script.clone(), refuse).await.unwrap();
+        worker.run(script, refuse).await.unwrap();
+        let out = |at: usize| serde_json::from_str::<Value>(&worker.log[at].text).unwrap();
+        let (a, b) = (out(0), out(1));
         assert_eq!(a[0], 8 * 1024 * 1024);
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         assert!((now.as_millis() as f64 - a[1].as_f64().unwrap()).abs() < 60_000.0);

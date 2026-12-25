@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 fn main() {
     compile_temporal_protos();
+    script_image();
     println!("cargo::rerun-if-env-changed=MIGHTYCONSOLE_UI_DIST");
     println!("cargo::rerun-if-env-changed=MIGHTYCONSOLE_VERSION");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
@@ -64,6 +65,71 @@ fn main() {
     }
     code.push_str("];\n");
     fs::write(&target, code).expect("write embedded_ui.rs");
+}
+
+/// The memory of the script engine once it has loaded `library.js` (DOC-39 §3.3): every script starts
+/// from a copy (`core/script.rs`), so it does not load the libraries again. `$OUT_DIR/script.img`,
+/// zstd.
+fn script_image() {
+    let dir = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets it"))
+        .join("script-engine");
+    let read = |name: &str| {
+        let path = dir.join(name);
+        println!("cargo::rerun-if-changed={}", path.display());
+        fs::read(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
+    };
+    let mut library = read("library.js");
+    let len = library.len() as u32;
+    library.push(0);
+    let image = (|| -> Result<Vec<u8>, wasmi::Error> {
+        let engine = wasmi::Engine::default();
+        let module = wasmi::Module::new(&engine, read("engine.wasm"))?;
+        let mut linker = wasmi::Linker::new(&engine);
+        // The same bytes on every build: no time and no randomness. A script gets both from the
+        // worker.
+        linker.func_wrap("host", "now", || 0f64)?;
+        linker.func_wrap("host", "random", |_: u32, _: u32| ())?;
+        linker.func_wrap("host", "read", |_: u32, _: u32| 0u32)?;
+        linker.func_wrap(
+            "host",
+            "write",
+            |caller: wasmi::Caller<'_, ()>, _: i32, at: u32, len: u32| {
+                let memory = caller.get_export("memory").and_then(|m| m.into_memory());
+                let text = memory
+                    .and_then(|m| {
+                        m.data(&caller)
+                            .get(at as usize..(at + len) as usize)
+                            .map(<[u8]>::to_vec)
+                    })
+                    .unwrap_or_default();
+                println!(
+                    "cargo::warning=library.js: {}",
+                    String::from_utf8_lossy(&text)
+                );
+            },
+        )?;
+        let mut store = wasmi::Store::new(&engine, ());
+        let instance = linker.instantiate_and_start(&mut store, &module)?;
+        instance
+            .get_typed_func::<(), ()>(&store, "_initialize")?
+            .call(&mut store, ())?;
+        let at = instance
+            .get_typed_func::<u32, u32>(&store, "alloc")?
+            .call(&mut store, len + 1)?;
+        let memory = instance.get_memory(&store, "memory").expect("its memory");
+        memory
+            .write(&mut store, at as usize, &library)
+            .expect("room for the libraries");
+        let ended = instance
+            .get_typed_func::<(u32, u32), i32>(&store, "init")?
+            .call(&mut store, (at, len))?;
+        assert_eq!(ended, 0, "library.js does not load");
+        Ok(memory.data(&store).to_vec())
+    })()
+    .unwrap_or_else(|e| panic!("the script engine: {e}"));
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
+    let small = zstd::encode_all(&image[..], 19).expect("zstd");
+    fs::write(out.join("script.img"), small).expect("write script.img");
 }
 
 /// Every regular file under `dir`, with its path relative to `root` joined by '/'.
