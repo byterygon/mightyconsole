@@ -87,7 +87,7 @@ pub enum ApiRuleOn {
 pub type Placed = (ApiRuleOn, Option<String>, u32, ApiAfterRule);
 
 /// What a rule gave.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiRuleResult {
     pub on: ApiRuleOn,

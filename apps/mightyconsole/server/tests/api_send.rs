@@ -38,7 +38,7 @@ fn spec() -> Value {
 /// Answers `/openapi.json` with the spec, `/v1/redirect` with a 302, `/v1/big` with a body over
 /// the inline size, `/v1/gzip` gzipped, `/v1/login` with a session cookie, and anything else with
 /// what it received as JSON.
-async fn echo_site() -> u16 {
+pub async fn echo_site() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -188,7 +188,7 @@ fn token_answer(body: &str, authorization: Option<&str>) -> (&'static str, Strin
     ("200 OK", String::new(), answer.to_string().into_bytes())
 }
 
-async fn person(t: &TestServer, admin: &mut Tab, n: u32, user: &str, role: &str) -> Tab {
+pub async fn person(t: &TestServer, admin: &mut Tab, n: u32, user: &str, role: &str) -> Tab {
     t.server
         .store()
         .record_oidc_user(user, user, user, None, &[], 1)
@@ -213,7 +213,7 @@ fn get_echo(id: &str) -> Value {
             "auth": { "kind": "inherit" }, "variables": {} })
 }
 
-fn outside(method: &str, path: &str) -> Value {
+pub fn outside(method: &str, path: &str) -> Value {
     json!({ "kind": "request", "name": "x", "method": method, "path": path, "params": [],
             "headers": [], "auth": { "kind": "none" }, "variables": {},
             "body": { "mediaType": "application/json", "text": "{\"n\":1}", "form": [] } })
@@ -1608,7 +1608,7 @@ async fn a_digest_challenge_is_answered_on_the_server_and_masked() {
 
 /// An API with the scripts `api`, environments `dev` (open) and `prod` (protected), and its
 /// connection for `role`.
-async fn scripted(t: &TestServer, port: u16, api: Value, role: &str) -> (Tab, Value) {
+pub async fn scripted(t: &TestServer, port: u16, api: Value, role: &str) -> (Tab, Value) {
     let store = t.server.store();
     let admin_id = store.account_by_username("admin").unwrap().unwrap();
     let browser = t.browser_as(&admin_id.principal_id(), &[]).await;
@@ -1653,7 +1653,7 @@ async fn scripted(t: &TestServer, port: u16, api: Value, role: &str) -> (Tab, Va
     (tab, conn)
 }
 
-fn scripts(before: &str, after: &str) -> Value {
+pub fn scripts(before: &str, after: &str) -> Value {
     json!({ "before": before, "after": after, "on": true })
 }
 

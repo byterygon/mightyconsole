@@ -76,7 +76,7 @@ impl From<StoreError> for MineError {
     }
 }
 
-fn store_err(e: impl std::fmt::Display) -> MineError {
+pub(super) fn store_err(e: impl std::fmt::Display) -> MineError {
     MineError::Store(err(e))
 }
 
@@ -87,7 +87,7 @@ fn mine_store_err(e: MineError) -> StoreError {
     }
 }
 
-fn checked(part: &str) -> Result<&str, MineError> {
+pub(super) fn checked(part: &str) -> Result<&str, MineError> {
     if part.is_empty() || part.contains(SEP) {
         return Err(MineError::Invalid {
             field: "id".into(),
@@ -97,7 +97,7 @@ fn checked(part: &str) -> Result<&str, MineError> {
     Ok(part)
 }
 
-fn person_prefix(profile: &str, user: &str) -> Result<String, MineError> {
+pub(super) fn person_prefix(profile: &str, user: &str) -> Result<String, MineError> {
     Ok(format!("{}{SEP}{}{SEP}", checked(profile)?, checked(user)?))
 }
 
@@ -108,7 +108,7 @@ fn prefs_key(profile: &str, user: &str) -> Result<String, MineError> {
 /// My requests and folders of one API, by id.
 pub type Items = BTreeMap<String, Vec<u8>>;
 
-fn read_items(
+pub(super) fn read_items(
     table: &impl ReadableTable<&'static str, &'static [u8]>,
     prefix: &str,
 ) -> Result<Items, MineError> {
@@ -177,7 +177,7 @@ fn size_of(items: &Items) -> u64 {
 }
 
 /// Moves `user`'s usage by `before` → `after` bytes, refused past [`MAX_USAGE`] when it grows.
-fn move_usage(
+pub(super) fn move_usage(
     usage: &mut redb::Table<'_, &'static str, u64>,
     user: &str,
     before: u64,
@@ -474,6 +474,8 @@ pub(crate) fn forget_in(write: &redb::WriteTransaction, profile: &str) -> Result
         API_SAMPLES,
         API_HISTORY,
         API_HISTORY_RESPONSES,
+        super::api_runs::API_RUNS,
+        super::api_runs::API_RUN_RESULTS,
     ] {
         let mut table = write.open_table(table).map_err(err)?;
         let mut keys = Vec::new();
@@ -509,7 +511,7 @@ fn opener_of(key: &str) -> Option<&str> {
 }
 
 /// Removes `user`'s own rows on every API, in a transaction the caller holds (an account's
-/// delete, DOC-30 OQ 88): requests and folders, the trash, settings, history, kept responses, usage and
+/// delete, DOC-30 OQ 88): requests and folders, the trash, settings, history, kept responses, runs, usage and
 /// last-opened times. The samples they published stay: they are the API's content. Gives back
 /// how many rows went.
 pub(crate) fn forget_person_in(
@@ -542,6 +544,8 @@ pub(crate) fn forget_person_in(
         API_PREFS,
         API_HISTORY,
         API_HISTORY_RESPONSES,
+        super::api_runs::API_RUNS,
+        super::api_runs::API_RUN_RESULTS,
     ] {
         gone += remove_keys(write, def, user, person_of)?;
     }
@@ -569,7 +573,13 @@ pub(crate) fn people_in(
         Ok(())
     }
     let mut out = std::collections::BTreeSet::new();
-    for def in [API_REQUESTS, API_TRASH, API_PREFS, API_HISTORY] {
+    for def in [
+        API_REQUESTS,
+        API_TRASH,
+        API_PREFS,
+        API_HISTORY,
+        super::api_runs::API_RUNS,
+    ] {
         add(&mut out, write, def, person_of)?;
     }
     add(&mut out, write, super::api_specs::API_OPENED, opener_of)?;
@@ -599,7 +609,7 @@ pub fn in_trash_at(id: &str, now: u64) -> bool {
     now.saturating_sub(history_time(id)) <= TRASH_MS
 }
 
-fn history_time(id: &str) -> u64 {
+pub(super) fn history_time(id: &str) -> u64 {
     id.get(..TIME_DIGITS)
         .and_then(|t| t.parse().ok())
         .unwrap_or(0)

@@ -26,7 +26,19 @@ pub const MAX_MISMATCHES: usize = 100;
 const MAX_SCHEMA_BYTES: usize = 8 * 1024 * 1024;
 
 /// What a mismatch is about.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, TS, JsonSchema)]
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Serialize,
+    serde::Deserialize,
+    TS,
+    JsonSchema,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum ApiMismatchKind {
     /// A status the endpoint does not declare.
@@ -61,7 +73,7 @@ impl ApiMismatchKind {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiMismatch {
     pub kind: ApiMismatchKind,
