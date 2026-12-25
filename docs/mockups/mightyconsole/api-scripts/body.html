@@ -1,0 +1,26 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-403 · DOC-39 · guidelines §4.2 to §4.6, §4.10, §4.11</p>
+    <h1>API client: scripts, tests, the console and runs</h1>
+    <p class="lead">A request can run JavaScript before it is sent and after its response, written as in Postman. A folder or an API runs in order, with data from a file. A contract run compares every endpoint with the spec.</p>
+    <p class="lead">Example data only. The rules behind these screens are in DOC-39. The review sheet is in English; the frames are in both languages.</p>
+  </header>
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-size">Window</span><div class="seg" data-ctl="size" aria-labelledby="lbl-size"><button type="button" data-v="1280">1280 × 720</button><button type="button" data-v="1920">1920 × 1080</button></div></div>
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-lang">Language</span><div class="seg" data-ctl="lang" aria-labelledby="lbl-lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+  <div id="parts" style="display: contents"></div>
+  <section class="part" id="questions" aria-labelledby="h-questions">
+    <div class="part-head"><p class="eyebrow">Q · Decisions</p><h2 class="s" id="h-questions">What is drawn, and the alternative</h2></div>
+    <ol class="choices">
+      <li><b>One Scripts part.</b> Drawn: Scripts takes the place of After response, and holds Before, Rules and After. Alternative: After response stays and Scripts is a ninth part. Why: eight parts are the most a row may have (§4.12). <span class="tagq">s-before</span></li>
+      <li><b>Checks becomes Tests.</b> Drawn: scripts, rules and the spec in one list named Tests. Alternative: two lists, Checks and Tests. Why: a person asks what failed, not who checked it. <span class="tagq">x-tests</span></li>
+      <li><b>Where the console is.</b> Drawn: a part beside the response, for this request or for all of them. Alternative: a panel along the bottom of the window, as in Postman. Why: at 1280 × 720 the request and its response already share the height. <span class="tagq">x-console</span></li>
+      <li><b>A run is a page.</b> Drawn: set up in a sheet, then a tab of its own, found again under Runs. Alternative: both on one page. Why: a run goes on by itself and is worth a link. <span class="tagq">u-running</span></li>
+      <li><b>Runs and Scripts on the API's page.</b> Drawn: two more tabs, eight in all. Alternative: Scripts in the API's edit form. Why: people who may not edit the API should still see what runs around their requests. <span class="tagq">s-api</span></li>
+    </ol>
+  </section>
+</div>
