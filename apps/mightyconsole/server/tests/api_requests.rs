@@ -154,6 +154,47 @@ async fn my_requests_and_settings_are_mine_and_go_with_the_api() {
         )
         .await;
     alice.error(7, Code::FailedPrecondition).await;
+    // Find and replace: listed first, made only where nothing was saved since, and only in mine.
+    let ask = json!({ "connId": a, "find": "one", "with": "1", "matchCase": true });
+    alice
+        .call(30, "api.requests.replacePreview", ask.clone())
+        .await;
+    let listed = alice.result(30).await;
+    assert_eq!(
+        listed["items"][0]["changes"],
+        json!([{ "place": "name", "secret": false, "moreLines": 0,
+                 "lines": [{ "before": "Get one again", "after": "Get 1 again" }] }])
+    );
+    let mut theirs = ask.clone();
+    theirs["connId"] = json!(b);
+    bob.call(30, "api.requests.replacePreview", theirs.clone())
+        .await;
+    assert_eq!(bob.result(30).await["items"], json!([]));
+    let etag = &listed["items"][0]["etag"];
+    let mut run = ask;
+    run["picks"] = json!([{ "id": rid, "etag": etag, "places": ["name"] }]);
+    theirs["picks"] = run["picks"].clone();
+    bob.call(31, "api.requests.replace", theirs).await;
+    assert_eq!(
+        bob.result(31).await,
+        json!({ "before": [], "changed": 0, "left": [{ "id": rid, "why": "changed" }] })
+    );
+    alice.call(31, "api.requests.replace", run.clone()).await;
+    let made = alice.result(31).await;
+    assert_eq!(made["changed"], 1);
+    alice.call(32, "api.requests.replace", run).await;
+    assert_eq!(alice.result(32).await["left"][0]["why"], "changed");
+    // Undo: the request as it was, saved on the etag it has now.
+    let mut back = made["before"][0].clone();
+    let etag = back["etag"].take();
+    alice
+        .call(
+            33,
+            "api.requests.save",
+            json!({ "connId": a, "request": back, "etag": etag }),
+        )
+        .await;
+    assert_eq!(alice.result(33).await["name"], "Get one again");
     // The folder goes to the trash with what it holds: out of the list and of a search, and only
     // I can bring it back.
     let word = json!({ "connId": a, "query": "get ONE" });

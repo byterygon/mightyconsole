@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import type { ApiEndpoint, ApiItemSummary } from "@/gen/api";
 import type { MightyClient } from "@/app/client";
 import { i18n } from "@/i18n/i18n";
-import { ArrowClockwise, ArrowDown, ArrowImport, ArrowSort, ArrowUp, BoxMultiple, Clock, Code, Copy, Document, Edit, Folder, FolderOpen, Info, Send, Star, Warning } from "@/lib/icons";
+import { ArrowClockwise, ArrowDown, ArrowImport, ArrowSort, ArrowUp, BoxMultiple, Clock, Code, Copy, Document, Edit, Folder, FolderOpen, Info, Search, Send, Star, Warning } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceAction, ResourceNode } from "../types";
 import { FOLDERS, deleteAction, moveBeside, neighbour, neverInSpec, requestsAmong } from "./arrange";
@@ -17,6 +17,7 @@ import { treeMarks } from "./changes";
 import { ImportDialog } from "./ImportExport";
 import { MoveDialog } from "./MoveDialog";
 import { environmentsOf } from "./profile";
+import { ReplaceDialog } from "./ReplaceDialog";
 import { shapeOf, snippet } from "./snippets";
 import { clientOf, reloadItems, stateOf, syncNow, toggleFavourite } from "./state";
 
@@ -121,7 +122,7 @@ function itemActions(p: ProfileRecord, connId: string, item: ApiItemSummary): Re
       await c.api.requests.save({ connId, request: { ...draft, name }, etag });
     });
   return [
-    ...(folder ? [newRequest(item.id), newFolder(connId, item.id)] : []),
+    ...(folder ? [newRequest(item.id), newFolder(connId, item.id), findAndReplace(connId, item.id)] : []),
     {
       label: t(($) => $.tree.rename, { ns: "api" }),
       icon: Edit,
@@ -229,6 +230,19 @@ function newFolder(connId: string, parent: string | null): ResourceAction {
   };
 }
 
+/** Find and replace… in all my requests, or in a folder's (mockup t-replace). */
+function findAndReplace(connId: string, folder?: string): ResourceAction {
+  return {
+    label: t(($) => $.replace.menu, { ns: "api" }),
+    icon: Search,
+    dialog: ({ onClose }) => {
+      const c = clientOf(connId);
+      return c ? <ReplaceDialog client={c} connId={connId} {...(folder ? { folder } : {})} onClose={onClose} /> : null;
+    },
+    run: () => undefined,
+  };
+}
+
 /** The New menu's items (mockup t-new): one place for all of them. */
 export function newItems(p: ProfileRecord, connId: string): ResourceAction[] {
   return [
@@ -256,8 +270,10 @@ function foundIn(connId: string, item: ApiItemSummary): { keywords?: string; met
 }
 
 /** A search place ("body.form.2") as the request's screen names that part. */
-function placeName(place: string): string {
+export function placeName(place: string): string {
   switch (place.split(".")[0]) {
+    case "name":
+      return t(($) => $.tree.name, { ns: "api" });
     case "path":
       return t(($) => $.tree.inUrl, { ns: "api" });
     case "params":
@@ -316,7 +332,7 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
     // One that was never in the spec and has no folder stands beside the folders.
     ...requests.filter((r) => (parent ? r.parent === parent : !r.parent && neverInSpec(r))).map((r) => requestNode(p, r, connId)),
   ];
-  rows.push({ id: node.folders(p.id), label: t(($) => $.tree.folders, { ns: "api" }), icon: <Icon icon={Folder} />, actions: [newRequest(null), newFolder(connId, null)], children: inFolder(undefined) });
+  rows.push({ id: node.folders(p.id), label: t(($) => $.tree.folders, { ns: "api" }), icon: <Icon icon={Folder} />, actions: [newRequest(null), newFolder(connId, null), findAndReplace(connId)], children: inFolder(undefined) });
   const mine = new Map<string, ApiItemSummary[]>();
   // A moved request (the same operationId at another path) sits under the endpoint it is attached to now.
   for (const r of requests) {

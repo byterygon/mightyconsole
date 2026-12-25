@@ -16,7 +16,7 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { Stat, StatDescription, StatLabel, StatValue } from "@/components/ui/stat";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiMineSecret } from "@/gen/api";
-import { Add, ArrowClockwise, ArrowExport, ArrowImport, BookOpen, Edit, Link, MoreHorizontal } from "@/lib/icons";
+import { Add, ArrowClockwise, ArrowExport, ArrowImport, BookOpen, Edit, Link, MoreHorizontal, Search } from "@/lib/icons";
 import type { TabProps } from "../types";
 import { candidates } from "./changes";
 import { ChangesTab } from "./ChangesTab";
@@ -27,6 +27,7 @@ import { HistoryTab } from "./HistoryTab";
 import { ExportDialog, ImportDialog } from "./ImportExport";
 import { placeOf } from "./page-parts";
 import { environmentsOf, setupOf, specOf } from "./profile";
+import { ReplaceDialog } from "./ReplaceDialog";
 import { SamplesTab } from "./SamplesTab";
 import { SetupList } from "./SetupList";
 import { SpecBanner } from "./SpecBanner";
@@ -93,6 +94,7 @@ export function ApiPage(props: TabProps) {
   const state = useApiState(connId);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   const spec = specOf(profile.fields);
   const { versions, index, changes, drift } = state;
   const version = versions?.current;
@@ -165,6 +167,9 @@ export function ApiPage(props: TabProps) {
                 <DropdownMenuItem onClick={() => setExporting(true)}>
                   <Icon icon={ArrowExport} /> {t(($) => $.exportDialog.button)}
                 </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setReplacing(true)}>
+                  <Icon icon={Search} /> {t(($) => $.replace.menu)}
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </>
@@ -212,6 +217,7 @@ export function ApiPage(props: TabProps) {
         </TabsContent>
       </Tabs>
       <ImportDialog open={importing} onOpenChange={setImporting} client={client} connId={connId} envs={environmentsOf(profile.fields)} active={state.prefs?.activeEnvironment} />
+      {replacing ? <ReplaceDialog client={client} connId={connId} onClose={() => setReplacing(false)} /> : null}
       <ExportDialog open={exporting} onOpenChange={setExporting} client={client} connId={connId} name={profile.name} active={state.prefs?.activeEnvironment} />
     </Page>
   );

@@ -19,7 +19,7 @@ import { AfterPanel } from "./AfterPanel";
 import { AuthPanel } from "./AuthPanel";
 import { HEADER_NAMES, Rows } from "./Rows";
 import { afterOf, environmentsOf } from "./profile";
-import { reloadItems, useApiState } from "./state";
+import { reloadItems, useApiState, useReread } from "./state";
 import { Method, openRequest } from "./tree";
 
 type Draft = Omit<ApiItem, "basis" | "createdAt" | "updatedAt">;
@@ -36,22 +36,25 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
   const [saving, setSaving] = useState(false);
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
   useLeaveGuard(dirty);
+  const [reloadKey, setReloadKey] = useState(0);
+  const showing = useReread(connId, id, dirty || saving, () => setReloadKey((k) => k + 1));
   useEffect(() => {
     if (connId === null || !id) return;
     let gone = false;
     client.api.requests
       .get({ connId, id })
-      .then(({ request: { basis: _b, createdAt: _c, updatedAt: _u, ...item }, inherited: up }) => {
+      .then(({ request: { basis: _b, createdAt: _c, updatedAt, ...item }, inherited: up }) => {
         if (gone) return;
         setDraft(item);
         setSaved(item);
         setInherited(up.auth);
+        showing(updatedAt);
       })
       .catch((e: unknown) => !gone && setError(e));
     return () => {
       gone = true;
     };
-  }, [client, connId, id]);
+  }, [client, connId, id, reloadKey, showing]);
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   if (error) return <ErrorState error={note(error)} />;
@@ -64,10 +67,11 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
     setSaveError(null);
     try {
       const out = await client.api.requests.save({ connId, request: draft, etag: draft.etag });
-      const { findings: _f, basis: _b, createdAt: _c, updatedAt: _u, ...next } = out;
+      const { findings: _f, basis: _b, createdAt: _c, updatedAt, ...next } = out;
       // What was typed while it saved stays, unsaved, on the new etag: the next save does not conflict.
       setDraft((now) => (now === null || JSON.stringify(now) === JSON.stringify(draft) ? next : { ...now, etag: next.etag }));
       setSaved(next);
+      showing(updatedAt);
       void reloadItems(client, connId);
     } catch (e) {
       setSaveError(note(e));

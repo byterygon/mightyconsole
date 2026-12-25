@@ -28,6 +28,7 @@ pub mod mine_secrets;
 pub mod page;
 pub mod prefs;
 pub mod read;
+pub mod replace;
 pub mod requests;
 pub mod rules;
 pub mod samples;

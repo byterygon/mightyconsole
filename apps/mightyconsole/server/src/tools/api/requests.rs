@@ -577,7 +577,7 @@ pub(super) fn levels_below(all: &BTreeMap<String, ApiItem>, folder: &str) -> usi
 }
 
 /// Checks a draft on its own: the values it holds for its kind.
-fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
+pub(super) fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
     check_text("request.name", &draft.name, MAX_NAME)?;
     super::rules::check(draft.after.as_deref().unwrap_or_default())?;
     if draft.params.len() > MAX_PARAMS || draft.headers.len() > MAX_PARAMS {
@@ -710,7 +710,7 @@ pub fn check_settings(settings: Option<&ApiRequestSettings>) -> Result<(), MineE
 }
 
 /// `tags` trimmed, each once whatever its case.
-fn tidy_tags(tags: Vec<String>) -> Vec<String> {
+pub(super) fn tidy_tags(tags: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for tag in tags {
         let tag = tag.trim();
@@ -719,6 +719,29 @@ fn tidy_tags(tags: Vec<String>) -> Vec<String> {
         }
     }
     out
+}
+
+/// An item as a save takes it, without the server's basis, etag and times.
+pub(super) fn draft_of(item: &ApiItem) -> ApiItemDraft {
+    ApiItemDraft {
+        id: Some(item.id.clone()),
+        kind: item.kind,
+        name: item.name.clone(),
+        parent: item.parent.clone(),
+        endpoint: item.endpoint.clone(),
+        method: item.method.clone(),
+        path: item.path.clone(),
+        params: item.params.clone(),
+        headers: item.headers.clone(),
+        body: item.body.clone(),
+        auth: item.auth.clone(),
+        variables: item.variables.clone(),
+        timeout_ms: item.timeout_ms,
+        settings: item.settings.clone(),
+        after: (!item.after.is_empty()).then(|| item.after.clone()),
+        notes: item.notes.clone(),
+        tags: (!item.tags.is_empty()).then(|| item.tags.clone()),
+    }
 }
 
 /// Saves `draft` into `items` (the caller's rows of one API): a new row when it has no id, else

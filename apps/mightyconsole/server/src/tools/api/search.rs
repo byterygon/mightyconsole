@@ -62,7 +62,7 @@ pub struct ApiSearchOutput {
 }
 
 /// `text` in lower case, one character for one, so a place in it is the place in `text`.
-fn lower(text: &str) -> String {
+pub(super) fn lower(text: &str) -> String {
     text.chars()
         .map(|c| c.to_lowercase().next().unwrap_or(c))
         .collect()
