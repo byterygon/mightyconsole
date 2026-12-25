@@ -155,6 +155,9 @@ url = "2.5.8"
 percent-encoding = "2.3.2"
 shlex = "2.0.1"
 zeroize = "1.9.1"
+# The sandbox of the API client's scripts (core/script.rs, DOC-39 §3.3): a WebAssembly interpreter
+# with no unsafe call on our side. Of its features, only what the one module needs.
+wasmi = { version = "=2.0.6", default-features = false, features = ["std", "stable", "validate", "auto-dispatch"] }
 
 # The jq worker limits its own memory and CPU time (spec §5.4.1, Linux); core dumps off, the key
 # file's owner and the hidden passphrase prompt (DOC-25 §3.4). Safe Rust.

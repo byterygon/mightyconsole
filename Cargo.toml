@@ -56,6 +56,16 @@ opt-level = 3
 [profile.dev.package.ambidex-conformance]
 opt-level = 3
 
+# The script sandbox (TSK-404): an interpreter, 20 to 50 times slower unoptimised.
+[profile.dev.package.wasmi]
+opt-level = 3
+
+[profile.dev.package.wasmi_core]
+opt-level = 3
+
+[profile.dev.package.wasmi_ir]
+opt-level = 3
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

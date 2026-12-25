@@ -25,7 +25,7 @@
 // Nothing here tags or publishes: `package` and `image` write files, the workflow uploads them as
 // artifacts, and only a tag a person pushes leads to a draft release. The same trigger (or a
 // manual run with publish on) pushes the image to ghcr.io through `publish-image.sh` (TSK-88).
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, copyFileSync, cpSync, createReadStream, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { request } from "node:https";
@@ -297,11 +297,37 @@ function get(port: number, path: string): Promise<Answer> {
   });
 }
 
+/** The script sandbox's limits in the release binary (DOC-39 §3.3): each runaway script ends with its
+ * own error, and the same process then runs the next one. */
+function scriptWorkerProblems(binary: string): string[] {
+  const cases: [string, string | undefined][] = [
+    ["1 + 1", undefined],
+    ["for (;;) {}", "timedOut"],
+    ["const all = []; for (;;) all.push('x'.repeat(1e5) + all.length)", "memory"],
+    ["function f(n) { return f(n + 1) + 1 } f(0)", "stack"],
+    ["1 + 1", undefined],
+  ];
+  const ask = (scripts: string[]) =>
+    spawnSync(binary, ["script-worker"], {
+      input: scripts.map((source) => `${JSON.stringify({ run: { source, input: "" } })}\n`).join(""),
+      encoding: "utf8",
+      env: {},
+      timeout: 60_000,
+    });
+  const from = performance.now();
+  ask(["1 + 1"]);
+  console.log(`script worker: one script in a new process took ${Math.round(performance.now() - from)} ms`);
+  const { stdout, stderr, status } = ask(cases.map(([source]) => source));
+  const said = stdout.trim().split("\n").map((line) => (line === '"finished"' ? undefined : (JSON.parse(line || "{}").failed?.kind ?? line)));
+  const wanted = cases.map(([, kind]) => kind);
+  return status === 0 && JSON.stringify(said) === JSON.stringify(wanted) ? [] : [`the script worker answered ${JSON.stringify(said)} (exit ${status}), not ${JSON.stringify(wanted)}: ${stderr}`];
+}
+
 /** Starts a release binary as a user would (no --ui, a fresh data directory) and checks that it
  * says its version, serves the built-in UI with its session, CSRF meta and CSP, serves the
  * page's script, and stops. Runs on every platform the workflow builds natively. */
 export async function smoke(options: { binary: string; version?: string }): Promise<void> {
-  const problems: string[] = [];
+  const problems = scriptWorkerProblems(options.binary);
   const versionLine = execFileSync(options.binary, ["--version"], { encoding: "utf8" }).trim();
   console.log(versionLine);
   if (options.version && !versionLine.startsWith(`mightyconsole-server ${options.version} `)) problems.push(`--version does not say ${options.version}`);

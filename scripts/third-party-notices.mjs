@@ -8,6 +8,7 @@
 //   - npm: the runtime `dependencies` closure of the product's UI package (what the UI bundle may
 //     contain), resolved through the installed pnpm store.
 //   - Vendored fonts and icons: packages/*/fonts and packages/*/icons manifests.
+//   - The script engine compiled into the server: apps/mightyconsole/server/script-engine/licenses.
 // Licence texts are read from the crates' and packages' own files; nothing is fetched, so it runs
 // offline once `cargo fetch` and `pnpm install` have run. It fails when a component has no
 // licence text, so the notices are complete or the build says why not.
@@ -160,6 +161,15 @@ for (const parent of ["packages", "apps"]) {
       });
     }
   }
+}
+
+// The engine the server runs scripts in, compiled from vendored C (TSK-404).
+if (product.crate) {
+  const engine = "apps/mightyconsole/server/script-engine/licenses";
+  components.push(
+    { ecosystem: "C", name: "QuickJS-NG", version: "0.19.0", license: "MIT", source: "https://github.com/quickjs-ng/quickjs", texts: licenseTexts(join(engine, "quickjs-ng")) },
+    { ecosystem: "C", name: "wasi-libc", version: "wasi-sdk 35", license: "MIT, with parts under BSD-2-Clause and CC0-1.0", source: "https://github.com/WebAssembly/wasi-libc", texts: licenseTexts(join(engine, "wasi-libc")) },
+  );
 }
 
 // Some crates and packages are published without their licence file. The standard text of the

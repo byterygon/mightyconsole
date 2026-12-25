@@ -568,7 +568,7 @@ fn watch_parent() {}
 /// should the server die before it kills the worker. Other systems have no limit reachable from
 /// safe Rust; the deadline bounds them (spec Open question 65 (d)).
 #[cfg(target_os = "linux")]
-fn limit_self(memory: u64, cpu: u64) -> std::io::Result<()> {
+pub(crate) fn limit_self(memory: u64, cpu: u64) -> std::io::Result<()> {
     use rustix::process::{Resource, Rlimit, setrlimit};
     let limit = |n: u64| Rlimit {
         current: Some(n),
@@ -580,7 +580,7 @@ fn limit_self(memory: u64, cpu: u64) -> std::io::Result<()> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn limit_self(_memory: u64, _cpu: u64) -> std::io::Result<()> {
+pub(crate) fn limit_self(_memory: u64, _cpu: u64) -> std::io::Result<()> {
     Ok(())
 }
 

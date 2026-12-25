@@ -12,6 +12,10 @@ fn main() -> ExitCode {
     if args.first().map(String::as_str) == Some(mightyconsole_server::core::jq::WORKER_ARG) {
         return ExitCode::from(mightyconsole_server::core::jq::worker_main(&args[1..]));
     }
+    // A send's scripts (DOC-39 §3.1), the same way.
+    if args.first().map(String::as_str) == Some(mightyconsole_server::core::script::WORKER_ARG) {
+        return ExitCode::from(mightyconsole_server::core::script::worker_main());
+    }
     let command = match parse(args.clone(), &Env::from_process()) {
         Ok(command) => command,
         Err(message) => {
