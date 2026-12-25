@@ -385,6 +385,10 @@ pub struct ApiItemSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub position: Option<u32>,
+    /// Its own scripts are on, so they run around a send of it, or of each request in the folder.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub scripts: bool,
     pub updated_at: u64,
     /// How it fits the current spec.
     pub fit: ApiFit,
@@ -921,6 +925,7 @@ fn summary(item: &ApiItem, spec: Option<&Value>) -> ApiItemSummary {
         path: item.path.clone(),
         tags: item.tags.clone(),
         position: item.position,
+        scripts: item.scripts.as_ref().is_some_and(|s| s.on && !s.is_empty()),
         updated_at: item.updated_at,
         fit: marks::fit(spec, item),
     }

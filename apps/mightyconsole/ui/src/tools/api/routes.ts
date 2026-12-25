@@ -6,6 +6,7 @@
 //   docs                             the spec read like Swagger UI
 //   drift                            where responses differed from the spec
 //   cleanup                          my requests to clean up
+//   scripts                          the API's own scripts and rules
 //   trash                            what I deleted, for 30 days
 //   samples                          every sample of the API
 //   endpoints/<key>/request          an endpoint's request (the key is `GET /users/{}`, encoded)
@@ -29,6 +30,7 @@ export const apiHrefs: Record<string, (params: Record<string, unknown>) => Place
   "api.docs": () => ({ path: "docs" }),
   "api.drift": () => ({ path: "drift" }),
   "api.cleanup": () => ({ path: "cleanup" }),
+  "api.scripts": () => ({ path: "scripts" }),
   "api.trash": () => ({ path: "trash" }),
   // A request that is mine has no link; an endpoint's request does.
   "api.request": (p) => (str(p["endpoint"]) && !str(p["request"]) && !str(p["history"]) ? { path: path("endpoints", str(p["endpoint"]), "request") } : null),
@@ -53,6 +55,7 @@ export function apiRoutes(parent: AnyRoute): AnyRoute[] {
     placeRoute(parent, "docs", () => t(($) => $.docs.tab, { ns: "api" }), () => ({ kind: "api.docs", params: {} })),
     placeRoute(parent, "drift", () => t(($) => $.drift.tab, { ns: "api" }), () => ({ kind: "api.drift", params: {} })),
     placeRoute(parent, "cleanup", () => t(($) => $.cleanup.tab, { ns: "api" }), () => ({ kind: "api.cleanup", params: {} })),
+    placeRoute(parent, "scripts", () => t(($) => $.scripts.title, { ns: "api" }), () => ({ kind: "api.scripts", params: {} })),
     placeRoute(parent, "trash", () => t(($) => $.trash.tab, { ns: "api" }), () => ({ kind: "api.trash", params: {} })),
     placeRoute(parent, "samples", () => t(($) => $.sample.title, { ns: "api" }), () => ({ kind: "api.samples", params: {} }), {
       children: (samples) => [levelRoute(samples, "$sample", (p) => p["sample"] ?? "", (level) => [placeRoute(level, "sample", () => t(($) => $.routes.sample, { ns: "api" }), (p) => ({ kind: "api.sample", params: { sample: p["sample"] ?? "" } }))])],

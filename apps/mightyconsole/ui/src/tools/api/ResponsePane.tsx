@@ -5,7 +5,7 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { bindingOf } from "@/app/shortcuts";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertActions, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -14,7 +14,7 @@ import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { ApiHistoryDetail, ApiSendOutput } from "@/gen/api";
+import type { ApiHistoryDetail, ApiScriptFailure, ApiScriptRef, ApiSendOutput } from "@/gen/api";
 import { ArrowRight, CheckmarkCircle, Delete, MoreHorizontal, PanelBottom, Send, SplitVertical, Warning } from "@/lib/icons";
 import type { MightyClient } from "@/app/client";
 import type { ValueQuery } from "@/messaging/query";
@@ -47,7 +47,34 @@ function Elapsed({ since }: { since: number }) {
   return <span className="font-mono text-body-1 text-fg-muted">{((now - since) / 1000).toFixed(1)} s</span>;
 }
 
-export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, onClear, history }: {
+/** A script that stopped: whose it is, where, and why; before the send, the request was not sent. */
+function ScriptStopped({ failure, notSent, owner, onScript, onWithoutScripts }: { failure: ApiScriptFailure; notSent: boolean; owner: string | null; onScript(failure: ApiScriptFailure): void; onWithoutScripts?: (() => void) | undefined }) {
+  const { t } = useTranslation("api");
+  const { script, line: n, message } = failure;
+  const event = script.event === "before" ? t(($) => $.scripts.before) : t(($) => $.scripts.after);
+  const name = owner === null ? event : t(($) => $.scripts.ofOwner, { script: event, owner });
+  const title = notSent
+    ? n === undefined ? t(($) => $.scripts.notSent, { script: name }) : t(($) => $.scripts.notSentLine, { script: name, n })
+    : n === undefined ? t(($) => $.scripts.stopped, { script: name }) : t(($) => $.scripts.stoppedLine, { script: name, n });
+  return (
+    <Alert intent="danger" data-testid="script-stopped">
+      <AlertTitle>{title}</AlertTitle>
+      <AlertDescription className="font-mono break-words">{message}</AlertDescription>
+      <AlertActions>
+        <Button size="small" appearance="secondary" onClick={() => onScript(failure)}>
+          {owner !== null ? t(($) => $.scripts.open, { owner }) : n === undefined ? t(($) => $.scripts.goTo) : t(($) => $.scripts.goToLine, { n })}
+        </Button>
+        {notSent && owner === null && onWithoutScripts ? (
+          <Button size="small" appearance="subtle" onClick={onWithoutScripts}>
+            {t(($) => $.scripts.sendWithout)}
+          </Button>
+        ) : null}
+      </AlertActions>
+    </Alert>
+  );
+}
+
+export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, onClear, scriptOwner, onScript, onWithoutScripts, history }: {
   /** Beside the request; else below it. */
   beside: boolean;
   onBeside(beside: boolean): void;
@@ -61,6 +88,12 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
   /** Sends a GET to the path a redirect may be followed to. */
   onFollow(path: string): void;
   onClear(): void;
+  /** The folder or the API a script is on; null for the request itself. */
+  scriptOwner(script: ApiScriptRef): string | null;
+  /** Shows a script where it is written. */
+  onScript(failure: ApiScriptFailure): void;
+  /** Sends the request with its scripts off; undefined while a folder or the API has some too. */
+  onWithoutScripts?: (() => void) | undefined;
   /** The request's sends, on the History part. */
   history: ReactNode;
 }) {
@@ -97,7 +130,16 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
         </div>
       </div>
     );
-  if (shown.kind === "none" || shown.kind === "error")
+  const scripts = shown.kind === "done" ? shown.out.scripts : undefined;
+  const stopped = (scripts?.errors ?? []).map((failure, i) => <ScriptStopped key={i} failure={failure} notSent={scripts?.notSent === "scriptFailed"} owner={scriptOwner(failure.script)} onScript={onScript} onWithoutScripts={onWithoutScripts} />);
+  const notKept = scripts?.notKept ? (
+    <Alert intent="warning" data-testid="not-kept">
+      <AlertTitle>{t(($) => $.scripts.notKept)}</AlertTitle>
+      <AlertDescription>{scripts.notKept}</AlertDescription>
+    </Alert>
+  ) : null;
+  // Not sent by a script: the answer is empty, so nothing of it is shown.
+  if (shown.kind === "none" || shown.kind === "error" || (shown.kind === "done" && scripts?.notSent))
     return (
       <Tabs value={part} onValueChange={(v) => setPart(String(v))} size="small" className="flex min-h-0 flex-1 flex-col">
         <div className="flex min-w-0 items-center gap-inline-md px-inset-lg pt-stack-xs">
@@ -105,7 +147,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
             <TabsTrigger value="body">{t(($) => $.response.region)}</TabsTrigger>
             <TabsTrigger value="history">{t(($) => $.history.tab)}</TabsTrigger>
           </TabsList>
-          {shown.kind === "error" ? <span className="text-body-1 text-fg-muted">{envNameOf(shown.env)}</span> : null}
+          {shown.kind === "none" ? null : <span className="text-body-1 text-fg-muted">{envNameOf(shown.kind === "done" ? shown.out.environment : shown.env)}</span>}
           {toggle}
         </div>
         <TabsContent value="body" className="flex min-h-0 flex-1 flex-col overflow-auto">
@@ -117,6 +159,16 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
               <EmptyStateTitle>{t(($) => $.response.noneTitle)}</EmptyStateTitle>
               <EmptyStateDescription>{t(($) => $.response.noneLine, { keys: bindingOf("primary") })}</EmptyStateDescription>
             </EmptyState>
+          ) : shown.kind === "done" ? (
+            <div className="flex flex-col gap-stack-md p-inset-lg" data-testid="not-sent">
+              {stopped}
+              {scripts?.notSent === "skipped" ? (
+                <Alert intent="info">
+                  <AlertTitle>{t(($) => $.scripts.skipped)}</AlertTitle>
+                </Alert>
+              ) : null}
+              {notKept}
+            </div>
           ) : (
             <div className="flex flex-col gap-stack-md p-inset-lg" data-testid="send-error">
               <span className="text-body-1-strong text-danger-fg">{t(($) => $.response.notSent)}</span>
@@ -197,6 +249,8 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
               {t(($) => $.response.keptLine, { when: new Date(shown.detail.entry.at).toLocaleString(i18n.language, { dateStyle: "short", timeStyle: "medium" }) })}
             </p>
           ) : null}
+          {stopped}
+          {notKept}
           {out?.redirect ? (
             <Alert intent="info" data-testid="redirect">
               <AlertTitle>{t(($) => $.response.redirectTitle)}</AlertTitle>

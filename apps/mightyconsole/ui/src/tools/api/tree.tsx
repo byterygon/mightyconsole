@@ -282,6 +282,8 @@ export function placeName(place: string): string {
       return t(($) => $.request.headers, { ns: "api" });
     case "variables":
       return t(($) => $.request.variables, { ns: "api" });
+    case "scripts":
+      return t(($) => $.scripts.title, { ns: "api" });
     case "body":
       return t(($) => $.request.body, { ns: "api" });
     default:

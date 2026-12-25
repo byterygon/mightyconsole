@@ -1,6 +1,6 @@
 // A folder (DOC-30 §3.16; mockup f-folder): what it holds, and the auth, headers and variables its
 // requests inherit (request → folder → API; at most 4 levels). Folder auth names a scheme, never
-// holds a value. "After response" rules are row F (TSK-269).
+// holds a value. Its scripts and rules run around every request in it (DOC-39).
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLeaveGuard } from "@/app/leave-guard";
@@ -15,10 +15,11 @@ import type { ApiAuthChoice, ApiItem } from "@/gen/api";
 import { Add, Folder, Save } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { AfterPanel } from "./AfterPanel";
 import { AuthPanel } from "./AuthPanel";
 import { HEADER_NAMES, Rows } from "./Rows";
 import { afterOf, environmentsOf } from "./profile";
+import { ScriptsPanel, countParts } from "./ScriptsPanel";
+import { withScripts } from "./scripts";
 import { reloadItems, useApiState, useReread } from "./state";
 import { Method, openRequest } from "./tree";
 
@@ -120,7 +121,10 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
               <TabsTrigger value="auth">{t(($) => $.request.auth)}</TabsTrigger>
               <TabsTrigger value="headers">{t(($) => $.request.headers)}</TabsTrigger>
               <TabsTrigger value="variables">{t(($) => $.request.variables)}</TabsTrigger>
-              <TabsTrigger value="after">{t(($) => $.request.after)}</TabsTrigger>
+              <TabsTrigger value="scripts">
+                {t(($) => $.scripts.title)}
+                {countParts(draft.scripts, draft.after) > 0 ? <span className="ps-inline-xs text-caption-1 text-fg-muted">{countParts(draft.scripts, draft.after)}</span> : null}
+              </TabsTrigger>
             </TabsList>
             <TabsContent value="requests" className="pt-stack-md">
               {held.length === 0 ? (
@@ -144,9 +148,8 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
             <TabsContent value="headers" className="pt-stack-md">
               <Rows label={t(($) => $.request.headers)} rows={draft.headers} onChange={(headers) => setDraft({ ...draft, headers })} addLabel={t(($) => $.request.addHeader)} suggestions={HEADER_NAMES} />
             </TabsContent>
-            <TabsContent value="after" className="pt-stack-md">
-              <AfterPanel rules={draft.after} onChange={(after) => setDraft({ ...draft, after })} inherited={afterOf(profile.fields).length} />
-              <p className="pt-stack-sm text-caption-1 text-fg-muted">{t(($) => $.after.folderLine)}</p>
+            <TabsContent value="scripts" className="pt-stack-md">
+              <ScriptsPanel of="folder" name={draft.name} api={profile.name} scripts={draft.scripts} rules={draft.after} onScripts={(scripts) => setDraft(withScripts(draft, scripts))} onRules={(after) => setDraft({ ...draft, after })} inherited={afterOf(profile.fields).length} />
             </TabsContent>
             <TabsContent value="variables" className="pt-stack-md">
               <KeyValueEditor aria-label={t(($) => $.folder.variables)} keyLabel={t(($) => $.request.colName)} value={Object.entries(draft.variables).map(([key, value]) => ({ key, value }))} onChange={(rows) => setDraft({ ...draft, variables: Object.fromEntries(rows.map((r) => [r.key, r.value])) })} addLabel={t(($) => $.vars.add)} size="small" />

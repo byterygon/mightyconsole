@@ -29,6 +29,7 @@ import { placeOf } from "./page-parts";
 import { environmentsOf, setupOf, specOf } from "./profile";
 import { ReplaceDialog } from "./ReplaceDialog";
 import { SamplesTab } from "./SamplesTab";
+import { ScriptsTab } from "./ScriptsTab";
 import { SetupList } from "./SetupList";
 import { SpecBanner } from "./SpecBanner";
 import { reloadDrift, syncNow, useApiState } from "./state";
@@ -133,6 +134,8 @@ export function ApiPage(props: TabProps) {
         return <SamplesTab {...props} />;
       case "api.history":
         return <HistoryTab {...props} />;
+      case "api.scripts":
+        return <ScriptsTab {...props} />;
       case "api.trash":
         return <TrashTab {...props} />;
       default:
@@ -210,6 +213,7 @@ export function ApiPage(props: TabProps) {
           <TabsTrigger value="api.drift">{t(($) => $.drift.tab)}</TabsTrigger>
           <TabsTrigger value="api.samples">{t(($) => $.sample.title)}</TabsTrigger>
           <TabsTrigger value="api.history">{t(($) => $.history.tab)}</TabsTrigger>
+          <TabsTrigger value="api.scripts">{t(($) => $.scripts.title)}</TabsTrigger>
           <TabsTrigger value="api.trash">{t(($) => $.trash.tab)}</TabsTrigger>
         </TabsList>
         <TabsContent value={shown} className="flex min-h-0 flex-1 flex-col">

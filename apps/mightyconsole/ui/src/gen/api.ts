@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:a956567701c76fec8a68ef3659f8a7e3794a157f13210c1a3f0fadbaa06b44c0";
+export const SCHEMA_HASH = "sha256:ff6d0feb152a198d00b4975d7705c502410f91b7c0b0d480104f9e65b62fe0e5";
 
 // ---- Types
 
@@ -834,7 +834,11 @@ export type ApiItemSummary = { id: string, kind: ApiItemKind, name: string, pare
 /**
  * Its place in its folder; without one it comes after those that have one, by name.
  */
-position?: number, updatedAt: number, 
+position?: number, 
+/**
+ * Its own scripts are on, so they run around a send of it, or of each request in the folder.
+ */
+scripts?: boolean, updatedAt: number, 
 /**
  * How it fits the current spec.
  */

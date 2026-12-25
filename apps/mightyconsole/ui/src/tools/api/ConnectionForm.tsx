@@ -246,7 +246,7 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
       <ExtraSchemesFold fields={fields} errors={errors} onFields={onFields} disabled={disabled} />
       <SetupFold fields={fields} errors={errors} onFields={onFields} disabled={disabled} />
       <FormSection title={t(($) => $.after.title)} changed={afterOf(fields).length > 0} invalid={afterError !== undefined} summary={t(($) => $.after.count, { count: afterOf(fields).length })}>
-        <AfterPanel rules={afterOf(fields)} onChange={(rules) => onFields({ after: rules.length > 0 ? rules : null })} disabled={disabled} />
+        <AfterPanel rules={afterOf(fields)} onChange={(rules) => onFields({ after: rules })} disabled={disabled} />
         {afterError ? <p className="text-caption-1 text-danger-fg">{afterError}</p> : null}
       </FormSection>
 

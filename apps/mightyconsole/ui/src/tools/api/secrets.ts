@@ -2,6 +2,7 @@
 // and what "Move to a secret variable" does with it: the value goes to my secret store for the
 // active environment, and the field becomes `{{name}}`. A finding in a body or a rule has no one
 // field to move; it is kept on purpose or edited by hand.
+import { i18n } from "@/i18n/i18n";
 import type { MightyClient } from "@/app/client";
 import type { ApiFinding, ApiItemDraft } from "@/gen/api";
 
@@ -44,7 +45,10 @@ export function whereOf(draft: ApiItemDraft, place: string): Where | null {
 }
 
 /** The place of a finding in words, for a finding with no field of its own (`body.text`). */
-export const placeLabel = (draft: ApiItemDraft, f: ApiFinding): string => whereOf(draft, f.place)?.label ?? f.place;
+export const placeLabel = (draft: ApiItemDraft, f: ApiFinding): string =>
+  f.place === "scripts.before" || f.place === "scripts.after"
+    ? i18n.t(($) => $.scripts.place, { ns: "api", script: f.place === "scripts.before" ? i18n.t(($) => $.scripts.before, { ns: "api" }) : i18n.t(($) => $.scripts.after, { ns: "api" }) })
+    : (whereOf(draft, f.place)?.label ?? f.place);
 
 /** Findings that would stop a publish: not on a field a sample leaves out, as my notes. */
 export const blocking = (draft: ApiItemDraft, findings: readonly ApiFinding[]): ApiFinding[] => findings.filter((f) => f.place !== "notes" && !whereOf(draft, f.place)?.leftOut);
