@@ -37,3 +37,7 @@ message, when a placeholder or tag differs, and on hard-coded text in a converte
 selector calls (`t(($) => $.ping.send)`, OQ 21); a value that goes through untranslated in
 Vietnamese goes into `status.ignoreKeys` with the glossary term (`src/i18n/glossary.md`). After
 changing `packages/ui`, also run `pnpm --filter @byterygon/mightyconsole sync:ui`.
+
+The script engine (TSK-404): `apps/mightyconsole/server/script-engine/engine.wasm` is built from the
+C sources beside it by `build.sh` with wasi-sdk 35 and committed; the CI job "Script engine" builds it
+again and compares the bytes. Its README says how to change it.

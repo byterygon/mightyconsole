@@ -24,6 +24,7 @@ pub mod jq;
 pub mod messaging;
 pub mod outbound;
 pub mod route;
+pub mod script;
 pub mod stored;
 pub mod tls;
 pub mod types;
