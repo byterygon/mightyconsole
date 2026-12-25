@@ -423,7 +423,7 @@ async function main(server: string, evidence: string): Promise<number> {
     await openTab(bob, "Params");
     await run(bob, `__mc.type(${param("id")}, "u-1")`);
     await send(bob, "200", "Bob sends GET /users/u-1");
-    check(/Matches the spec/.test(await responsePart(bob, "Checks")), "the answer matches the spec");
+    check(/Matches the spec/.test(await responsePart(bob, "Tests")), "the answer matches the spec");
     const first = await responsePart(bob, "Timeline");
     check(/API's credential/.test(first), "the answer says the API's credential was used");
     // The stand-in repeats the token that arrived in its own X-Lab-Token; nothing else may hold it.
@@ -463,8 +463,8 @@ async function main(server: string, evidence: string): Promise<number> {
     for (const [value, expect, what] of [["drift", "200", "a null name the spec does not allow"], ["teapot", "418", "a status the endpoint does not declare"], ["retype", "200", "an id of the wrong type"]] as const) {
       await run(bob, `__mc.type(${param("id")}, ${JSON.stringify(value)})`);
       await send(bob, expect, `Bob sends ${value}`);
-      await responsePart(bob, "Checks");
-      check(await until(bob, `document.querySelector('[data-testid="mismatches"] li')`, 5_000), `${value}: ${what} is told on Checks`);
+      await responsePart(bob, "Tests");
+      check(await until(bob, `document.querySelector('[data-group=spec] [data-outcome=failed]')`, 5_000), `${value}: ${what} is told on Tests`);
     }
     await shot(bob, "bob-drift-send");
     await bob.navigate(`${ORIGIN}/api/${API}/drift`);
@@ -483,7 +483,7 @@ async function main(server: string, evidence: string): Promise<number> {
     await run(carol, press(`[...document.querySelectorAll("[role=menuitem], [role=option]")].find((o) => o.checkVisibility() && o.textContent.trim() === "example")`));
     check(await until(carol, `document.querySelector("[data-slot=code-editor] .view-lines")?.textContent.replace(/\\u00a0/g, " ").includes("Ada Lovelace")`, 10_000), "Fill from the spec puts the spec's example in the body");
     await send(carol, "201", "Carol sends POST /users");
-    check(/Matches the spec/.test(await responsePart(carol, "Checks")), "the 201 matches the spec");
+    check(/Matches the spec/.test(await responsePart(carol, "Tests")), "the 201 matches the spec");
     await shot(carol, "carol-post");
     // Typing in the body: a wrong type is marked by the schema check, {{ offers variables.
     await typeInEditor(ctx(carol), "Body text", `{"name": 7, "role": "boss"}`);

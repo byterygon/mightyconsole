@@ -118,14 +118,20 @@ fn a_postman_collection_with_its_environment() {
     assert_eq!(whole.scripts, off("const a = 1;\npm.vault.get(a)", ""));
     assert_eq!(named(&items, "Users").parent, Some(whole.id.clone()));
     assert_eq!(named(&items, "Get").scripts, off("", "t()"));
-    assert_eq!(out.scripts, 2);
     assert_eq!(
-        out.unsupported,
-        [ApiImportScript {
-            id: whole.id,
-            name: "p".into(),
-            uses: vec!["pm.vault".into()],
-        }]
+        out.scripts,
+        [
+            ApiImportScript {
+                id: whole.id,
+                name: "p".into(),
+                uses: vec!["pm.vault".into()],
+            },
+            ApiImportScript {
+                id: named(&items, "Get").id,
+                name: "Get".into(),
+                uses: vec![],
+            }
+        ]
     );
     // The collection's variable is for every environment, the environment's for Staging.
     assert_eq!(applied.variables["*"]["page"], "2");
@@ -606,7 +612,7 @@ fn scripts_go_to_postman_and_back() {
           "params": [], "headers": [], "auth": { "kind": "inherit" }, "variables": {},
           "scripts": scripts(true) }] });
     let (items, applied) = import(read(&file.to_string()).unwrap());
-    assert_eq!(applied.output.scripts, 2);
+    assert_eq!(applied.output.scripts.len(), 2);
     assert_eq!(json!(named(&items, "Get").scripts), scripts(false));
 
     let (environments, variables) = (environments(), BTreeMap::new());
@@ -645,7 +651,7 @@ fn scripts_that_cannot_be_kept_are_counted() {
     let (_, applied) = import(read_postman(&file.to_string(), None, None).unwrap());
     let out = applied.output;
     assert_eq!(
-        (out.requests, out.scripts, out.dropped.tests),
-        (1, MAX_DEPTH as u32, 2)
+        (out.requests, out.scripts.len(), out.dropped.tests),
+        (1, MAX_DEPTH, 2)
     );
 }

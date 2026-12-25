@@ -59,6 +59,8 @@ export default defineConfig({
       "api:setup.scheme",
       "api:vars.asSecret",
       "api:vars.secret",
+      "api:console.log",
+      "api:console.title",
       "api:import.bruno",
       "api:import.cardLine",
       "api:import.curl",

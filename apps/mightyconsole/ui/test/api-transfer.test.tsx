@@ -24,8 +24,7 @@ const OUT: ApiImportOutput = {
   variablesLeftOut: 0,
   findings: [{ id: "r1", name: "Pay", place: "headers.2", why: "keyPrefix", variable: "apiKey" }],
   dropped: { scripts: 4, tests: 6, auth: 1, files: 0, entries: 0 },
-  scripts: 3,
-  unsupported: [{ id: "r1", name: "Pay", uses: ["pm.vault", "require('x')"] }],
+  scripts: [{ id: "r1", name: "Pay", uses: ["pm.vault", "require('x')"] }, { id: "r2", name: "Refund", uses: [] }, { id: "f1", name: "Flow", uses: [] }],
   skipped: 0,
   problems: [],
   secretsToSet: ["cardToken"],
@@ -110,7 +109,7 @@ describe("import", () => {
   });
 
   test("the result says nothing about what did not happen", () => {
-    render(<ImportResult out={{ ...OUT, scripts: 0, unsupported: [], folders: 0, variables: 0, secretVariables: 0, findings: [], dropped: { scripts: 0, tests: 0, auth: 0, files: 0, entries: 0 }, secretsToSet: [] }} />);
+    render(<ImportResult out={{ ...OUT, scripts: [], folders: 0, variables: 0, secretVariables: 0, findings: [], dropped: { scripts: 0, tests: 0, auth: 0, files: 0, entries: 0 }, secretsToSet: [] }} />);
     expect(document.body.textContent).not.toContain("Folders");
     expect(document.body.textContent).not.toContain("Dropped");
     expect(document.body.textContent).not.toContain("Scripts");
@@ -120,6 +119,33 @@ describe("import", () => {
     render(<ImportResult out={OUT} />);
     expect(document.body.textContent).toContain("3 requests and folders have scripts. They are kept, switched off.");
     expect(document.body.textContent).toContain("Pay uses what Mightyconsole does not have: pm.vault, require('x')");
+  });
+
+  test("their scripts are turned on after asking; one that cannot be is named", async () => {
+    const { client } = fakeClient();
+    const saved: { request: { id: string; scripts: { on: boolean } }; etag: string }[] = [];
+    Object.assign(client.api.requests, {
+      get: async ({ id }: { id: string }) => ({ request: { id, name: id, scripts: { before: "a", after: "", on: false }, etag: `e-${id}`, basis: null, createdAt: 1, updatedAt: 1 } }),
+      save: async (input: (typeof saved)[number]) => {
+        if (input.request.id === "r2") throw new Error("changed");
+        saved.push(input);
+      },
+    });
+    render(<ImportDialog open onOpenChange={() => undefined} client={client as never} connId="c1" envs={ENVS} active="staging" />);
+    await settle();
+    chooseFile(/Collection file/, "c.json", "{}");
+    await settle(4);
+    await click(button("Import"));
+    await settle(8);
+    await click(button("Turn on scripts…"));
+    await settle(4);
+    expect(saved).toEqual([]);
+    expect(byText("Turn on the scripts of 3 requests and folders?")).not.toBeNull();
+    await click(button("Turn on scripts"));
+    await settle(12);
+    expect(saved.map((s) => [s.request.id, s.request.scripts.on, s.etag, "createdAt" in s.request])).toEqual([["r1", true, "e-r1", false], ["f1", true, "e-f1", false]]);
+    expect(document.querySelector("[data-testid=scripts-on]")?.textContent).toBe("Scripts of 2 requests and folders are onUnable to turn on: Refund");
+    expect(button("Turn on scripts…")).toBeNull();
   });
 
   test("Vietnamese and pseudo-language", async () => {

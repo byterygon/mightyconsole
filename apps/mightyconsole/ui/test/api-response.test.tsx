@@ -43,7 +43,7 @@ async function open(type: string, body: string, params: Record<string, unknown> 
         get: async ({ id }: { id: string }) => {
           got.push(id);
           const e = entries.find((x) => x.id === id)!;
-          return { entry: e, request: REQUEST, requestLine: "", requestHeaders: [], responseHeaders: e.hasResponse ? [{ name: "content-type", value: "application/json" }] : [], ...(e.hasResponse ? { bodyBase64: btoa(BODIES[id]!) } : {}) };
+          return { entry: e, request: REQUEST, requestLine: "", requestHeaders: [], tests: [], responseHeaders: e.hasResponse ? [{ name: "content-type", value: "application/json" }] : [], ...(e.hasResponse ? { bodyBase64: btoa(BODIES[id]!) } : {}) };
         },
       },
       send: { read: async () => out },

@@ -11,6 +11,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectItem } from "@/components/ui/select";
 import type { ApiAfterRule, ApiAssertOp } from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
 import { Add, Delete } from "@/lib/icons";
 
 export const OPS: readonly ApiAssertOp[] = ["equals", "notEquals", "contains", "matches", "exists", "isType", "lessThan", "greaterThan"];
@@ -19,29 +20,31 @@ export const MAX_RULES = 50;
 
 export const newRule = (kind: ApiAfterRule["kind"]): ApiAfterRule => (kind === "setVariable" ? { kind, name: "", expression: ".body", secret: false } : { kind, expression: ".status", op: "equals", value: "" });
 
+/** An assertion's operator in words. */
+export const opLabel = (op: ApiAssertOp): string => {
+  switch (op) {
+    case "equals":
+      return i18n.t(($) => $.after.ops.equals, { ns: "api" });
+    case "notEquals":
+      return i18n.t(($) => $.after.ops.notEquals, { ns: "api" });
+    case "contains":
+      return i18n.t(($) => $.after.ops.contains, { ns: "api" });
+    case "matches":
+      return i18n.t(($) => $.after.ops.matches, { ns: "api" });
+    case "exists":
+      return i18n.t(($) => $.after.ops.exists, { ns: "api" });
+    case "isType":
+      return i18n.t(($) => $.after.ops.isType, { ns: "api" });
+    case "lessThan":
+      return i18n.t(($) => $.after.ops.lessThan, { ns: "api" });
+    case "greaterThan":
+      return i18n.t(($) => $.after.ops.greaterThan, { ns: "api" });
+  }
+};
+
 export function AfterPanel({ rules, onChange, inherited = 0, disabled }: { rules: readonly ApiAfterRule[]; onChange: (rules: ApiAfterRule[]) => void; inherited?: number; disabled?: boolean | undefined }) {
   const { t } = useTranslation("api");
   const set = (n: number, rule: ApiAfterRule) => onChange(rules.map((r, i) => (i === n ? rule : r)));
-  const opLabel = (op: ApiAssertOp) => {
-    switch (op) {
-      case "equals":
-        return t(($) => $.after.ops.equals);
-      case "notEquals":
-        return t(($) => $.after.ops.notEquals);
-      case "contains":
-        return t(($) => $.after.ops.contains);
-      case "matches":
-        return t(($) => $.after.ops.matches);
-      case "exists":
-        return t(($) => $.after.ops.exists);
-      case "isType":
-        return t(($) => $.after.ops.isType);
-      case "lessThan":
-        return t(($) => $.after.ops.lessThan);
-      case "greaterThan":
-        return t(($) => $.after.ops.greaterThan);
-    }
-  };
   const kinds = [
     { value: "setVariable", label: t(($) => $.after.set) },
     { value: "assert", label: t(($) => $.after.assert) },

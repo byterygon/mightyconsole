@@ -8,6 +8,7 @@ import { type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MightyClient } from "@/app/client";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -50,7 +51,10 @@ export function ImportDialog({ open, onOpenChange, client, connId, envs, active 
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ApiImportOutput | null>(null);
   const body = format === "curl" ? pasted.trim() : file;
+  const [asking, setAsking] = useState(false);
+  const [on, setOn] = useState<{ done: number; failed: string[] } | null>(null);
   const reset = () => {
+    setOn(null);
     setResult(null);
     setError(null);
     setFile(null);
@@ -75,6 +79,24 @@ export function ImportDialog({ open, onOpenChange, client, connId, envs, active 
       setBusy(false);
     }
   };
+  /** Turns the imported scripts on, one request after another; one that fails stays off and is named. */
+  const turnOn = async (from: ApiImportOutput) => {
+    setBusy(true);
+    const failed: string[] = [];
+    for (const { id, name } of from.scripts) {
+      try {
+        const { request } = await client.api.requests.get({ connId, id });
+        const { basis: _b, createdAt: _c, updatedAt: _u, etag, ...draft } = request;
+        if (draft.scripts) await client.api.requests.save({ connId, request: { ...draft, scripts: { ...draft.scripts, on: true } }, etag });
+      } catch {
+        failed.push(name);
+      }
+    }
+    await reloadItems(client, connId).catch(() => undefined);
+    setOn({ done: from.scripts.length - failed.length, failed });
+    setAsking(false);
+    setBusy(false);
+  };
   const names: Record<ImportFormat, [string, string]> = {
     postman: [t(($) => $.import.postman), t(($) => $.import.postmanLine)],
     insomnia: [t(($) => $.import.insomnia), t(($) => $.import.insomniaLine)],
@@ -92,7 +114,36 @@ export function ImportDialog({ open, onOpenChange, client, connId, envs, active 
         </DialogHeader>
         <DialogBody>
           {result ? (
-            <ImportResult out={result} />
+            <>
+              {on ? (
+                <Alert intent={on.failed.length > 0 ? "warning" : "success"} data-testid="scripts-on">
+                  <AlertTitle>{t(($) => $.import.scriptsOn, { count: on.done })}</AlertTitle>
+                  {on.failed.length > 0 ? <AlertDescription>{t(($) => $.import.scriptsNotOn, { names: on.failed.join(", ") })}</AlertDescription> : null}
+                </Alert>
+              ) : null}
+              <ImportResult out={result} />
+              <AlertDialog open={asking} onOpenChange={(o) => !busy && setAsking(o)}>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>{t(($) => $.import.turnOnTitle, { count: result.scripts.length })}</AlertDialogTitle>
+                    <AlertDialogDescription>{t(($) => $.scripts.offLine)}</AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <ul className="max-h-panel-xs overflow-auto text-body-1" tabIndex={0} aria-label={t(($) => $.import.scripts)}>
+                    {result.scripts.map((s) => (
+                      <li key={s.id} className="truncate" title={s.name}>
+                        {s.name}
+                      </li>
+                    ))}
+                  </ul>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel disabled={busy}>{t(($) => $.auth.cancel)}</AlertDialogCancel>
+                    <Button appearance="primary" loading={busy} onClick={() => void turnOn(result)}>
+                      {t(($) => $.scripts.turnOn)}
+                    </Button>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            </>
           ) : (
             <>
               <RadioGroup aria-label={t(($) => $.import.format)} value={format} onValueChange={(v) => (setFormat(v as ImportFormat), reset())} className="grid grid-cols-2 gap-stack-sm">
@@ -152,9 +203,16 @@ export function ImportDialog({ open, onOpenChange, client, connId, envs, active 
         </DialogBody>
         <DialogFooter>
           {result ? (
-            <Button appearance="primary" onClick={() => (onOpenChange(false), reset())}>
-              {t(($) => $.import.close)}
-            </Button>
+            <>
+              {result.scripts.length > 0 && !on ? (
+                <Button appearance="secondary" onClick={() => setAsking(true)}>
+                  {t(($) => $.import.turnOn)}
+                </Button>
+              ) : null}
+              <Button appearance="primary" onClick={() => (onOpenChange(false), reset())}>
+                {t(($) => $.import.close)}
+              </Button>
+            </>
           ) : (
             <>
               <Button appearance="subtle" disabled={busy} onClick={() => onOpenChange(false)}>
@@ -199,14 +257,14 @@ export function ImportResult({ out }: { out: ApiImportOutput }) {
         {out.folders > 0 ? row(t(($) => $.import.folders), t(($) => $.import.foldersLine, { count: out.folders })) : null}
         {out.variables + out.secretVariables > 0 ? row(t(($) => $.import.variables), t(($) => $.import.variablesLine, { count: out.variables, env: out.environment ?? "", secret: out.secretVariables })) : null}
         {out.keptMine > 0 ? row(t(($) => $.import.kept), t(($) => $.import.keptLine, { count: out.keptMine })) : null}
-        {out.scripts > 0
+        {out.scripts.length > 0
           ? row(
               t(($) => $.import.scripts),
               <>
-                <p>{t(($) => $.import.scriptsLine, { count: out.scripts })}</p>
-                {out.unsupported.length > 0 ? (
+                <p>{t(($) => $.import.scriptsLine, { count: out.scripts.length })}</p>
+                {out.scripts.some((s) => s.uses.length > 0) ? (
                   <ul>
-                    {out.unsupported.map((s) => (
+                    {out.scripts.filter((s) => s.uses.length > 0).map((s) => (
                       <li key={s.id}>{t(($) => $.import.unsupported, { name: s.name, uses: s.uses.join(", ") })}</li>
                     ))}
                   </ul>
