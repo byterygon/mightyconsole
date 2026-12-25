@@ -410,7 +410,6 @@ export default interface Resources {
     "after": {
       "add": "Add a rule",
       "assert": "Assert",
-      "count": "{{count}} rule" | "{{count}} rules",
       "expression": "Expression of rule {{n}}",
       "folderLine": "A folder's rules run for every request in it, after the API's and before the request's own.",
       "from": "from",
@@ -434,7 +433,6 @@ export default interface Resources {
       "secret": "Rule {{n}}: keep the variable secret",
       "secretShort": "Secret",
       "set": "Set variable",
-      "title": "After the response",
       "value": "Value of rule {{n}}"
     },
     "attach": {

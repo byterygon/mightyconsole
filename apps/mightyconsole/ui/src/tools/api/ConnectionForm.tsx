@@ -27,10 +27,9 @@ import type { ApiFoundVia, ApiTestOutput, ApiTriedReason } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import { Add, Delete } from "@/lib/icons";
 import type { ConnectionFormProps } from "../types";
-import { AfterPanel } from "./AfterPanel";
 import { ExtraSchemesFold } from "./ExtraSchemesFold";
 import { SetupFold } from "./SetupFold";
-import { ENV_COLORS, ENV_TEXT, type Environment, PARTS, type SpecCredential, afterOf, environmentId, environmentsOf, envColor, extraSchemesOf, partSecret, schemeSecret, specOf, storedSchemes } from "./profile";
+import { ENV_COLORS, ENV_TEXT, type Environment, PARTS, type SpecCredential, environmentId, environmentsOf, envColor, extraSchemesOf, partSecret, schemeSecret, specOf, storedSchemes } from "./profile";
 
 const PEM_CERTIFICATE = "-----BEGIN CERTIFICATE-----";
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -120,7 +119,6 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
   const given = (key: string) => str(secrets[key]) !== "" || storedSecrets.has(key);
   // A stored or typed credential opens its section: the field shows it is set (guidelines §4.2).
   const credentialsGiven = envs.some((e) => schemes.some((s) => given(schemeSecret(e.id, s))) || extra.some((x) => PARTS[x.type].some(({ part }) => given(partSecret(e.id, x.name, part)))));
-  const afterError = Object.entries(errors).find(([k]) => k === "after" || k.startsWith("after."))?.[1];
 
   return (
     <>
@@ -245,10 +243,6 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
 
       <ExtraSchemesFold fields={fields} errors={errors} onFields={onFields} disabled={disabled} />
       <SetupFold fields={fields} errors={errors} onFields={onFields} disabled={disabled} />
-      <FormSection title={t(($) => $.after.title)} changed={afterOf(fields).length > 0} invalid={afterError !== undefined} summary={t(($) => $.after.count, { count: afterOf(fields).length })}>
-        <AfterPanel rules={afterOf(fields)} onChange={(rules) => onFields({ after: rules })} disabled={disabled} />
-        {afterError ? <p className="text-caption-1 text-danger-fg">{afterError}</p> : null}
-      </FormSection>
 
       <FormSection title={t(($) => $.form.credentials)} changed={credentialsGiven} summary={[...schemes, ...extra.map((x) => x.name)].join(", ")}>
         <p className="text-caption-1 text-fg-muted">{t(($) => $.form.credentialsLine)}</p>

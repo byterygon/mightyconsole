@@ -2,7 +2,6 @@
   "after": {
     "add": "Thêm rule",
     "assert": "Kiểm tra",
-    "count_other": "{{count}} rule",
     "expression": "Biểu thức của rule {{n}}",
     "folderLine": "Rule của thư mục chạy cho mọi request trong đó, sau rule của API và trước rule của chính request.",
     "from": "từ",
@@ -26,7 +25,6 @@
     "secret": "Rule {{n}}: giữ biến là secret",
     "secretShort": "Secret",
     "set": "Đặt biến",
-    "title": "Sau response",
     "value": "Giá trị của rule {{n}}"
   },
   "attach": {
