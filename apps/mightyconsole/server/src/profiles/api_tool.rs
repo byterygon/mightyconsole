@@ -45,6 +45,9 @@ struct Fields {
     /// The API's after-response rules, before every folder's (DOC-30 §3.16).
     #[serde(default)]
     after: Vec<crate::tools::api::rules::ApiAfterRule>,
+    /// The API's own scripts, around every folder's and request's (DOC-39 §9.2).
+    #[serde(default)]
+    scripts: Option<crate::tools::api::scripts::ApiScripts>,
     /// The schemes the spec cannot declare (DOC-30 OQ 66): target fields, kept by the editors.
     #[serde(default)]
     extra_schemes: Vec<crate::tools::api::schemes::ApiExtraScheme>,
@@ -275,6 +278,7 @@ fn check(fields: &mut Value, least: usize) -> Result<(), ProfileError> {
     }
     if let Err(crate::store::api_mine::MineError::Invalid { field, message }) =
         crate::tools::api::rules::check(&fields.after)
+            .and_then(|()| crate::tools::api::scripts::check(fields.scripts.as_ref()))
     {
         return Err(invalid(&field.replacen("request.", "fields.", 1), message));
     }

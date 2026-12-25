@@ -50,6 +50,7 @@ fn mine() -> Mine {
         spec_version: 1,
         files: BTreeMap::new(),
         extra: Vec::new(),
+        scripted: None,
     }
 }
 
@@ -83,6 +84,7 @@ fn draft() -> ApiItemDraft {
         timeout_ms: None,
         settings: None,
         after: None,
+        scripts: None,
         notes: None,
         tags: None,
     }
@@ -501,6 +503,7 @@ fn a_moved_endpoint_is_sent_to_its_new_path() {
         timeout_ms: None,
         settings: None,
         after: Vec::new(),
+        scripts: None,
         notes: None,
         tags: Vec::new(),
         position: None,
@@ -619,6 +622,7 @@ fn the_headers_a_send_adds_are_told_masked_and_with_where_they_come_from() {
         timeout_ms: None,
         settings: None,
         after: Vec::new(),
+        scripts: None,
         notes: None,
         tags: Vec::new(),
         position: None,

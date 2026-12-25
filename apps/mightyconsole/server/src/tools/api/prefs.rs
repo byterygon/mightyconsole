@@ -21,8 +21,8 @@ use crate::store::api_mine::MineError;
 /// The key of my variables for every environment.
 pub const EVERY_ENVIRONMENT: &str = "*";
 /// My variables per environment (DOC-30 §3.7).
-const MAX_VARIABLES: usize = 200;
-const MAX_VARIABLE_BYTES: usize = 64 * 1024;
+pub(super) const MAX_VARIABLES: usize = 200;
+pub(super) const MAX_VARIABLE_BYTES: usize = 64 * 1024;
 const MAX_FAVOURITES: usize = 200;
 /// My last opened (DOC-30 §3.17.4).
 const MAX_RECENT: usize = 20;
@@ -287,23 +287,29 @@ impl ApiPrefsApi {
     }
 }
 
-/// Sets my variables `values` for the environment `env` (an after-response rule, DOC-30 §3.16),
-/// within the limits a person's settings keep.
-pub fn set_variables(
+/// A variable of mine to set, or to remove with no value: where (an environment's id or
+/// [`EVERY_ENVIRONMENT`]), its name, its value.
+pub type VariableChange = (String, String, Option<String>);
+
+/// Changes my variables (an after-response rule, DOC-30 §3.16, or a script, DOC-39 §3.6), within
+/// the limits a person's settings keep.
+pub fn change_variables(
     store: &crate::store::Store,
     profile: &str,
     user: &str,
-    env: &str,
-    values: &[(String, String)],
+    changes: &[VariableChange],
 ) -> Result<(), ToolError> {
     let envs = envs_of(store, profile)?;
     store
         .change_api_prefs(profile, user, |before| {
             let prefs = decode(before)?;
             let mut all = prefs.variables.clone();
-            let mine = all.entry(env.to_owned()).or_default();
-            for (name, value) in values {
-                mine.insert(name.clone(), value.clone());
+            for (at, name, value) in changes {
+                let mine = all.entry(at.clone()).or_default();
+                match value {
+                    Some(value) => mine.insert(name.clone(), value.clone()),
+                    None => mine.remove(name),
+                };
             }
             let input = ApiPrefsSetInput {
                 conn_id: String::new(),

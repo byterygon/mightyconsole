@@ -59,6 +59,21 @@ pub fn put(
     })
 }
 
+/// Removes my secret `field` of `profile`; whether it was set.
+pub fn remove(
+    store: &crate::store::Store,
+    profile: &str,
+    user: &str,
+    field: &str,
+) -> Result<bool, ToolError> {
+    let vault = store
+        .vault()
+        .map_err(|e| ToolError::new(ToolErrorKind::Remote, TOOL, e.0))?;
+    vault
+        .remove(store, &owner(profile, user), field)
+        .map_err(secret_error)
+}
+
 /// My secrets per API (DOC-30 §3.9.2).
 pub const MAX_PER_PERSON: usize = 200;
 const MAX_SCHEME: usize = 128;
@@ -221,17 +236,9 @@ impl ApiMineSecretsApi {
             .clone();
         check_field(&input.field)?;
         let store = store_of(&self.0)?;
-        let owner = owner(&profile, &ctx.principal().id);
+        let user = ctx.principal().id.clone();
         let field = input.field.clone();
-        let removed = blocking(move || {
-            let vault = store
-                .vault()
-                .map_err(|e| ToolError::new(ToolErrorKind::Remote, TOOL, e.0))?;
-            vault
-                .remove(&store, &owner, &input.field)
-                .map_err(secret_error)
-        })
-        .await?;
+        let removed = blocking(move || remove(&store, &profile, &user, &input.field)).await?;
         self.0.audit_notes().add(&ctx, vec![("field", field)]);
         Ok(ApiMineRemoveOutput { removed })
     }

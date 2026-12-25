@@ -166,6 +166,7 @@ fn api(v: &View<'_>) -> Value {
         },
         "onServerHost": v.field(super::api_tool::HOST_FIELD) == &Value::Bool(true),
         "after": if v.field("after").is_array() { v.field("after").clone() } else { json!([]) },
+        "scripts": v.field("scripts"),
         "extraSchemes": if v.field("extraSchemes").is_array() { v.field("extraSchemes").clone() } else { json!([]) },
     })
 }

@@ -172,6 +172,8 @@ pub struct Hub {
     notes: crate::audit::AuditNotes,
     /// The audit log's events that are not a call's entries (`terminal.start`); set at start.
     events: OnceLock<crate::audit::EventLog>,
+    /// What scripts' requests are counted in; set at start.
+    sends: OnceLock<crate::authz::limits::SendBudget>,
     /// The server's store, for what a tool keeps of its own (Docker's remembered Compose
     /// projects); set at start, unset in the codegen router.
     store: OnceLock<Arc<crate::store::Store>>,
@@ -350,6 +352,7 @@ impl Hub {
             finishing: Finishing::default(),
             notes: crate::audit::AuditNotes::default(),
             events: OnceLock::new(),
+            sends: OnceLock::new(),
             store: OnceLock::new(),
             data_dir: OnceLock::new(),
         }
@@ -391,6 +394,16 @@ impl Hub {
         if let Some(events) = self.events.get() {
             events.record(event);
         }
+    }
+
+    /// Sets the budget a script's requests are counted in; once, at start.
+    pub fn set_send_budget(&self, budget: crate::authz::limits::SendBudget) {
+        let _ = self.sends.set(budget);
+    }
+
+    /// Counts a request a script of `user` makes as one of their sends.
+    pub fn spend_send(&self, user: &str) -> Result<(), String> {
+        self.sends.get().map_or(Ok(()), |budget| budget.spend(user))
     }
 
     /// The SSH sessions routes share (DOC-23 (e)).

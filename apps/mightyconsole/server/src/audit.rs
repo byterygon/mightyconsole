@@ -499,6 +499,16 @@ pub enum Event {
         fields: Vec<Note>,
         error: Option<String>,
     },
+    /// `api.send.script` (DOC-39 §9.3): a request a script of a send makes, written before it
+    /// leaves. The send's call is its parent. `fields`: identifiers only (profile, environment,
+    /// method, path).
+    ApiScriptSend {
+        principal: Principal,
+        target: Option<security_types::TargetRef>,
+        parent: String,
+        risk: Risk,
+        fields: Vec<Note>,
+    },
     /// A request to an OAuth 2 token endpoint made for a send (DOC-30 §3.17.1): "every login is
     /// a send in the audit log (`credential: login`)". The send's call is its parent. `fields`:
     /// identifiers only (profile, environment, scheme, whose, grant, the endpoint's origin,
@@ -563,6 +573,7 @@ impl Event {
             Event::HostCommand { .. } => "command.end",
             Event::ApiSync { .. } => "api.spec.sync",
             Event::ApiLogin { .. } => "api.send.login",
+            Event::ApiScriptSend { .. } => "api.send.script",
             Event::Codec { operation, .. } => match operation.as_str() {
                 "decode" => "codec.decode",
                 "encode" => "codec.encode",
@@ -835,6 +846,18 @@ impl Event {
                     };
                     (chain, AuditDecision::Allow, outcome, all)
                 }
+                Event::ApiScriptSend {
+                    principal, fields, ..
+                } => {
+                    let mut all = vec![("tool", "api".to_owned())];
+                    all.extend(fields.iter().map(|(k, v)| (*k, clip(v))));
+                    (
+                        AuditPrincipal::chain_of(principal),
+                        AuditDecision::Allow,
+                        Outcome::Success,
+                        all,
+                    )
+                }
                 Event::ApiLogin {
                     principal,
                     fields,
@@ -878,10 +901,13 @@ impl Event {
             Event::ApiSync { target, .. } | Event::ApiLogin { target, .. } => {
                 (target.clone(), Risk::Read, Digest::ZERO)
             }
+            Event::ApiScriptSend { target, risk, .. } => (target.clone(), *risk, Digest::ZERO),
             _ => (None, Risk::Read, Digest::ZERO),
         };
         let parent_correlation_id = match self {
-            Event::ApiSync { parent, .. } | Event::ApiLogin { parent, .. } => Some(parent.clone()),
+            Event::ApiSync { parent, .. }
+            | Event::ApiLogin { parent, .. }
+            | Event::ApiScriptSend { parent, .. } => Some(parent.clone()),
             _ => None,
         };
         AuditEntry {
@@ -1028,6 +1054,17 @@ impl Event {
                     .as_ref()
                     .map(|e| format!(" failed: {}", clip(e)))
                     .unwrap_or_default()
+            ),
+            Event::ApiScriptSend {
+                principal, fields, ..
+            } => format!(
+                "api.send.script by {}: {}",
+                principal.id,
+                fields
+                    .iter()
+                    .map(|(k, v)| format!("{k}={}", clip(v)))
+                    .collect::<Vec<_>>()
+                    .join(" ")
             ),
             Event::HostCommand {
                 principal,

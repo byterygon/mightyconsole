@@ -560,6 +560,7 @@ mod tests {
             timeout_ms: None,
             settings: None,
             after: Vec::new(),
+            scripts: None,
             notes: None,
             tags: Vec::new(),
             position: None,

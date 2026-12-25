@@ -263,7 +263,7 @@ async fn a_send_goes_under_the_base_url_with_the_right_credential_and_is_audited
                 "spec": { "link": format!("http://127.0.0.1:{port}/openapi.json") },
                 "environments": [
                     { "id": "dev", "name": "dev", "baseUrl": base, "variables": { "note": "shared" } },
-                    { "id": "prod", "name": "production", "baseUrl": base, "protected": true }],
+                    { "id": "prod", "name": "production", "baseUrl": base, "protected": true, "variables": { "note": "shared" } }],
                 "onServerHost": true },
                 "secrets": { "environments.dev.schemes.bearerAuth": "api-token-1" } }),
         )
@@ -1603,5 +1603,420 @@ async fn a_digest_challenge_is_answered_on_the_server_and_masked() {
         for leak in [user, password.as_str(), response.as_str()] {
             assert!(!text.contains(leak), "{leak} in {text}");
         }
+    }
+}
+
+/// An API with the scripts `api`, environments `dev` (open) and `prod` (protected), and its
+/// connection for `role`.
+async fn scripted(t: &TestServer, port: u16, api: Value, role: &str) -> (Tab, Value) {
+    let store = t.server.store();
+    let admin_id = store.account_by_username("admin").unwrap().unwrap();
+    let browser = t.browser_as(&admin_id.principal_id(), &[]).await;
+    let mut admin = t.tab(&browser).await;
+    let base = format!("http://127.0.0.1:{port}/v1");
+    let fields = json!({
+        "environments": [
+            { "id": "dev", "name": "dev", "baseUrl": base, "variables": { "note": "shared" } },
+            { "id": "prod", "name": "production", "baseUrl": base, "protected": true, "variables": { "note": "shared" } }],
+        "spec": { "link": format!("http://127.0.0.1:{port}/openapi.json") },
+        "onServerHost": true, "scripts": api });
+    admin
+        .call(
+            1,
+            "profiles.create",
+            json!({ "tool": "api", "name": "Echo", "owner": { "kind": "shared" }, "fields": fields,
+                    "secrets": { "environments.dev.schemes.bearerAuth": "api-token-1" } }),
+        )
+        .await;
+    let id = admin.result(1).await["id"].clone();
+    let mut tab = person(t, &mut admin, 2, "human:oidc:bob", role).await;
+    tab.call(10, "api.connect", json!({ "profileId": id }))
+        .await;
+    let conn = tab.result(10).await["connId"].clone();
+    let mut n = 11;
+    loop {
+        tab.call(n, "api.spec.versions", json!({ "connId": conn }))
+            .await;
+        if tab.result(n).await["current"] == 1 || n > 200 {
+            break;
+        }
+        n += 1;
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    tab.call(
+        300,
+        "api.mine.secrets.set",
+        json!({ "connId": conn, "field": "environments.dev.variables.pin", "value": "s3cret-pin" }),
+    )
+    .await;
+    tab.result(300).await;
+    (tab, conn)
+}
+
+fn scripts(before: &str, after: &str) -> Value {
+    json!({ "before": before, "after": after, "on": true })
+}
+
+fn send_with(conn: &Value, request: &Value, scripts: Value) -> Value {
+    let mut request = request.clone();
+    request["scripts"] = scripts;
+    json!({ "connId": conn, "environment": "dev", "request": request })
+}
+
+fn console(out: &Value) -> Vec<&str> {
+    let lines = out["scripts"]["console"].as_array().unwrap();
+    lines
+        .iter()
+        .map(|l| l["text"].as_str().or(l["error"].as_str()).unwrap_or("sent"))
+        .collect()
+}
+
+#[tokio::test]
+async fn scripts_run_in_order_change_the_request_and_never_show_a_secret() {
+    let log = Arc::new(security_types::MemoryAuditLog::new());
+    let options = mightyconsole_server::StartOptions {
+        audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
+        ..mightyconsole_server::StartOptions::default()
+    };
+    let t = start_with(None, options).await;
+    let port = echo_site().await;
+    let api = scripts(
+        r#"pm.request.headers.add({ key: "X-Order", value: "api" });
+console.log(pm.environment.get("pin"), pm.variables.get("note"), pm.request.url.toString());"#,
+        r#"console.log("api", pm.response.text().includes("•••"), pm.request.headers.get("X-Pin"), pm.environment.get("pin"))"#,
+    );
+    let (mut bob, conn) = scripted(&t, port, api, "viewer").await;
+    let order = |name: &str| {
+        format!(
+            r#"pm.request.headers.upsert("X-Order", pm.request.headers.get("X-Order") + ",{name}");"#
+        )
+    };
+    bob.call(
+        301,
+        "api.requests.save",
+        json!({ "connId": conn, "request": { "kind": "folder", "name": "f", "params": [],
+            "headers": [{ "name": "X-Folder", "value": "{{note}}" }], "auth": { "kind": "inherit" },
+            "variables": { "from": "folder" }, "scripts": scripts(&order("folder"), "") } }),
+    )
+    .await;
+    let mut request = get_echo("{{id}}");
+    request["parent"] = bob.result(301).await["id"].clone();
+    let before = order("request")
+        + r#"
+const pin = pm.environment.get("pin");
+pm.request.headers.add({ key: "X-Pin", value: pin });
+pm.variables.set("id", "7");
+pm.environment.set("plain", "1");
+pm.environment.set("holds", "x-" + pin);
+pm.request.url.query.add({ key: "from", value: pm.variables.get("from") });
+console.log(pin);"#;
+    let root = format!("http://127.0.0.1:{port}");
+    let after = r#"pm.test("status", () => pm.response.to.have.status(200));
+pm.test(pm.environment.get("pin"), () => pm.expect(pm.response.json().target).to.equal(pm.environment.get("pin")));
+const got = await pm.sendRequest({ url: "ROOT/v1/echo/{{plain}}?a=b c", header: { "X-Own": "{{pin}}" } });
+console.log(got.json().target, got.json().headers.some(([name]) => name === "authorization"));
+for (const request of ["ROOT/admin", "http://localhost:1/v1/echo/1", "ROOT/v1/../admin", { url: "ROOT/v1/items", method: "POST" }]) {
+  try { await pm.sendRequest(request); } catch (error) { console.warn(error.message); }
+}"#
+    .replace("ROOT", &root);
+    bob.call(
+        302,
+        "api.send.read",
+        send_with(&conn, &request, scripts(&before, &after)),
+    )
+    .await;
+    let out = bob.result(302).await;
+    assert_eq!(out["status"], 200, "{out}");
+    let echo = echoed(&out);
+    assert_eq!(echo["target"], "/v1/echo/7?q=a+b&from=folder");
+    assert_eq!(header(&echo, "x-order"), Some("api,folder,request"));
+    assert_eq!(header(&echo, "x-folder"), Some("shared"));
+    assert_eq!(header(&echo, "x-pin"), Some("s3cret-pin"));
+    // The server added it after the scripts.
+    assert_eq!(header(&echo, "authorization"), Some("Bearer api-token-1"));
+    assert!(
+        out["check"].is_object(),
+        "the endpoint is the one opened: {out}"
+    );
+
+    let lines = console(&out);
+    assert_eq!(
+        lines[0],
+        format!("undefined shared {root}/v1/echo/{{{{id}}}}?q=a b")
+    );
+    assert_eq!(lines[1], "•••");
+    // The API's script saw what the person's scripts wrote as •••.
+    assert_eq!(lines[2], "api true ••• undefined");
+    assert_eq!(lines[3..5], ["sent", "/v1/echo/1?a=b+c false"]);
+    assert!(
+        lines[5].contains("outside") && lines[6] == lines[5],
+        "{lines:?}"
+    );
+    assert!(lines[7].contains("outside"), "{lines:?}");
+    assert!(lines[9].contains(". or .. segments"), "{lines:?}");
+    assert!(lines[11].contains("api.write"), "{lines:?}");
+    let tests = &out["scripts"]["tests"];
+    assert_eq!(tests[0]["outcome"], "passed");
+    assert_eq!(
+        (&tests[1]["name"], &tests[1]["outcome"]),
+        (&json!("•••"), &json!("failed"))
+    );
+    assert_eq!(
+        tests[1]["script"],
+        json!({ "on": "request", "event": "after" })
+    );
+    for shown in [&out["scripts"], &out["timeline"]] {
+        assert!(!shown.to_string().contains("s3cret-pin"), "{shown}");
+        assert!(!shown.to_string().contains("api-token-1"), "{shown}");
+    }
+
+    // Kept as mine: one that holds a secret as a secret.
+    bob.call(303, "api.prefs.get", json!({ "connId": conn }))
+        .await;
+    assert_eq!(
+        bob.result(303).await["variables"],
+        json!({ "dev": { "plain": "1" } })
+    );
+    bob.call(304, "api.mine.secrets.status", json!({ "connId": conn }))
+        .await;
+    let secrets = bob.result(304).await.to_string();
+    assert!(
+        secrets.contains("environments.dev.variables.holds"),
+        "{secrets}"
+    );
+    bob.call(305, "api.history.list", json!({ "connId": conn }))
+        .await;
+    let kept = bob.result(305).await["entries"][0]["id"].clone();
+    bob.call(
+        306,
+        "api.history.get",
+        json!({ "connId": conn, "id": kept }),
+    )
+    .await;
+    let kept = bob.result(306).await.to_string();
+    assert!(!kept.contains("s3cret-pin"), "{kept}");
+
+    let entries = log.entries();
+    let send = entries
+        .iter()
+        .find(|e| e.action.name == "api.send.read" && e.is_completion())
+        .unwrap();
+    let detail = serde_json::to_value(send).unwrap()["detail"].clone();
+    assert_eq!(detail["scripts"], "5", "{detail}");
+    assert_eq!(detail["tests_failed"], "1");
+    assert_eq!(detail["variables_set"], "holds, plain");
+    // Only what went out is a send, each of the call it belongs to.
+    let made: Vec<_> = entries
+        .iter()
+        .filter(|e| e.action.name == "api.send.script")
+        .collect();
+    assert_eq!(made.len(), 1);
+    assert_eq!(
+        made[0].parent_correlation_id.as_ref(),
+        Some(&send.correlation_id)
+    );
+    let detail = serde_json::to_value(made[0]).unwrap()["detail"].clone();
+    assert_eq!(
+        (&detail["method"], &detail["endpoint"]),
+        (&json!("GET"), &json!("/v1/echo/1"))
+    );
+    let all = format!("{entries:?}");
+    for leak in ["s3cret-pin", "X-Order", "pm.test", "api-token-1"] {
+        assert!(!all.contains(leak), "{leak} is in the audit log");
+    }
+}
+
+#[tokio::test]
+async fn a_script_stops_a_send_and_keeps_what_it_set() {
+    let t = start().await;
+    let port = echo_site().await;
+    let api = scripts(
+        r#"const wish = pm.request.headers.get("X-Note");
+if (wish === "add") pm.request.url.query.add({ key: "x", value: "%7B%7Bpin%7D%7D" });
+if (wish === "change") pm.environment.set("pin", "mine now");"#,
+        "",
+    );
+    let (mut bob, conn) = scripted(&t, port, api, "viewer").await;
+    let mut request = get_echo("1");
+    let cases = [
+        (
+            "a",
+            "pm.environment.set('kept', 'yes');\npm.nope()",
+            "TypeError",
+            Some(2),
+        ),
+        ("a", "pm.request.method = 'POST'", "api.write", None),
+        (
+            "a",
+            "pm.request.url = 'http://localhost:1/v1/echo/1'",
+            "outside",
+            None,
+        ),
+        (
+            "a",
+            "pm.environment.set('a b', '1')",
+            "not a variable's name",
+            Some(1),
+        ),
+        ("add", "", "{{pin}}", None),
+        ("change", "", "pin is one of your secret variables", Some(3)),
+    ];
+    for (n, (wish, before, message, line)) in cases.into_iter().enumerate() {
+        request["headers"] = json!([{ "name": "X-Note", "value": wish }]);
+        let id = 400 + n as u32;
+        bob.call(
+            id,
+            "api.send.read",
+            send_with(
+                &conn,
+                &request,
+                scripts(before, "pm.test('never', () => {})"),
+            ),
+        )
+        .await;
+        let out = bob.result(id).await;
+        assert_eq!(
+            out["scripts"]["notSent"], "scriptFailed",
+            "{message}: {out}"
+        );
+        let error = &out["scripts"]["errors"][0];
+        assert!(
+            error["message"].as_str().unwrap().contains(message),
+            "{error}"
+        );
+        assert_eq!(error["line"].as_u64(), line, "{error}");
+        assert_eq!(out["scripts"]["tests"], json!([]));
+        assert_eq!(out["status"], 0);
+    }
+    bob.call(500, "api.prefs.get", json!({ "connId": conn }))
+        .await;
+    assert_eq!(bob.result(500).await["variables"]["dev"]["kept"], "yes");
+    bob.call(501, "api.history.list", json!({ "connId": conn }))
+        .await;
+    assert_eq!(bob.result(501).await["entries"], json!([]));
+
+    let mut call = async |id: u32, scripts: Value| {
+        request["headers"] = json!([]);
+        bob.call(id, "api.send.read", send_with(&conn, &request, scripts))
+            .await;
+        bob.result(id).await
+    };
+    let out = call(502, scripts("pm.execution.skipRequest()", "")).await;
+    assert_eq!(out["scripts"]["notSent"], "skipped", "{out}");
+    // Switched off: kept, not run. The API's own still do.
+    let mut off = scripts("pm.nope()", "pm.nope()");
+    off["on"] = json!(false);
+    let out = call(503, off).await;
+    assert_eq!(
+        (&out["status"], &out["scripts"]["errors"]),
+        (&json!(200), &json!([])),
+        "{out}"
+    );
+    // One that fails after the send leaves the answer.
+    let out = call(
+        504,
+        scripts(
+            "pm.request.url = pm.request.url.toString().replace('/echo/1', '/echo/2')",
+            "pm.nope()",
+        ),
+    )
+    .await;
+    assert_eq!(out["status"], 200, "{out}");
+    assert_eq!(out["scripts"]["errors"][0]["script"]["event"], "after");
+    assert_eq!(echoed(&out)["target"], "/v1/echo/2?q=a+b");
+    // The credential of the endpoint that was opened, and no check of another one.
+    assert_eq!(
+        header(&echoed(&out), "authorization"),
+        Some("Bearer api-token-1")
+    );
+    assert!(out.get("check").is_none(), "{out}");
+}
+
+#[tokio::test]
+async fn a_read_with_scripts_goes_through_write_and_code_from_outside_is_off() {
+    let t = start().await;
+    let port = echo_site().await;
+    let (mut ann, conn) = scripted(&t, port, Value::Null, "operator").await;
+    let request = get_echo("1");
+    let post = r#"const made = await pm.sendRequest({ url: "ROOT/v1/items", method: "POST", body: { mode: "raw", raw: "{{note}}" } });
+console.log(made.json().method, made.json().body);"#
+        .replace("ROOT", &format!("http://127.0.0.1:{port}"));
+    let input = send_with(&conn, &request, scripts("", &post));
+    ann.call(400, "api.send.write", input.clone()).await;
+    assert_eq!(console(&ann.result(400).await), ["sent", "POST shared"]);
+    ann.call(401, "api.send.read", input.clone()).await;
+    let out = ann.result(401).await;
+    assert!(
+        out["scripts"]["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("api.write")
+    );
+    ann.call(
+        402,
+        "api.send.write",
+        send_with(&conn, &request, Value::Null),
+    )
+    .await;
+    ann.error(402, Code::InvalidArgument).await;
+    // A protected environment asks before any script runs.
+    let mut protected = input.clone();
+    protected["environment"] = json!("prod");
+    ann.call(403, "api.send.write", protected.clone()).await;
+    let error = ann.error(403, Code::InvalidArgument).await;
+    assert!(error.message.contains("protected"), "{error:?}");
+    protected["protectedConfirmed"] = json!(true);
+    ann.call(404, "api.send.write", protected).await;
+    ann.result(404).await;
+
+    // Whatever a file says, its scripts wait to be turned on; so do a sample's.
+    let mut theirs = outside("GET", "/echo/1");
+    theirs["scripts"] = scripts("pm.nope()", "");
+    let file =
+        json!({ "format": "mightyconsole.api-requests", "version": 1, "requests": [theirs] });
+    ann.call(
+        405,
+        "api.requests.import",
+        json!({ "connId": conn, "file": file.to_string() }),
+    )
+    .await;
+    ann.result(405).await;
+    ann.call(406, "api.requests.list", json!({ "connId": conn }))
+        .await;
+    let id = ann.result(406).await["items"][0]["id"].clone();
+    ann.call(407, "api.requests.get", json!({ "connId": conn, "id": id }))
+        .await;
+    let mut mine = ann.result(407).await["request"].clone();
+    assert_eq!(
+        mine["scripts"],
+        json!({ "before": "pm.nope()", "after": "", "on": false })
+    );
+    mine["scripts"]["on"] = json!(true);
+    ann.call(
+        408,
+        "api.requests.save",
+        json!({ "connId": conn, "request": mine }),
+    )
+    .await;
+    ann.result(408).await;
+    ann.call(
+        409,
+        "api.samples.publish",
+        json!({ "connId": conn, "requestId": id, "name": "s", "description": "" }),
+    )
+    .await;
+    let sample = ann.result(409).await["sample"].clone();
+    ann.call(
+        410,
+        "api.samples.copy",
+        json!({ "connId": conn, "id": sample["id"] }),
+    )
+    .await;
+    let copy = ann.result(410).await;
+    for scripts in [&sample["request"]["scripts"], &copy["scripts"]] {
+        assert_eq!(
+            (&scripts["before"], &scripts["on"]),
+            (&json!("pm.nope()"), &json!(false))
+        );
     }
 }
