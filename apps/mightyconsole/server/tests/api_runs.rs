@@ -167,6 +167,7 @@ async fn a_run_sends_in_order_with_its_data_and_keeps_its_variables_to_itself() 
     assert_eq!(detail["console"][0]["text"], "1 2 •••", "{detail}");
     assert_eq!(detail["requestLine"], "POST /v1/a/5555 HTTP/1.1");
     assert!(detail["bodyBase64"].is_string());
+    assert_eq!(detail["data"], json!({ "card": "5555", "note": "" }));
 
     // What it set stays its own, and it is not in the history.
     bob.call(406, "api.prefs.get", json!({ "connId": conn }))
@@ -542,4 +543,198 @@ async fn a_run_outlives_its_page_and_ends_when_access_goes() {
     let page = ended(&mut bob, 1000, &conn, &run).await;
     assert_eq!(page["run"]["state"], "accessLost", "{page}");
     assert!(at(&page) < 1000);
+}
+
+/// A spec whose answers are partly wrong, at `/openapi.json`, and what the API was sent.
+async fn contract_site() -> (u16, Arc<std::sync::Mutex<Vec<String>>>) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let id =
+        json!([{ "in": "path", "name": "id", "required": true, "schema": { "type": "string" } }]);
+    let ok = |schema: Value| json!({ "200": { "content": { "application/json": { "schema": schema } } }, "404": {} });
+    let user = json!({ "type": "object", "required": ["email"], "properties": { "email": { "type": "string" } } });
+    let spec = json!({ "openapi": "3.0.3", "info": { "title": "Bank", "version": "1" }, "paths": {
+        "/users": {
+            "get": { "responses": ok(json!({ "type": "array" })) },
+            "post": { "requestBody": { "required": true, "content": { "application/json": { "schema": user } } },
+                "responses": { "201": {} } } },
+        "/users/{id}": { "parameters": id, "get": { "responses": ok(user) }, "delete": { "responses": { "204": {} } } },
+        "/health": { "get": { "responses": { "204": {} } } },
+    } })
+    .to_string();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let asked = Arc::clone(&seen);
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let (spec, asked) = (spec.clone(), Arc::clone(&asked));
+            tokio::spawn(async move {
+                let mut buffer = vec![0; 64 * 1024];
+                let mut got = 0;
+                // The head and, for a body, what content-length says.
+                let head = loop {
+                    let n = stream.read(&mut buffer[got..]).await.unwrap_or(0);
+                    if n == 0 {
+                        return;
+                    }
+                    got += n;
+                    let text = String::from_utf8_lossy(&buffer[..got]).into_owned();
+                    let Some((head, body)) = text.split_once("\r\n\r\n") else {
+                        continue;
+                    };
+                    let length = head.lines().find_map(|l| {
+                        let (name, value) = l.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().ok())?
+                    });
+                    if body.len() >= length.unwrap_or(0) {
+                        break format!("{} {body}", head.lines().next().unwrap_or_default());
+                    }
+                };
+                let line = head.replace(" HTTP/1.1", "");
+                let (status, body) = match line.trim() {
+                    "GET /openapi.json" => ("200 OK", spec.as_str()),
+                    "GET /v1/users" => ("200 OK", "[]"),
+                    "GET /v1/users/7" => ("200 OK", r#"{"email":null}"#),
+                    l if l.starts_with("POST /v1/users") => ("201 Created", "{}"),
+                    _ => ("503 Service Unavailable", "{}"),
+                };
+                if !line.starts_with("GET /openapi.json") {
+                    asked.lock().unwrap().push(line.trim().to_owned());
+                }
+                let answer = format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(answer.as_bytes()).await;
+            });
+        }
+    });
+    (port, seen)
+}
+
+#[tokio::test]
+async fn a_contract_run_says_what_differs_and_how_much_was_covered() {
+    let t = start().await;
+    let (port, asked) = contract_site().await;
+    let api_script = json!({ "before": "throw new Error('ran')", "after": "", "on": true });
+    let (mut bob, conn) = scripted(&t, port, api_script, "operator").await;
+    let mine = json!({ "kind": "request", "endpoint": "GET /users/{}", "method": "GET", "path": "/users/{id}",
+        "params": [{ "in": "path", "name": "id", "value": "{{who}}", "sendAnyway": false }],
+        "headers": [], "auth": { "kind": "inherit" }, "variables": {},
+        "after": [{ "kind": "setVariable", "name": "who", "expression": "\"changed\"", "secret": false }] });
+    bob.call(
+        399,
+        "api.prefs.set",
+        json!({ "connId": conn, "variables": { "dev": { "who": "7" } } }),
+    )
+    .await;
+    bob.result(399).await;
+    save(
+        &mut bob,
+        400,
+        &conn,
+        "One user",
+        mine,
+        scripts("pm.execution.skipRequest()", ""),
+    )
+    .await;
+
+    bob.call(401, "api.runs.contractPlan", json!({ "connId": conn }))
+        .await;
+    let plan = bob.result(401).await;
+    let row = |key: &str| {
+        let all = plan["endpoints"].as_array().unwrap();
+        all.iter().find(|e| e["key"] == key).unwrap().clone()
+    };
+    assert_eq!(plan["endpoints"].as_array().unwrap().len(), 5);
+    assert_eq!(row("GET /users/{}")["source"], "mine");
+    assert_eq!(row("GET /users/{}")["name"], "One user");
+    assert_eq!(row("DELETE /users/{}")["needs"], json!(["id"]));
+    assert_eq!(row("POST /users")["source"], "schema");
+
+    let run = |keys: &[&str], more: Value| {
+        let keys: Vec<Value> = keys.iter().map(|k| json!(k)).collect();
+        let mut asked = input(&conn, &keys.iter().collect::<Vec<_>>(), more);
+        asked["contract"] = json!(true);
+        asked
+    };
+    let reads = ["GET /users", "GET /users/{}", "GET /health"];
+    let id = start_run(&mut bob, 402, "api.runs.startRead", run(&reads, json!({}))).await;
+    let page = ended(&mut bob, 1000, &conn, &id).await;
+    assert_eq!(page["run"]["state"], "done", "{page}");
+    // What was left out comes first, with why.
+    assert_eq!(
+        of(&page, "request"),
+        [
+            "POST /users",
+            "DELETE /users/{}",
+            "GET /health",
+            "GET /users",
+            "GET /users/{}"
+        ]
+    );
+    assert_eq!(
+        of(&page, "outcome"),
+        ["skipped", "skipped", "failed", "passed", "failed"],
+        "{page}"
+    );
+    assert_eq!(page["rows"][0]["leftOut"]["needs"], json!([]));
+    assert_eq!(page["rows"][1]["leftOut"]["needs"], json!(["id"]));
+    assert_eq!(page["rows"][4]["mismatches"][0]["kind"], "type");
+    assert_eq!(page["rows"][2]["mismatches"][0]["kind"], "status");
+    // No script ran, mine or the API's, and no rule.
+    assert_eq!(page["rows"][4]["tests"], json!([]));
+    assert_eq!(page["rows"][4]["rules"], json!([]));
+    let covers = &page["run"]["contract"];
+    assert_eq!(
+        (
+            &covers["endpoints"],
+            &covers["statuses"],
+            &covers["statusesSeen"]
+        ),
+        (&json!(5), &json!(7), &json!(2))
+    );
+    assert_eq!(
+        *asked.lock().unwrap(),
+        ["GET /v1/health", "GET /v1/users", "GET /v1/users/7"]
+    );
+
+    // The differences are in the drift report.
+    bob.call(403, "api.drift.list", json!({ "connId": conn }))
+        .await;
+    assert_eq!(bob.result(403).await["rows"].as_array().unwrap().len(), 2);
+
+    // A write is chosen one by one and needs api.write; its body is made from the schema.
+    bob.call(404, "api.runs.startRead", run(&["POST /users"], json!({})))
+        .await;
+    bob.error(404, Code::InvalidArgument).await;
+    let id = start_run(
+        &mut bob,
+        405,
+        "api.runs.startWrite",
+        run(&["POST /users"], json!({})),
+    )
+    .await;
+    let page = ended(&mut bob, 2000, &conn, &id).await;
+    assert_eq!(page["run"]["passed"], 1, "{page}");
+    let sent = asked.lock().unwrap().last().unwrap().clone();
+    assert!(
+        sent.starts_with("POST /v1/users") && sent.contains(r#""email": "string""#),
+        "{sent}"
+    );
+
+    // Each endpoint once; an unknown one and nothing to send are refused.
+    for (n, (keys, more)) in [
+        (vec!["GET /users"], json!({ "iterations": 2 })),
+        (vec!["GET /nowhere"], json!({})),
+        (vec!["DELETE /users/{}"], json!({})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let n = 410 + n as u32;
+        bob.call(n, "api.runs.startWrite", run(&keys, more)).await;
+        bob.error(n, Code::InvalidArgument).await;
+    }
 }

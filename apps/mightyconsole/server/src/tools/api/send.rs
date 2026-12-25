@@ -1484,7 +1484,12 @@ pub(super) async fn send_noted(
     )
     .await?;
     let item = item_of(&draft, &mine);
-    let placed = super::scripts::placed(&profile, &mine.items, &item);
+    // A contract run says only what the API did (DOC-39 §6): no script, and no rule below.
+    let contract = run.is_some_and(|r| r.contract);
+    let placed = match contract {
+        true => Vec::new(),
+        false => super::scripts::placed(&profile, &mine.items, &item),
+    };
     if placed.is_empty() && run.is_none() {
         build::check_method(&method, write).map_err(refused)?;
     }
@@ -1595,6 +1600,9 @@ pub(super) async fn send_noted(
     let api_rules =
         api_rules.map(|(n, r)| (super::rules::ApiRuleOn::Api, None, n as u32, r.clone()));
     built.rules.splice(0..0, api_rules);
+    if contract {
+        built.rules.clear();
+    }
     let settings = draft.settings.clone().unwrap_or_default();
     let use_jar = settings.cookies.unwrap_or(true);
     let sign = built.sign.take();

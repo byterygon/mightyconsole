@@ -1018,6 +1018,89 @@
         }
       ]
     },
+    "ApiContractEndpoint": {
+      "description": "An endpoint and what a contract run would send to it.",
+      "properties": {
+        "key": {
+          "description": "The endpoint key (`GET /users/{}`): what a run is started with.",
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "name": {
+          "description": "My request's name, or the sample's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "needs": {
+          "description": "Required values no source gives (`id`; `body` for the body itself): it is not sent.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "path": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/ApiContractSource"
+        }
+      },
+      "required": [
+        "key",
+        "method",
+        "path",
+        "source",
+        "needs"
+      ],
+      "type": "object"
+    },
+    "ApiContractPlan": {
+      "properties": {
+        "endpoints": {
+          "description": "Every endpoint, by path.",
+          "items": {
+            "$ref": "#/$defs/ApiContractEndpoint"
+          },
+          "type": "array"
+        },
+        "version": {
+          "description": "The spec's version.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "endpoints"
+      ],
+      "type": "object"
+    },
+    "ApiContractSource": {
+      "oneOf": [
+        {
+          "enum": [
+            "mine",
+            "sample"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "example",
+          "description": "An example the spec gives.",
+          "type": "string"
+        },
+        {
+          "const": "schema",
+          "description": "Made from the spec: a body from its schema, or nothing to fill in.",
+          "type": "string"
+        }
+      ]
+    },
     "ApiCookie": {
       "description": "A kept cookie.",
       "properties": {
@@ -4466,6 +4549,17 @@
     "ApiRun": {
       "description": "A run, as the list shows it.",
       "properties": {
+        "contract": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiRunContract"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Only for a contract run."
+        },
         "detailsDropped": {
           "description": "Passed requests whose details were dropped, since the run is large.",
           "format": "uint32",
@@ -4549,6 +4643,40 @@
       ],
       "type": "object"
     },
+    "ApiRunContract": {
+      "description": "What a contract run covers; its rows are every endpoint, sent or left out.",
+      "properties": {
+        "endpoints": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "statuses": {
+          "description": "The statuses the spec declares, over every endpoint, and those that were seen.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "statusesSeen": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "version": {
+          "description": "The spec's version it was started with.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "endpoints",
+        "statuses",
+        "statusesSeen"
+      ],
+      "type": "object"
+    },
     "ApiRunData": {
       "properties": {
         "name": {
@@ -4618,6 +4746,14 @@
             "$ref": "#/$defs/ApiConsoleLine"
           },
           "type": "array"
+        },
+        "data": {
+          "additionalProperties": true,
+          "description": "Its row of the data file, masked: what to run it again with. The file is not kept.",
+          "type": [
+            "object",
+            "null"
+          ]
         },
         "errors": {
           "items": {
@@ -4761,6 +4897,14 @@
         "connId": {
           "type": "string"
         },
+        "contract": {
+          "default": null,
+          "description": "A contract run (DOC-39 §6): each endpoint once, with no script and no rule.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "data": {
           "anyOf": [
             {
@@ -4814,7 +4958,7 @@
           "type": "string"
         },
         "requests": {
-          "description": "My saved requests, in the order to send them.",
+          "description": "My saved requests, in the order to send them; the endpoint keys of a contract run.",
           "items": {
             "type": "string"
           },
@@ -4832,6 +4976,22 @@
         "stopOnFailure",
         "keepBodies",
         "keepVariables"
+      ],
+      "type": "object"
+    },
+    "ApiRunLeftOut": {
+      "description": "Why a contract run left an endpoint out.",
+      "properties": {
+        "needs": {
+          "description": "Required values no source gives; empty when the person did not choose it.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "needs"
       ],
       "type": "object"
     },
@@ -4925,6 +5085,16 @@
           "minimum": 0,
           "type": "integer"
         },
+        "leftOut": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiRunLeftOut"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "method": {
           "type": "string"
         },
@@ -4947,6 +5117,7 @@
           "$ref": "#/$defs/ApiRunOutcome"
         },
         "request": {
+          "description": "My request's id; the endpoint key in a contract run.",
           "type": "string"
         },
         "rules": {
@@ -4975,6 +5146,13 @@
           "minimum": 0,
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "unchecked": {
+          "description": "Why the answer was not checked against the spec, though its endpoint is there.",
+          "type": [
+            "string",
             "null"
           ]
         },
@@ -37110,6 +37288,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.runs.contractPlan",
+      "output": {
+        "$ref": "#/$defs/ApiContractPlan"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiRunIdInput"
       },
       "kind": "mutation",
@@ -45803,5 +46002,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:ca521332818dde74149fb9ef59803d6b4e602f696e8946a48b0161e908860d4f"
+  "schema_hash": "sha256:d9d430fb5683a9868a9c1b91bc52bf8959827eccf2764f498b995f9613a931c2"
 }

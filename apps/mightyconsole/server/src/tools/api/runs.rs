@@ -2,7 +2,11 @@
 //! file and a delay. A run goes on when its page closes; the server checks the person's access
 //! again before every send. One run per person at a time, within [`Budget`]. The last 20 of an
 //! API are kept ([`crate::store::api_runs`]), masked.
+//!
+//! A contract run (DOC-39 §6) is one of the spec's endpoints instead: `contract` makes their
+//! requests, no script and no rule runs, and the endpoints left out are its first rows.
 
+mod contract;
 mod data;
 mod export;
 #[cfg(test)]
@@ -22,6 +26,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use ts_rs::TS;
 
+use self::contract::ApiContractEndpoint;
 use self::data::Row;
 use super::check::ApiMismatch;
 use super::history::ApiHistoryDetail;
@@ -33,7 +38,7 @@ use super::scripts::{
 use super::send::{ApiSendInput, ApiSendOutput, INLINE_BYTES, clip, mask, send_noted};
 use super::transfer::export::ApiExportFile;
 use super::uploads::Uploads;
-use super::{ApiConn, ApiEnvironmentTarget, ConnectApiProfile, TOOL, blocking, build, conn};
+use super::{ApiConn, ApiEnvironmentTarget, ConnectApiProfile, TOOL, blocking, build, check, conn};
 use super::{requests, store_of};
 use crate::core::script::TestOutcome;
 use crate::core::{Empty, Hub, ToolError, ToolErrorKind, ToolResult, random_id};
@@ -80,8 +85,12 @@ pub struct ApiRunInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub folder: Option<String>,
-    /// My saved requests, in the order to send them.
+    /// My saved requests, in the order to send them; the endpoint keys of a contract run.
     pub requests: Vec<String>,
+    /// A contract run (DOC-39 §6): each endpoint once, with no script and no rule.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub contract: Option<bool>,
     /// 1 to 1,000; one per row of the data file when left out, else 1.
     #[serde(default)]
     #[ts(optional = nullable)]
@@ -145,12 +154,28 @@ pub enum ApiRunState {
     AccessLost,
 }
 
+/// What a contract run covers; its rows are every endpoint, sent or left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiRunContract {
+    /// The spec's version it was started with.
+    pub version: u64,
+    pub endpoints: u32,
+    /// The statuses the spec declares, over every endpoint, and those that were seen.
+    pub statuses: u32,
+    pub statuses_seen: u32,
+}
+
 /// A run, as the list shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiRun {
     pub id: String,
     pub settings: ApiRunSettings,
+    /// Only for a contract run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub contract: Option<ApiRunContract>,
     pub state: ApiRunState,
     /// Why it ended before its time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -185,6 +210,14 @@ pub enum ApiRunOutcome {
     Skipped,
 }
 
+/// Why a contract run left an endpoint out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiRunLeftOut {
+    /// Required values no source gives; empty when the person did not choose it.
+    pub needs: Vec<String>,
+}
+
 /// One request of one iteration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -193,6 +226,7 @@ pub struct ApiRunRow {
     pub n: u32,
     /// From 0.
     pub iteration: u32,
+    /// My request's id; the endpoint key in a contract run.
     pub request: String,
     pub name: String,
     pub method: String,
@@ -218,12 +252,53 @@ pub struct ApiRunRow {
     pub tests: Vec<ApiScriptTest>,
     pub rules: Vec<ApiRuleResult>,
     pub mismatches: Vec<ApiMismatch>,
+    /// Why the answer was not checked against the spec, though its endpoint is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub unchecked: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub left_out: Option<ApiRunLeftOut>,
+}
+
+impl ApiRunRow {
+    /// The row of `draft`, before it is sent.
+    fn new(n: u32, iteration: u32, draft: &ApiItemDraft, contract: bool) -> ApiRunRow {
+        let request = match contract {
+            true => &draft.endpoint,
+            false => &draft.id,
+        };
+        ApiRunRow {
+            n,
+            iteration,
+            request: request.clone().unwrap_or_default(),
+            name: draft.name.clone(),
+            method: draft.method.clone().unwrap_or_default(),
+            url: String::new(),
+            outcome: ApiRunOutcome::Passed,
+            status: None,
+            total_ms: None,
+            bytes_in: None,
+            checks_passed: 0,
+            checks: 0,
+            error: None,
+            tests: Vec::new(),
+            rules: Vec::new(),
+            mismatches: Vec::new(),
+            unchecked: None,
+            left_out: None,
+        }
+    }
 }
 
 /// A request of a run as sent, masked, with what its scripts logged.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiRunDetail {
+    /// Its row of the data file, masked: what to run it again with. The file is not kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "Record<string, unknown>")]
+    pub data: Option<Row>,
     pub request_line: String,
     pub request_headers: Vec<ApiHeaderValue>,
     pub response_headers: Vec<ApiHeaderValue>,
@@ -396,6 +471,8 @@ pub struct RunSend {
     pub row: Arc<Row>,
     pub budget: Arc<Budget>,
     pub keep_bodies: bool,
+    /// Of a contract run: no script and no rule.
+    pub contract: bool,
     carried: Arc<Mutex<Carried>>,
     left: Mutex<Left>,
 }
@@ -460,6 +537,22 @@ impl RunSend {
     }
 }
 
+fn masked(row: &Row, hide: &[String]) -> Row {
+    let value = |v: &serde_json::Value| match v {
+        serde_json::Value::String(text) => mask(text, hide).into(),
+        // A number or a list can hold a secret as well.
+        other => {
+            let plain = other.to_string();
+            let shown = mask(&plain, hide);
+            match shown == plain {
+                true => other.clone(),
+                false => shown.into(),
+            }
+        }
+    };
+    row.iter().map(|(k, v)| (k.clone(), value(v))).collect()
+}
+
 /// The row and the detail of a send.
 fn row_of(
     base: ApiRunRow,
@@ -487,6 +580,13 @@ fn row_of(
     let (tests, console, errors) = match out.scripts {
         Some(s) => (s.tests, s.console, s.errors),
         None => Default::default(),
+    };
+    let unchecked = match &out.check {
+        Some(check) => check.unchecked.clone(),
+        None if !out.timeline.redirects.is_empty() => {
+            Some("a redirect went to another address, so the answer was not checked".to_owned())
+        }
+        None => None,
     };
     let mismatches: Vec<ApiMismatch> = out
         .check
@@ -535,9 +635,11 @@ fn row_of(
         tests,
         rules: rules.collect(),
         mismatches,
+        unchecked,
         ..base
     };
     let mut detail = ApiRunDetail {
+        data: None,
         request_line: String::new(),
         request_headers: Vec::new(),
         response_headers: Vec::new(),
@@ -623,6 +725,8 @@ struct Engine {
     write: bool,
     budget: Arc<Budget>,
     carried: Arc<Mutex<Carried>>,
+    /// The spec of a contract run.
+    spec: Option<Arc<serde_json::Value>>,
 }
 
 type End = (ApiRunState, Option<String>);
@@ -642,7 +746,9 @@ impl Engine {
     }
 
     async fn iterations(&self) -> End {
-        let mut n = 0;
+        // After the endpoints a contract run left out.
+        let first = u32::try_from(lock(&self.live.book).results.rows.len()).unwrap_or(0);
+        let mut n = first;
         let empty = Arc::new(Row::new());
         for iteration in 0..self.settings.iterations {
             let row = match self.rows.len() {
@@ -652,7 +758,7 @@ impl Engine {
             };
             let mut at = 0;
             while let Some(draft) = self.requests.get(at) {
-                if n > 0 && self.settings.delay_ms > 0 {
+                if n > first && self.settings.delay_ms > 0 {
                     tokio::time::sleep(Duration::from_millis(self.settings.delay_ms)).await;
                 }
                 if let Err(why) = self.budget.take().await {
@@ -711,6 +817,7 @@ impl Engine {
             row: Arc::clone(row),
             budget: Arc::clone(&self.budget),
             keep_bodies: self.settings.keep_bodies,
+            contract: self.spec.is_some(),
             carried: Arc::clone(&self.carried),
             left: Mutex::default(),
         };
@@ -757,25 +864,24 @@ impl Engine {
             .unwrap_or_else(PoisonError::into_inner);
         let next = left.next.take();
         let hide = lock(&self.carried).hide.clone();
-        let base = ApiRunRow {
-            n,
-            iteration,
-            request: draft.id.clone().unwrap_or_default(),
-            name: draft.name.clone(),
-            method,
-            url: String::new(),
-            outcome: ApiRunOutcome::Passed,
-            status: None,
-            total_ms: None,
-            bytes_in: None,
-            checks_passed: 0,
-            checks: 0,
-            error: None,
-            tests: Vec::new(),
-            rules: Vec::new(),
-            mismatches: Vec::new(),
-        };
+        let base = ApiRunRow::new(n, iteration, draft, self.spec.is_some());
+        let seen = self.spec.as_ref().is_some_and(|spec| {
+            let answered = sent.as_ref().ok();
+            // After a redirect another endpoint answered.
+            let answered = answered.filter(|o| o.timeline.redirects.is_empty());
+            answered.is_some_and(|o| check::declares(spec, &base.request, o.status))
+        });
+        let data = (!row.is_empty()).then(|| masked(row, &hide));
         let (mut row, detail) = row_of(base, sent, left, &hide);
+        // One that got no answer has its data too.
+        let detail = match (detail, data) {
+            (Some(detail), data) => Some(ApiRunDetail { data, ..detail }),
+            (None, Some(data)) => Some(ApiRunDetail {
+                data: Some(data),
+                ..ApiRunDetail::default()
+            }),
+            (None, None) => None,
+        };
         let next = next.map(|name| match name {
             None => self.requests.len(),
             Some(name) => {
@@ -792,6 +898,9 @@ impl Engine {
         {
             let mut book = lock(&self.live.book);
             book.run.sends = self.budget.sends();
+            if let Some(contract) = book.run.contract.as_mut().filter(|_| seen) {
+                contract.statuses_seen += 1;
+            }
             book.add(row, detail, MAX_RESULTS);
         }
         self.live.moved.send_modify(|n| *n += 1);
@@ -975,6 +1084,15 @@ pub struct ApiRunDataPreview {
 
 #[derive(Debug, Clone, Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
+pub struct ApiContractPlan {
+    /// The spec's version.
+    pub version: u64,
+    /// Every endpoint, by path.
+    pub endpoints: Vec<ApiContractEndpoint>,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ApiRunStarted {
     pub run_id: String,
 }
@@ -1011,6 +1129,85 @@ fn page(run: &ApiRun, rows: &[ApiRunRow], from: usize) -> ApiRunPage {
         more: shown.len() < rows.len(),
         rows: shown,
     }
+}
+
+/// A contract run made ready: the requests, the endpoints left out as rows, what it covers and
+/// the spec.
+struct Contract {
+    requests: Vec<ApiItemDraft>,
+    left_out: Vec<ApiRunRow>,
+    covers: ApiRunContract,
+    spec: Arc<serde_json::Value>,
+}
+
+/// Every endpoint of the API's current spec with its request, the spec, and its version.
+fn planned(
+    store: &Store,
+    profile: &str,
+    user: &str,
+) -> Result<(Vec<contract::Planned>, Arc<serde_json::Value>, u64), ToolError> {
+    let row = store.api_spec(profile).map_err(super::store_error)?;
+    let version = row.and_then(|r| r.current).ok_or_else(|| {
+        let message = "a contract run needs the API's spec, and there is no copy of it yet";
+        ToolError::new(ToolErrorKind::Conflict, TOOL, message)
+    })?;
+    let spec = super::document_of(store, profile, version)?;
+    let mine = store.api_items(profile, user).map_err(mine_error)?;
+    let mine = requests::decode_all(&mine).map_err(mine_error)?;
+    let samples = store.api_samples(profile).map_err(mine_error)?;
+    let samples = super::samples::decode_samples(&samples).map_err(mine_error)?;
+    let all = contract::plan(&spec, &mine, &samples);
+    Ok((all, spec, version))
+}
+
+fn contracted(
+    store: &Store,
+    profile: &str,
+    user: &str,
+    keys: &[String],
+) -> Result<Contract, ToolError> {
+    let (all, spec, version) = planned(store, profile, user)?;
+    let mut chosen: std::collections::HashSet<&str> = keys.iter().map(String::as_str).collect();
+    let endpoints = u32::try_from(all.len()).unwrap_or(u32::MAX);
+    let (mut requests, mut left_out) = (Vec::new(), Vec::<ApiRunRow>::new());
+    for one in all {
+        let ticked = chosen.remove(one.endpoint.key.as_str());
+        let needs = one.endpoint.needs;
+        if ticked && needs.is_empty() {
+            requests.push(one.draft);
+            continue;
+        }
+        let why = match needs.is_empty() {
+            true => "not chosen".to_owned(),
+            false => format!("needs a value for {}", needs.join(", ")),
+        };
+        let n = u32::try_from(left_out.len()).unwrap_or(u32::MAX);
+        left_out.push(ApiRunRow {
+            outcome: ApiRunOutcome::Skipped,
+            error: Some(clip(&why, MAX_URL)),
+            left_out: Some(ApiRunLeftOut { needs }),
+            ..ApiRunRow::new(n, 0, &one.draft, true)
+        });
+    }
+    if let Some(key) = chosen.into_iter().next() {
+        return Err(invalid("requests", format!("the spec has no {key}")));
+    }
+    if requests.is_empty() {
+        let message =
+            "none of these endpoints can be sent: choose others, or give the values they need";
+        return Err(invalid("requests", message));
+    }
+    Ok(Contract {
+        requests,
+        left_out,
+        covers: ApiRunContract {
+            version,
+            endpoints,
+            statuses: contract::statuses(&spec),
+            statuses_seen: 0,
+        },
+        spec,
+    })
 }
 
 fn decode<T: serde::de::DeserializeOwned>(row: &[u8]) -> Result<T, ToolError> {
@@ -1084,10 +1281,23 @@ impl ApiRunsApi {
         if !(1..=MAX_ITERATIONS).contains(&iterations) {
             return Err(invalid("iterations", format!("1 to {MAX_ITERATIONS}")).into());
         }
-        let requests = {
+        let is_contract = input.contract == Some(true);
+        if is_contract && (iterations > 1 || !rows.is_empty() || input.keep_variables) {
+            let message =
+                "a contract run sends each endpoint once, with no data file and no scripts";
+            return Err(invalid("contract", message).into());
+        }
+        let (requests, contract) = {
             let (store, profile, user) = (Arc::clone(&store), profile.clone(), user.clone());
             let ids = input.requests.clone();
-            blocking(move || chosen(&store, &profile, &user, &ids)).await?
+            blocking(move || match is_contract {
+                false => Ok((chosen(&store, &profile, &user, &ids)?, None)),
+                true => {
+                    let mut contract = contracted(&store, &profile, &user, &ids)?;
+                    Ok((std::mem::take(&mut contract.requests), Some(contract)))
+                }
+            })
+            .await?
         };
         let writes = requests
             .iter()
@@ -1116,6 +1326,7 @@ impl ApiRunsApi {
         let run = ApiRun {
             id: history_id(started_at, &random_id()),
             settings: settings.clone(),
+            contract: contract.as_ref().map(|c| c.covers.clone()),
             state: ApiRunState::Running,
             why: None,
             started_at,
@@ -1130,11 +1341,18 @@ impl ApiRunsApi {
         };
         let id = run.id.clone();
         let row = serde_json::to_vec(&run).unwrap_or_default();
+        let mut book = Book::new(run);
+        let spec = contract.map(|c| {
+            for row in c.left_out {
+                book.add(row, None, usize::MAX);
+            }
+            c.spec
+        });
         let live = Arc::new(Live {
             id: id.clone(),
             profile: profile.clone(),
             cancel: CancellationToken::new(),
-            book: Mutex::new(Book::new(run)),
+            book: Mutex::new(book),
             moved: watch::Sender::new(0),
         });
         {
@@ -1185,6 +1403,7 @@ impl ApiRunsApi {
             write,
             budget: Arc::new(Budget::new(PER_MINUTE, MAX_SENDS)),
             carried: Arc::default(),
+            spec,
         };
         self.hub.finishing().spawn(engine.run(listed));
         Ok(ApiRunStarted { run_id: id })
@@ -1251,6 +1470,24 @@ impl ApiRunsApi {
             rows: u32::try_from(rows.len()).unwrap_or(u32::MAX),
             first: rows.into_iter().take(5).collect(),
         })
+    }
+
+    /// What a contract run would send to each endpoint, from where, and what is missing.
+    #[rpc::query(name = "contractPlan", perm = "api.read", risk = Risk::Read)]
+    async fn contract_plan(
+        &self,
+        ctx: Ctx,
+        input: super::ApiConnIdInput,
+    ) -> ToolResult<ApiContractPlan> {
+        let (store, profile, user) = self.mine(&ctx, &input.conn_id)?;
+        Ok(blocking(move || {
+            let (all, _, version) = planned(&store, &profile, &user)?;
+            Ok(ApiContractPlan {
+                version,
+                endpoints: all.into_iter().map(|p| p.endpoint).collect(),
+            })
+        })
+        .await?)
     }
 
     /// The run as it goes: its rows from the first, then the new ones, until it ended.

@@ -17,6 +17,7 @@ fn run() -> ApiRun {
             keep_bodies: false,
             keep_variables: false,
         },
+        contract: None,
         state: ApiRunState::Running,
         why: None,
         started_at: 1_000,
@@ -47,6 +48,7 @@ fn row(n: u32, outcome: ApiRunOutcome) -> ApiRunRow {
 
 fn detail(bytes: usize) -> ApiRunDetail {
     ApiRunDetail {
+        data: None,
         request_line: "x".repeat(bytes),
         request_headers: Vec::new(),
         response_headers: Vec::new(),
@@ -133,4 +135,36 @@ fn an_export_escapes_what_an_api_said() {
     let json: Value = serde_json::from_str(&json).unwrap();
     assert_eq!(json["rows"][1]["tests"][0]["error"], "1 < 2");
     assert_eq!(json["details"]["1"]["requestLine"], "xxx");
+
+    // A contract run's endpoint, whose answer was not checked.
+    run.contract = Some(ApiRunContract {
+        version: 7,
+        endpoints: 1,
+        statuses: 1,
+        statuses_seen: 1,
+    });
+    let mut one = row(0, ApiRunOutcome::Passed);
+    (one.tests, one.unchecked) = (Vec::new(), Some("the body was cut".into()));
+    let results = Results {
+        rows: vec![one],
+        ..Results::default()
+    };
+    let xml = String::from_utf8(export::file(&run, &results, ApiRunFormat::Junit).1).unwrap();
+    assert!(
+        xml.contains("name=\"GET Pay") && xml.contains("the body was cut"),
+        "{xml}"
+    );
+}
+
+#[test]
+fn the_row_of_data_a_request_keeps_is_masked() {
+    let row: Row = serde_json::from_value(json!({
+        "card": "4242", "pin": "x-s3cret", "n": 7, "list": ["s3cret"]
+    }))
+    .unwrap();
+    let kept = serde_json::to_value(masked(&row, &["s3cret".to_owned()])).unwrap();
+    assert_eq!(
+        kept,
+        json!({ "card": "4242", "pin": "x-•••", "n": 7, "list": "[\"•••\"]" })
+    );
 }

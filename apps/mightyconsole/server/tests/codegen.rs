@@ -432,6 +432,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "api.runs.contractPlan",
+            Query,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
             "api.runs.delete",
             Mutation,
             "api.read",
