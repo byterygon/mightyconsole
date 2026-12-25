@@ -228,10 +228,13 @@ impl Export<'_> {
                 ApiItemKind::Folder => json!({
                     "name": item.name,
                     "item": self.postman_items(Some(&item.id), depth + 1),
+                    "event": events(item),
                 }),
-                ApiItemKind::Request => {
-                    json!({ "name": item.name, "request": self.postman_request(item) })
-                }
+                ApiItemKind::Request => json!({
+                    "name": item.name,
+                    "request": self.postman_request(item),
+                    "event": events(item),
+                }),
             })
             .collect()
     }
@@ -359,6 +362,25 @@ impl Export<'_> {
         let name = environment.map_or(self.api.to_owned(), |e| format!("{} {}", self.api, e.name));
         json!({ "name": name, "values": rows, "_postman_variable_scope": "environment" })
     }
+}
+
+/// Scripts as Postman keeps them; those switched off here are switched off there.
+fn events(item: &ApiItem) -> Vec<Value> {
+    let Some(scripts) = &item.scripts else {
+        return Vec::new();
+    };
+    [("prerequest", &scripts.before), ("test", &scripts.after)]
+        .into_iter()
+        .filter(|(_, code)| !code.trim().is_empty())
+        .map(|(listen, code)| {
+            let exec: Vec<&str> = code.split('\n').collect();
+            json!({
+                "listen": listen,
+                "disabled": !scripts.on,
+                "script": { "type": "text/javascript", "exec": exec },
+            })
+        })
+        .collect()
 }
 
 /// A body as Postman writes it, and the `Content-Type` it needs said.

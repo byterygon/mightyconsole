@@ -24,6 +24,8 @@ const OUT: ApiImportOutput = {
   variablesLeftOut: 0,
   findings: [{ id: "r1", name: "Pay", place: "headers.2", why: "keyPrefix", variable: "apiKey" }],
   dropped: { scripts: 4, tests: 6, auth: 1, files: 0, entries: 0 },
+  scripts: 3,
+  unsupported: [{ id: "r1", name: "Pay", uses: ["pm.vault", "require('x')"] }],
   skipped: 0,
   problems: [],
   secretsToSet: ["cardToken"],
@@ -108,9 +110,16 @@ describe("import", () => {
   });
 
   test("the result says nothing about what did not happen", () => {
-    render(<ImportResult out={{ ...OUT, folders: 0, variables: 0, secretVariables: 0, findings: [], dropped: { scripts: 0, tests: 0, auth: 0, files: 0, entries: 0 }, secretsToSet: [] }} />);
+    render(<ImportResult out={{ ...OUT, scripts: 0, unsupported: [], folders: 0, variables: 0, secretVariables: 0, findings: [], dropped: { scripts: 0, tests: 0, auth: 0, files: 0, entries: 0 }, secretsToSet: [] }} />);
     expect(document.body.textContent).not.toContain("Folders");
     expect(document.body.textContent).not.toContain("Dropped");
+    expect(document.body.textContent).not.toContain("Scripts");
+  });
+
+  test("scripts are said to be kept and off, with what they use that is not here", () => {
+    render(<ImportResult out={OUT} />);
+    expect(document.body.textContent).toContain("3 requests and folders have scripts. They are kept, switched off.");
+    expect(document.body.textContent).toContain("Pay uses what Mightyconsole does not have: pm.vault, require('x')");
   });
 
   test("Vietnamese and pseudo-language", async () => {

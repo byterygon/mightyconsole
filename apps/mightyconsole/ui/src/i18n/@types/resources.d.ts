@@ -871,6 +871,8 @@ export default interface Resources {
       "postman": "Postman",
       "postmanLine": "collection v2.1, environment, globals",
       "problems": "Problems",
+      "scripts": "Scripts",
+      "scriptsLine": "{{count}} request or folder has scripts. They are kept, switched off." | "{{count}} requests and folders have scripts. They are kept, switched off.",
       "secrets": "Secrets found",
       "skipped": "Not imported",
       "skippedLine": "{{count}} request" | "{{count}} requests",
@@ -879,6 +881,7 @@ export default interface Resources {
       "title": "Import",
       "toSet": "Still to set",
       "toSetLine": "The file names these secret variables without a value: {{names}}.",
+      "unsupported": "{{name}} uses what Mightyconsole does not have: {{uses}}",
       "variables": "Variables",
       "variablesLine": "{{count}} into your variables for {{env}}, {{secret}} secret ones into your secret store" | "{{count}} into your variables for {{env}}, {{secret}} secret ones into your secret store"
     },
@@ -1251,7 +1254,7 @@ export default interface Resources {
       "copied": "Copied",
       "copy": "Copy",
       "language": "Language",
-      "line": "This request in another language, with placeholders for secrets.",
+      "line": "In another language: placeholders for secrets, no scripts.",
       "title": "Code"
     },
     "spec": {

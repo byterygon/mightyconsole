@@ -1,6 +1,6 @@
 //! Search inside my requests and folders (DOC-30 §3.16; TSK-395): names, methods and URLs,
-//! params, headers, variables, bodies, notes and tags, whatever the case, and where the word was
-//! found.
+//! params, headers, variables, bodies, scripts, notes and tags, whatever the case, and where the
+//! word was found.
 //!
 //! Never in a secret: a stored one is not in a request, which holds only its `{{name}}`, and a
 //! typed value the detector takes for a secret is neither looked into nor shown.
@@ -38,8 +38,8 @@ pub struct ApiSearchInput {
 #[serde(rename_all = "camelCase")]
 pub struct ApiSearchPlace {
     /// As a finding's place (`params.0`, `headers.1`, `variables.<name>`, `body.text`,
-    /// `body.form.2`, `body.graphql.query`, `body.graphql.variables`, `path`, `notes`), and
-    /// `name`, `tags.0`.
+    /// `body.form.2`, `body.graphql.query`, `body.graphql.variables`, `path`,
+    /// `scripts.before`, `scripts.after`, `notes`), and `name`, `tags.0`.
     pub place: String,
     /// The text around the word, on one line; what looks like a secret is •••.
     pub excerpt: String,
@@ -144,6 +144,10 @@ fn places(item: &ApiItem, query: &str) -> Vec<ApiSearchPlace> {
             );
         }
     }
+    if let Some(scripts) = &item.scripts {
+        look("scripts.before".into(), &detect::masked(&scripts.before));
+        look("scripts.after".into(), &detect::masked(&scripts.after));
+    }
     if let Some(notes) = &item.notes {
         look("notes".into(), &detect::masked(notes));
     }
@@ -224,6 +228,7 @@ mod tests {
             "headers": [{ "name": "X-Kind", "value": "Card" }],
             "body": { "mediaType": "application/json", "form": [],
                       "text": "{\n  \"amount\": 10,\n  \"cardToken\": \"{{card}}\"\n}" },
+            "scripts": { "before": "", "after": "pm.test('card')", "on": false },
             "notes": "The test card.",
             "tags": ["smoke", "cards"],
         }));
@@ -235,6 +240,7 @@ mod tests {
                 "params.0",
                 "headers.0",
                 "body.text",
+                "scripts.after",
                 "notes",
                 "tags.1"
             ]

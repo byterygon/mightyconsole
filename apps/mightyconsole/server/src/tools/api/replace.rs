@@ -284,6 +284,10 @@ fn visit(item: &mut ApiItem, look: &mut dyn FnMut(&str, Option<&mut String>, &mu
             look("body.graphql.variables", None, &mut g.variables);
         }
     }
+    if let Some(scripts) = &mut item.scripts {
+        look("scripts.before", None, &mut scripts.before);
+        look("scripts.after", None, &mut scripts.after);
+    }
     if let Some(notes) = &mut item.notes {
         look("notes", None, notes);
     }
@@ -572,6 +576,7 @@ mod tests {
                 "name": "Card, 10 EUR",
                 "params": [{ "in": "query", "name": "currency", "value": "EUR", "sendAnyway": false }],
                 "headers": [{ "name": "X-EUR", "value": "yes" }],
+                "scripts": { "before": "set('EUR')", "after": "", "on": true },
                 "body": { "mediaType": "application/json", "form": [],
                           "text": "{\n  \"a\": \"EUR\",\n  \"b\": 1\n}" },
             }),
@@ -591,11 +596,12 @@ mod tests {
                 row("params.0", "currency: EUR", "currency: USD"),
                 row("headers.0", "X-EUR: yes", "X-USD: yes"),
                 row("body.text", "\"a\": \"EUR\",", "\"a\": \"USD\","),
+                row("scripts.before", "set('EUR')", "set('USD')"),
             ]
         );
         assert!(changes(&r, &swap("eur", "x")).is_empty(), "the case counts");
         let any = Swap::new("eur", "x", false).unwrap();
-        assert_eq!(changes(&r, &any).len(), 4);
+        assert_eq!(changes(&r, &any).len(), 5);
         assert_eq!(any.apply("Eur eUR É"), "x x É");
         assert_eq!(swap("aa", "a").apply("aaaaa"), "aaa", "not found in itself");
     }

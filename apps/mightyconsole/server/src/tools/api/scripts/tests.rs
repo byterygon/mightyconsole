@@ -144,3 +144,43 @@ fn a_reference_is_counted_wherever_a_send_resolves_it() {
     w.take(&given, got, &base(), none).unwrap();
     assert_eq!(w.uses(&names)["pin"], 3);
 }
+
+#[test]
+fn what_is_not_here_is_named() {
+    let uses = |source: &str| unsupported(source).into_iter().collect::<Vec<_>>();
+    let source = "pm.vault.get('a'); await pm.execution.runRequest(id);\nconst s = require( 'postman-collection' )";
+    assert_eq!(
+        uses(source),
+        [
+            "pm.execution.runRequest",
+            "pm.vault",
+            "require('postman-collection')"
+        ]
+    );
+    let fine = "pm.stateful; my.pm.vault; pm.test('a', () => {}); require(\"crypto-js\"); require(name); require(";
+    assert_eq!(uses(fine), [""; 0]);
+}
+
+#[test]
+fn the_modules_are_those_of_the_library() {
+    let library = include_str!("../../../../../script-lib/src/modules.js");
+    let (_, list) = library.split_once("export const modules = {").unwrap();
+    let list = list.split_once('}').unwrap().0.split(',');
+    let names: Vec<&str> = list
+        .map(|m| m.split(':').next().unwrap().trim().trim_matches('"'))
+        .collect();
+    assert_eq!(names, MODULES);
+}
+
+#[test]
+fn ordinary_script_lines_do_not_look_like_a_secret() {
+    for line in [
+        "pm.collectionVariables.replaceIn('{{a}}')",
+        "pm.response.to.have.jsonSchema(schema)",
+        "CryptoJS.enc.Base64.stringify(CryptoJS.HmacSHA256(text, key))",
+        "postman.clearEnvironmentVariables();",
+        "pm.expect(pm.response.json().data.items[0].customerIdentifier).to.eql(1)",
+    ] {
+        assert_eq!(super::super::detect::why(line), None, "{line}");
+    }
+}

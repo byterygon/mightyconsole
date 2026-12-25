@@ -2079,6 +2079,14 @@
             "$ref": "#/$defs/ApiHeaderValue"
           },
           "type": "array"
+        },
+        "tests": {
+          "default": [],
+          "description": "What the send's scripts tested, secrets masked.",
+          "items": {
+            "$ref": "#/$defs/ApiScriptTest"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -2086,6 +2094,7 @@
         "request",
         "requestLine",
         "requestHeaders",
+        "tests",
         "responseHeaders"
       ],
       "type": "object"
@@ -2356,6 +2365,12 @@
           "minimum": 0,
           "type": "integer"
         },
+        "scripts": {
+          "description": "Requests and folders that came with scripts, kept switched off.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
         "secretVariables": {
           "format": "uint32",
           "minimum": 0,
@@ -2373,6 +2388,13 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "unsupported": {
+          "description": "Those of them that would fail when turned on; at most 100.",
+          "items": {
+            "$ref": "#/$defs/ApiImportScript"
+          },
+          "type": "array"
         },
         "variables": {
           "format": "uint32",
@@ -2397,6 +2419,8 @@
         "variablesLeftOut",
         "findings",
         "dropped",
+        "scripts",
+        "unsupported",
         "skipped",
         "problems",
         "secretsToSet"
@@ -2439,6 +2463,31 @@
       "required": [
         "connId",
         "collection"
+      ],
+      "type": "object"
+    },
+    "ApiImportScript": {
+      "description": "An imported request or folder whose scripts use what is not here (DOC-39 §4.2, §4.3).",
+      "properties": {
+        "id": {
+          "description": "The saved request or folder.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "uses": {
+          "description": "`pm.vault`, `require('postman-collection')`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "uses"
       ],
       "type": "object"
     },
@@ -5112,7 +5161,7 @@
           "type": "string"
         },
         "place": {
-          "description": "As a finding's place (`params.0`, `headers.1`, `variables.<name>`, `body.text`,\n`body.form.2`, `body.graphql.query`, `body.graphql.variables`, `path`, `notes`), and\n`name`, `tags.0`.",
+          "description": "As a finding's place (`params.0`, `headers.1`, `variables.<name>`, `body.text`,\n`body.form.2`, `body.graphql.query`, `body.graphql.variables`, `path`,\n`scripts.before`, `scripts.after`, `notes`), and `name`, `tags.0`.",
           "type": "string"
         }
       },
@@ -44893,5 +44942,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:323c568810c6f8b7e143b6beea77bfe2f8fa7eb3d84bfb02a85c426114244c57"
+  "schema_hash": "sha256:a956567701c76fec8a68ef3659f8a7e3794a157f13210c1a3f0fadbaa06b44c0"
 }

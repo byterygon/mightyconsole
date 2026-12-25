@@ -67,9 +67,9 @@ fn a_postman_collection_with_its_environment() {
     let collection = json!({
         "info": { "name": "p", "schema": "…/v2.1.0/collection.json" },
         "variable": [{ "key": "page", "value": "2" }],
-        "event": [{ "listen": "prerequest", "script": { "exec": ["pm.x()"] } }],
+        "event": [{ "listen": "prerequest", "script": { "exec": ["const a = 1;", "pm.vault.get(a)"] } }],
         "item": [{ "name": "Users", "item": [
-            { "name": "Get", "event": [{ "listen": "test", "script": { "exec": ["t()"] } }],
+            { "name": "Get", "event": [{ "listen": "test", "script": { "exec": "t()" } }],
               "request": {
                 "method": "get",
                 "auth": { "type": "bearer", "bearer": [{ "key": "token", "value": "auth-secret" }] },
@@ -100,11 +100,32 @@ fn a_postman_collection_with_its_environment() {
     let out = &applied.output;
     assert_eq!(
         (out.requests, out.folders, out.matched, out.not_in_spec),
-        (2, 1, 2, 0)
+        (2, 2, 2, 0)
     );
     assert_eq!(
         (out.dropped.scripts, out.dropped.tests, out.dropped.auth),
-        (1, 1, 1)
+        (0, 0, 1)
+    );
+    // Scripts wait to be turned on; the collection's are on a folder around it.
+    let off = |before: &str, after: &str| {
+        Some(ApiScripts {
+            before: before.into(),
+            after: after.into(),
+            on: false,
+        })
+    };
+    let whole = named(&items, "p");
+    assert_eq!(whole.scripts, off("const a = 1;\npm.vault.get(a)", ""));
+    assert_eq!(named(&items, "Users").parent, Some(whole.id.clone()));
+    assert_eq!(named(&items, "Get").scripts, off("", "t()"));
+    assert_eq!(out.scripts, 2);
+    assert_eq!(
+        out.unsupported,
+        [ApiImportScript {
+            id: whole.id,
+            name: "p".into(),
+            uses: vec!["pm.vault".into()],
+        }]
     );
     // The collection's variable is for every environment, the environment's for Staging.
     assert_eq!(applied.variables["*"]["page"], "2");
@@ -389,7 +410,7 @@ fn essence(items: &Items) -> Vec<Value> {
             let mut params: Vec<_> = i.params.iter().map(|p| json!(p)).collect();
             params.sort_by_key(Value::to_string);
             json!([
-                i.name, parent, i.method, i.endpoint, i.path, params, i.headers, i.body
+                i.name, parent, i.method, i.endpoint, i.path, params, i.headers, i.body, i.scripts
             ])
         })
         .collect()
@@ -573,4 +594,58 @@ fn a_form_row_that_is_off_stays_off_both_ways() {
         [false, true]
     );
     assert_eq!(super::export::postman_body(body).0["urlencoded"], rows);
+}
+
+#[test]
+fn scripts_go_to_postman_and_back() {
+    let scripts = |on: bool| json!({ "before": "a();\n\nb();", "after": "t()", "on": on });
+    let file = json!({ "format": native::FORMAT, "version": 1, "variables": {}, "requests": [
+        { "id": "f", "kind": "folder", "name": "Users", "params": [], "headers": [],
+          "auth": { "kind": "inherit" }, "variables": {}, "scripts": scripts(true) },
+        { "kind": "request", "name": "Get", "parent": "f", "method": "GET", "path": "/users/1",
+          "params": [], "headers": [], "auth": { "kind": "inherit" }, "variables": {},
+          "scripts": scripts(true) }] });
+    let (items, applied) = import(read(&file.to_string()).unwrap());
+    assert_eq!(applied.output.scripts, 2);
+    assert_eq!(json!(named(&items, "Get").scripts), scripts(false));
+
+    let (environments, variables) = (environments(), BTreeMap::new());
+    let mut export = exported(&items, &environments, &variables);
+    export.items.values_mut().for_each(|i| {
+        if i.kind == ApiItemKind::Request {
+            i.scripts.as_mut().unwrap().on = true;
+        }
+    });
+    let collection = export.files(ApiExportFormat::Postman).remove(0).1;
+    let folder = &collection["item"][0];
+    assert_eq!(folder["event"][0]["disabled"], true);
+    assert_eq!(folder["event"][0]["listen"], "prerequest");
+    let get = &folder["item"][0]["event"];
+    assert_eq!(get[0]["script"]["exec"], json!(["a();", "", "b();"]));
+    assert_eq!(
+        (&get[1]["listen"], &get[1]["disabled"]),
+        (&json!("test"), &json!(false))
+    );
+    let (again, _) = import(read_postman(&collection.to_string(), None, None).unwrap());
+    for name in ["Users", "Get"] {
+        assert_eq!(json!(named(&again, name).scripts), scripts(false), "{name}");
+    }
+}
+
+#[test]
+fn scripts_that_cannot_be_kept_are_counted() {
+    let event = |code: &str| json!([{ "listen": "test", "script": { "exec": [code] } }]);
+    let mut node = json!({ "name": "Get", "event": event(&"x".repeat(256 * 1024 + 1)),
+        "request": { "method": "GET", "url": "{{baseUrl}}/users/1" } });
+    // Folders deeper than we keep: theirs would run for requests that are no longer in them.
+    for n in 0..=MAX_DEPTH {
+        node = json!({ "name": format!("d{n}"), "event": event("t()"), "item": [node] });
+    }
+    let file = json!({ "info": { "name": "p" }, "item": [node] });
+    let (_, applied) = import(read_postman(&file.to_string(), None, None).unwrap());
+    let out = applied.output;
+    assert_eq!(
+        (out.requests, out.scripts, out.dropped.tests),
+        (1, MAX_DEPTH as u32, 2)
+    );
 }
