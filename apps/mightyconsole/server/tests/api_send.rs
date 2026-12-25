@@ -1986,7 +1986,10 @@ console.log(made.json().method, made.json().body);"#
     ann.call(406, "api.requests.list", json!({ "connId": conn }))
         .await;
     let listed = ann.result(406).await["items"][0].clone();
-    assert!(listed.get("scripts").is_none(), "off, so not told: {listed}");
+    assert!(
+        listed.get("scripts").is_none(),
+        "off, so not told: {listed}"
+    );
     let id = listed["id"].clone();
     ann.call(407, "api.requests.get", json!({ "connId": conn, "id": id }))
         .await;

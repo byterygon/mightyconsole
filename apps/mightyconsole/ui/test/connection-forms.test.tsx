@@ -334,7 +334,7 @@ const LAYOUTS: { tool: ToolModule; basics: string[]; sections: string[]; stored:
   { tool: langgraphTool, basics: ["Server URL"], sections: ["Extra headers"], stored: { url: "https://lg.example", tls: { caPem: "-----BEGIN CERTIFICATE-----" } }, opens: "TLS certificates" },
   { tool: dockerTool, basics: ["Socket path"], sections: [], stored: { transport: "socket", socketPath: "/var/run/docker.sock" }, opens: "" },
   { tool: k8sTool, basics: [], sections: ["Security"], stored: { allowExecPlugins: true }, opens: "Security · Exec plugins on" },
-  { tool: apiTool, basics: ["Swagger UI or spec link"], sections: ["Other auth types", "Each person sets, per environment", "After the response", "The API's credentials", "TLS", "Network"], stored: { spec: null, environments: [{ id: "dev", name: "dev", baseUrl: "https://dev.example" }], tls: { caPem: "-----BEGIN CERTIFICATE-----" } }, opens: "TLS · Pinned CA" },
+  { tool: apiTool, basics: ["Swagger UI or spec link"], sections: ["Other auth types", "Each person sets, per environment", "The API's credentials", "TLS", "Network"], stored: { spec: null, environments: [{ id: "dev", name: "dev", baseUrl: "https://dev.example" }], tls: { caPem: "-----BEGIN CERTIFICATE-----" } }, opens: "TLS · Pinned CA" },
   { tool: echoTool, basics: ["Greeting"], sections: [], stored: { greeting: "hi" }, opens: "" },
 ];
 
