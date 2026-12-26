@@ -12,23 +12,18 @@ import { i18n } from "@/i18n/i18n";
 import { ArrowClockwise, ArrowDown, ArrowImport, ArrowSort, ArrowUp, BoxMultiple, Clock, Code, Copy, Document, Edit, Folder, FolderOpen, Info, Search, Send, Star, Warning } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceAction, ResourceNode } from "../types";
-import { FOLDERS, deleteAction, moveBeside, neighbour, neverInSpec, requestsAmong } from "./arrange";
+import { FOLDERS, deleteAction, moveBeside, neighbour, neverInSpec, requestsAmong, runAction } from "./arrange";
 import { treeMarks } from "./changes";
 import { ImportDialog } from "./ImportExport";
+import { Method } from "./method";
 import { MoveDialog } from "./MoveDialog";
 import { environmentsOf } from "./profile";
 import { ReplaceDialog } from "./ReplaceDialog";
 import { shapeOf, snippet } from "./snippets";
 import { clientOf, reloadItems, stateOf, syncNow, toggleFavourite } from "./state";
 
+export { Method };
 const t = i18n.t;
-const METHOD_TEXT: Record<string, string> = { GET: "text-success-fg", POST: "text-info-fg", PUT: "text-warning-fg", PATCH: "text-warning-fg", DELETE: "text-danger-fg" };
-
-/** An HTTP method in its colour, in the row's icon place. */
-export function Method({ method }: { method: string }) {
-  return <span className={`min-w-control-sm font-mono text-caption-1-strong ${METHOD_TEXT[method] ?? "text-fg-muted"}`}>{method}</span>;
-}
-
 /** The node ids under a profile; the tabs map back to them (`nodeOfTab`). */
 export const node = {
   spec: (p: string) => `${p}/overview`,
@@ -122,7 +117,7 @@ function itemActions(p: ProfileRecord, connId: string, item: ApiItemSummary): Re
       await c.api.requests.save({ connId, request: { ...draft, name }, etag });
     });
   return [
-    ...(folder ? [newRequest(item.id), newFolder(connId, item.id), findAndReplace(connId, item.id)] : []),
+    ...(folder ? [...(requestsAmong(stateOf(connId).items, [item.id]) > 0 ? [runAction({ profile: p, connId }, item.name, [item.id], item.id)] : []), newRequest(item.id), newFolder(connId, item.id), findAndReplace(connId, item.id)] : []),
     {
       label: t(($) => $.tree.rename, { ns: "api" }),
       icon: Edit,

@@ -16,7 +16,7 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { Stat, StatDescription, StatLabel, StatValue } from "@/components/ui/stat";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiMineSecret } from "@/gen/api";
-import { Add, ArrowClockwise, ArrowExport, ArrowImport, BookOpen, Edit, Link, MoreHorizontal, Search } from "@/lib/icons";
+import { Add, ArrowClockwise, ArrowExport, ArrowImport, BookOpen, Edit, Link, MoreHorizontal, Play, Search } from "@/lib/icons";
 import type { TabProps } from "../types";
 import { candidates } from "./changes";
 import { ChangesTab } from "./ChangesTab";
@@ -28,6 +28,9 @@ import { ExportDialog, ImportDialog } from "./ImportExport";
 import { placeOf } from "./page-parts";
 import { environmentsOf, setupOf, specOf } from "./profile";
 import { ReplaceDialog } from "./ReplaceDialog";
+import { RunSheet } from "./RunSheet";
+import { openRun } from "./runs";
+import { RunsTab } from "./RunsTab";
 import { SamplesTab } from "./SamplesTab";
 import { ScriptsTab } from "./ScriptsTab";
 import { SetupList } from "./SetupList";
@@ -90,9 +93,10 @@ function Docs(props: TabProps & { connId: string }) {
 }
 
 export function ApiPage(props: TabProps) {
-  const { profile, connId, client, note, tab, navigate, editProfile } = props;
+  const { profile, connId, client, note, tab, navigate, openTab, editProfile } = props;
   const { t } = useTranslation("api");
   const state = useApiState(connId);
+  const [starting, setStarting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [replacing, setReplacing] = useState(false);
@@ -136,6 +140,8 @@ export function ApiPage(props: TabProps) {
         return <HistoryTab {...props} />;
       case "api.scripts":
         return <ScriptsTab {...props} />;
+      case "api.runs":
+        return <RunsTab {...props} onStart={requests > 0 ? () => setStarting(true) : undefined} />;
       case "api.trash":
         return <TrashTab {...props} />;
       default:
@@ -154,6 +160,11 @@ export function ApiPage(props: TabProps) {
             {spec ? (
               <Button appearance="subtle" loading={state.syncing} onClick={() => void syncNow(client, connId)}>
                 <Icon icon={ArrowClockwise} /> {t(($) => $.spec.syncNow)}
+              </Button>
+            ) : null}
+            {requests > 0 && tab.kind !== "api.runs" ? (
+              <Button appearance="secondary" onClick={() => setStarting(true)}>
+                <Icon icon={Play} /> {t(($) => $.run.menu)}
               </Button>
             ) : null}
             <Button appearance="secondary" onClick={() => editProfile?.()}>
@@ -212,6 +223,7 @@ export function ApiPage(props: TabProps) {
           <TabsTrigger value="api.changes">{t(($) => $.changes.tab)}</TabsTrigger>
           <TabsTrigger value="api.drift">{t(($) => $.drift.tab)}</TabsTrigger>
           <TabsTrigger value="api.samples">{t(($) => $.sample.title)}</TabsTrigger>
+          <TabsTrigger value="api.runs">{t(($) => $.run.tab)}</TabsTrigger>
           <TabsTrigger value="api.history">{t(($) => $.history.tab)}</TabsTrigger>
           <TabsTrigger value="api.scripts">{t(($) => $.scripts.title)}</TabsTrigger>
           <TabsTrigger value="api.trash">{t(($) => $.trash.tab)}</TabsTrigger>
@@ -221,6 +233,7 @@ export function ApiPage(props: TabProps) {
         </TabsContent>
       </Tabs>
       <ImportDialog open={importing} onOpenChange={setImporting} client={client} connId={connId} envs={environmentsOf(profile.fields)} active={state.prefs?.activeEnvironment} />
+      {starting ? <RunSheet client={client} connId={connId} profile={profile} name={profile.name} among={null} onClose={() => setStarting(false)} onStarted={(run) => openTab(openRun(run, profile.name))} /> : null}
       {replacing ? <ReplaceDialog client={client} connId={connId} onClose={() => setReplacing(false)} /> : null}
       <ExportDialog open={exporting} onOpenChange={setExporting} client={client} connId={connId} name={profile.name} active={state.prefs?.activeEnvironment} />
     </Page>

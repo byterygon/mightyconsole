@@ -12,7 +12,7 @@ import { Icon } from "@/components/ui/icon";
 import { KeyValueEditor } from "@/components/ui/key-value-editor";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiAuthChoice, ApiItem } from "@/gen/api";
-import { Add, Folder, Save } from "@/lib/icons";
+import { Add, Folder, Play, Save } from "@/lib/icons";
 import type { DescribedError, TabProps } from "../types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { AuthPanel } from "./AuthPanel";
@@ -20,6 +20,8 @@ import { HEADER_NAMES, Rows } from "./Rows";
 import { afterOf, environmentsOf } from "./profile";
 import { ScriptsPanel, countParts } from "./ScriptsPanel";
 import { withScripts } from "./scripts";
+import { RunSheet } from "./RunSheet";
+import { openRun } from "./runs";
 import { reloadItems, useApiState, useReread } from "./state";
 import { Method, openRequest } from "./tree";
 
@@ -37,6 +39,7 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
   const [saving, setSaving] = useState(false);
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
   useLeaveGuard(dirty);
+  const [starting, setStarting] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const showing = useReread(connId, id, dirty || saving, () => setReloadKey((k) => k + 1));
   useEffect(() => {
@@ -105,6 +108,9 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
               <Button appearance="subtle" loading={saving} disabled={!dirty} title={t(($) => $.request.saveKeys, { keys: displayBinding("Mod+S") })} onClick={() => void save()}>
                 <Icon icon={Save} /> {t(($) => $.request.save)}
               </Button>
+              <Button appearance="primary" onClick={() => setStarting(true)}>
+                <Icon icon={Play} /> {t(($) => $.run.menu)}
+              </Button>
             </>
           }
         />
@@ -158,6 +164,7 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
           </Tabs>
         </PageRegion>
       </div>
+      {starting ? <RunSheet client={client} connId={connId} profile={profile} name={draft.name} folder={id} among={[id]} onClose={() => setStarting(false)} onStarted={(run) => openTab(openRun(run, draft.name))} /> : null}
     </Page>
   );
 }

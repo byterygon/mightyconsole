@@ -15,7 +15,7 @@ import { Copy, Delete, WindowConsole } from "@/lib/icons";
 import { type ConsoleKind, clear, useConsole } from "./console";
 import { scriptName } from "./scripts";
 
-const TONES = { log: "neutral", sent: "info", warning: "warning", error: "danger" } as const;
+export const TONES = { log: "neutral", sent: "info", warning: "warning", error: "danger" } as const;
 
 export function ConsolePanel({ connId, tab, shown, owner, onTimeline }: { connId: string; tab: string; /** The answer in view: its line opens the Timeline. */ shown: ApiSendOutput | null; owner(script: ApiScriptRef): string | null; onTimeline(): void }) {
   const { t, i18n } = useTranslation("api");

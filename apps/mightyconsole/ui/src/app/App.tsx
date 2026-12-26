@@ -784,7 +784,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       if (full) openPlace(t.id, t.profileId, full, intent);
     };
     return {
-      crumbs: navCrumbs(routed ? href : null, profile, profile.name, t.title, go, placeOf),
+      crumbs: navCrumbs(routed ? href : null, profile, profile.name, titleOf(t), go, placeOf),
       link: routed ? href : null,
       onCopyLink: () => copyLink(href),
       canBack: canGo(t, -1),
