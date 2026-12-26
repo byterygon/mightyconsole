@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState, EmptyStateActions, EmptyStateIcon, EmptyStateTitle } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { ApiAfterRule, ApiRuleResult, ApiScriptRef, ApiScriptTest, ApiSendOutput } from "@/gen/api";
+import type { ApiAfterRule, ApiResponseCheck, ApiRuleResult, ApiScriptRef, ApiScriptTest, ApiScriptsRun, ApiSendOutput } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import { Add, CheckmarkCircle, Code, DismissCircle, Subtract } from "@/lib/icons";
 import { opLabel } from "./AfterPanel";
@@ -43,7 +43,7 @@ function ruleRow(r: ApiRuleResult, sent: SentRules): TestRow {
 export const scriptRows = (tests: readonly ApiScriptTest[]): TestRow[] => tests.map(({ script, name, outcome, error, line }) => ({ group: "scripts", outcome, name, error, script, line }));
 
 /** Everything that was checked on an answer. */
-export function testsOf(out: ApiSendOutput, sent: SentRules): TestRow[] {
+export function testsOf(out: Pick<ApiSendOutput, "rules"> & { check?: Pick<ApiResponseCheck, "unchecked" | "mismatches"> | undefined; scripts?: Pick<ApiScriptsRun, "tests"> | undefined }, sent: SentRules): TestRow[] {
   const check = out.check && out.check.unchecked === undefined ? out.check : undefined;
   return [
     ...scriptRows(out.scripts?.tests ?? []),

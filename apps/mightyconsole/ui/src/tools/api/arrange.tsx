@@ -1,10 +1,12 @@
 // Several of my requests and folders at once, and dragging them (DOC-30 §3.16; mockup t-multi).
 import { describeError } from "@/app/messages";
-import { Delete, FolderOpen, type IconDefinition } from "@/lib/icons";
+import { Delete, FolderOpen, type IconDefinition, Play } from "@/lib/icons";
 import type { ApiItemSummary } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
-import type { ResourceAction, TreeArrange } from "../types";
+import type { ResourceAction, TreeArrange, TreeContext } from "../types";
 import { MoveDialog } from "./MoveDialog";
+import { RunSheet } from "./RunSheet";
+import { openRun } from "./runs";
 import { clientOf, reloadItems, stateOf } from "./state";
 
 const t = i18n.t;
@@ -86,13 +88,27 @@ export function deleteAction(connId: string, ids: readonly string[], what: { nam
   };
 }
 
+/** Run… of a folder, or of the chosen rows (mockup u-start). */
+export function runAction({ profile, connId }: TreeContext, name: string, among: readonly string[], folder?: string): ResourceAction & { icon: IconDefinition } {
+  return {
+    label: t(($) => $.run.menu, { ns: "api" }),
+    icon: Play,
+    dialog: ({ onClose, openTab }) => {
+      const c = clientOf(connId);
+      return c ? <RunSheet client={c} connId={connId} profile={profile} name={name} folder={folder} among={among} onClose={onClose} onStarted={(run) => openTab(openRun(run, name))} /> : null;
+    },
+    run: () => undefined,
+  };
+}
+
 export const apiArrange: TreeArrange = {
-  actions: ({ connId }, ids) => {
+  actions: ({ profile, connId }, ids) => {
     const { items } = stateOf(connId);
     // One inside a chosen folder goes with its folder: Undo then asks for what the trash holds.
     const moved = items.filter((i) => ids.includes(i.id) && !up(items, i.id).slice(1).some((id) => ids.includes(id)));
     const n = moved.length;
     return [
+      ...(requestsAmong(items, ids) > 0 ? [runAction({ profile, connId }, n === 1 ? moved[0]!.name : profile.name, moved.map((i) => i.id), n === 1 && moved[0]!.kind === "folder" ? moved[0]!.id : undefined)] : []),
       {
         label: t(($) => $.tree.moveMore, { ns: "api" }),
         icon: FolderOpen,

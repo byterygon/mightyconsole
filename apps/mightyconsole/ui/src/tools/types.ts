@@ -121,7 +121,7 @@ export interface ResourceAction {
   /** A key that runs it on the selected row while the tree has the focus ("Mod+D"). */
   shortcut?: string;
   /** A dialog of the tool's own in place of `run` (Move, Import). */
-  dialog?(context: { onClose(): void }): ReactNode;
+  dialog?(context: { onClose(): void; openTab(open: NonNullable<ResourceNode["open"]>): void }): ReactNode;
   /** A dialog with one text field before `run` (Rename): `validate` returns the field's error. */
   prompt?: { title: string; label: string; value: string; submit: string; validate?: (value: string) => string | null };
   /** A confirmation before `run` (Delete). */
