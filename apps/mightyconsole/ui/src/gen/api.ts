@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:ca521332818dde74149fb9ef59803d6b4e602f696e8946a48b0161e908860d4f";
+export const SCHEMA_HASH = "sha256:d9d430fb5683a9868a9c1b91bc52bf8959827eccf2764f498b995f9613a931c2";
 
 // ---- Types
 
@@ -245,6 +245,35 @@ status?: number, totalMs?: number,
  * Why it was not sent or got no answer.
  */
 error?: string, };
+
+/**
+ * An endpoint and what a contract run would send to it.
+ */
+export type ApiContractEndpoint = { 
+/**
+ * The endpoint key (`GET /users/{}`): what a run is started with.
+ */
+key: string, method: string, path: string, source: ApiContractSource, 
+/**
+ * My request's name, or the sample's.
+ */
+name?: string, 
+/**
+ * Required values no source gives (`id`; `body` for the body itself): it is not sent.
+ */
+needs: Array<string>, };
+
+export type ApiContractPlan = { 
+/**
+ * The spec's version.
+ */
+version: number, 
+/**
+ * Every endpoint, by path.
+ */
+endpoints: Array<ApiContractEndpoint>, };
+
+export type ApiContractSource = "mine" | "sample" | "example" | "schema";
 
 /**
  * A kept cookie.
@@ -1280,7 +1309,11 @@ actual: string, error?: string, };
 /**
  * A run, as the list shows it.
  */
-export type ApiRun = { id: string, settings: ApiRunSettings, state: ApiRunState, 
+export type ApiRun = { id: string, settings: ApiRunSettings, 
+/**
+ * Only for a contract run.
+ */
+contract?: ApiRunContract, state: ApiRunState, 
 /**
  * Why it ended before its time.
  */
@@ -1306,6 +1339,19 @@ withoutResults: boolean,
  */
 notKept?: string, };
 
+/**
+ * What a contract run covers; its rows are every endpoint, sent or left out.
+ */
+export type ApiRunContract = { 
+/**
+ * The spec's version it was started with.
+ */
+version: number, endpoints: number, 
+/**
+ * The statuses the spec declares, over every endpoint, and those that were seen.
+ */
+statuses: number, statusesSeen: number, };
+
 export type ApiRunData = { name: string, rows: number, };
 
 export type ApiRunDataInput = { connId: string, data: ApiRunFile, };
@@ -1319,7 +1365,11 @@ first: Array<Record<string, unknown>>, };
 /**
  * A request of a run as sent, masked, with what its scripts logged.
  */
-export type ApiRunDetail = { requestLine: string, requestHeaders: Array<ApiHeaderValue>, responseHeaders: Array<ApiHeaderValue>, 
+export type ApiRunDetail = { 
+/**
+ * Its row of the data file, masked: what to run it again with. The file is not kept.
+ */
+data?: Record<string, unknown>, requestLine: string, requestHeaders: Array<ApiHeaderValue>, responseHeaders: Array<ApiHeaderValue>, 
 /**
  * Only when the run keeps response bodies; base64.
  */
@@ -1362,9 +1412,13 @@ name: string,
  */
 folder?: string | null, 
 /**
- * My saved requests, in the order to send them.
+ * My saved requests, in the order to send them; the endpoint keys of a contract run.
  */
 requests: Array<string>, 
+/**
+ * A contract run (DOC-39 §6): each endpoint once, with no script and no rule.
+ */
+contract?: boolean | null, 
 /**
  * 1 to 1,000; one per row of the data file when left out, else 1.
  */
@@ -1377,6 +1431,15 @@ delayMs?: number | null, stopOnFailure: boolean, keepBodies: boolean,
  * Writes the variables the run set to mine when it ends.
  */
 keepVariables: boolean, };
+
+/**
+ * Why a contract run left an endpoint out.
+ */
+export type ApiRunLeftOut = { 
+/**
+ * Required values no source gives; empty when the person did not choose it.
+ */
+needs: Array<string>, };
 
 export type ApiRunList = { 
 /**
@@ -1406,7 +1469,11 @@ n: number,
 /**
  * From 0.
  */
-iteration: number, request: string, name: string, method: string, 
+iteration: number, 
+/**
+ * My request's id; the endpoint key in a contract run.
+ */
+request: string, name: string, method: string, 
 /**
  * The URL sent to, secrets masked; empty when it was not sent.
  */
@@ -1418,7 +1485,11 @@ checksPassed: number, checks: number,
 /**
  * Why it got no answer, was skipped, or which script failed.
  */
-error?: string, tests: Array<ApiScriptTest>, rules: Array<ApiRuleResult>, mismatches: Array<ApiMismatch>, };
+error?: string, tests: Array<ApiScriptTest>, rules: Array<ApiRuleResult>, mismatches: Array<ApiMismatch>, 
+/**
+ * Why the answer was not checked against the spec, though its endpoint is there.
+ */
+unchecked?: string, leftOut?: ApiRunLeftOut, };
 
 /**
  * What a run was started with, to start it again. The data file is not kept.
@@ -10376,6 +10447,7 @@ export interface Procedures {
   readonly "api.requests.search": ProcedureDef<"query", ApiSearchInput, ApiSearchOutput, ToolError>;
   readonly "api.response.read": ProcedureDef<"query", ApiResponseReadInput, ApiResponsePart, ToolError>;
   readonly "api.runs.cancel": ProcedureDef<"mutation", ApiRunIdInput, Empty, ToolError>;
+  readonly "api.runs.contractPlan": ProcedureDef<"query", ApiConnIdInput, ApiContractPlan, ToolError>;
   readonly "api.runs.delete": ProcedureDef<"mutation", ApiRunIdInput, Empty, ToolError>;
   readonly "api.runs.detail": ProcedureDef<"query", ApiRunDetailInput, ApiRunDetail, ToolError>;
   readonly "api.runs.export": ProcedureDef<"query", ApiRunExportInput, ApiExportFile, ToolError>;
@@ -10880,6 +10952,7 @@ export interface Api {
     };
     readonly runs: {
       readonly cancel: Procedures["api.runs.cancel"];
+      readonly contractPlan: Procedures["api.runs.contractPlan"];
       readonly delete: Procedures["api.runs.delete"];
       readonly detail: Procedures["api.runs.detail"];
       readonly export: Procedures["api.runs.export"];
@@ -12140,6 +12213,16 @@ export const procedures: Api = {
         kind: "mutation",
         perm: "api.read",
         risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      contractPlan: {
+        name: "api.runs.contractPlan",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
         agent: "hidden",
         deprecated: false,
         timeoutDefaultMs: 30000,

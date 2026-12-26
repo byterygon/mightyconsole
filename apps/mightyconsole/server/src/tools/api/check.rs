@@ -115,25 +115,31 @@ pub struct Answer<'a> {
     pub head: bool,
 }
 
+/// What `operation` declares for `status`: the status itself, its range, else `default`.
+fn declared(operation: &Value, status: u16) -> Option<&Value> {
+    let all = operation["responses"].as_object()?;
+    let range = format!("{}XX", status / 100);
+    let in_range = || all.iter().find(|(k, _)| k.eq_ignore_ascii_case(&range));
+    all.get(&status.to_string())
+        .or_else(|| in_range().map(|(_, v)| v))
+        .or_else(|| all.get("default"))
+}
+
+/// Whether the endpoint `key` of `root` declares `status`.
+pub fn declares(root: &Value, key: &str, status: u16) -> bool {
+    document::operations(root)
+        .find(|o| o.key == key)
+        .is_some_and(|o| declared(o.operation, status).is_some())
+}
+
 /// Checks `answer` against the endpoint `key` of `root`; `None` when the spec has no such
 /// endpoint (a request outside the spec).
 pub fn check(root: &Value, key: &str, answer: &Answer) -> Option<(ApiResponseCheck, Vec<Drift>)> {
     let op = document::operations(root).find(|o| o.key == key)?;
     let mut out = ApiResponseCheck::default();
     let mut drift = Vec::new();
-    let responses = op.operation["responses"].as_object();
-    let status = answer.status.to_string();
-    let range = format!("{}XX", answer.status / 100);
-    let declared = responses.and_then(|r| {
-        r.get(&status)
-            .or_else(|| {
-                r.iter()
-                    .find(|(k, _)| k.eq_ignore_ascii_case(&range))
-                    .map(|(_, v)| v)
-            })
-            .or_else(|| r.get("default"))
-    });
-    let Some(declared) = declared else {
+    let status = answer.status;
+    let Some(declared) = declared(op.operation, status) else {
         out.mismatches.push(ApiMismatch {
             kind: ApiMismatchKind::Status,
             path: String::new(),

@@ -132,7 +132,7 @@ fn decode(id: &str, bytes: &[u8]) -> Result<ApiSample, MineError> {
         .map_err(|e| MineError::Store(StoreError(format!("sample {id}: {e}"))))
 }
 
-fn decode_samples(samples: &Samples) -> Result<BTreeMap<String, ApiSample>, MineError> {
+pub(super) fn decode_samples(samples: &Samples) -> Result<BTreeMap<String, ApiSample>, MineError> {
     samples
         .iter()
         .map(|(id, (_, bytes))| Ok((id.clone(), decode(id, bytes)?)))

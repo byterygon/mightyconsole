@@ -76,7 +76,9 @@ fn checks(row: &ApiRunRow) -> Vec<(String, TestOutcome, String)> {
         let name = format!("the spec: {}", m.path);
         (name, TestOutcome::Failed, m.message.clone())
     });
-    let mut out: Vec<_> = tests.chain(rules).chain(spec).collect();
+    let unchecked = row.unchecked.iter();
+    let unchecked = unchecked.map(|why| ("the spec".to_owned(), TestOutcome::Skipped, why.clone()));
+    let mut out: Vec<_> = tests.chain(rules).chain(spec).chain(unchecked).collect();
     // The request itself: a failure of its own, or nothing was checked on it.
     if row.error.is_some() || out.is_empty() {
         let outcome = match row.outcome {
@@ -103,7 +105,12 @@ fn junit(run: &ApiRun, rows: &[ApiRunRow]) -> String {
             count(&all, TestOutcome::Skipped),
         ];
         total.iter_mut().zip(counts).for_each(|(t, n)| *t += n);
-        let name = escaped(&format!("{} #{}", row.name, row.iteration + 1));
+        // An endpoint's path alone can stand for several.
+        let name = match run.contract {
+            Some(_) => format!("{} {}", row.method, row.name),
+            None => format!("{} #{}", row.name, row.iteration + 1),
+        };
+        let name = escaped(&name);
         let time = seconds(row.total_ms.unwrap_or(0));
         let _ = writeln!(
             suites,
