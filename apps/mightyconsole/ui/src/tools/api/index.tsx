@@ -17,16 +17,18 @@ import { partTitle } from "./page-parts";
 import { profile, unencrypted } from "./profile";
 import { RequestTab } from "./RequestTab";
 import { apiHrefs, apiRoutes } from "./routes";
+import { RunTab } from "./RunTab";
 import { SampleTab } from "./SampleTab";
 import { apiTreeData, connOf, noticeOf, release, searchItems } from "./state";
 import { apiTree, lineageOf, newItems, node, samplesLineage } from "./tree";
 
 /** The parts of the API's page: one component, so the page stays as it is when its tab changes. */
-const PARTS = ["api.overview", "api.docs", "api.changes", "api.cleanup", "api.drift", "api.history", "api.scripts", "api.trash"];
+const PARTS = ["api.overview", "api.docs", "api.changes", "api.cleanup", "api.drift", "api.history", "api.runs", "api.scripts", "api.trash"];
 const k = (key: (t: typeof i18n.t) => string) => key(i18n.t);
 // A request opened from a link has its endpoint's key and no name yet.
 const requestTitle = (params: Record<string, unknown>) =>
   typeof params["name"] === "string" ? params["name"] : typeof params["endpoint"] === "string" ? params["endpoint"] : k((t) => t(($) => $.request.untitled, { ns: "api" }));
+const runTitle = (params: Record<string, unknown>) => k((t) => t(($) => $.run.of, { ns: "api", name: String(params["name"] ?? "") }));
 const samplesTitle = (params: Record<string, unknown>) =>
   typeof params["name"] === "string" ? k((t) => t(($) => $.sample.tabTitle, { ns: "api", name: params["name"] as string })) : k((t) => t(($) => $.sample.title, { ns: "api" }));
 const sampleTitle = (params: Record<string, unknown>) => (typeof params["name"] === "string" ? params["name"] : k((t) => t(($) => $.sample.title, { ns: "api" })));
@@ -72,7 +74,7 @@ export const apiTool: ToolModule = {
   },
   sidebarData: apiTreeData,
   nodeOfTab: ({ kind, params }, p) => {
-    if (PARTS.includes(kind)) return [node.spec(p.id)];
+    if (kind === "api.run" || PARTS.includes(kind)) return [node.spec(p.id)];
     const connId = connOf(p.id);
     if (kind === "api.samples" && connId) return samplesLineage(p, connId, params);
     return (kind === "api.request" || kind === "api.folder") && connId ? lineageOf(p, connId, params) : [];
@@ -82,6 +84,7 @@ export const apiTool: ToolModule = {
     "api.samples": { title: samplesTitle, renderTitle: samplesTitle, Component: ApiPage, href: apiHrefs["api.samples"]! },
     "api.sample": { title: sampleTitle, renderTitle: sampleTitle, Component: SampleTab, href: apiHrefs["api.sample"]! },
     "api.folder": { title: requestTitle, renderTitle: requestTitle, Component: FolderTab },
+    "api.run": { title: runTitle, renderTitle: runTitle, Component: RunTab },
     ...Object.fromEntries(PARTS.map((kind) => [kind, { title: () => partTitle(kind) ?? "", renderTitle: () => partTitle(kind) ?? "", Component: ApiPage, href: apiHrefs[kind]! }])),
   },
   actions: [],

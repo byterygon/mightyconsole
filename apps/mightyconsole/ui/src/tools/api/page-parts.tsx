@@ -3,10 +3,13 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { PageBar } from "@/app/page";
+import { Icon } from "@/components/ui/icon";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { i18n } from "@/i18n/i18n";
+import { Shield } from "@/lib/icons";
 import type { TabPlace, TabProps } from "../types";
 import { candidates } from "./changes";
+import { ENV_TEXT, type Environment, envColor } from "./profile";
 import { useApiState } from "./state";
 
 /** The title of a part's tab; undefined for a kind that is not a part of the page. */
@@ -28,6 +31,8 @@ export function partTitle(kind: string): string | undefined {
       return i18n.t(($) => $.history.tab, { ns: "api" });
     case "api.scripts":
       return i18n.t(($) => $.scripts.title, { ns: "api" });
+    case "api.runs":
+      return i18n.t(($) => $.run.tab, { ns: "api" });
     case "api.trash":
       return i18n.t(($) => $.trash.tab, { ns: "api" });
     default:
@@ -36,6 +41,22 @@ export function partTitle(kind: string): string | undefined {
 }
 
 export const placeOf = (kind: string): TabPlace => ({ kind, params: {}, title: partTitle(kind) ?? "" });
+
+/** An environment in its colour; its id when the API has it no more. */
+export function EnvName({ env, id }: { env: Environment | undefined; id: string }) {
+  const { t } = useTranslation("api");
+  return (
+    <span className="inline-flex max-w-full min-w-0 items-center gap-inline-xs">
+      {env ? (
+        <span aria-hidden="true" className={ENV_TEXT[envColor(env)]}>
+          ●
+        </span>
+      ) : null}
+      <span className="truncate">{env?.name ?? id}</span>
+      {env?.protected ? <Icon icon={Shield} size="sm" label={t(($) => $.env.protected)} /> : null}
+    </span>
+  );
+}
 
 /** The row under the tabs: what the part shows, and its actions. */
 export function PartBar({ line, children }: { line?: ReactNode; children?: ReactNode }) {

@@ -1,7 +1,7 @@
 // The console of the API client (DOC-39 §7.2; mockup x-console): what was sent from this browser tab and
 // what its scripts logged, for every request of a connection. In memory only, and gone with the connection.
 import { useSyncExternalStore } from "react";
-import type { ApiScriptRef, ApiSendOutput } from "@/gen/api";
+import type { ApiScriptRef, ApiScriptsRun, ApiSendOutput } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 
 export type ConsoleKind = "log" | "sent" | "warning" | "error";
@@ -32,20 +32,22 @@ const put = (connId: string, lines: ConsoleLine[]) => {
 
 type New = Omit<ConsoleLine, "id" | "at" | "tab" | "name">;
 
+/** What the scripts of `event` logged and sent, then where they failed. */
+export const logged = (run: Pick<ApiScriptsRun, "console" | "errors"> | undefined, event: ApiScriptRef["event"]): New[] => [
+  ...(run?.console ?? [])
+    .filter((c) => c.script.event === event)
+    .map((c): New =>
+      c.kind === "log"
+        ? { kind: c.level === "error" ? "error" : c.level === "warn" ? "warning" : "log", text: c.text, script: c.script, line: c.line }
+        : { kind: c.error === undefined ? "sent" : "error", text: [`${c.method} ${c.url}`, c.status, c.totalMs === undefined ? null : `${c.totalMs} ms`, c.error].filter((x) => x !== undefined && x !== null).join(" · "), script: c.script },
+    ),
+  ...(run?.errors ?? []).filter((e) => e.script.event === event).map((e): New => ({ kind: "error", text: e.message, script: e.script, line: e.line })),
+];
+
 /** The lines of a send, in the order they happened: the scripts before it, the send, the scripts after it. */
 export function linesOf(out: ApiSendOutput, method: string): New[] {
   const run = out.scripts;
-  const logged = (event: ApiScriptRef["event"]): New[] => [
-    ...(run?.console ?? [])
-      .filter((c) => c.script.event === event)
-      .map((c): New =>
-        c.kind === "log"
-          ? { kind: c.level === "error" ? "error" : c.level === "warn" ? "warning" : "log", text: c.text, script: c.script, line: c.line }
-          : { kind: c.error === undefined ? "sent" : "error", text: [`${c.method} ${c.url}`, c.status, c.totalMs === undefined ? null : `${c.totalMs} ms`, c.error].filter((x) => x !== undefined && x !== null).join(" · "), script: c.script },
-      ),
-    ...(run?.errors ?? []).filter((e) => e.script.event === event).map((e): New => ({ kind: "error", text: e.message, script: e.script, line: e.line })),
-  ];
-  return [...logged("before"), ...(run?.notSent ? [] : [{ kind: "sent" as const, text: `${method} ${out.url} · ${out.status} ${out.reason} · ${Math.round(out.timeline.timings.totalMs)} ms`, sent: out.timeline }]), ...logged("after"), ...(run?.consoleCut ? [{ kind: "warning" as const, text: i18n.t(($) => $.console.cut, { ns: "api" }) }] : [])];
+  return [...logged(run, "before"), ...(run?.notSent ? [] : [{ kind: "sent" as const, text: `${method} ${out.url} · ${out.status} ${out.reason} · ${Math.round(out.timeline.timings.totalMs)} ms`, sent: out.timeline }]), ...logged(run, "after"), ...(run?.consoleCut ? [{ kind: "warning" as const, text: i18n.t(($) => $.console.cut, { ns: "api" }) }] : [])];
 }
 
 export function record(connId: string, from: { tab: string; name: string }, lines: readonly New[]): void {

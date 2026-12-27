@@ -7,11 +7,11 @@ import { DETAIL_PANE_LIMITS, useStoreIfAny } from "@/app/store";
 
 const DEFAULT_SIZE = 40;
 
-export function SidePane({ paneKey, "aria-label": ariaLabel, handleLabel, children, detail }: { paneKey: string; "aria-label": string; handleLabel: string; children: ReactNode; detail: ReactNode }) {
+export function SidePane({ paneKey, "aria-label": ariaLabel, handleLabel, children, detail, defaultSize = DEFAULT_SIZE }: { paneKey: string; /** The detail's first share of the width, in percent. */ defaultSize?: number; "aria-label": string; handleLabel: string; children: ReactNode; detail: ReactNode }) {
   const app = useStoreIfAny();
-  const [local, setLocal] = useState(DEFAULT_SIZE);
+  const [local, setLocal] = useState(defaultSize);
   const panes = app?.state.settings.detailPanes;
-  const size = app ? (panes?.[paneKey]?.size ?? DEFAULT_SIZE) : local;
+  const size = app ? (panes?.[paneKey]?.size ?? defaultSize) : local;
   const setSize = (next: number) => {
     if (app && panes) app.dispatch({ type: "settings", settings: { detailPanes: { ...panes, [paneKey]: { size: next, side: "right", maximized: false } } } });
     else setLocal(next);

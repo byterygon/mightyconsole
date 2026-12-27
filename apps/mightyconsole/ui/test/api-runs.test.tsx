@@ -1,0 +1,345 @@
+// Runs of my requests on screen (DOC-39 §5; mockup api-scripts, group C): the setup, the run's page,
+// one request of it, starting it again, the list, and the exports.
+import { afterEach, describe, expect, test, vi } from "vitest";
+import type { ApiItemSummary, ApiRun, ApiRunRow } from "@/gen/api";
+import type { ProfileRecord } from "@/profiles/record";
+import { ApiPage } from "@/tools/api/ApiPage";
+import * as transfer from "@/tools/api/ImportExport";
+import { RunSheet } from "@/tools/api/RunSheet";
+import { RunTab } from "@/tools/api/RunTab";
+import { again, clock, failedAgain, forgetFile, heldBack, runOrder, startRun } from "@/tools/api/runs";
+import { apiTreeData, release } from "@/tools/api/state";
+import { DATA, leftovers } from "./support/pseudo";
+import { axeViolations, byText, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
+
+afterEach(async () => {
+  cleanup();
+  release("c1");
+  vi.restoreAllMocks();
+  await useLanguage("en");
+});
+
+const fit = { match: { state: "attached" }, marks: [], more: false } as unknown as ApiItemSummary["fit"];
+const item = (id: string, name: string, more: Partial<ApiItemSummary> = {}): ApiItemSummary => ({ id, kind: "request", name, method: "GET", path: "/x", updatedAt: 1, fit, ...more });
+const ITEMS = [
+  item("r0", "Loose"),
+  item("f1", "Flow", { kind: "folder" }),
+  item("r1", "Open account", { position: 1, parent: "f1", method: "POST" }),
+  item("r2", "Card payment", { position: 2, parent: "f1", method: "POST" }),
+  item("r3", "Last payment", { position: 3, parent: "f1" }),
+  item("f2", "Refunds", { kind: "folder", parent: "f1", scripts: true }),
+  item("r4", "Receipt", { parent: "f2" }),
+];
+const p: ProfileRecord = {
+  id: "01API", tool: "api", version: 1, name: "payments", createdAt: "", updatedAt: "2026-12-01T00:00:00Z",
+  fields: { environments: [{ id: "staging", name: "staging", baseUrl: "https://s.example" }, { id: "prod", name: "production", baseUrl: "https://p.example", protected: true }] },
+  secrets: {}, extras: {},
+};
+const NOW = Date.now();
+const settings = { environment: "staging", name: "Flow", folder: "f1", requests: ["r1", "r2"], iterations: 2, delayMs: 0, stopOnFailure: false, keepBodies: false, keepVariables: false };
+const run = (more: Partial<ApiRun> = {}): ApiRun => ({ id: "run1", settings, state: "done", startedAt: NOW - 240_000, endedAt: NOW - 176_000, passed: 2, failed: 2, skipped: 0, sends: 4, detailsDropped: 0, withoutResults: false, ...more });
+const row = (n: number, iteration: number, request: string, outcome: ApiRunRow["outcome"], more: Partial<ApiRunRow> = {}): ApiRunRow => ({ n, iteration, request, name: request === "r1" ? "Open account" : "Card payment", method: "POST", url: "https://s.example/x", outcome, status: 201, totalMs: 92, checksPassed: 1, checks: 1, tests: [], rules: [], mismatches: [], ...more });
+const ROWS = [
+  row(0, 0, "r1", "passed"),
+  row(1, 0, "r2", "failed", { status: 422, checksPassed: 0, tests: [{ script: { on: "request", event: "after" }, name: "The payment is created", outcome: "failed", error: "expected 422 to be 201", line: 2 }] }),
+  row(2, 1, "r1", "passed"),
+  row(3, 1, "r2", "failed", { status: undefined as never, totalMs: undefined as never, checks: 0, checksPassed: 0, error: "timed out" }),
+];
+
+function fakeClient(over: { run?: ApiRun; rows?: ApiRunRow[]; runs?: ApiRun[]; data?: Record<string, unknown>; readData?: () => Promise<unknown>; watch?: () => AsyncIterable<unknown> } = {}) {
+  const calls: Record<string, unknown[]> = { read: [], write: [], cancel: [], deleted: [], exported: [] };
+  const client = {
+    api: {
+      spec: { versions: async () => ({ versions: [] }) },
+      prefs: { get: async () => ({ activeEnvironment: "staging", variables: {}, favourites: [], recent: [], historyBodies: false }), set: async () => ({}) },
+      requests: { list: async () => ({ items: ITEMS }), get: async () => ({ request: { after: [] }, inherited: {} }) },
+      samples: { list: async () => ({ samples: [] }) },
+      runs: {
+        startRead: async (i: unknown) => (calls["read"]!.push(i), { runId: "run2" }),
+        startWrite: async (i: unknown) => (calls["write"]!.push(i), { runId: "run2" }),
+        readData: over.readData ?? (async () => ({ rows: 120, first: [{ amount: "10.00", currency: "EUR" }] })),
+        list: async () => ({ runs: over.runs ?? [] }),
+        cancel: async (i: unknown) => (calls["cancel"]!.push(i), {}),
+        delete: async (i: unknown) => (calls["deleted"]!.push(i), {}),
+        export: async (i: { format: string }) => (calls["exported"]!.push(i), { name: `flow.${i.format}`, total: 2, base64: btoa("{}") }),
+        detail: async ({ n }: { n: number }) => ({ data: over.data ?? { amount: n }, requestLine: "POST /x HTTP/1.1", requestHeaders: [{ name: "Accept", value: "*/*" }], responseHeaders: [{ name: "X-Trace", value: "abc" }], console: [{ kind: "log", script: { on: "request", event: "after" }, level: "log", text: "Lookup 200", line: 9 }], errors: [] }),
+        watch: () => {
+          const pages = over.watch?.() ?? (async function* () {
+            yield { run: over.run ?? run(), rows: over.rows ?? ROWS, more: false };
+          })();
+          return Object.assign(pages, { unsubscribe: () => undefined });
+        },
+      },
+    },
+  };
+  return { client: client as never, calls };
+}
+async function loaded(over?: Parameters<typeof fakeClient>[0]) {
+  const fake = fakeClient(over);
+  apiTreeData.load({ profile: p, connId: "c1", client: fake.client });
+  await settle(10);
+  return fake;
+}
+const opened: unknown[] = [];
+const props = (client: never, kind: string, params: Record<string, unknown> = {}) => ({ profile: p, connId: "c1", client, active: true, tab: { id: "t1", kind, params, title: "" }, note: (e: unknown) => ({ title: String((e as Error).message ?? e) }), openTab: (o: unknown) => opened.push(o), navigate: (o: unknown) => opened.push(o) }) as unknown as Parameters<typeof RunTab>[0];
+const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === name) ?? null;
+const labelled = (name: string) => document.querySelector(`[aria-label="${name}"]`);
+const names = () => [...document.querySelectorAll("[data-request]")].map((r) => r.getAttribute("data-request"));
+const boxOf = (id: string) => document.querySelector(`[data-request="${id}"] [role=checkbox]`)!;
+const sheet = async (client: never, more: Partial<Parameters<typeof RunSheet>[0]> = {}) => {
+  const started: string[] = [];
+  render(<RunSheet client={client} connId="c1" profile={p} name="Flow" folder="f1" among={["f1"]} onClose={() => undefined} onStarted={(id) => started.push(id)} {...more} />);
+  await settle();
+  return started;
+};
+const chooseFile = async (name: string, text: string) => {
+  const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
+  Object.defineProperty(input, "files", { configurable: true, value: [new File([text], name)] });
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  await settle(8);
+};
+
+describe("what a run sends", () => {
+  test("the tree's order, folders first; one folder with the folders in it", () => {
+    expect(runOrder(ITEMS, null).map((i) => i.id)).toEqual(["r4", "r1", "r2", "r3", "r0"]);
+    expect(runOrder(ITEMS, ["f2", "r0"]).map((i) => i.id)).toEqual(["r4", "r0"]);
+  });
+
+  test("a protected environment takes reads without scripts; a reader sends no writes anywhere", () => {
+    const why = (id: string, prot: boolean, may: boolean) => heldBack(ITEMS.find((i) => i.id === id)!, { id: "e", name: "e", baseUrl: "", protected: prot }, ITEMS, p.fields, may);
+    expect([why("r1", true, true), why("r3", true, true), why("r4", true, true)]).toEqual(["writes", null, "scripts"]);
+    expect([why("r1", false, true), why("r1", false, false), why("r4", false, false)]).toEqual([null, "writes", null]);
+  });
+
+  test("read or write by what is sent and by whom", async () => {
+    const { client, calls } = fakeClient();
+    const input = { environment: "staging", name: "x", stopOnFailure: false, keepBodies: false, keepVariables: false };
+    await startRun(client, "c1", { ...input, requests: ["r3"] }, { items: ITEMS, fields: {}, mayWrite: true });
+    // A script may write only for one who may.
+    await startRun(client, "c1", { ...input, requests: ["r4"] }, { items: ITEMS, fields: {}, mayWrite: true });
+    await startRun(client, "c1", { ...input, requests: ["r4"] }, { items: ITEMS, fields: {}, mayWrite: false });
+    expect([calls["read"]!.length, calls["write"]!.length]).toEqual([2, 1]);
+  });
+
+  test("again: the same settings; a data file is asked for unless this page sent it", async () => {
+    const { client } = fakeClient();
+    const withData = run({ id: "run2", settings: { ...settings, data: { name: "cards.csv", rows: 2 } } });
+    expect(again(run(), ITEMS)).toMatchObject({ ask: false, preset: { requests: ["r1", "r2"], iterations: 2 } });
+    expect(again(withData, ITEMS)).toMatchObject({ ask: true, preset: { fileAgain: "cards.csv" } });
+    await startRun(client, "c1", { ...settings, data: { name: "cards.csv", text: "a\n1" } }, { items: ITEMS, fields: {}, mayWrite: true });
+    expect(again(withData, ITEMS)).toMatchObject({ ask: false, preset: { data: { text: "a\n1" } } });
+    forgetFile();
+    expect(again(withData, ITEMS).ask).toBe(true);
+    expect(again(run(), []).ask).toBe(true);
+  });
+
+  test("the failed ones with their rows; it asks when that would send more, or a value was masked", async () => {
+    const { client } = fakeClient();
+    const withData = run({ settings: { ...settings, data: { name: "cards.csv", rows: 2 } } });
+    expect(await failedAgain(client, "c1", run(), ROWS, ITEMS)).toMatchObject({ ask: false, preset: { requests: ["r2"], iterations: 2 } });
+    expect(await failedAgain(client, "c1", withData, ROWS, ITEMS)).toMatchObject({ ask: false, preset: { requests: ["r2"], data: { name: "cards.json", text: '[{"amount":1},{"amount":3}]' } } });
+    const uneven = [row(0, 0, "r1", "failed"), row(3, 1, "r2", "failed")];
+    expect((await failedAgain(client, "c1", run(), uneven, ITEMS)).ask).toBe(true);
+    expect(await failedAgain(fakeClient({ data: { card: "•••" } }).client, "c1", withData, ROWS, ITEMS)).toMatchObject({ ask: true, preset: { fileAgain: "cards.csv" } });
+  });
+
+  test("a time", () => expect([clock(0), clock(64_000), clock(3_723_000)]).toEqual(["0:00", "1:04", "1:02:03"]));
+});
+
+describe("setting it up", () => {
+  test("all ticked in order; one off, one moved with Alt and an arrow; it starts with the rest", async () => {
+    const { client, calls } = await loaded();
+    const started = await sheet(client);
+    expect(names()).toEqual(["r4", "r1", "r2", "r3"]);
+    await click(boxOf("r4"));
+    boxOf("r3").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true }));
+    await settle();
+    expect(names()).toEqual(["r4", "r1", "r3", "r2"]);
+    expect(byText("3 of 4, in this order")).toBeTruthy();
+    expect(await axeViolations()).toEqual([]);
+    await click(button("Run 3 requests"));
+    await settle();
+    expect(calls["write"]).toMatchObject([{ connId: "c1", environment: "staging", name: "Flow", folder: "f1", requests: ["r1", "r3", "r2"], iterations: null, data: null, stopOnFailure: false }]);
+    expect(started).toEqual(["run2"]);
+  });
+
+  test("a data file shows its first row and sets the number of sends", async () => {
+    const { client, calls } = await loaded();
+    await sheet(client);
+    await chooseFile("cards.csv", "amount,currency\n10.00,EUR");
+    expect(document.querySelector("[data-testid=data-file]")!.textContent).toContain("120 rows");
+    expect(labelled("First rows of the data file")!.textContent).toContain("10.00");
+    expect(byText("480 sends")).toBeTruthy();
+    await click(button("Run 4 requests"));
+    await settle();
+    expect(calls["write"]).toMatchObject([{ data: { name: "cards.csv", text: "amount,currency\n10.00,EUR" } }]);
+  });
+
+  test("a file that cannot be read says so at the field, and nothing starts", async () => {
+    const { client, calls } = await loaded({ readData: async () => Promise.reject(new Error("Row 14 has 4 columns. The header has 3.")) });
+    await sheet(client);
+    await chooseFile("cards.csv", "x");
+    expect(byText("Row 14 has 4 columns. The header has 3.")).toBeTruthy();
+    await click(button("Run 4 requests"));
+    await settle();
+    expect(calls["write"]).toEqual([]);
+  });
+
+  test("a protected environment leaves out what it would skip, with the reason", async () => {
+    const { client, calls } = await loaded();
+    await sheet(client, { preset: { environment: "prod" } });
+    expect(byText("production is protected")).toBeTruthy();
+    expect([...document.querySelectorAll("[data-request]")].map((r) => /writes|has scripts/.exec(r.textContent!)?.[0] ?? null)).toEqual(["has scripts", "writes", "writes", null]);
+    await click(button("Run 1 request"));
+    await settle();
+    expect(calls["read"]).toMatchObject([{ environment: "prod", requests: ["r3"] }]);
+  });
+
+  test("with nothing ticked it says so and does not start", async () => {
+    const { client, calls } = await loaded();
+    await sheet(client, { among: ["r3"] });
+    await click(boxOf("r3"));
+    await click(button("Run 0 requests"));
+    await settle();
+    expect(byText("Choose at least one request")).toBeTruthy();
+    expect([...calls["read"]!, ...calls["write"]!]).toEqual([]);
+  });
+});
+
+describe("a run", () => {
+  const page = async (over?: Parameters<typeof fakeClient>[0]) => {
+    opened.length = 0;
+    const fake = await loaded(over);
+    render(<RunTab {...props(fake.client, "api.run", { run: "run1", name: "Flow" })} />);
+    await settle(8);
+    return fake;
+  };
+  const filter = () => [...document.querySelectorAll("[aria-pressed]")].map((b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
+
+  test("one with failures opens on them; a row opens beside the table with its data and tests", async () => {
+    await page();
+    expect(filter()).toEqual(["All 4", "Passed 2", "Failed 2*", "Skipped 0"]);
+    expect([...document.querySelectorAll("tbody tr")].map((r) => r.textContent)).toEqual(["POSTCard paymentFailed2No answer——", "POSTCard paymentFailed14220/192 ms"]);
+    await click(document.querySelectorAll("tbody tr button")[1]!);
+    await settle(6);
+    const pane = labelled("Details of the request")!;
+    expect(pane.textContent).toContain("Repeat 1 · amount 1");
+    expect(pane.textContent).toContain("expected 422 to be 201");
+    await click([...pane.querySelectorAll("[role=tab]")].find((x) => x.textContent === "Console")!);
+    await settle();
+    expect(pane.textContent).toContain("Lookup 200");
+    await click([...pane.querySelectorAll("[role=tab]")].find((x) => x.textContent === "Response")!);
+    await settle();
+    expect(pane.textContent).toContain("X-Trace: abc");
+    expect(await axeViolations()).toEqual([]);
+  });
+
+  test("run again keeps the settings; the failed ones go alone", async () => {
+    const { calls } = await page();
+    await click(button("Run again"));
+    await settle(6);
+    await click(button("Run 2 failed"));
+    await settle(6);
+    expect(calls["write"]).toMatchObject([{ requests: ["r1", "r2"], iterations: 2, folder: "f1" }, { requests: ["r2"], iterations: 2 }]);
+    expect(opened).toMatchObject([{ kind: "api.run", params: { run: "run2" } }, { kind: "api.run" }]);
+  });
+
+  test("while it goes: how far, and Stop; the end does not move the filter", async () => {
+    let end: () => void = () => undefined;
+    const { calls } = await page({
+      watch: async function* () {
+        yield { run: run({ state: "running", endedAt: undefined as never, passed: 1, failed: 1 }), rows: ROWS.slice(0, 2), more: false };
+        await new Promise<void>((r) => (end = r));
+        yield { run: run(), rows: ROWS.slice(2), more: false };
+      },
+    });
+    expect(byText("Repeat 1 of 2")).toBeTruthy();
+    expect(button("Run again")).toBeNull();
+    await click(button("Stop run"));
+    expect(calls["cancel"]).toEqual([{ connId: "c1", runId: "run1" }]);
+    end();
+    await waitFor(() => button("Run again") !== null, "the end");
+    expect(filter()[0]).toBe("All 4*");
+  });
+
+  test("ended early says why; no failures opens on all", async () => {
+    await page({ run: run({ state: "interrupted", passed: 1, failed: 0 }), rows: ROWS.slice(0, 1) });
+    expect(document.querySelector("[data-testid=run-ended]")!.textContent).toBe("Ended after 1 of 4 requestsThe server restarted.");
+    expect(filter()[0]).toBe("All 1*");
+  });
+
+  test("ten thousand rows are drawn as they are scrolled to", async () => {
+    await page({ run: run({ passed: 10_000, failed: 0 }), rows: Array.from({ length: 10_000 }, (_, n) => row(n, n, "r1", "passed")) });
+    expect(document.querySelectorAll("tbody tr").length).toBeLessThan(100);
+  });
+
+  test("the menu exports in three forms and deletes after asking", async () => {
+    const saved = vi.spyOn(transfer, "saveBytes").mockImplementation(() => undefined);
+    // A page of its own for each: a menu that is closing takes the next press.
+    const choose = async (words: string) => {
+      cleanup();
+      const { calls } = await page();
+      await click(labelled("More actions"));
+      await waitFor(() => byText(words) !== null, words);
+      await click(byText(words));
+      return calls;
+    };
+    for (const [words, format, name, type] of [
+      ["Export as JSON", "json", "flow.json", "application/json"],
+      ["Export as JUnit XML", "junit", "flow.junit", "application/xml"],
+      ["Export as a web page", "html", "flow.html", "text/html"],
+    ] as const) {
+      const calls = await choose(words);
+      await waitFor(() => saved.mock.lastCall?.[0] === name, words);
+      expect(calls["exported"]).toEqual([{ connId: "c1", runId: "run1", format }]);
+      expect(saved.mock.lastCall![2]).toBe(type);
+    }
+    const calls = await choose("Delete run…");
+    await waitFor(() => button("Delete run") !== null, "the question");
+    expect(calls["deleted"]).toEqual([]);
+    await click(button("Delete run"));
+    await waitFor(() => calls["deleted"]!.length > 0, "the deletion");
+    expect(calls["deleted"]).toEqual([{ connId: "c1", runId: "run1" }]);
+    await waitFor(() => opened.length > 0, "the list");
+    expect(opened.at(-1)).toMatchObject({ kind: "api.runs" });
+  });
+});
+
+describe("my runs", () => {
+  test("a table with a link to each; none yet offers to start one", async () => {
+    opened.length = 0;
+    const { client } = await loaded({ runs: [run({ state: "running" }), run({ id: "run0", failed: 0 }), run({ id: "old", state: "cancelled" })] });
+    render(<ApiPage {...props(client, "api.runs")} />);
+    await settle(8);
+    expect([...labelled("Runs")!.querySelectorAll("tbody tr")].map((r) => r.children[1]!.textContent)).toEqual(["Running", "Passed", "Ended early"]);
+    await click(labelled("Runs")!.querySelector("tbody button"));
+    expect(opened).toMatchObject([{ kind: "api.run", params: { run: "run1", name: "Flow" } }]);
+    cleanup();
+    render(<ApiPage {...props((await loaded()).client, "api.runs")} />);
+    await settle(8);
+    expect(byText("No runs of payments yet")).toBeTruthy();
+    await click(button("Run…"));
+    await settle();
+    expect(names()).toHaveLength(5);
+  });
+
+  test("Vietnamese, and no word left in the code", async () => {
+    await useLanguage("vi");
+    const { client } = await loaded();
+    render(<RunTab {...props(client, "api.run", { run: "run1" })} />);
+    await settle(8);
+    expect(button("Chạy lại 2 lỗi")).toBeTruthy();
+    cleanup();
+    await useLanguage("pseudo");
+    render(<RunTab {...props(client, "api.run", { run: "run1" })} />);
+    await settle(8);
+    await click(document.querySelectorAll("tbody tr button")[0]!);
+    await settle(6);
+    expect(leftovers(document.body, [...DATA, "Card", "payment", "Flow", "staging", "POST", "GET", "timed", "out", "amount", "ms", "payments", "Dec", "ago", "min"])).toEqual([]);
+    cleanup();
+    await useLanguage("pseudo");
+    await loaded();
+    await sheet(client, { preset: { environment: "prod" } });
+    expect(leftovers(document.body, [...DATA, "Flow", "Open", "account", "Card", "Last", "payment", "Receipt", "production", "GET", "POST"])).toEqual([]);
+  });
+});

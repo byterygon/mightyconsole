@@ -8,6 +8,7 @@ import type { MightyClient } from "@/app/client";
 import type { ApiChanges, ApiDriftOutput, ApiEndpoint, ApiIndexPage, ApiItemSummary, ApiPrefsOutput, ApiSampleSummary, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
 import type { SidebarData } from "../types";
 import { specOf } from "./profile";
+import { forgetFile } from "./runs";
 
 export interface ApiState {
   versions: ApiVersionsOutput | null;
@@ -134,6 +135,7 @@ export function release(connId: string): void {
   started.delete(connId);
   clients.delete(connId);
   forget(connId);
+  forgetFile();
   for (const [p, c] of conns) if (c === connId) conns.delete(p);
   generation++;
   for (const l of listeners) l();

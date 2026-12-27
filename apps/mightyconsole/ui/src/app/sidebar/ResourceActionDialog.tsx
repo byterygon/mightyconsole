@@ -98,7 +98,8 @@ export function ResourceActionDialog({ action, onClose, onRun }: ResourceActionD
 export function useResourceActions({ onUpdateProfile, onOpenResource }: { onUpdateProfile: (profileId: string, change: (record: ProfileRecord) => ProfileRecord) => Promise<void>; onOpenResource: (profileId: string, node: ResourceNode) => void }): { pick: (profileId: string, action: ResourceAction) => void; asked: ReactNode } {
   const notify = useContext(NoticeContext);
   const [asking, setAsking] = useState<{ profileId: string; action: ResourceAction } | null>(null);
-  const run = async (profileId: string, action: ResourceAction, value: string) => action.run({ value, notify, updateProfile: (change) => onUpdateProfile(profileId, change), openTab: (open) => onOpenResource(profileId, { id: "", label: open.title, open }) });
+  const openTab = (profileId: string) => (open: NonNullable<ResourceNode["open"]>) => onOpenResource(profileId, { id: "", label: open.title, open });
+  const run = async (profileId: string, action: ResourceAction, value: string) => action.run({ value, notify, updateProfile: (change) => onUpdateProfile(profileId, change), openTab: openTab(profileId) });
   return {
     pick: (profileId, action) => {
       if (action.prompt || action.confirm || action.dialog) setAsking({ profileId, action });
@@ -107,7 +108,7 @@ export function useResourceActions({ onUpdateProfile, onOpenResource }: { onUpda
     asked: (
       <>
         <ResourceActionDialog action={asking?.action.dialog ? null : (asking?.action ?? null)} onClose={() => setAsking(null)} onRun={(action, value) => (asking ? run(asking.profileId, action, value) : Promise.resolve())} />
-        {asking?.action.dialog?.({ onClose: () => setAsking(null) })}
+        {asking?.action.dialog?.({ onClose: () => setAsking(null), openTab: openTab(asking.profileId) })}
       </>
     ),
   };
