@@ -23,6 +23,10 @@
 //  4. Carol (operator) fills POST /users from the spec's example, sends it, saves it and
 //     publishes it as a sample (a header like X-API-Key is left out). Bob finds the sample and
 //     copies it into a request of his own; he may not delete it.
+//     Then scripts and runs (DOC-39 §11): Carol imports a Postman collection whose scripts come
+//     switched off, turns them on, sends, runs the folder with a data file, exports the result
+//     without a token in it, and does a contract run; Bob sees none of her runs and may start only
+//     what reads.
 //  5. The spec moves to version 2: Bob syncs, sees the banner, the badge and the toast, the change
 //     log with what is breaking and which of his requests it touches, the new, removed and
 //     retyped fields on his request and the new required property of his copy (Insert). The
@@ -53,6 +57,7 @@ const API = "payments";
 const ENV = "staging";
 const API_TOKEN = "api-token-alice";
 const BOB_TOKEN = "bob-own-token";
+const FOLDER = "Walk checks";
 
 type Cdp = typeof import("../ui/scripts/cdp.ts");
 type Page = import("../ui/scripts/cdp.ts").Page;
@@ -534,6 +539,124 @@ async function main(server: string, evidence: string): Promise<number> {
     await cdp.sleep(1500);
     check(!/X-API-Key|pk-walk-0123456789|api-token|bob-own/i.test(await said(bob)), "the sample holds no secret and no Authorization-like header");
 
+    // --- Scripts, a run and a contract run (DOC-39 §11, TSK-409) --------------------------------
+    /** The last dialog, sheet or question on screen. */
+    const top = `[...document.querySelectorAll("[role=dialog], [role=alertdialog]")].at(-1)`;
+    const chooseFile = (page: Page, name: string, content: string) =>
+      run(page, `(() => { const input = ${top}.querySelector("input[type=file]"); const d = new DataTransfer(); d.items.add(new File([${JSON.stringify(content)}], ${JSON.stringify(name)})); input.files = d.files; input.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+    const menuItem = async (page: Page, label: string) => {
+      const item = `[...document.querySelectorAll("[role=menuitem]")].find((o) => o.checkVisibility() && o.textContent.trim() === ${JSON.stringify(label)})`;
+      for (let attempt = 0; attempt < 3 && !(await run<boolean>(page, `Boolean(${item})`)); attempt++) {
+        await run(page, press(`[...document.querySelectorAll('button[aria-label="More actions"]')].find((b) => b.checkVisibility() && !b.closest("[role=treeitem]"))`));
+        await until(page, item, 3_000);
+      }
+      must(await until(page, item, 5_000), `the menu offers ${label}`);
+      await run(page, press(item));
+    };
+    /** The filter over a run's rows: each choice with its count. */
+    const counts = (page: Page) => run<string>(page, `[...document.querySelectorAll("button[aria-pressed]")].filter((b) => b.checkVisibility() && /\\d$/.test(b.textContent)).map((b) => b.textContent.trim()).join(" | ")`);
+    const cell = (label: string) => `[...document.querySelectorAll("tbody tr button")].find((b) => b.checkVisibility() && b.textContent.trim() === ${JSON.stringify(label)})`;
+    const collection = {
+      info: { name: "Walk", schema: "https://schema.getpostman.com/json/collection/v2.1.0/collection.json" },
+      item: [
+        {
+          name: FOLDER,
+          item: [
+            { name: "Drifting user", request: { method: "GET", url: `${STANDIN}/v1/users/drift` }, event: [{ listen: "test", script: { exec: ["pm.test('It answers', () => pm.response.to.have.status(200));", "console.log('Asked for', pm.response.json().id);"] } }] },
+            { name: "User of the row", request: { method: "GET", url: `${STANDIN}/v1/users/{{user}}` }, event: [{ listen: "test", script: { exec: ["pm.test('There is such a user', () => pm.response.to.have.status(200));", "console.log('Looked up', pm.iterationData.get('user'));"] } }] },
+          ],
+        },
+      ],
+    };
+    await carol.navigate(`${ORIGIN}/api/${API}/overview`);
+    must(await until(carol, visible("Sync now"), 30_000), "Carol's page of the API");
+    await menuItem(carol, "Import…");
+    must(await until(carol, `${top}?.querySelector("input[type=file]")`, 10_000), "the Import dialog");
+    await chooseFile(carol, "walk.json", JSON.stringify(collection));
+    await tap(carol, button(top, "Import"));
+    must(await until(carol, `document.querySelector('[data-testid="import-result"]')`, 20_000), "Carol imports a Postman collection");
+    check(/2 requests and folders have scripts\. They are kept, switched off\./.test(await run<string>(carol, `document.querySelector('[data-testid="import-result"]').innerText`)), "its scripts are kept, switched off");
+    await shot(carol, "carol-import-scripts");
+    await tap(carol, button(top, "Turn on scripts…"));
+    must(await until(carol, `document.querySelector("[role=alertdialog]")`, 10_000), "turning them on asks first");
+    await tap(carol, button("document.querySelector('[role=alertdialog]')", "Turn on scripts"));
+    check(await until(carol, `document.querySelector('[data-testid="scripts-on"]')`, 15_000), "Carol turns them on");
+    await tap(carol, button(top, "Close"));
+    await cdp.sleep(500);
+
+    await expand(carol, "Folders");
+    await expand(carol, FOLDER);
+    must(await until(carol, node("Drifting user"), 10_000), "the folder and its requests are in the tree");
+    await run(carol, `__mc.dblclick(${node("Drifting user")})`);
+    must(await until(carol, `${SEND} && [...document.querySelectorAll("input")].some((i) => i.value === "Drifting user")`, 20_000), "the imported request opens");
+    await send(carol, "200", "Carol sends it with its script");
+    const tests = await responsePart(carol, "Tests");
+    check(/It answers/.test(tests) && (await run<string>(carol, `document.querySelector('[data-group=scripts] [data-outcome]')?.dataset.outcome ?? ""`)) === "passed", "the script's test passes");
+    check(await run<boolean>(carol, `Boolean(document.querySelector('[data-group=spec] [data-outcome=failed]'))`), "beside it the spec's own check fails: the name is null");
+    check(/Asked for/.test(await responsePart(carol, "Console")), "the console has what the script logged");
+    await shot(carol, "carol-script-console");
+
+    await run(carol, `__mc.dblclick(${node(FOLDER)})`);
+    must(await until(carol, visible("Run…"), 20_000), "the folder's page has Run…");
+    await run(carol, press(visible("Run…")));
+    const pickOf = (name: string) => `[...(${top}?.querySelectorAll("[data-request]") ?? [])].find((r) => r.textContent.includes(${JSON.stringify(name)}))?.querySelector("[role=checkbox]")`;
+    must(await until(carol, pickOf("Drifting user"), 10_000), "the setup lists the folder's requests");
+    await run(carol, `${pickOf("Drifting user")}.click()`);
+    await chooseFile(carol, "users.csv", "user\nu-1\nmissing\nu-2\n");
+    check(await until(carol, `document.querySelector('[data-testid="data-file"]')?.textContent.includes("3 rows")`, 10_000), "a data file of three rows is read and shown");
+    await shot(carol, "carol-run-setup");
+    await tap(carol, button(top, "Run 1 request"));
+    must(await until(carol, visible("Run again"), 60_000), "the run ends");
+    const ran = await counts(carol);
+    check(ran === "All 3 | Passed 2 | Failed 1 | Skipped 0", `one request per row, and the row without a user fails (${ran})`);
+    await run(carol, press(visible("Failed 1")));
+    await cdp.sleep(400);
+    await run(carol, `${cell("User of the row")}.click()`);
+    const detail = `document.querySelector('[aria-label="Details of the request"]')`;
+    must(await until(carol, `${detail}?.innerText.includes("There is such a user")`, 10_000), "the failed one opens beside the table with its test");
+    check(/Repeat 2 · user missing/.test(await run<string>(carol, `${detail}.innerText`)), "and names its row of data");
+    await run(carol, press(`[...${detail}.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim() === "Console")`));
+    check(await until(carol, `${detail}?.innerText.includes("Looked up missing")`, 10_000), "its console lines were kept with the run");
+    await shot(carol, "carol-run");
+    // What a browser would save, read here instead.
+    await run(carol, `(() => { window.__saved = []; const make = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { b.text().then((x) => window.__saved.push(x)); return make(b); }; return true; })()`);
+    await menuItem(carol, "Export as JUnit XML");
+    check(await until(carol, `window.__saved[0]?.includes("<testsuite") && window.__saved[0].includes("There is such a user")`, 15_000), "the run is exported as JUnit XML with the script's tests");
+    await cdp.sleep(500);
+    await menuItem(carol, "Export as JSON");
+    must(await until(carol, `window.__saved.length === 2`, 15_000), "and as JSON");
+    const exported = await run<string>(carol, `window.__saved.join("\\n")`);
+    // The stand-in repeats the API's token in a header of each answer.
+    check(/x-lab-token/i.test(exported) && !exported.includes(API_TOKEN), "neither export holds the API's token, though every answer repeated it");
+
+    await carol.navigate(`${ORIGIN}/api/${API}/drift`);
+    must(await until(carol, visible("Contract run…"), 30_000), "the drift report offers a contract run");
+    await run(carol, press(visible("Contract run…")));
+    must(await until(carol, `${top}?.querySelector("[data-endpoint]")`, 15_000), "its setup lists the spec's endpoints");
+    const planned = `[...${top}.querySelectorAll("[data-endpoint]")].map((r) => (r.querySelector("[role=checkbox]").getAttribute("aria-checked") === "true" ? "x " : "- ") + r.dataset.endpoint).sort().join(" | ")`;
+    const plan = await run<string>(carol, planned);
+    check(plan === "- DELETE /users/{} | - POST /users | x GET /payments | x GET /users/{}", `only what reads is ticked (${plan})`);
+    await shot(carol, "carol-contract-setup");
+    await tap(carol, button(top, "Run 2 endpoints"));
+    must(await until(carol, visible("Run again"), 60_000), "the contract run ends");
+    const compared = await counts(carol);
+    check(compared === "Differ 1 | As the spec says 1 | Not sent 2", `it says what differs, what does not and what was not sent (${compared})`);
+    check(await run<boolean>(carol, `document.body.innerText.includes("/name: another type than in the spec")`), "and where: the name is not a string");
+    check(/2 \/ 4/.test(await said(carol)), "with how much of the spec was covered");
+    await shot(carol, "carol-contract");
+    await carol.navigate(`${ORIGIN}/api/${API}/runs`);
+    check(await until(carol, `[...document.querySelectorAll("table tbody tr")].filter((r) => r.checkVisibility()).length === 2`, 20_000), "both runs are in Carol's list");
+    await shot(carol, "carol-runs");
+    // Another person, who may only read.
+    await bob.navigate(`${ORIGIN}/api/${API}/runs`);
+    must(await until(bob, visible("Contract run…"), 30_000), "Bob's Runs tab");
+    check(new RegExp(`No runs of ${API} yet`).test(await said(bob)), "Carol's runs are not in Bob's list");
+    await run(bob, press(visible("Contract run…")));
+    must(await until(bob, `${top}?.querySelector("[data-endpoint]")`, 15_000), "a viewer may start a contract run");
+    check(await run<boolean>(bob, `["POST /users", "DELETE /users/{}"].every((k) => ${top}.querySelector('[data-endpoint="' + k + '"] [role=checkbox]').getAttribute("aria-disabled") === "true")`), "of what reads: the writes are off");
+    await shot(bob, "bob-contract-setup");
+    await tap(bob, button(top, "Cancel"));
+
     // --- 5. Version 2 --------------------------------------------------------------------------
     await specAt(2);
     const synced = await syncTo(bob, 2);
@@ -650,6 +773,8 @@ async function main(server: string, evidence: string): Promise<number> {
       ["history", `/api/${API}/history`],
       ["docs", `/api/${API}/docs`],
       ["trash", `/api/${API}/trash`],
+      ["scripts", `/api/${API}/scripts`],
+      ["runs", `/api/${API}/runs`],
     ] as const;
     for (const [locale, theme] of [["vi", "dark"], ["en", "dark"], ["vi", "light"]] as const) {
       await alice.send("Page.addScriptToEvaluateOnNewDocument", { source: `try { localStorage.setItem("mightyconsole.locale", ${JSON.stringify(locale)}); } catch {}` });

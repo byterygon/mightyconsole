@@ -1,4 +1,4 @@
-// TSK-270 and DOC-30 section 8: the API client's acceptance checklist, against the lab's routes
+// TSK-270 and DOC-30 section 8, TSK-409 and DOC-39 section 11 (scripts and runs): the API client's acceptance checklist, against the lab's routes
 // profile (the `api` stand-in: Swagger UI pages of every framework, a Payments spec that moves
 // between three versions, an echo, and the Payments API itself) and the idp profile (Dex: Alice,
 // Bob and Carol). Each item of section 8 is proved by the server tests that pin its rule
@@ -234,6 +234,59 @@ export default {
       ],
     },
     {
+      id: "scripts",
+      text: "Scripts run on the server in a sandbox: they change the request, test the answer, reach only the base URL and never see the API's credentials; an import's scripts come switched off (DOC-39 sections 1, 3 and 4).",
+      lab: true,
+      checks: [
+        cargo("runaway_scripts_end_with_a_named_error_and_the_worker_goes_on"),
+        cargo("a_script_finds_nothing_but_the_language"),
+        cargo("a_script_cannot_change_the_next_one"),
+        cargo("tests_pass_and_fail_as_in_postman"),
+        cargo("what_is_not_supported_says_so"),
+        cargo("every_library_works"),
+        cargo("an_address_stays_under_the_base_url"),
+        cargo("scripts_run_in_order_change_the_request_and_never_show_a_secret"),
+        cargo("a_script_stops_a_send_and_keeps_what_it_set"),
+        cargo("a_read_with_scripts_goes_through_write_and_code_from_outside_is_off"),
+        vitest("test/api-scripts.test.tsx", "off: says so and turns on"),
+        vitest("test/api-scripts.test.tsx", "the API's scripts: an editor saves them, anyone else reads them"),
+        vitest("test/api-tests-console.test.tsx", "scripts, rules and the spec in one list"),
+        vitest("test/api-tests-console.test.tsx", "newest first; this request or all"),
+      ],
+    },
+    {
+      id: "runs",
+      text: "A folder or an API runs in order with a data file, within its budget, and goes on without its page; the results are the person's own, masked, and exported (DOC-39 section 5).",
+      lab: true,
+      checks: [
+        cargo("a_run_sends_in_order_with_its_data_and_keeps_its_variables_to_itself"),
+        cargo("a_script_names_the_next_request_and_a_run_stops_as_asked"),
+        cargo("a_viewers_run_only_reads_and_a_protected_environment_gets_reads_only"),
+        cargo("a_run_outlives_its_page_and_ends_when_access_goes"),
+        cargo("a_run_waits_for_its_pace_and_ends_at_its_total"),
+        cargo("a_run_the_server_stopped_under_is_interrupted"),
+        cargo("a_large_run_drops_the_details_of_passed_requests_first"),
+        cargo("an_export_escapes_what_an_api_said"),
+        cargo("a_csv_with_quotes_blank_lines_and_a_byte_order_mark"),
+        vitest("test/api-runs.test.tsx", "a data file shows its first row"),
+        vitest("test/api-runs.test.tsx", "a row opens beside the table with its data and tests"),
+        vitest("test/api-runs.test.tsx", "the menu exports in three forms"),
+      ],
+    },
+    {
+      id: "contract-run",
+      text: "A contract run sends each chosen endpoint once and says what differs from the spec, what was not sent and why, and how much was covered (DOC-39 section 6).",
+      lab: true,
+      checks: [
+        cargo("a_contract_run_says_what_differs_and_how_much_was_covered"),
+        cargo("a_request_comes_from_the_spec_when_nothing_else_has_one"),
+        cargo("my_request_goes_first_then_a_sample_and_each_fills_what_is_empty"),
+        vitest("test/api-runs.test.tsx", "only what reads is ticked"),
+        vitest("test/api-runs.test.tsx", "the result opens on what differs"),
+        vitest("test/api-runs.test.tsx", "is never good news"),
+      ],
+    },
+    {
       id: "mockup",
       text: "The UI follows the approved mockup; English and Vietnamese; light and dark.",
       lab: true,
@@ -251,7 +304,7 @@ export default {
       text: "pre-pr and CI green; the lab walk passes (section 3.15: Alice, Bob and Carol in workspace Payments).",
       lab: true,
       checks: [
-        command("in three Chromes through Dex: Alice adds the API, Bob sends and cannot POST, Carol publishes a sample, the spec moves to versions 2 and 3, a base URL changes (screenshots api-*)", ["node", "apps/mightyconsole/acceptance/api-walk.mts", "{server}", "{evidence}"], { requires: ["node"] }),
+        command("in three Chromes through Dex: Alice adds the API, Bob sends and cannot POST, Carol publishes a sample, imports scripts, runs a folder with a data file and does a contract run, the spec moves to versions 2 and 3, a base URL changes (screenshots api-*)", ["node", "apps/mightyconsole/acceptance/api-walk.mts", "{server}", "{evidence}"], { requires: ["node"] }),
         manual("pre-pr and CI green on the PR"),
       ],
     },

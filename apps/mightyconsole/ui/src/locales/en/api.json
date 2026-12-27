@@ -568,7 +568,7 @@
     "keptLine_other": "{{count}} variables that already existed",
     "line": "Requests are matched to endpoints by method and path.",
     "matched": "{{matched}} matched an endpoint of the spec, {{notIn}} kept as requests not in the spec.",
-    "matching": "The rest are kept as requests not in the spec. Scripts and tests are not imported.",
+    "matching": "The rest are kept as requests not in the spec. Scripts of Postman and Mightyconsole files come switched off; those of other files are left out.",
     "menu": "Import…",
     "mightyconsole": "Mightyconsole",
     "mightyconsoleLine": "your requests, exported",
