@@ -16,7 +16,8 @@ use ts_rs::TS;
 
 use super::marks::{self, ApiFit};
 use super::requests::{
-    self, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, current_spec, decode_all, mine_error,
+    self, ApiAuthChoice, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, current_spec, decode_all,
+    mine_error,
 };
 use super::{TOOL, blocking, conn, store_of};
 use crate::core::{Empty, Hub, ToolError, ToolResult, random_id};
@@ -415,8 +416,24 @@ impl ApiSamplesApi {
                     ),
                 ));
             }
+            // A method of mine means nothing to others: the sample signs in as the API says.
+            let mut request = request;
+            let prefs = super::prefs::decode(store.api_prefs(&profile, &user).map_err(mine_error)?)
+                .map_err(mine_error)?;
+            let own = match &request.auth {
+                ApiAuthChoice::Scheme { scheme }
+                    if prefs.schemes.iter().any(|s| s.name() == scheme)
+                        && !super::mine_schemes::is_the_apis(&store, &profile, scheme)? =>
+                {
+                    Some(scheme.clone())
+                }
+                _ => None,
+            };
+            if own.is_some() {
+                request.auth = ApiAuthChoice::Inherit;
+            }
             let name = display_name(&store, &user);
-            let (sample, left_out) = store
+            let (sample, mut left_out) = store
                 .change_api_samples(&profile, |samples| {
                     publish(
                         samples,
@@ -430,6 +447,7 @@ impl ApiSamplesApi {
                     )
                 })
                 .map_err(mine_error)?;
+            left_out.extend(own);
             Ok((ApiSamplePublishOutput { sample, left_out }, kept))
         })
         .await?;

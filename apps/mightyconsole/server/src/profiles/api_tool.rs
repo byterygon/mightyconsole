@@ -684,6 +684,7 @@ mod tests {
         }
         // A person's own variables go with them.
         assert!(Unbound::All.covers("environments.dev.variables.token"));
+        assert!(Unbound::All.covers("environments.dev.mySchemes.own.value"));
         assert!(!Unbound::All.covers("spec.secret"), "that is the table's");
     }
 
@@ -711,6 +712,7 @@ mod tests {
             "environments.dev.schemes.awsOther",
             "environments.dev.schemes.a",
             "environments.dev.variables.aws",
+            "environments.dev.mySchemes.aws.secretAccessKey",
         ] {
             assert!(!unbound.covers(field), "{field}");
         }

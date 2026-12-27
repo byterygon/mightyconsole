@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:d9d430fb5683a9868a9c1b91bc52bf8959827eccf2764f498b995f9613a931c2";
+export const SCHEMA_HASH = "sha256:f130c57b92f5128cce4eb21b22d29acfa7d144f585b89f2e22ead432c4e200c9";
 
 // ---- Types
 
@@ -149,6 +149,11 @@ export type ApiAttempt = { at: number, by: string, outcome: string, error?: stri
  * security scheme of the spec by name. Never a value (DOC-30 §3.8.4).
  */
 export type ApiAuthChoice = { "kind": "inherit" } | { "kind": "none" } | { "kind": "scheme", scheme: string, };
+
+/**
+ * How a Basic credential's characters become bytes.
+ */
+export type ApiBasicEncoding = "utf8" | "latin1";
 
 /**
  * The types a request was saved against (DOC-30 §3.5): set by the server at each save from the
@@ -485,6 +490,56 @@ export type ApiExportOutput = {
  */
 findings: Array<ApiExportFinding>, files: Array<ApiExportFile>, };
 
+export type ApiExtraScheme = { "type": "basic", name: string, encoding?: ApiBasicEncoding, } | { "type": "bearer", name: string, 
+/**
+ * Before the token: `Bearer` when not given, nothing when empty.
+ */
+prefix?: string | null, } | { "type": "apiKey", name: string, key: string, in: ApiKeyIn, } | { "type": "jwtBearer", name: string, 
+/**
+ * `none` is not one of them.
+ */
+algorithm: string, issuer?: string | null, subject?: string | null, audience?: string | null, keyId?: string | null, lifetimeSeconds?: number | null, 
+/**
+ * More claims; one named here goes before the setting of the same claim.
+ */
+claims?: { [key in string]: JsonValue }, 
+/**
+ * More headers of the token.
+ */
+headers?: { [key in string]: JsonValue }, 
+/**
+ * As a Bearer token's.
+ */
+prefix?: string | null, 
+/**
+ * The query parameter that carries the token, in place of the header.
+ */
+queryParam?: string | null, } | { "type": "asap", name: string, algorithm: string, issuer: string, audience: string, keyId: string, subject?: string | null, claims?: { [key in string]: JsonValue }, } | { "type": "awsSigV4", name: string, region: string, service: string, 
+/**
+ * Signed in the query (a presigned address), not in headers.
+ */
+inQuery?: boolean, } | { "type": "oauth1", name: string, consumerKey: string, method: ApiOAuth1Method, realm?: string | null, in?: ApiOAuth1In, 
+/**
+ * The hash of a body that is not a form is signed too.
+ */
+bodyHash?: boolean, } | { "type": "hawk", name: string, id: string, algorithm?: ApiHawkHash, ext?: string | null, app?: string | null, 
+/**
+ * With `app` only.
+ */
+dlg?: string | null, 
+/**
+ * The body's hash is signed too.
+ */
+bodyHash?: boolean, } | { "type": "wsse", name: string, } | { "type": "edgeGrid", name: string, 
+/**
+ * Headers that are signed too, in this order.
+ */
+headers?: Array<string>, 
+/**
+ * How much of a POST's body is signed; 128 KiB when not given.
+ */
+maxBody?: number | null, } | { "type": "oauth2ClientCredentials" } & ApiOAuth2 | { "type": "oauth2Password" } & ApiOAuth2 | { "type": "digest", name: string, };
+
 /**
  * A file a body sends (DOC-30 OQ 27, OQ 68): the bytes stay on the server under `uploadId`
  * while the request is open; a saved request keeps only the name and size.
@@ -584,6 +639,8 @@ export type ApiGraphql = { query: string,
  * A JSON object as typed; empty for none.
  */
 variables: string, };
+
+export type ApiHawkHash = "sha256" | "sha1";
 
 /**
  * Where a header the server adds comes from.
@@ -869,6 +926,8 @@ scripts?: boolean, updatedAt: number,
  */
 fit: ApiFit, };
 
+export type ApiKeyIn = "header" | "query" | "cookie";
+
 export type ApiLogLevel = "debug" | "log" | "info" | "warn" | "error";
 
 /**
@@ -929,6 +988,16 @@ export type ApiMineFieldInput = { connId: string, field: string, };
 
 export type ApiMineRemoveOutput = { removed: boolean, };
 
+export type ApiMineSchemeNameInput = { connId: string, name: string, };
+
+export type ApiMineSchemeSaveInput = { connId: string, 
+/**
+ * One of mine with this name is replaced; a new type removes its secrets.
+ */
+scheme: ApiExtraScheme, };
+
+export type ApiMineSchemesOutput = { schemes: Array<ApiExtraScheme>, };
+
 /**
  * One of my secrets: everything but its value.
  */
@@ -971,6 +1040,30 @@ to: ApiEndpoint, };
  * Why a request was not sent.
  */
 export type ApiNotSent = "scriptFailed" | "skipped";
+
+/**
+ * Where the `oauth_` parameters go (RFC 5849 §3.5).
+ */
+export type ApiOAuth1In = "header" | "query" | "body";
+
+/**
+ * How OAuth 1 signs (RFC 5849 §3.4, and the SHA-2 forms the three products have).
+ */
+export type ApiOAuth1Method = "HMAC-SHA1" | "HMAC-SHA256" | "HMAC-SHA512" | "RSA-SHA1" | "RSA-SHA256" | "RSA-SHA512" | "PLAINTEXT";
+
+/**
+ * The settings of an OAuth 2 scheme.
+ */
+export type ApiOAuth2 = { name: string, 
+/**
+ * Checked as a base URL is, and reached the same way (DOC-30 OQ 66).
+ */
+tokenUrl: string, clientId: string, scopes?: Array<string>, clientAuth?: ApiOAuth2ClientAuth, };
+
+/**
+ * How the client authenticates to the token endpoint (RFC 6749 §2.3.1).
+ */
+export type ApiOAuth2ClientAuth = "basic" | "body";
 
 /**
  * A parameter: where it goes, its name and its type with its format (`string uuid`).
@@ -1034,7 +1127,11 @@ recent: Array<string>,
 /**
  * Whether history keeps my response bodies (7 days, at most 1 MiB each).
  */
-historyBodies: boolean, };
+historyBodies: boolean, 
+/**
+ * My own sign-in methods; `api.schemes.mine` changes them.
+ */
+schemes: Array<ApiExtraScheme>, };
 
 /**
  * Each part given replaces mine; the parts left out stay.
@@ -10462,6 +10559,8 @@ export interface Procedures {
   readonly "api.samples.get": ProcedureDef<"query", ApiSampleIdInput, ApiSampleDetail, ToolError>;
   readonly "api.samples.list": ProcedureDef<"query", ApiConnIdInput, ApiSamplesListOutput, ToolError>;
   readonly "api.samples.publish": ProcedureDef<"mutation", ApiSamplePublishInput, ApiSamplePublishOutput, ToolError>;
+  readonly "api.schemes.mine.delete": ProcedureDef<"mutation", ApiMineSchemeNameInput, ApiMineSchemesOutput, ToolError>;
+  readonly "api.schemes.mine.save": ProcedureDef<"mutation", ApiMineSchemeSaveInput, ApiMineSchemesOutput, ToolError>;
   readonly "api.send.preview": ProcedureDef<"query", ApiSendPreviewInput, ApiSendPreview, ToolError>;
   readonly "api.send.read": ProcedureDef<"mutation", ApiSendInput, ApiSendOutput, ToolError>;
   readonly "api.send.write": ProcedureDef<"mutation", ApiSendInput, ApiSendOutput, ToolError>;
@@ -10969,6 +11068,12 @@ export interface Api {
       readonly get: Procedures["api.samples.get"];
       readonly list: Procedures["api.samples.list"];
       readonly publish: Procedures["api.samples.publish"];
+    };
+    readonly schemes: {
+      readonly mine: {
+        readonly delete: Procedures["api.schemes.mine.delete"];
+        readonly save: Procedures["api.schemes.mine.save"];
+      };
     };
     readonly send: {
       readonly preview: Procedures["api.send.preview"];
@@ -12369,6 +12474,30 @@ export const procedures: Api = {
         deprecated: false,
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
+      },
+    },
+    schemes: {
+      mine: {
+        delete: {
+          name: "api.schemes.mine.delete",
+          kind: "mutation",
+          perm: "api.read",
+          risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        save: {
+          name: "api.schemes.mine.save",
+          kind: "mutation",
+          perm: "api.read",
+          risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
       },
     },
     send: {

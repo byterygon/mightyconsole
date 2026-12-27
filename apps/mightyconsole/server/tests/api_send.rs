@@ -109,6 +109,22 @@ pub async fn echo_site() -> u16 {
                     // Followed to a path that closes the connection with no answer.
                     "/v1/broken" => ("302 Found", "location: /v1/gone\r\n".into(), Vec::new()),
                     "/v1/gone" => return,
+                    // A redirect that repeats the query, as one that adds a slash does.
+                    t if t.starts_with("/v1/slash?") => (
+                        "301 Moved Permanently",
+                        format!("location: {}\r\n", t.replacen('?', "/?", 1)),
+                        Vec::new(),
+                    ),
+                    // A redirect to a login page that keeps the way back, in its own spelling.
+                    t if t.starts_with("/v1/back?") => {
+                        let back: String =
+                            url::form_urlencoded::byte_serialize(t.as_bytes()).collect();
+                        (
+                            "302 Found",
+                            format!("location: login?return={}\r\n", back.replace("%2F", "%2f").replace("%3D", "%3d").replace("%3F", "%3f")),
+                            Vec::new(),
+                        )
+                    }
                     "/v1/loop" => ("302 Found", "location: loop\r\n".into(), Vec::new()),
                     "/v1/up" => ("302 Found", "location: /admin\r\n".into(), Vec::new()),
                     "/v1/away" => (
@@ -2029,4 +2045,185 @@ console.log(made.json().method, made.json().body);"#
             (&json!("pm.nope()"), &json!(false))
         );
     }
+}
+
+#[tokio::test]
+async fn a_method_of_my_own_signs_my_sends_only_and_never_with_the_apis_secret() {
+    let t = start().await;
+    let port = echo_site().await;
+    let admin_id = t
+        .server
+        .store()
+        .account_by_username("admin")
+        .unwrap()
+        .unwrap()
+        .principal_id();
+    let mut admin = t.tab(&t.browser_as(&admin_id, &[]).await).await;
+    let (theirs, mine) = ("a".repeat(24), "m".repeat(24));
+    admin
+        .call(
+            1,
+            "profiles.create",
+            json!({ "tool": "api", "name": "Own", "owner": { "kind": "shared" }, "fields": {
+                "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://127.0.0.1:{port}/v1") }],
+                "extraSchemes": [{ "type": "jwtBearer", "name": "shared", "algorithm": "HS256",
+                                   "claims": { "sub": "{{token}}" } }],
+                "onServerHost": true },
+                "secrets": { "environments.dev.schemes.shared.privateKey": theirs,
+                             "environments.dev.schemes.own.key": theirs } }),
+        )
+        .await;
+    let id = admin.result(1).await["id"].as_str().unwrap().to_owned();
+    let mut bob = person(&t, &mut admin, 2, "human:oidc:bob", "viewer").await;
+    let mut eve = person(&t, &mut admin, 3, "human:oidc:eve", "viewer").await;
+    let mut conns = Vec::new();
+    for tab in [&mut bob, &mut eve] {
+        tab.call(10, "api.connect", json!({ "profileId": id }))
+            .await;
+        conns.push(tab.result(10).await["connId"].clone());
+    }
+    let (conn, eves) = (conns[0].clone(), conns[1].clone());
+    let save = |conn: &Value, scheme: Value| json!({ "connId": conn, "scheme": scheme });
+    let hawk = json!({ "type": "hawk", "name": "own", "id": "{{who}}", "bodyHash": true });
+    let send = |conn: &Value, scheme: &str| {
+        json!({ "connId": conn, "environment": "dev", "request": {
+            "kind": "request", "name": "r", "method": "GET", "path": "/own", "params": [],
+            "headers": [], "auth": { "kind": "scheme", "scheme": scheme }, "variables": {} } })
+    };
+
+    // A viewer keeps their own; one with the API's name, or that calls another address, is not.
+    bob.call(11, "api.schemes.mine.save", save(&conn, hawk.clone()))
+        .await;
+    assert_eq!(bob.result(11).await["schemes"][0]["name"], "own");
+    let taken = json!({ "type": "wsse", "name": "shared" });
+    bob.call(12, "api.schemes.mine.save", save(&conn, taken))
+        .await;
+    let e = bob.error(12, Code::InvalidArgument).await;
+    assert_eq!(e.details.unwrap()["field"], "scheme.name");
+    let oauth = json!({ "type": "oauth2ClientCredentials", "name": "o", "clientId": "c",
+        "tokenUrl": format!("http://127.0.0.1:{port}/token") });
+    bob.call(13, "api.schemes.mine.save", save(&conn, oauth))
+        .await;
+    let e = bob.error(13, Code::InvalidArgument).await;
+    assert_eq!(e.details.unwrap()["field"], "scheme.type");
+
+    // Without my secret nothing is added, though the API keeps one under the same name.
+    let vars = json!({ "connId": conn, "variables": { "dev": { "who": "bob-1" } } });
+    bob.call(14, "api.prefs.set", vars).await;
+    assert_eq!(bob.result(14).await["schemes"][0]["type"], "hawk");
+    bob.call(15, "api.send.read", send(&conn, "own")).await;
+    let out = bob.result(15).await;
+    assert_eq!(out["credential"]["whose"], "none", "{out}");
+    let set = |field: &str, value: &str| json!({ "connId": conn, "field": field, "value": value });
+    let key = "environments.dev.mySchemes.own.key";
+    bob.call(16, "api.mine.secrets.set", set(key, &mine)).await;
+    bob.result(16).await;
+    bob.call(17, "api.send.read", send(&conn, "own")).await;
+    let out = bob.result(17).await;
+    assert_eq!(out["credential"]["whose"], "mine");
+    let auth = header(&echoed(&out), "authorization").unwrap().to_owned();
+    assert!(
+        auth.starts_with("Hawk ts=\"") && auth.contains("id=\"bob-1\""),
+        "{auth}"
+    );
+    let mac = auth.rsplit("mac=\"").next().unwrap().trim_end_matches('"');
+    assert!(!out["timeline"].to_string().contains(mac), "{out}");
+    // The preview names the header without a value.
+    bob.call(18, "api.send.preview", send(&conn, "own")).await;
+    let added = bob.result(18).await["added"].clone();
+    assert_eq!(added[0]["name"], "Authorization");
+    assert_eq!(added[0]["value"], "•••");
+
+    // Eve has no such method, and Bob's settings are not hers.
+    eve.call(11, "api.send.read", send(&eves, "own")).await;
+    eve.error(11, Code::InvalidArgument).await;
+    eve.call(12, "api.prefs.get", json!({ "connId": eves }))
+        .await;
+    assert_eq!(eve.result(12).await["schemes"], json!([]));
+
+    // The API's method names a variable that is a secret of mine: not sent, and both are named.
+    bob.call(
+        19,
+        "api.mine.secrets.set",
+        set("environments.dev.variables.token", "v-secret"),
+    )
+    .await;
+    bob.result(19).await;
+    bob.call(20, "api.send.read", send(&conn, "shared")).await;
+    let e = bob.error(20, Code::InvalidArgument).await;
+    assert!(
+        e.message.contains("shared") && e.message.contains("{{token}}"),
+        "{}",
+        e.message
+    );
+    assert!(!e.message.contains("v-secret"));
+
+    // A signature in the query stays masked when the API repeats it in a redirect.
+    let oauth1 = json!({ "type": "oauth1", "name": "q", "consumerKey": "ck",
+        "method": "HMAC-SHA256", "in": "query" });
+    let key = json!({ "type": "apiKey", "name": "k", "key": "api_key", "in": "query" });
+    for (n, (scheme, part)) in [(30, (oauth1, "consumerSecret")), (40, (key, "value"))] {
+        let name = scheme["name"].as_str().unwrap().to_owned();
+        bob.call(n, "api.schemes.mine.save", save(&conn, scheme))
+            .await;
+        bob.result(n).await;
+        let field = format!("environments.dev.mySchemes.{name}.{part}");
+        bob.call(n + 1, "api.mine.secrets.set", set(&field, &mine))
+            .await;
+        bob.result(n + 1).await;
+        let mut request = send(&conn, &name);
+        request["request"]["path"] = json!("/slash");
+        request["request"]["params"] =
+            json!([{ "in": "query", "name": "a", "value": "1 2", "sendAnyway": false }]);
+        bob.call(n + 2, "api.send.read", request).await;
+        let out = bob.result(n + 2).await;
+        assert_eq!(out["redirect"]["follow"], "/slash/?a=1+2", "{out}");
+        let location = out["redirect"]["location"].as_str().unwrap();
+        assert!(location.contains("•••"), "{location}");
+        assert!(!out.to_string().contains(&mine), "{out}");
+        let headers = out["headers"].as_array().unwrap();
+        let sent = headers.iter().find(|h| h["name"] == "location").unwrap();
+        assert_eq!(sent["value"], location);
+        // Nested in another parameter: no part of the query is shown, and nothing to follow.
+        let mut request = send(&conn, &name);
+        request["request"]["path"] = json!("/back");
+        bob.call(n + 4, "api.send.read", request).await;
+        let out = bob.result(n + 4).await;
+        let shown = match name.as_str() {
+            "k" => "login?return=%2fv1%2fback%3fapi_key%3d•••",
+            _ => "login?•••",
+        };
+        assert_eq!(out["redirect"]["location"], shown, "{out}");
+        assert!(out["redirect"]["follow"].is_null(), "{out}");
+        assert!(!out.to_string().contains(&mine), "{out}");
+        let own = json!({ "connId": conn, "name": name });
+        bob.call(n + 3, "api.schemes.mine.delete", own).await;
+        bob.result(n + 3).await;
+    }
+
+    // Another type under the same name starts without secrets; deleting takes them too.
+    let wsse = json!({ "type": "wsse", "name": "own" });
+    let status = json!({ "connId": conn });
+    bob.call(21, "api.schemes.mine.save", save(&conn, wsse))
+        .await;
+    bob.result(21).await;
+    bob.call(22, "api.mine.secrets.status", status.clone())
+        .await;
+    let left = bob.result(22).await;
+    assert_eq!(left["secrets"].as_array().unwrap().len(), 1, "{left}");
+    bob.call(
+        23,
+        "api.mine.secrets.set",
+        set("environments.dev.mySchemes.own.password", "p"),
+    )
+    .await;
+    bob.result(23).await;
+    let own = json!({ "connId": conn, "name": "own" });
+    bob.call(24, "api.schemes.mine.delete", own.clone()).await;
+    assert_eq!(bob.result(24).await["schemes"], json!([]));
+    bob.call(25, "api.mine.secrets.status", status).await;
+    let left = bob.result(25).await;
+    assert_eq!(left["secrets"].as_array().unwrap().len(), 1, "{left}");
+    bob.call(26, "api.schemes.mine.delete", own).await;
+    bob.error(26, Code::InvalidArgument).await;
 }

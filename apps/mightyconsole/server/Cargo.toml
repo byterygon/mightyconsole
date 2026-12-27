@@ -138,6 +138,10 @@ hmac = "0.13.0"
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto"] }
 # HTTP Digest with MD5 (tools/api/digest.rs, DOC-30 §3.16, OQ 31): already in the tree.
 md-5 = "0.11.0"
+# OAuth 1, Hawk and WSSE name SHA-1, and OAuth 1 signs with RSA too (tools/api/signing.rs, DOC-40
+# §3.1): already in the tree, rsa through jsonwebtoken.
+rsa = { version = "0.10.0", default-features = false, features = ["encoding", "std"] }
+sha1 = "0.11.0"
 sha2 = "0.11"
 time = { version = "0.3.55", default-features = false, features = ["std", "formatting", "parsing"] }
 tokio = { version = "1.54.1", default-features = false, features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
@@ -173,7 +177,7 @@ futures-util = { version = "0.3.34", default-features = false, features = ["sink
 russh = { version = "0.65.2", default-features = false, features = ["ring", "rsa"] }
 # The stand-in Docker Engine of tests/docker.rs.
 hyper = { version = "1.12.0", default-features = false, features = ["http1", "server"] }
-# An RSA key for the JWT bearer tests (tools/api/schemes): already in the tree through jsonwebtoken.
+# An RSA key made for the tests of tools/api/schemes and signing.
 rsa = "0.10.0"
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["io-util", "process", "test-util"] }

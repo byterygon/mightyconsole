@@ -659,6 +659,22 @@
         }
       ]
     },
+    "ApiBasicEncoding": {
+      "description": "How a Basic credential's characters become bytes.",
+      "oneOf": [
+        {
+          "enum": [
+            "utf8"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "latin1",
+          "description": "ISO-8859-1.",
+          "type": "string"
+        }
+      ]
+    },
     "ApiBasis": {
       "description": "The types a request was saved against (DOC-30 §3.5): set by the server at each save from the\ncurrent spec, never by the client.",
       "properties": {
@@ -1754,6 +1770,464 @@
       ],
       "type": "object"
     },
+    "ApiExtraScheme": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The part `username` and, unless it is empty, `password`.",
+          "properties": {
+            "encoding": {
+              "$ref": "#/$defs/ApiBasicEncoding"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "basic",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The part `token`.",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "prefix": {
+              "description": "Before the token: `Bearer` when not given, nothing when empty.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "bearer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The part `value`, sent as the header, query parameter or cookie `key`.",
+          "properties": {
+            "in": {
+              "$ref": "#/$defs/ApiKeyIn"
+            },
+            "key": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "apiKey",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "key",
+            "in"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A JWT the server signs for every send with the part `privateKey` (an HMAC secret for\nHS*, a PEM key otherwise), sent as `Authorization: Bearer`.",
+          "properties": {
+            "algorithm": {
+              "description": "`none` is not one of them.",
+              "type": "string"
+            },
+            "audience": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "claims": {
+              "additionalProperties": true,
+              "description": "More claims; one named here goes before the setting of the same claim.",
+              "type": "object"
+            },
+            "headers": {
+              "additionalProperties": true,
+              "description": "More headers of the token.",
+              "type": "object"
+            },
+            "issuer": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "keyId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "lifetimeSeconds": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "prefix": {
+              "description": "As a Bearer token's.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "queryParam": {
+              "description": "The query parameter that carries the token, in place of the header.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "subject": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "jwtBearer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "algorithm"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Atlassian ASAP: a JWT with an issuer, an audience and a key id, signed with the part\n`privateKey`, a PEM key.",
+          "properties": {
+            "algorithm": {
+              "type": "string"
+            },
+            "audience": {
+              "type": "string"
+            },
+            "claims": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "issuer": {
+              "type": "string"
+            },
+            "keyId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "subject": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "asap",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "algorithm",
+            "issuer",
+            "audience",
+            "keyId"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "AWS Signature Version 4 with the parts `accessKeyId`, `secretAccessKey` and, for\ntemporary credentials, `sessionToken`.",
+          "properties": {
+            "inQuery": {
+              "description": "Signed in the query (a presigned address), not in headers.",
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string"
+            },
+            "region": {
+              "type": "string"
+            },
+            "service": {
+              "type": "string"
+            },
+            "type": {
+              "const": "awsSigV4",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "region",
+            "service"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "OAuth 1 (RFC 5849) with the part `consumerSecret`, or `privateKey` for RSA, and, once the\nperson has them, `token` and `tokenSecret`.",
+          "properties": {
+            "bodyHash": {
+              "description": "The hash of a body that is not a form is signed too.",
+              "type": "boolean"
+            },
+            "consumerKey": {
+              "type": "string"
+            },
+            "in": {
+              "$ref": "#/$defs/ApiOAuth1In"
+            },
+            "method": {
+              "$ref": "#/$defs/ApiOAuth1Method"
+            },
+            "name": {
+              "type": "string"
+            },
+            "realm": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "oauth1",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "consumerKey",
+            "method"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Hawk with the part `key`.",
+          "properties": {
+            "algorithm": {
+              "$ref": "#/$defs/ApiHawkHash"
+            },
+            "app": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "bodyHash": {
+              "description": "The body's hash is signed too.",
+              "type": "boolean"
+            },
+            "dlg": {
+              "description": "With `app` only.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "ext": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "hawk",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "WSSE's `X-WSSE` header with a password digest: the parts `username` and `password`.",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "wsse",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Akamai EdgeGrid with the parts `clientSecret`, `clientToken` and `accessToken`.",
+          "properties": {
+            "headers": {
+              "description": "Headers that are signed too, in this order.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "maxBody": {
+              "description": "How much of a POST's body is signed; 128 KiB when not given.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "edgeGrid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "OAuth 2 client credentials (RFC 6749 §4.4): the part `clientSecret`. The server asks for\nthe token and keeps it in memory ([`super::tokens`]).",
+          "properties": {
+            "clientAuth": {
+              "$ref": "#/$defs/ClientAuth"
+            },
+            "clientId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "scopes": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "tokenUrl": {
+              "description": "Checked as a base URL is, and reached the same way (DOC-30 OQ 66).",
+              "type": "string"
+            },
+            "type": {
+              "const": "oauth2ClientCredentials",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "tokenUrl",
+            "clientId"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "OAuth 2 password grant (RFC 6749 §4.3): the parts `username` and `password`, and\n`clientSecret` for a confidential client.",
+          "properties": {
+            "clientAuth": {
+              "$ref": "#/$defs/ClientAuth"
+            },
+            "clientId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "scopes": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "tokenUrl": {
+              "description": "Checked as a base URL is, and reached the same way (DOC-30 OQ 66).",
+              "type": "string"
+            },
+            "type": {
+              "const": "oauth2Password",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "tokenUrl",
+            "clientId"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "HTTP Digest (RFC 7616) with the parts `username` and `password`, answered after the API's\n401 challenge ([`super::digest`]).",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "digest",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ApiFileRef": {
       "description": "A file a body sends (DOC-30 OQ 27, OQ 68): the bytes stay on the server under `uploadId`\nwhile the request is open; a saved request keeps only the name and size.",
       "properties": {
@@ -2047,6 +2521,13 @@
         "variables"
       ],
       "type": "object"
+    },
+    "ApiHawkHash": {
+      "enum": [
+        "sha256",
+        "sha1"
+      ],
+      "type": "string"
     },
     "ApiHeaderFrom": {
       "description": "Where a header the server adds comes from.",
@@ -3255,6 +3736,14 @@
       ],
       "type": "object"
     },
+    "ApiKeyIn": {
+      "enum": [
+        "header",
+        "query",
+        "cookie"
+      ],
+      "type": "string"
+    },
     "ApiLogLevel": {
       "enum": [
         "debug",
@@ -3425,6 +3914,51 @@
       ],
       "type": "object"
     },
+    "ApiMineSchemeNameInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "name"
+      ],
+      "type": "object"
+    },
+    "ApiMineSchemeSaveInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "scheme": {
+          "$ref": "#/$defs/ApiExtraScheme",
+          "description": "One of mine with this name is replaced; a new type removes its secrets."
+        }
+      },
+      "required": [
+        "connId",
+        "scheme"
+      ],
+      "type": "object"
+    },
+    "ApiMineSchemesOutput": {
+      "properties": {
+        "schemes": {
+          "items": {
+            "$ref": "#/$defs/ApiExtraScheme"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "schemes"
+      ],
+      "type": "object"
+    },
     "ApiMineSecret": {
       "description": "One of my secrets: everything but its value.",
       "properties": {
@@ -3585,6 +4119,44 @@
         }
       ]
     },
+    "ApiOAuth1In": {
+      "description": "Where the `oauth_` parameters go (RFC 5849 §3.5).",
+      "oneOf": [
+        {
+          "enum": [
+            "header",
+            "query"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "body",
+          "description": "Of a form body; a request without a body has them in the header.",
+          "type": "string"
+        }
+      ]
+    },
+    "ApiOAuth1Method": {
+      "description": "How OAuth 1 signs (RFC 5849 §3.4, and the SHA-2 forms the three products have).",
+      "oneOf": [
+        {
+          "enum": [
+            "HMAC-SHA1",
+            "HMAC-SHA256",
+            "HMAC-SHA512",
+            "RSA-SHA1",
+            "RSA-SHA256",
+            "RSA-SHA512"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "PLAINTEXT",
+          "description": "Over TLS only.",
+          "type": "string"
+        }
+      ]
+    },
     "ApiParam": {
       "description": "A parameter: where it goes, its name and its type with its format (`string uuid`).",
       "properties": {
@@ -3724,6 +4296,13 @@
           },
           "type": "array"
         },
+        "schemes": {
+          "description": "My own sign-in methods; `api.schemes.mine` changes them.",
+          "items": {
+            "$ref": "#/$defs/ApiExtraScheme"
+          },
+          "type": "array"
+        },
         "seenVersion": {
           "format": "uint64",
           "minimum": 0,
@@ -3748,7 +4327,8 @@
         "variables",
         "favourites",
         "recent",
-        "historyBodies"
+        "historyBodies",
+        "schemes"
       ],
       "type": "object"
     },
@@ -8514,6 +9094,21 @@
         "running"
       ],
       "type": "object"
+    },
+    "ClientAuth": {
+      "description": "How the client authenticates to the token endpoint (RFC 6749 §2.3.1).",
+      "oneOf": [
+        {
+          "const": "basic",
+          "description": "`Authorization: Basic` with the id and secret form-encoded.",
+          "type": "string"
+        },
+        {
+          "const": "body",
+          "description": "`client_id` and `client_secret` in the form.",
+          "type": "string"
+        }
+      ]
     },
     "Code": {
       "description": "Error codes, spec §10. Serialized as the variant name so TypeScript can narrow on\n`e.code === \"ApprovalRequired\"`.",
@@ -37611,6 +38206,48 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiMineSchemeNameInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.schemes.mine.delete",
+      "output": {
+        "$ref": "#/$defs/ApiMineSchemesOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiMineSchemeSaveInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.schemes.mine.save",
+      "output": {
+        "$ref": "#/$defs/ApiMineSchemesOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiSendPreviewInput"
       },
       "kind": "query",
@@ -46002,5 +46639,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:d9d430fb5683a9868a9c1b91bc52bf8959827eccf2764f498b995f9613a931c2"
+  "schema_hash": "sha256:f130c57b92f5128cce4eb21b22d29acfa7d144f585b89f2e22ead432c4e200c9"
 }
