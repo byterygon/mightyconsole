@@ -4,16 +4,19 @@ import { useEffect, useState } from "react";
 import type { MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
 import { useActiveGate } from "@/app/while-active";
-import type { ApiExportFile, ApiItemSummary, ApiRun, ApiRunFile, ApiRunInput, ApiRunRow } from "@/gen/api";
+import type { ApiContractEndpoint, ApiExportFile, ApiItemSummary, ApiRun, ApiRunFile, ApiRunInput, ApiRunRow } from "@/gen/api";
 import { i18n } from "@/i18n/i18n";
 import type { DescribedError, ResourceNode } from "../types";
 import type { Environment } from "./profile";
 import { running } from "./scripts";
 import { procedureOf, readBody } from "./send";
 
-/** The tab of a run; `name` is its folder's or the API's. */
-export function openRun(id: string, name: string): NonNullable<ResourceNode["open"]> {
-  return { kind: "api.run", params: { run: id, name }, title: i18n.t(($) => $.run.of, { ns: "api", name }) };
+/** What a run is called: `name` is its folder's or the API's. */
+export const titleOfRun = (name: string, contract: boolean) => (contract ? i18n.t(($) => $.contract.of, { ns: "api", name }) : i18n.t(($) => $.run.of, { ns: "api", name }));
+
+/** The tab of a run. */
+export function openRun(id: string, name: string, contract = false): NonNullable<ResourceNode["open"]> {
+  return { kind: "api.run", params: { run: id, name, ...(contract ? { contract } : {}) }, title: titleOfRun(name, contract) };
 }
 
 /** My requests in the tree's order, folders first: all of them, or those among `ids` and in the folders among them. */
@@ -56,6 +59,22 @@ export async function startRun(client: MightyClient, connId: string, input: Omit
   if (input.data) last = { runId, data: input.data };
   return runId;
 }
+
+export const reads = (e: Pick<ApiContractEndpoint, "method">) => procedureOf(e.method) === "read";
+
+/** Why an endpoint cannot be in a contract run. */
+export const needsOf = (needs: readonly string[]) => i18n.t(($) => $.contract.needs, { ns: "api", names: needs.join(", ") });
+
+/** Starts a contract run (DOC-39 §6): each endpoint once, with no script and no rule. */
+export async function startContract(client: MightyClient, connId: string, { endpoints, ...input }: { environment: string; name: string; endpoints: readonly ApiContractEndpoint[]; keepBodies: boolean }): Promise<string> {
+  const start = endpoints.every(reads) ? client.api.runs.startRead : client.api.runs.startWrite;
+  const { runId } = await start({ connId, ...input, contract: true, requests: endpoints.map((e) => e.key), stopOnFailure: false, keepVariables: false });
+  return runId;
+}
+
+/** What a contract run found out about an endpoint. One with no answer, or one that was not compared, says nothing about the spec. */
+export type Found = "differs" | "asSpec" | "unknown" | "notSent";
+export const foundOf = (r: ApiRunRow): Found => (r.outcome === "skipped" ? "notSent" : r.mismatches.length > 0 ? "differs" : r.outcome === "failed" || r.unchecked !== undefined ? "unknown" : "asSpec");
 
 const presetOf = ({ settings: s }: ApiRun): RunPreset & { requests: string[] } => ({ environment: s.environment, requests: s.requests, delayMs: s.delayMs, stopOnFailure: s.stopOnFailure, keepBodies: s.keepBodies, keepVariables: s.keepVariables });
 
@@ -149,11 +168,17 @@ export function useRun(client: MightyClient, connId: string | null, runId: strin
   return state;
 }
 
-/** How a run reads in one word, with its badge's tone. */
-export function wordOf(run: ApiRun): { word: string; tone: "info" | "success" | "warning" | "danger" | "neutral" } {
+/** How a run reads in one word, with its badge's tone; `rows` say more of a contract run. */
+export function wordOf(run: ApiRun, rows: readonly ApiRunRow[] = []): { word: string; tone: "info" | "success" | "warning" | "danger" | "neutral" } {
   const t = i18n.t;
   if (run.state === "running") return { word: t(($) => $.run.running, { ns: "api" }), tone: "info" };
   if (run.state !== "done" && run.state !== "stoppedAtFailure") return { word: t(($) => $.run.endedEarly, { ns: "api" }), tone: "warning" };
+  if (run.contract && rows.length > 0) {
+    const found = new Set(rows.map(foundOf));
+    if (found.has("differs")) return { word: t(($) => $.contract.differs, { ns: "api" }), tone: "danger" };
+    if (found.has("unknown")) return { word: t(($) => (found.has("asSpec") ? $.contract.partly : $.contract.unknown), { ns: "api" }), tone: "warning" };
+    if (found.has("asSpec")) return { word: t(($) => $.contract.asSpec, { ns: "api" }), tone: "success" };
+  }
   if (run.failed > 0) return { word: t(($) => $.tests.failed, { ns: "api" }), tone: "danger" };
   return run.passed > 0 ? { word: t(($) => $.tests.passed, { ns: "api" }), tone: "success" } : { word: t(($) => $.tests.skipped, { ns: "api" }), tone: "neutral" };
 }

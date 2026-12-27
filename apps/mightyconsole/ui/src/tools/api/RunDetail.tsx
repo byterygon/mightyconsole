@@ -20,7 +20,7 @@ import { afterOf } from "./profile";
 import { scriptName } from "./scripts";
 import { useApiState } from "./state";
 import { TestsPanel, testsOf } from "./TestsPanel";
-import { openFolder, openRequest } from "./tree";
+import { openEndpoint, openFolder, openRequest } from "./tree";
 
 const NO_RULES: readonly ApiAfterRule[] = [];
 
@@ -41,6 +41,8 @@ export function RunDetail({ client, connId, profile, updateProfile, openTab, run
   const [detail, setDetail] = useState<ApiRunDetail | "none" | null>(null);
   const [rules, setRules] = useState(NO_RULES);
   const [part, setPart] = useState("tests");
+  // A contract run runs no script and no rule, and its rows are endpoints.
+  const contract = run.contract !== undefined;
   const item = items.find((i) => i.id === row.request);
   // The rules name their results only while they are those the run had.
   const same = item !== undefined && item.updatedAt <= run.startedAt && row.rules.some((r) => r.on === "request");
@@ -76,12 +78,13 @@ export function RunDetail({ client, connId, profile, updateProfile, openTab, run
     else if (item) openTab(openRequest(item));
   };
   const apiRules = Date.parse(profile.updatedAt) <= run.startedAt ? afterOf(profile.fields) : NO_RULES;
-  const checked = row.mismatches.length > 0 ? { mismatches: row.mismatches } : undefined;
+  const checked = row.mismatches.length > 0 || (contract && row.status !== undefined && row.unchecked === undefined) ? { mismatches: row.mismatches } : undefined;
   const tests = testsOf({ rules: row.rules, scripts: { tests: row.tests }, check: checked }, { api: apiRules, request: rules });
   const kept = detail === "none" || detail === null ? undefined : detail;
   const lines = kept ? [...logged(kept, "before"), ...logged(kept, "after")] : [];
   const data = Object.entries(kept?.data ?? {}).map(([k, v]) => `${k} ${typeof v === "string" ? v : JSON.stringify(v)}`);
-  const about = [t(($) => $.run.repeatN, { n: row.iteration + 1 }), ...data].join(" · ");
+  const about = contract ? "" : [t(($) => $.run.repeatN, { n: row.iteration + 1 }), ...data].join(" · ");
+  const request = item ? openRequest(item) : contract ? openEndpoint({ key: row.request, method: row.method, path: row.name }) : null;
   const labels = { log: t(($) => $.console.log), sent: t(($) => $.console.sent), warning: t(($) => $.console.warning), error: t(($) => $.console.error) };
   const muted = (text: string) => <p className="text-body-1 text-fg-muted">{text}</p>;
   const missing = detail === null ? <LoadingRows label={t(($) => $.run.reading)} /> : row.status === undefined ? muted(t(($) => $.run.noAnswerKept)) : muted(t(($) => $.run.detailNotKept));
@@ -93,8 +96,8 @@ export function RunDetail({ client, connId, profile, updateProfile, openTab, run
           <h3 className="min-w-0 flex-1 truncate text-body-1-strong" title={row.name}>
             {row.name}
           </h3>
-          {item ? (
-            <IconButton size="small" appearance="subtle" aria-label={t(($) => $.run.openRequest)} title={t(($) => $.run.openRequest)} onClick={() => openTab(openRequest(item))}>
+          {request ? (
+            <IconButton size="small" appearance="subtle" aria-label={t(($) => $.run.openRequest)} title={t(($) => $.run.openRequest)} onClick={() => openTab(request)}>
               <Icon icon={Open} />
             </IconButton>
           ) : null}
@@ -102,9 +105,11 @@ export function RunDetail({ client, connId, profile, updateProfile, openTab, run
             <Icon icon={Dismiss} />
           </IconButton>
         </div>
-        <p className="truncate text-caption-1 text-fg-muted" title={about}>
-          {about}
-        </p>
+        {about ? (
+          <p className="truncate text-caption-1 text-fg-muted" title={about}>
+            {about}
+          </p>
+        ) : null}
         {row.error ? (
           <p className={`text-body-1 break-words ${row.outcome === "failed" ? "text-danger-fg" : "text-fg-muted"}`} data-testid="row-error">
             {row.error}
@@ -113,8 +118,8 @@ export function RunDetail({ client, connId, profile, updateProfile, openTab, run
       </header>
       <Tabs value={part} onValueChange={(v) => setPart(String(v))} className="flex min-h-0 flex-1 flex-col gap-0">
         <TabsList aria-label={t(($) => $.run.details)} className="px-inset-xs [&_[data-slot=tabs-trigger]]:px-inline-md">
-          <TabsTrigger value="tests">{row.checks > 0 ? `${t(($) => $.tests.title)} ${row.checksPassed}/${row.checks}` : t(($) => $.tests.title)}</TabsTrigger>
-          <TabsTrigger value="console">{t(($) => $.console.title)}</TabsTrigger>
+          <TabsTrigger value="tests">{contract ? t(($) => $.response.theSpec) : row.checks > 0 ? `${t(($) => $.tests.title)} ${row.checksPassed}/${row.checks}` : t(($) => $.tests.title)}</TabsTrigger>
+          {contract ? null : <TabsTrigger value="console">{t(($) => $.console.title)}</TabsTrigger>}
           <TabsTrigger value="request">{t(($) => $.history.request)}</TabsTrigger>
           <TabsTrigger value="response">{t(($) => $.response.region)}</TabsTrigger>
         </TabsList>
@@ -148,7 +153,7 @@ export function RunDetail({ client, connId, profile, updateProfile, openTab, run
             missing
           ) : (
             <>
-              {kept.bodyBase64 !== undefined ? <KeptBody client={client} connId={connId} base64={kept.bodyBase64} headers={kept.responseHeaders} bytes={row.bytesIn ?? 0} url={row.url} environment={run.settings.environment} query={query} /> : muted(run.settings.keepBodies ? t(($) => $.response.bodyTooLarge) : t(($) => $.run.bodyNotKept))}
+              {kept.bodyBase64 !== undefined ? <KeptBody client={client} connId={connId} base64={kept.bodyBase64} headers={kept.responseHeaders} bytes={row.bytesIn ?? 0} url={row.url} environment={run.settings.environment} query={query} /> : muted(run.settings.keepBodies ? t(($) => $.response.bodyTooLarge) : contract ? t(($) => $.contract.bodyNotKept) : t(($) => $.run.bodyNotKept))}
               <h4 className="text-caption-1-strong text-fg-muted">{t(($) => $.response.headers)}</h4>
               <HeaderLines label={t(($) => $.response.headers)} headers={kept.responseHeaders} />
             </>

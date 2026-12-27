@@ -29,9 +29,11 @@ import type { DescribedError, TabProps } from "../types";
 import { saveBytes } from "./ImportExport";
 import { EnvName, placeOf } from "./page-parts";
 import { environmentsOf } from "./profile";
+import { ContractResult } from "./ContractResult";
+import { ContractSheet } from "./ContractSheet";
 import { RunDetail } from "./RunDetail";
 import { RunSheet } from "./RunSheet";
-import { type Again, type RunPreset, again, clock, failedAgain, openRun, readExport, startRun, useRun, wordOf } from "./runs";
+import { type Again, type RunPreset, again, clock, failedAgain, openRun, readExport, reads, startContract, startRun, titleOfRun, useRun, wordOf } from "./runs";
 import { toneOf } from "./send";
 import { useApiState } from "./state";
 import { Method, openFolder } from "./tree";
@@ -53,6 +55,7 @@ export function RunTab(props: TabProps) {
   const [shown, setShown] = useState<Shown | null>(null);
   const [picked, setPicked] = useState<number | null>(null);
   const [asking, setAsking] = useState<RunPreset | null>(null);
+  const [askingContract, setAskingContract] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState<"again" | "failed" | "stop" | "delete" | null>(null);
   const [failure, setFailure] = useState<DescribedError | null>(null);
@@ -61,6 +64,7 @@ export function RunTab(props: TabProps) {
   useEffect(() => {
     setShown(null);
     setPicked(null);
+    setAskingContract(false);
     setFailure(null);
   }, [runId]);
   // A run with failures opens on them; one that is watched stays as the person has it.
@@ -95,10 +99,13 @@ export function RunTab(props: TabProps) {
   const { settings } = run;
   const name = settings.name;
   const envs = environmentsOf(profile.fields);
-  const { word, tone } = wordOf(run);
+  const { contract } = run;
+  const { word, tone } = wordOf(run, rows);
   const words: Record<ApiRunOutcome, string> = { passed: t(($) => $.tests.passed), failed: t(($) => $.tests.failed), skipped: t(($) => $.tests.skipped) };
-  const done = run.passed + run.failed + run.skipped;
-  const total = settings.requests.length * settings.iterations;
+  // The endpoints a contract run left out are rows of it from the start.
+  const leftOut = contract ? rows.filter((r) => r.leftOut).length : 0;
+  const done = Math.max(0, run.passed + run.failed + run.skipped - leftOut);
+  const total = contract ? contract.endpoints - leftOut : settings.requests.length * settings.iterations;
   const took = (run.endedAt ?? Math.max(now, run.startedAt)) - run.startedAt;
   const left = done >= 5 ? (took * (total - done)) / done : 0;
   // Under a minute the bar says enough.
@@ -118,7 +125,14 @@ export function RunTab(props: TabProps) {
       setBusy(null);
     }
   };
-  const started = (id: string) => openTab(openRun(id, name));
+  const started = (id: string) => openTab(openRun(id, name, contract !== undefined));
+  const repeatContract = async () => {
+    const { endpoints } = await client.api.runs.contractPlan({ connId });
+    const chosen = endpoints.filter((e) => settings.requests.includes(e.key) && e.needs.length === 0);
+    // The spec or my requests changed, or I may send less now: the person looks at it first.
+    if (chosen.length < settings.requests.length || (writeRefused !== null && !chosen.every(reads))) return setAskingContract(true);
+    started(await startContract(client, connId, { environment: settings.environment, name, endpoints: chosen, keepBodies: settings.keepBodies }));
+  };
   const repeat = async ({ preset, ask }: Again) => {
     if (ask) return setAsking(preset);
     const { fileAgain: _, ...rest } = preset;
@@ -221,7 +235,7 @@ export function RunTab(props: TabProps) {
   return (
     <Page>
       <PageHeader
-        title={t(($) => $.run.of, { name })}
+        title={titleOfRun(name, contract !== undefined)}
         adornment={
           <Badge appearance="tint" variant={tone}>
             {word}
@@ -231,6 +245,12 @@ export function RunTab(props: TabProps) {
           <span className="inline-flex max-w-full items-center gap-inline-xs">
             <EnvName env={envs.find((e) => e.id === settings.environment)} id={settings.environment} />
             <span>·</span>
+            {contract ? (
+              <>
+                <span>{t(($) => $.spec.version, { version: contract.version })}</span>
+                <span>·</span>
+              </>
+            ) : null}
             <RelativeTime date={run.startedAt} />
           </span>
         }
@@ -242,12 +262,12 @@ export function RunTab(props: TabProps) {
               </Button>
             ) : (
               <>
-                {run.failed > 0 && whole && !run.withoutResults ? (
+                {!contract && run.failed > 0 && whole && !run.withoutResults ? (
                   <Button appearance="secondary" loading={busy === "failed"} disabled={busy !== null} onClick={() => void act("failed", async () => repeat(await failedAgain(client, connId, run, rows, items)))}>
                     {t(($) => $.run.failedAgain, { count: run.failed, n: fmt.count(run.failed) })}
                   </Button>
                 ) : null}
-                <Button appearance="primary" loading={busy === "again"} disabled={busy !== null} onClick={() => void act("again", () => repeat(again(run, items)))}>
+                <Button appearance="primary" loading={busy === "again"} disabled={busy !== null} onClick={() => void act("again", () => (contract ? repeatContract() : repeat(again(run, items))))}>
                   <Icon icon={ArrowClockwise} /> {t(($) => $.run.again)}
                 </Button>
               </>
@@ -299,31 +319,40 @@ export function RunTab(props: TabProps) {
             <AlertDescription>{run.notKept}</AlertDescription>
           </Alert>
         ) : null}
-        <div role="group" aria-label={t(($) => $.page.summary)} className="grid grid-cols-2 gap-inline-lg md:grid-cols-5">
-          {card(t(($) => $.run.sent), fmt.count(run.sends))}
-          {card(words.passed, fmt.count(run.passed))}
-          {card(words.failed, fmt.count(run.failed), run.failed > 0)}
-          {card(words.skipped, fmt.count(run.skipped))}
-          {card(t(($) => $.history.time), clock(took))}
-        </div>
-        <ToggleGroup size="small" className="self-start" aria-label={t(($) => $.run.show)} value={[shown ?? "all"]} onValueChange={(v) => v[0] && setShown(v[0] as Shown)}>
-          <ToggleGroupItem value="all">{`${t(($) => $.tests.all)} ${fmt.count(count.all)}`}</ToggleGroupItem>
-          {(["passed", "failed", "skipped"] as const).map((o) => (
-            <ToggleGroupItem key={o} value={o}>{`${words[o]} ${fmt.count(count[o])}`}</ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      </div>
-      <div className="mt-stack-sm flex min-h-0 flex-1 flex-col border-t border-border-subtle">
-        {row ? (
-          <SidePane paneKey="api.run" defaultSize={50} aria-label={t(($) => $.run.split)} handleLabel={t(($) => $.run.resize)} detail={<RunDetail {...props} connId={connId} run={run} row={row} onClose={() => setPicked(null)} />}>
-            {table}
-          </SidePane>
-        ) : (
-          table
+        {contract ? null : (
+          <>
+            <div role="group" aria-label={t(($) => $.page.summary)} className="grid grid-cols-2 gap-inline-lg md:grid-cols-5">
+              {card(t(($) => $.run.sent), fmt.count(run.sends))}
+              {card(words.passed, fmt.count(run.passed))}
+              {card(words.failed, fmt.count(run.failed), run.failed > 0)}
+              {card(words.skipped, fmt.count(run.skipped))}
+              {card(t(($) => $.history.time), clock(took))}
+            </div>
+            <ToggleGroup size="small" className="self-start" aria-label={t(($) => $.run.show)} value={[shown ?? "all"]} onValueChange={(v) => v[0] && setShown(v[0] as Shown)}>
+              <ToggleGroupItem value="all">{`${t(($) => $.tests.all)} ${fmt.count(count.all)}`}</ToggleGroupItem>
+              {(["passed", "failed", "skipped"] as const).map((o) => (
+                <ToggleGroupItem key={o} value={o}>{`${words[o]} ${fmt.count(count[o])}`}</ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </>
         )}
       </div>
+      {contract ? (
+        <ContractResult key={run.id} {...props} connId={connId} run={run} contract={contract} rows={rows} whole={whole} />
+      ) : (
+        <div className="mt-stack-sm flex min-h-0 flex-1 flex-col border-t border-border-subtle">
+          {row ? (
+            <SidePane paneKey="api.run" defaultSize={50} aria-label={t(($) => $.run.split)} handleLabel={t(($) => $.run.resize)} detail={<RunDetail {...props} connId={connId} run={run} row={row} onClose={() => setPicked(null)} />}>
+              {table}
+            </SidePane>
+          ) : (
+            table
+          )}
+        </div>
+      )}
       {run.detailsDropped > 0 ? <PageFooter>{t(($) => $.run.detailsDropped, { count: run.detailsDropped, n: fmt.count(run.detailsDropped) })}</PageFooter> : null}
       {asking ? <RunSheet client={client} connId={connId} profile={profile} name={name} folder={settings.folder} among={settings.requests} preset={asking} onClose={() => setAsking(null)} onStarted={started} /> : null}
+      {askingContract ? <ContractSheet client={client} connId={connId} profile={profile} preset={settings} onClose={() => setAskingContract(false)} onStarted={started} /> : null}
       <DeleteRun open={deleting} busy={busy === "delete"} run={run} onClose={() => setDeleting(false)} onDelete={() => void act("delete", async () => (await client.api.runs.delete({ connId, runId }), toRuns())).then(() => setDeleting(false))} />
     </Page>
   );

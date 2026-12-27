@@ -18,6 +18,7 @@ import { profile, unencrypted } from "./profile";
 import { RequestTab } from "./RequestTab";
 import { apiHrefs, apiRoutes } from "./routes";
 import { RunTab } from "./RunTab";
+import { titleOfRun } from "./runs";
 import { SampleTab } from "./SampleTab";
 import { apiTreeData, connOf, noticeOf, release, searchItems } from "./state";
 import { apiTree, lineageOf, newItems, node, samplesLineage } from "./tree";
@@ -28,7 +29,7 @@ const k = (key: (t: typeof i18n.t) => string) => key(i18n.t);
 // A request opened from a link has its endpoint's key and no name yet.
 const requestTitle = (params: Record<string, unknown>) =>
   typeof params["name"] === "string" ? params["name"] : typeof params["endpoint"] === "string" ? params["endpoint"] : k((t) => t(($) => $.request.untitled, { ns: "api" }));
-const runTitle = (params: Record<string, unknown>) => k((t) => t(($) => $.run.of, { ns: "api", name: String(params["name"] ?? "") }));
+const runTitle = (params: Record<string, unknown>) => titleOfRun(String(params["name"] ?? ""), params["contract"] === true);
 const samplesTitle = (params: Record<string, unknown>) =>
   typeof params["name"] === "string" ? k((t) => t(($) => $.sample.tabTitle, { ns: "api", name: params["name"] as string })) : k((t) => t(($) => $.sample.title, { ns: "api" }));
 const sampleTitle = (params: Record<string, unknown>) => (typeof params["name"] === "string" ? params["name"] : k((t) => t(($) => $.sample.title, { ns: "api" })));

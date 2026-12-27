@@ -16,7 +16,7 @@ import { Icon } from "@/components/ui/icon";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ApiDriftOutput, ApiDriftRow } from "@/gen/api";
-import { Copy, Delete, Flash } from "@/lib/icons";
+import { CheckmarkCircle, Copy, Delete, Flash } from "@/lib/icons";
 import type { TFunction } from "i18next";
 import type { TabProps } from "../types";
 import { PartBar } from "./page-parts";
@@ -52,7 +52,7 @@ const split = (key: string): [string, string] => {
   return at < 0 ? ["", key] : [key.slice(0, at), key.slice(at + 1)];
 };
 
-export function DriftTab({ profile, connId, client, tab, note, navigate, active }: TabProps) {
+export function DriftTab({ profile, connId, client, tab, note, navigate, active, onContract }: TabProps & { onContract: (() => void) | undefined }) {
   const { t, i18n } = useTranslation("api");
   const [report, setReport] = useState<ApiDriftOutput | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -114,6 +114,11 @@ export function DriftTab({ profile, connId, client, tab, note, navigate, active 
     <>
       <PartBar line={report ? t(($) => $.drift.subtitle, { version: report.version }) : undefined}>
         <AutoRefreshControl auto={auto} />
+        {onContract ? (
+          <Button appearance="secondary" onClick={onContract}>
+            <Icon icon={CheckmarkCircle} /> {t(($) => $.contract.menu)}
+          </Button>
+        ) : null}
         <Button appearance="subtle" disabled={rows.length === 0} onClick={() => void navigator.clipboard.writeText(markdown())}>
           <Icon icon={Copy} /> {t(($) => $.drift.copy)}
         </Button>

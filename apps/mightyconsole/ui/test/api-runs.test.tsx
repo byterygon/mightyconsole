@@ -5,9 +5,10 @@ import type { ApiItemSummary, ApiRun, ApiRunRow } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { ApiPage } from "@/tools/api/ApiPage";
 import * as transfer from "@/tools/api/ImportExport";
+import { ContractSheet } from "@/tools/api/ContractSheet";
 import { RunSheet } from "@/tools/api/RunSheet";
 import { RunTab } from "@/tools/api/RunTab";
-import { again, clock, failedAgain, forgetFile, heldBack, runOrder, startRun } from "@/tools/api/runs";
+import { again, clock, failedAgain, forgetFile, foundOf, heldBack, runOrder, startRun } from "@/tools/api/runs";
 import { apiTreeData, release } from "@/tools/api/state";
 import { DATA, leftovers } from "./support/pseudo";
 import { axeViolations, byText, cleanup, click, render, settle, useLanguage, waitFor } from "./support/render";
@@ -46,17 +47,40 @@ const ROWS = [
   row(3, 1, "r2", "failed", { status: undefined as never, totalMs: undefined as never, checks: 0, checksPassed: 0, error: "timed out" }),
 ];
 
-function fakeClient(over: { run?: ApiRun; rows?: ApiRunRow[]; runs?: ApiRun[]; data?: Record<string, unknown>; readData?: () => Promise<unknown>; watch?: () => AsyncIterable<unknown> } = {}) {
+const PLAN = [
+  { key: "GET /accounts", method: "GET", path: "/accounts", source: "mine", name: "All accounts", needs: [] },
+  { key: "GET /users", method: "GET", path: "/users", source: "schema", needs: [] },
+  { key: "GET /users/{}", method: "GET", path: "/users/{id}", source: "schema", needs: ["id"] },
+  { key: "POST /payments", method: "POST", path: "/payments", source: "example", needs: [] },
+];
+const contractRow = (n: number, key: string, outcome: ApiRunRow["outcome"], more: Partial<ApiRunRow> = {}) => {
+  const [method, path] = key.split(" ") as [string, string];
+  return row(n, 0, key, outcome, { name: path, method, status: 200, ...more });
+};
+const unsent = { status: undefined as never, totalMs: undefined as never, url: "" };
+const FOUND = [
+  contractRow(0, "GET /users/{id}", "skipped", { ...unsent, error: "needs a value for id", leftOut: { needs: ["id"] } }),
+  contractRow(1, "POST /payments", "skipped", { ...unsent, error: "not chosen", leftOut: { needs: [] } }),
+  contractRow(2, "GET /accounts", "failed", { mismatches: [{ kind: "type", path: "/email", message: "null is not of type string" }, { kind: "required", path: "", message: "createdAt is required" }] }),
+  contractRow(3, "GET /cards", "failed", { status: 206, mismatches: [{ kind: "status", path: "", message: "the spec declares no 206 for this endpoint" }] }),
+  contractRow(4, "GET /users", "passed"),
+  contractRow(5, "GET /refunds", "failed", { mismatches: [{ kind: "required", path: "/0", message: '"createdAt" is a required property' }] }),
+];
+const contractRun = (more: Partial<ApiRun> = {}) => run({ settings: { ...settings, name: "payments", folder: undefined as never, requests: ["GET /accounts", "GET /users"], iterations: 1 }, contract: { version: 7, endpoints: 6, statuses: 58, statusesSeen: 31 }, passed: 1, failed: 3, skipped: 2, sends: 4, ...more });
+
+function fakeClient(over: { run?: ApiRun; rows?: ApiRunRow[]; runs?: ApiRun[]; data?: Record<string, unknown>; readData?: () => Promise<unknown>; watch?: () => AsyncIterable<unknown>; spec?: boolean; bodies?: boolean; plan?: () => Promise<unknown> } = {}) {
   const calls: Record<string, unknown[]> = { read: [], write: [], cancel: [], deleted: [], exported: [] };
   const client = {
     api: {
-      spec: { versions: async () => ({ versions: [] }) },
-      prefs: { get: async () => ({ activeEnvironment: "staging", variables: {}, favourites: [], recent: [], historyBodies: false }), set: async () => ({}) },
+      spec: { versions: async () => (over.spec ? { versions: [{ version: 7, fetchedAt: NOW }], current: 7 } : { versions: [] }), index: async () => ({ title: "Payments", infoVersion: "1", openapi: "3.0.3", total: 0, page: 0, pages: 1, tags: [], endpoints: [] }) },
+      prefs: { get: async () => ({ activeEnvironment: "staging", variables: {}, favourites: [], recent: [], historyBodies: over.bodies === true }), set: async () => ({}) },
       requests: { list: async () => ({ items: ITEMS }), get: async () => ({ request: { after: [] }, inherited: {} }) },
       samples: { list: async () => ({ samples: [] }) },
+      drift: { list: async () => ({ version: 7, rows: [] }) },
       runs: {
         startRead: async (i: unknown) => (calls["read"]!.push(i), { runId: "run2" }),
         startWrite: async (i: unknown) => (calls["write"]!.push(i), { runId: "run2" }),
+        contractPlan: over.plan ?? (async () => ({ version: 7, endpoints: PLAN })),
         readData: over.readData ?? (async () => ({ rows: 120, first: [{ amount: "10.00", currency: "EUR" }] })),
         list: async () => ({ runs: over.runs ?? [] }),
         cancel: async (i: unknown) => (calls["cancel"]!.push(i), {}),
@@ -305,13 +329,169 @@ describe("a run", () => {
   });
 });
 
+describe("a contract run", () => {
+  const setup = async (client: never, more: Partial<Parameters<typeof ContractSheet>[0]> = {}) => {
+    const started: string[] = [];
+    render(<ContractSheet client={client} connId="c1" profile={p} onClose={() => undefined} onStarted={(id) => started.push(id)} {...more} />);
+    await settle(8);
+    return started;
+  };
+  const line = (key: string) => document.querySelector(`[data-endpoint="${key}"]`)!;
+  const ticked = () => PLAN.filter((e) => line(e.key).querySelector("[role=checkbox]")!.getAttribute("aria-checked") === "true").map((e) => e.key);
+  const page = async (over: Parameters<typeof fakeClient>[0] = {}) => {
+    opened.length = 0;
+    const fake = await loaded({ run: contractRun(), rows: FOUND, ...over });
+    render(<RunTab {...props(fake.client, "api.run", { run: "run1", name: "payments", contract: true })} />);
+    await settle(8);
+    return fake;
+  };
+  const shows = () => [...document.querySelectorAll("[aria-pressed]")].map((b) => `${b.textContent}${b.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
+  const cells = () => [...document.querySelectorAll("tbody tr")].map((r) => [...r.children].map((c) => c.textContent));
+
+  test("only what reads is ticked; each says where its request comes from, or what it needs", async () => {
+    const { client, calls } = await loaded();
+    const started = await setup(client);
+    expect(ticked()).toEqual(["GET /accounts", "GET /users"]);
+    expect(PLAN.map((e) => line(e.key).lastElementChild!.textContent)).toEqual(["my request", "made from the spec", "needs a value for id", "spec example"]);
+    expect(line("GET /users/{}").querySelector("[role=checkbox]")!.getAttribute("aria-disabled")).toBe("true");
+    expect(await axeViolations()).toEqual([]);
+    await click(button("Run 2 endpoints"));
+    await settle();
+    expect(calls["read"]).toEqual([{ connId: "c1", environment: "staging", name: "payments", contract: true, requests: ["GET /accounts", "GET /users"], keepBodies: false, stopOnFailure: false, keepVariables: false }]);
+    expect(started).toEqual(["run2"]);
+  });
+
+  test("a write is the person's own choice and starts as a write; a protected environment takes none", async () => {
+    const { client, calls } = await loaded({ bodies: true });
+    await setup(client);
+    await click(line("POST /payments").querySelector("[role=checkbox]"));
+    await click(button("Run 3 endpoints"));
+    await settle();
+    expect(calls["write"]).toMatchObject([{ contract: true, requests: ["GET /accounts", "GET /users", "POST /payments"], keepBodies: true }]);
+    cleanup();
+    await setup(client, { preset: { environment: "prod", requests: PLAN.map((e) => e.key) } });
+    expect(ticked()).toEqual(["GET /accounts", "GET /users"]);
+    expect(line("POST /payments").textContent).toContain("writes");
+  });
+
+  test("with none ticked it says so and does not start", async () => {
+    const { client, calls } = await loaded();
+    await setup(client);
+    await click(button("Clear"));
+    await click(button("Run 0 endpoints"));
+    await settle();
+    expect(byText("Choose at least one endpoint")).toBeTruthy();
+    expect(calls["read"]).toEqual([]);
+    await click(button("Choose all that read"));
+    expect(ticked()).toEqual(["GET /accounts", "GET /users"]);
+  });
+
+  test("the result opens on what differs, with how much was covered and why some were not sent", async () => {
+    await page();
+    expect(byText("Contract run of payments")).toBeTruthy();
+    expect(labelled("Summary")!.textContent).toBe("Endpoints sent4 / 6As the spec says1Differ3Statuses seen31 / 58of those the spec lists");
+    expect(shows()).toEqual(["Differ 3*", "As the spec says 1", "Not sent 2"]);
+    expect(cells().map((c) => c.slice(1))).toEqual([["Differs", "200", "/email: another type than in the spec, and 1 more"], ["Differs", "206", "206 is not in the spec"], ["Differs", "200", "/0/createdAt is missing"]]);
+    expect(await axeViolations()).toEqual([]);
+    await click(document.querySelectorAll("tbody tr button")[0]!);
+    await settle(6);
+    const pane = labelled("Details of the request")!;
+    expect(pane.textContent).toContain("null is not of type string");
+    expect([...pane.querySelectorAll("[role=tab]")].map((x) => x.textContent)).toEqual(["The spec", "Request", "Response"]);
+    await click(button("Not sent 2"));
+    expect(cells().map((c) => c.at(-1))).toEqual(["needs a value for id", "not chosen"]);
+    await click(document.querySelectorAll("tbody tr button")[0]!);
+    expect(opened).toMatchObject([{ kind: "api.request", params: { endpoint: "GET /users/{id}" } }]);
+  });
+
+  test("no answer, or one that was not compared, is never good news", async () => {
+    const rows = [contractRow(0, "GET /users", "passed"), contractRow(1, "GET /old", "passed", { unchecked: "a redirect went to another address" }), contractRow(2, "GET /slow", "failed", { ...unsent, error: "timed out" })];
+    expect(rows.map(foundOf)).toEqual(["asSpec", "unknown", "unknown"]);
+    await page({ run: contractRun({ passed: 2, failed: 1, skipped: 0 }), rows });
+    expect(shows()).toEqual(["Differ 0", "As the spec says 1", "Not checked 2*", "Not sent 0"]);
+    expect(byText("Partly checked")).toBeTruthy();
+    expect(cells().map((c) => [c[1], c[3]])).toEqual([["Not checked", "a redirect went to another address"], ["No answer", "timed out"]]);
+    await click([...document.querySelectorAll("[aria-pressed]")][0]!);
+    expect(byText("No differences found")).toBeTruthy();
+  });
+
+  test("nothing differs: it says so and leads to what was not sent", async () => {
+    await page({ run: contractRun({ failed: 0 }), rows: [FOUND[0]!, FOUND[1]!, contractRow(2, "GET /users", "passed")] });
+    expect(byText("No differences from spec v7")).toBeTruthy();
+    await click(button("See what was not sent"));
+    expect(cells()).toHaveLength(2);
+  });
+
+  test("run again sends the same endpoints, or asks when the spec has one no more", async () => {
+    const { calls } = await page();
+    await click(button("Run again"));
+    await settle(6);
+    expect(calls["read"]).toMatchObject([{ contract: true, requests: ["GET /accounts", "GET /users"] }]);
+    expect(opened).toMatchObject([{ kind: "api.run", params: { run: "run2", contract: true } }]);
+    cleanup();
+    const changed = await page({ plan: async () => ({ version: 8, endpoints: PLAN.slice(0, 1) }) });
+    await click(button("Run again"));
+    await settle(8);
+    expect(changed.calls["read"]).toEqual([]);
+    expect(button("Run 1 endpoint")).toBeTruthy();
+  });
+
+  test("while it goes the bar counts what is sent, not what was left out", async () => {
+    await page({
+      watch: async function* () {
+        yield { run: contractRun({ state: "running", endedAt: undefined as never, failed: 0 }), rows: [FOUND[0]!, FOUND[1]!, contractRow(2, "GET /users", "passed")], more: false };
+        await new Promise(() => undefined);
+      },
+    });
+    expect(byText("Request 1 of 4")).toBeTruthy();
+    expect(shows()).toEqual(["Differ 0", "As the spec says 1*", "Not sent 2"]);
+  });
+
+  test("it starts from the drift report and the runs, only with a spec", async () => {
+    const spec = await loaded({ spec: true });
+    for (const kind of ["api.drift", "api.runs"]) {
+      render(<ApiPage {...props(spec.client, kind)} />);
+      await settle(8);
+      await click(button("Contract run…"));
+      await settle(8);
+      expect(button("Run 2 endpoints")).toBeTruthy();
+      cleanup();
+    }
+    release("c1");
+    render(<ApiPage {...props((await loaded()).client, "api.runs")} />);
+    await settle(8);
+    expect(button("Contract run…")).toBeNull();
+  });
+
+  test("Vietnamese, and no word left in the code", async () => {
+    await useLanguage("vi");
+    const { client } = await page();
+    expect(byText("Đối chiếu spec của payments")).toBeTruthy();
+    const words = [...DATA, "payments", "staging", "GET", "POST", "accounts", "users", "cards", "refunds", "email", "id", "production", "ago", "min", "v7", "Dec", "All"];
+    // The server's own words show as they are.
+    const rows = FOUND.map((r) => ({ ...r, mismatches: r.mismatches.map((m) => ({ ...m, message: "" })) }));
+    for (const at of [0, 1, 2]) {
+      cleanup();
+      await useLanguage("pseudo");
+      await page({ rows });
+      await click([...document.querySelectorAll("[aria-pressed]")][at]!);
+      expect(leftovers(document.body, words)).toEqual([]);
+    }
+    cleanup();
+    await useLanguage("pseudo");
+    await setup(client, { preset: { environment: "prod", requests: [] } });
+    expect(leftovers(document.body, words)).toEqual([]);
+  });
+});
+
 describe("my runs", () => {
   test("a table with a link to each; none yet offers to start one", async () => {
     opened.length = 0;
-    const { client } = await loaded({ runs: [run({ state: "running" }), run({ id: "run0", failed: 0 }), run({ id: "old", state: "cancelled" })] });
+    const { client } = await loaded({ runs: [run({ state: "running" }), run({ id: "run0", failed: 0 }), run({ id: "old", state: "cancelled" }), contractRun({ id: "c" })] });
     render(<ApiPage {...props(client, "api.runs")} />);
     await settle(8);
-    expect([...labelled("Runs")!.querySelectorAll("tbody tr")].map((r) => r.children[1]!.textContent)).toEqual(["Running", "Passed", "Ended early"]);
+    expect([...labelled("Runs")!.querySelectorAll("tbody tr")].map((r) => r.children[1]!.textContent)).toEqual(["Running", "Passed", "Ended early", "Failed"]);
+    expect(byText("Contract run")).toBeTruthy();
     await click(labelled("Runs")!.querySelector("tbody button"));
     expect(opened).toMatchObject([{ kind: "api.run", params: { run: "run1", name: "Flow" } }]);
     cleanup();
