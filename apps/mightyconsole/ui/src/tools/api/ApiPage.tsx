@@ -16,11 +16,12 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { Stat, StatDescription, StatLabel, StatValue } from "@/components/ui/stat";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiMineSecret } from "@/gen/api";
-import { Add, ArrowClockwise, ArrowExport, ArrowImport, BookOpen, Edit, Link, MoreHorizontal, Play, Search } from "@/lib/icons";
+import { Add, ArrowClockwise, ArrowExport, ArrowImport, BookOpen, CheckmarkCircle, Edit, Link, MoreHorizontal, Play, Search } from "@/lib/icons";
 import type { TabProps } from "../types";
 import { candidates } from "./changes";
 import { ChangesTab } from "./ChangesTab";
 import { CleanupTab } from "./CleanupTab";
+import { ContractSheet } from "./ContractSheet";
 import { DocsTab } from "./DocsTab";
 import { DriftTab } from "./DriftTab";
 import { HistoryTab } from "./HistoryTab";
@@ -97,6 +98,7 @@ export function ApiPage(props: TabProps) {
   const { t } = useTranslation("api");
   const state = useApiState(connId);
   const [starting, setStarting] = useState(false);
+  const [contracting, setContracting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [replacing, setReplacing] = useState(false);
@@ -126,6 +128,8 @@ export function ApiPage(props: TabProps) {
       <StatDescription>{line}</StatDescription>
     </Stat>
   );
+  // The API's spec is what a contract run compares with.
+  const onContract = version === undefined ? undefined : () => setContracting(true);
   const part = () => {
     switch (tab.kind) {
       case "api.changes":
@@ -133,7 +137,7 @@ export function ApiPage(props: TabProps) {
       case "api.cleanup":
         return <CleanupTab {...props} />;
       case "api.drift":
-        return <DriftTab {...props} />;
+        return <DriftTab {...props} onContract={onContract} />;
       case "api.samples":
         return <SamplesTab {...props} />;
       case "api.history":
@@ -141,7 +145,7 @@ export function ApiPage(props: TabProps) {
       case "api.scripts":
         return <ScriptsTab {...props} />;
       case "api.runs":
-        return <RunsTab {...props} onStart={requests > 0 ? () => setStarting(true) : undefined} />;
+        return <RunsTab {...props} onStart={requests > 0 ? () => setStarting(true) : undefined} onContract={onContract} />;
       case "api.trash":
         return <TrashTab {...props} />;
       default:
@@ -175,6 +179,11 @@ export function ApiPage(props: TabProps) {
                 <Icon icon={MoreHorizontal} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" aria-label={t(($) => $.request.more)}>
+                {onContract ? (
+                  <DropdownMenuItem onClick={onContract}>
+                    <Icon icon={CheckmarkCircle} /> {t(($) => $.contract.menu)}
+                  </DropdownMenuItem>
+                ) : null}
                 <DropdownMenuItem onClick={() => setImporting(true)}>
                   <Icon icon={ArrowImport} /> {t(($) => $.import.menu)}
                 </DropdownMenuItem>
@@ -234,6 +243,7 @@ export function ApiPage(props: TabProps) {
       </Tabs>
       <ImportDialog open={importing} onOpenChange={setImporting} client={client} connId={connId} envs={environmentsOf(profile.fields)} active={state.prefs?.activeEnvironment} />
       {starting ? <RunSheet client={client} connId={connId} profile={profile} name={profile.name} among={null} onClose={() => setStarting(false)} onStarted={(run) => openTab(openRun(run, profile.name))} /> : null}
+      {contracting ? <ContractSheet client={client} connId={connId} profile={profile} onClose={() => setContracting(false)} onStarted={(run) => openTab(openRun(run, profile.name, true))} /> : null}
       {replacing ? <ReplaceDialog client={client} connId={connId} onClose={() => setReplacing(false)} /> : null}
       <ExportDialog open={exporting} onOpenChange={setExporting} client={client} connId={connId} name={profile.name} active={state.prefs?.activeEnvironment} />
     </Page>

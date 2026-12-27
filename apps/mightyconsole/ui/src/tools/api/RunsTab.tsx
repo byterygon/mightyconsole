@@ -14,7 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { ApiRun } from "@/gen/api";
 import { useFormat } from "@/i18n/format";
 import { cn } from "@/lib/cn";
-import { Play } from "@/lib/icons";
+import { CheckmarkCircle, Play } from "@/lib/icons";
 import type { TabProps } from "../types";
 import { EnvName, PartBar } from "./page-parts";
 import { environmentsOf } from "./profile";
@@ -22,8 +22,8 @@ import { openRun, wordOf } from "./runs";
 
 const POLL_MS = 2000;
 
-/** `onStart` opens the setup; undefined while I have no request to run. */
-export function RunsTab({ profile, connId, client, note, openTab, tab, navigate, active, onStart }: TabProps & { onStart: (() => void) | undefined }) {
+/** `onStart` opens the setup, `onContract` that of a contract run; undefined while there is nothing to send. */
+export function RunsTab({ profile, connId, client, note, openTab, tab, navigate, active, onStart, onContract }: TabProps & { onStart: (() => void) | undefined; onContract: (() => void) | undefined }) {
   const { t } = useTranslation("api");
   const fmt = useFormat();
   const [runs, setRuns] = useState<ApiRun[] | null>(null);
@@ -45,8 +45,9 @@ export function RunsTab({ profile, connId, client, note, openTab, tab, navigate,
   useActiveInterval(() => void load(), POLL_MS, active, runs?.some((r) => r.state === "running") ?? false);
   const envs = environmentsOf(profile.fields);
   const envOf = (r: ApiRun) => envs.find((e) => e.id === r.settings.environment);
+  const nameOf = (r: ApiRun) => (r.contract ? t(($) => $.contract.run) : r.settings.name);
   const sort = useTableSort<ApiRun>({ tab, navigate }, "runs", {
-    run: (r) => r.settings.name,
+    run: (r) => nameOf(r),
     result: (r) => wordOf(r).word,
     environment: (r) => envOf(r)?.name ?? r.settings.environment,
     sent: (r) => r.sends,
@@ -54,12 +55,20 @@ export function RunsTab({ profile, connId, client, note, openTab, tab, navigate,
     started: (r) => r.startedAt,
   });
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
-  const start = (appearance: "primary" | "secondary") =>
-    onStart ? (
-      <Button appearance={appearance} onClick={onStart}>
-        <Icon icon={Play} /> {t(($) => $.run.menu)}
-      </Button>
-    ) : null;
+  const start = (appearance: "primary" | "secondary") => (
+    <>
+      {onStart ? (
+        <Button appearance={appearance} onClick={onStart}>
+          <Icon icon={Play} /> {t(($) => $.run.menu)}
+        </Button>
+      ) : null}
+      {onContract ? (
+        <Button appearance={onStart ? "secondary" : appearance} onClick={onContract}>
+          <Icon icon={CheckmarkCircle} /> {t(($) => $.contract.menu)}
+        </Button>
+      ) : null}
+    </>
+  );
   return (
     <>
       {runs && runs.length > 0 ? <PartBar line={t(($) => $.run.kept)}>{start("secondary")}</PartBar> : null}
@@ -93,8 +102,8 @@ export function RunsTab({ profile, connId, client, note, openTab, tab, navigate,
                 return (
                   <TableRow key={r.id}>
                     <TableCell className="w-full max-w-0">
-                      <LinkButton title={r.settings.name} onOpen={() => openTab(openRun(r.id, r.settings.name))}>
-                        {r.settings.name}
+                      <LinkButton title={nameOf(r)} onOpen={() => openTab(openRun(r.id, r.settings.name, r.contract !== undefined))}>
+                        {nameOf(r)}
                       </LinkButton>
                     </TableCell>
                     <TableCell>

@@ -63,7 +63,7 @@ export function openNew(parent: string | null): NonNullable<ResourceNode["open"]
 export function openFolder(item: Pick<ApiItemSummary, "id" | "name">): NonNullable<ResourceNode["open"]> {
   return { kind: "api.folder", params: { folder: item.id, name: item.name }, title: item.name };
 }
-export function openEndpoint(e: ApiEndpoint): NonNullable<ResourceNode["open"]> {
+export function openEndpoint(e: Pick<ApiEndpoint, "key" | "method" | "path">): NonNullable<ResourceNode["open"]> {
   return { kind: "api.request", params: { endpoint: e.key, name: `${e.method} ${e.path}` }, title: `${e.method} ${e.path}` };
 }
 
