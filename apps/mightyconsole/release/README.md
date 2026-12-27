@@ -453,6 +453,25 @@ new chain that names it). Beyond that:
   samples. A sync never moves a request: the spec's `servers` are shown to the API's editors and
   never become environments by themselves, and changing a base URL removes that environment's
   secrets, the API's and every person's own.
+- **API client: scripts.** The JavaScript people write around a request runs on the server, in a
+  process of its own: the server starts itself again as `mightyconsole-server script-worker`, with
+  an empty environment, and ends it when the scripts end. The script runs inside a WebAssembly
+  sandbox in that process, with no files, network or environment. What it sends goes through the
+  server, only to the active environment's base URL and below, and each such request is in the audit
+  log as `api.send.script`. It never gets the API's credentials. Nothing is fetched to run scripts,
+  and there is nothing to install; the service only has to be allowed to start its own binary.
+  Scripts that come with an import or a copied sample stay off until the person turns them on.
+  Limits: at most 4 of these processes at a time and 2 per person (others wait), so allow up to
+  512 MiB each; a script has 5 s of computing and 128 MiB of memory, all scripts of a send 60 s
+  and 20 requests of their own, counted in the person's 120 a minute.
+- **API client: runs.** A run of a folder or an API lives on the server and goes on when the page
+  closes; a restart ends it, and it then says the server restarted. One run per person at a time,
+  at most 600 sends a minute, 1,000 repeats, 10,000 sends and one hour. Before every send the
+  server checks the person's access again. A protected environment gets only `GET`, `HEAD` and
+  `OPTIONS`, and no scripts. The last 20 runs of each person and API are kept for 30 days in the
+  data directory, at most 4 MiB each and within the person's 64 MiB, with secrets masked; response
+  bodies only when the person asks for them. Data files are not kept, but the details of a request
+  keep its own row. Deleting the API or the account removes its runs.
 - **Databases: the database's own rights come last.** The server classifies every statement as
   Read, Write or Destructive and lets each person run only what their role allows. It reads only
   the statement's text, though. A view, a trigger, a column default, a user-defined operator or

@@ -65,7 +65,8 @@ describe("acceptance checklists", () => {
       // codec endpoint; TSK-168 the workspace walk.
       ["security", "TSK-141", 35],
       // DOC-30 section 8 (TSK-270): the API client's sixteen items, with the lab walk.
-      ["api", "TSK-270", 16],
+      // TSK-409 added scripts, runs and contract-run.
+      ["api", "TSK-270", 19],
       // TSK-61: DOC-18 §14 re-worded for Mightyconsole (DOC-33 §9).
       // TSK-66 added catalogue, TSK-75 map-source, TSK-74 table-map.
       ["db", "TSK-61", 22],

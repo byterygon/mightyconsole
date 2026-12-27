@@ -535,7 +535,7 @@
     "keptLine_other": "{{count}} biến đã có từ trước",
     "line": "Request được khớp với endpoint theo method và path.",
     "matched": "{{matched}} khớp endpoint của spec, {{notIn}} giữ thành request ngoài spec.",
-    "matching": "Phần còn lại giữ thành request ngoài spec. Script và test không được nhập.",
+    "matching": "Phần còn lại giữ thành request ngoài spec. Script trong tệp Postman và Mightyconsole được nhập ở trạng thái tắt; script trong tệp khác bị bỏ.",
     "menu": "Nhập…",
     "mightyconsole": "Mightyconsole",
     "mightyconsoleLine": "request của bạn, đã xuất",
