@@ -25,6 +25,8 @@ export interface Environment {
   color?: string;
   protected?: boolean;
   variables?: Record<string, string>;
+  /** The login requests: the form does not show them, and keeps them. */
+  logins?: unknown;
 }
 
 /** An environment's colours (§3.17.2): status colours, so production reads as danger. */
@@ -75,6 +77,7 @@ export function environmentsOf(fields: Record<string, unknown>): Environment[] {
       ...(typeof o["color"] === "string" ? { color: o["color"] } : {}),
       ...(o["protected"] === true ? { protected: true } : {}),
       ...(Object.keys(object(o["variables"])).length > 0 ? { variables: object(o["variables"]) as Record<string, string> } : {}),
+      ...(o["logins"] !== undefined ? { logins: o["logins"] } : {}),
     };
   });
 }
@@ -133,6 +136,14 @@ export function extraSchemesOf(fields: Record<string, unknown>): ExtraScheme[] {
   const all = fields["extraSchemes"];
   if (!Array.isArray(all)) return [];
   return all.filter((x): x is ExtraScheme => typeof x === "object" && x !== null && EXTRA_TYPES.includes((x as { type?: ExtraType }).type as ExtraType) && typeof (x as { name?: unknown }).name === "string");
+}
+
+/** The API's list with `shown` in place of the ones the form shows: those of a type it does not know stay, or their secrets would go. */
+export function withExtraSchemes(fields: Record<string, unknown>, shown: readonly ExtraScheme[]): unknown[] | null {
+  const known: unknown[] = extraSchemesOf(fields);
+  const all = Array.isArray(fields["extraSchemes"]) ? (fields["extraSchemes"] as unknown[]) : [];
+  const next = [...shown, ...all.filter((x) => !known.includes(x))];
+  return next.length > 0 ? next : null;
 }
 
 /** A part's secret field: `environments.<id>.schemes.<scheme>.<part>`. */

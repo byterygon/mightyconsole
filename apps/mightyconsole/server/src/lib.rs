@@ -186,7 +186,7 @@ fn mount(router: &Router, state: &Arc<AppState>) {
         .mount(profiles::api::AdminProfilesApi(state.profiles.clone()))
         .expect("admin.profiles API registers");
     core::messaging::mount(router, &state.hub).expect("messaging APIs register");
-    tools::mount(router, &state.hub).expect("tool APIs register");
+    tools::mount(router, &state.hub, &state.api_sign_ins).expect("tool APIs register");
 }
 
 /// The router with every procedure, on a state that is never served: the one
@@ -210,6 +210,7 @@ pub fn codegen_router() -> Router {
         secrets: None,
         profiles: None,
         audit: None,
+        api_sign_ins: Arc::new(tools::api::sign_in::SignIns::new("", "", "")),
     });
     let router = Router::new(RoleAuthorizer::new(
         "codegen",
@@ -976,6 +977,11 @@ impl Server {
             hub.set_data_dir(data.clone());
         }
         let sensitive = SensitiveTable::default();
+        let api_sign_ins = Arc::new(tools::api::sign_in::SignIns::new(
+            &config.public_origin,
+            &config.base_path,
+            &config.cookie_named("__Host-mc_api_sign_in"),
+        ));
         let state = Arc::new(AppState {
             hub: Arc::clone(&hub),
             facts: ServerFacts {
@@ -997,6 +1003,7 @@ impl Server {
                     store: Some(Arc::clone(&store)),
                 })
             }),
+            api_sign_ins: Arc::clone(&api_sign_ins),
         });
         // The router offers every call and refusal to the filter in front of the log; which reads
         // are sensitive is read from the router's own table once everything is mounted.
@@ -1034,7 +1041,12 @@ impl Server {
         let health = Arc::new(health::Health::new(Arc::clone(&store), durable_log.clone()));
         let mut routes = static_ui::routes(ui, sessions.clone(), page, Some(Arc::clone(&health)))
             .merge(codec)
-            .merge(accounts.routes());
+            .merge(accounts.routes())
+            .merge(tools::api::sign_in::routes(
+                api_sign_ins,
+                Arc::clone(&login_sessions),
+                &config.session_cookie(),
+            ));
         routes = match &sessions.oidc {
             Some(login) => routes.merge(login.routes()),
             None => routes.merge(accounts.logout_routes()),

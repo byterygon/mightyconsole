@@ -151,6 +151,7 @@ fn api(v: &View<'_>) -> Value {
                 "protected": e["protected"] == Value::Bool(true),
                 "variables": if e["variables"].is_object() { e["variables"].clone() } else { json!({}) },
                 "schemes": schemes,
+                "logins": if e["logins"].is_object() { e["logins"].clone() } else { json!({}) },
             })
         })
         .collect();

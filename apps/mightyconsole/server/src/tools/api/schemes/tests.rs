@@ -461,9 +461,18 @@ fn the_password_grant_logs_in_as_one_owner_with_the_apis_client_when_mine_has_no
     assert_eq!(prepared.applied.whose, Whose::Mine);
     assert_eq!(prepared.applied.place, None);
     let login = prepared.login.unwrap();
-    assert_eq!(login.password, Some(("ann".to_owned(), "my-pw".to_owned())));
-    assert_eq!(login.client_secret.as_deref(), Some("api-client"));
-    assert_eq!(prepared.also, ["ann", "api-client"]);
+    let of = |login: &Login| match &login.kind {
+        super::super::tokens::Kind::OAuth(o) => (
+            match &o.how {
+                How::Password { username, password } => format!("{username}:{password}"),
+                _ => String::new(),
+            },
+            o.client_secret.clone().unwrap_or_default(),
+        ),
+        super::super::tokens::Kind::Request(_) => panic!("not a login request"),
+    };
+    assert_eq!(of(&login), ("ann:my-pw".into(), "api-client".into()));
+    assert_eq!(prepared.also, ["ann", "my-pw", "api-client"]);
     // A rotated secret gives another fingerprint: its old token is not reused.
     let rotated = parts(&[("o.username", "ann"), ("o.password", "new-pw")]);
     let again = prepare(&scheme, &rotated, &api, now)
@@ -482,10 +491,84 @@ fn the_password_grant_logs_in_as_one_owner_with_the_apis_client_when_mine_has_no
     .unwrap();
     assert_eq!(cc.applied.whose, Whose::Api);
     let login = cc.login.unwrap();
-    assert_eq!(
-        (login.password, login.client_secret.as_deref()),
-        (None, Some("s"))
-    );
+    assert_eq!(of(&login), (String::new(), "s".into()));
+}
+
+#[test]
+fn a_sign_in_is_the_persons_with_the_apis_client() {
+    let now = time::OffsetDateTime::now_utc();
+    let with = |more: serde_json::Value| -> ApiExtraScheme {
+        let mut all = serde_json::json!({ "type": "oauth2AuthorizationCode", "name": "o",
+            "tokenUrl": "https://idp.example/token", "clientId": "app",
+            "authorizationUrl": "https://idp.example/authorize" });
+        all.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        serde_json::from_value(all).unwrap()
+    };
+    let scheme = with(serde_json::json!({ "queryParam": "token", "extra": [
+        { "in": "token", "name": "assertion_key", "secret": true }] }));
+    assert_eq!(check(std::slice::from_ref(&scheme)).err(), None);
+    // The secret parameter is a part of the scheme, and it is needed.
+    let nothing = BTreeMap::new();
+    let refused = prepare(&scheme, &nothing, &nothing, now).err().unwrap();
+    assert!(refused.message.contains("extra.assertion_key"));
+    let api = parts(&[("o.clientSecret", "cs"), ("o.extra.assertion_key", "ak")]);
+    let prepared = prepare(&scheme, &nothing, &api, now).unwrap();
+    assert_eq!(prepared.applied.whose, Whose::Mine);
+    assert_eq!(prepared.also, ["cs", "ak"]);
+    let login = prepared.login.unwrap();
+    assert!(login.interactive());
+    assert_eq!(login.place, Place::Query("token".into()));
+    assert_eq!(login.value("t"), "t");
+    // A secret missing is not the same as another in its place.
+    let other = parts(&[("o.extra.assertion_key", "ak")]);
+    let other = prepare(&scheme, &nothing, &other, now).unwrap();
+    assert_ne!(other.login.unwrap().fingerprint, login.fingerprint);
+
+    let extra = |p: serde_json::Value| serde_json::json!({ "extra": [p] });
+    let param = |place: &str, name: &str| serde_json::json!({ "in": place, "name": name });
+    for (more, field) in [
+        (
+            serde_json::json!({ "authorizationUrl": null }),
+            "authorizationUrl",
+        ),
+        (
+            serde_json::json!({ "authorizationUrl": "javascript:x" }),
+            "authorizationUrl",
+        ),
+        // One the flow sets cannot come from the address either.
+        (
+            serde_json::json!({ "authorizationUrl": "https://i/a?Redirect_uri=https://evil" }),
+            "authorizationUrl",
+        ),
+        (
+            serde_json::json!({ "deviceUrl": "https://i/d" }),
+            "deviceUrl",
+        ),
+        (
+            serde_json::json!({ "refreshUrl": "ftp://i/r" }),
+            "refreshUrl",
+        ),
+        (extra(param("signIn", "redirect_uri")), "extra"),
+        (extra(param("token", "Client_Secret")), "extra"),
+        (extra(param("signIn", "response_mode")), "extra"),
+        (
+            extra(serde_json::json!({ "in": "signIn", "name": "a", "secret": true })),
+            "extra",
+        ),
+        (
+            extra(serde_json::json!({ "in": "token", "name": "a", "value": "x", "secret": true })),
+            "extra",
+        ),
+        (
+            serde_json::json!({ "extra": [param("token", "a"), param("token", "a")] }),
+            "extra",
+        ),
+    ] {
+        let got = check_one(&with(more.clone()), false);
+        assert_eq!(got.err().map(|e| e.0), Some(field), "{more}");
+    }
 }
 
 #[test]

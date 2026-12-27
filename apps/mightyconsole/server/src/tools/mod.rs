@@ -93,7 +93,11 @@ pub fn infos() -> Vec<ToolInfo> {
 }
 
 /// Mounts every tool's API on `router`.
-pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
+pub fn mount(
+    router: &Router,
+    hub: &Arc<Hub>,
+    api_sign_ins: &Arc<api::sign_in::SignIns>,
+) -> Result<(), RegistryError> {
     router.mount(echo::EchoApi(Arc::clone(hub)))?;
     router.mount(echo::EchoMessagesApi(Arc::clone(hub)))?;
     nats::mount(router, hub)?;
@@ -130,6 +134,11 @@ pub fn mount(router: &Router, hub: &Arc<Hub>) -> Result<(), RegistryError> {
     router.mount(api::send::ApiResponseApi(Arc::clone(hub)))?;
     router.mount(api::mine_secrets::ApiMineSecretsApi(Arc::clone(hub)))?;
     router.mount(api::mine_schemes::ApiMineSchemesApi(Arc::clone(hub)))?;
+    router.mount(api::sign_in::ApiSignInApi(
+        Arc::clone(hub),
+        Arc::clone(api_sign_ins),
+    ))?;
+    router.mount(api::sign_in::ApiTokensApi(Arc::clone(hub)))?;
     router.mount(api::samples::ApiSamplesApi(Arc::clone(hub)))?;
     router.mount(temporal::TemporalApi(Arc::clone(hub)))?;
     router.mount(temporal::TemporalNamespacesApi(Arc::clone(hub)))?;

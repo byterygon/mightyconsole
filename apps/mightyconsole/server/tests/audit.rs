@@ -252,8 +252,12 @@ fn the_sensitive_reads_are_the_ones_the_spec_names() {
             // A send that reads is recorded too (DOC-30 §3.9.4, TSK-266); one that writes is by
             // its risk.
             "api.send.read",
+            "api.signIn.cancel",
+            "api.signIn.start",
             "api.spec.sync",
             "api.test",
+            "api.tokens.clear",
+            "api.tokens.fetch",
             "audit.get",
             "audit.list",
             // Databases (DOC-33): opening a connection, a query tab's session (it releases the

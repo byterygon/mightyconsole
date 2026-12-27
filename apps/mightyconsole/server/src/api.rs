@@ -45,6 +45,8 @@ pub struct AppState {
     /// The durable audit log, for `audit.*` (`None` in the codegen router, and when the log is a
     /// test's sink).
     pub audit: Option<Arc<crate::audit_api::AuditView>>,
+    /// The API client's sign-ins that wait, shared with their HTTP routes (DOC-40 §3.2).
+    pub api_sign_ins: Arc<crate::tools::api::sign_in::SignIns>,
 }
 
 /// A tool built into the server.

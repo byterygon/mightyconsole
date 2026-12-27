@@ -25,6 +25,8 @@ const MAX_NAME: usize = 128;
 /// Items on the set-up list (DOC-30 OQ 81).
 const MAX_SETUP: usize = 50;
 const MAX_NOTE: usize = 200;
+/// Login requests of one environment.
+const MAX_LOGINS: usize = crate::tools::api::schemes::MAX_SCHEMES;
 
 /// An API's `fields`. A field it does not know is refused, so that a value typed for a secret
 /// never lands in the record.
@@ -121,6 +123,9 @@ struct Environment {
     #[serde(default)]
     #[allow(dead_code, reason = "read by the send procedures")]
     protected: bool,
+    /// The login requests, by scheme (DOC-30 OQ 71): target fields.
+    #[serde(default)]
+    logins: BTreeMap<String, crate::tools::api::login::ApiLoginRequest>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -319,6 +324,18 @@ fn check(fields: &mut Value, least: usize) -> Result<(), ProfileError> {
                 format!("at most {MAX_VARIABLES} variables"),
             ));
         }
+        if env.logins.len() > MAX_LOGINS {
+            return Err(invalid(
+                &at("logins"),
+                format!("at most {MAX_LOGINS} login requests"),
+            ));
+        }
+        for (scheme, login) in &env.logins {
+            check_text(&at("logins"), scheme)?;
+            login.check().map_err(|(field, message)| {
+                invalid(&at(&format!("logins.{scheme}.{field}")), message)
+            })?;
+        }
         for (name, value) in &env.variables {
             if !is_variable(name) || value.len() > MAX_VARIABLE_BYTES {
                 return Err(invalid(
@@ -372,6 +389,32 @@ fn base_urls(fields: &Value) -> BTreeMap<&str, &Value> {
         .collect()
 }
 
+/// The login requests `before` and `after` differ in, or that one of them lacks.
+fn changed_logins(before: &Value, after: &Value) -> BTreeSet<(String, String)> {
+    use crate::tools::api::login::ApiLoginRequest;
+    let of = |fields: &Value| -> BTreeMap<(String, String), Value> {
+        let environments = fields["environments"].as_array().into_iter().flatten();
+        environments
+            .filter_map(|e| Some((e["id"].as_str()?, e["logins"].as_object()?)))
+            .flat_map(|(id, logins)| {
+                logins.iter().map(move |(scheme, login)| {
+                    // As read: a default written out is not a change.
+                    let read = serde_json::from_value::<ApiLoginRequest>(login.clone())
+                        .and_then(serde_json::to_value);
+                    let key = (id.to_owned(), scheme.clone());
+                    (key, read.unwrap_or_else(|_| login.clone()))
+                })
+            })
+            .collect()
+    };
+    let (was, now) = (of(before), of(after));
+    was.keys()
+        .chain(now.keys())
+        .filter(|key| was.get(*key) != now.get(*key))
+        .cloned()
+        .collect()
+}
+
 /// Which secrets of environments a change removes: the API's own and every person's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unbound {
@@ -382,6 +425,8 @@ pub enum Unbound {
     Some {
         environments: BTreeSet<String>,
         schemes: BTreeSet<String>,
+        /// The environment and scheme of a login request that changed or is gone.
+        logins: BTreeSet<(String, String)>,
     },
 }
 
@@ -407,11 +452,13 @@ impl Unbound {
                 &before["extraSchemes"],
                 &after["extraSchemes"],
             ),
+            logins: changed_logins(before, after),
         }
     }
 
     pub fn is_nothing(&self) -> bool {
-        matches!(self, Unbound::Some { environments, schemes } if environments.is_empty() && schemes.is_empty())
+        matches!(self, Unbound::Some { environments, schemes, logins }
+            if environments.is_empty() && schemes.is_empty() && logins.is_empty())
     }
 
     /// Whether the secret `field` goes: `environments.<id>.…`, the API's scheme secrets and a
@@ -428,11 +475,17 @@ impl Unbound {
             Unbound::Some {
                 environments,
                 schemes,
+                logins,
             } => {
                 environments.contains(id)
                     || rest.strip_prefix("schemes.").is_some_and(|scheme| {
                         let name = scheme.split_once('.').map_or(scheme, |(n, _)| n);
-                        schemes.contains(name)
+                        // A spec's scheme may have a dot in its name.
+                        let login = logins.iter().any(|(env, of)| {
+                            let part = scheme.strip_prefix(of.as_str());
+                            env == id && part.is_some_and(|p| p.is_empty() || p.starts_with('.'))
+                        });
+                        schemes.contains(name) || login
                     })
             }
         }
@@ -722,6 +775,44 @@ mod tests {
         match check_fields(&mut bad) {
             Err(ProfileError::Invalid { field, .. }) => {
                 assert_eq!(field, "fields.extraSchemes.1.name")
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_changed_login_request_takes_the_secrets_it_was_given_with_it() {
+        let mut before = fields();
+        before["environments"][0]["logins"] =
+            json!({ "own": { "path": "/login" }, "a.b": { "path": "/login" } });
+        check_fields(&mut before.clone()).unwrap();
+        let env = before["environments"][0]["id"].as_str().unwrap().to_owned();
+        let covers = |after: &Value, scheme: &str| {
+            Unbound::of(&before, after, false)
+                .covers(&format!("environments.{env}.schemes.{scheme}"))
+        };
+        // A default written out is the same request.
+        let mut same = before.clone();
+        same["environments"][0]["logins"]["own"]["method"] = Value::Null;
+        assert!(Unbound::of(&before, &same, false).is_nothing());
+        // Sent to another path, or gone: its secrets go, in this environment only.
+        let mut moved = before.clone();
+        moved["environments"][0]["logins"]["own"]["path"] = json!("/echo");
+        assert!(covers(&moved, "own.password") && covers(&moved, "own"));
+        assert!(!covers(&moved, "own2.password") && !covers(&moved, "a.b.password"));
+        assert!(
+            !Unbound::of(&before, &moved, false)
+                .covers("environments.elsewhere.schemes.own.password")
+        );
+        let mut gone = before.clone();
+        gone["environments"][0]["logins"] = json!({ "own": { "path": "/login" } });
+        assert!(covers(&gone, "a.b.password") && !covers(&gone, "own.password"));
+
+        let mut bad = before.clone();
+        bad["environments"][0]["logins"]["own"]["path"] = json!("https://evil.example/");
+        match check_fields(&mut bad) {
+            Err(ProfileError::Invalid { field, .. }) => {
+                assert_eq!(field, "fields.environments.0.logins.own.path")
             }
             other => panic!("{other:?}"),
         }

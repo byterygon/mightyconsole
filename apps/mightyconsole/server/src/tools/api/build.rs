@@ -572,21 +572,26 @@ pub fn redirect_method(status: u16, method: &str) -> Option<&str> {
 pub fn redirect_target(base: &Url, path: &str, credential: Option<(&str, &str)>) -> Target {
     let mut path_query = format!("{}{path}", literal(base.path().trim_end_matches('/')));
     if let Some((name, value)) = credential {
-        let (path, query) = path_query.split_once('?').unwrap_or((&path_query, ""));
-        let mut pairs: Vec<String> = query
-            .split('&')
-            .filter(|p| !p.is_empty())
-            .filter(|p| url::form_urlencoded::parse(p.as_bytes()).all(|(n, _)| n != name))
-            .map(str::to_owned)
-            .collect();
-        let mut own = url::form_urlencoded::Serializer::new(String::new());
-        pairs.push(own.append_pair(name, value).finish());
-        path_query = format!("{path}?{}", pairs.join("&"));
+        path_query = with_param(&path_query, name, value);
     }
     Target {
         base: base.clone(),
         path_query,
     }
+}
+
+/// `path_query` with the query parameter `name` once, last.
+pub fn with_param(path_query: &str, name: &str, value: &str) -> String {
+    let (path, query) = path_query.split_once('?').unwrap_or((path_query, ""));
+    let mut pairs: Vec<String> = query
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .filter(|p| url::form_urlencoded::parse(p.as_bytes()).all(|(n, _)| n != name))
+        .map(str::to_owned)
+        .collect();
+    let mut own = url::form_urlencoded::Serializer::new(String::new());
+    pairs.push(own.append_pair(name, value).finish());
+    format!("{path}?{}", pairs.join("&"))
 }
 
 /// `path_query` without the query parameters `names`; the others stay as they are written.

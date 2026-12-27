@@ -31,6 +31,8 @@ use super::build::{self, Piece, Refused, Source, Variables};
 use super::requests::{
     self, ApiHeaderValue, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, decode_all, mine_error,
 };
+use super::schemes::{ApiExtraScheme, Prepared};
+use super::tokens::{Answer, Failed, Grant, Kind, Login, read};
 use super::{ConnectApiProfile, TOOL, blocking, conn, store_of};
 use crate::core::{Hub, ToolError, ToolErrorKind, ToolResult, random_id};
 use crate::secrets::SecretError;
@@ -362,7 +364,7 @@ fn mask_location(location: &str, secrets: &[String], values: &[String]) -> Strin
 }
 
 /// What a send needs from the store, read in one blocking call.
-struct Mine {
+pub(super) struct Mine {
     spec: Option<Arc<Value>>,
     items: BTreeMap<String, ApiItem>,
     prefs: super::prefs::Prefs,
@@ -377,7 +379,7 @@ struct Mine {
     /// The files the draft names, by upload id: uploaded by this session on this connection.
     files: BTreeMap<String, super::uploads::Ready>,
     /// The API's extra schemes (DOC-30 OQ 66), from its profile.
-    extra: Vec<super::schemes::ApiExtraScheme>,
+    pub extra: Vec<super::schemes::ApiExtraScheme>,
     /// What the scripts before the send left; the draft is then [`flat`].
     scripted: Option<super::scripts::Scripted>,
 }
@@ -455,6 +457,132 @@ impl Mine {
     }
 }
 
+/// The variables of the environment: mine for it (the secret ones first), mine for every one, then
+/// `between` and the shared ones.
+fn variables(
+    mine: &Mine,
+    env: &super::ApiEnvironmentTarget,
+    local: BTreeMap<String, String>,
+    folders: BTreeMap<String, String>,
+) -> Variables {
+    let of = |id: &str| mine.prefs.variables.get(id).cloned().unwrap_or_default();
+    Variables::new(vec![
+        (Source::Plain, local),
+        (Source::Secret, mine.variables.clone()),
+        (Source::Plain, of(&env.id)),
+        (Source::Plain, of(super::prefs::EVERY_ENVIRONMENT)),
+        (Source::Plain, folders),
+        (Source::Plain, env.variables.clone()),
+    ])
+}
+
+/// The scheme `draft` is sent with, if any.
+fn scheme_name(draft: &ApiItemDraft, mine: &Mine) -> Option<String> {
+    let item = item_of(draft, mine);
+    let root = mine.spec.as_deref();
+    let op = root
+        .and_then(|r| super::marks::matched(r, &item))
+        .map(|(op, _)| op);
+    let inherited = requests::inherited(&mine.items, &item);
+    auth::chosen(&draft.auth, &inherited.auth, root, op.as_ref())
+}
+
+/// What the scheme `name` needs when the server asks for its token: it is OAuth 2, or has a login
+/// request in `env`. `None`: neither. One token serves every request of the environment, so its
+/// settings take the environment's variables, not a folder's or a script's, and no value that is
+/// made anew each time.
+pub(super) fn token_login(
+    name: &str,
+    mine: &Mine,
+    env: &super::ApiEnvironmentTarget,
+) -> Result<Option<Prepared>, Refused> {
+    let refused = |message: String| Refused {
+        field: "request.auth.scheme".into(),
+        message,
+    };
+    let root = mine.spec.as_deref();
+    let extra = match mine.scheme(name, root) {
+        // My own method never asks another address, and no login of the API's is for it.
+        Some((_, true)) => return Ok(None),
+        Some((scheme, false)) => Some(scheme),
+        None => None,
+    };
+    let filled = |scheme: &ApiExtraScheme| {
+        let mut vars = variables(mine, env, BTreeMap::new(), BTreeMap::new());
+        let filled = scheme.filled(&mut vars, true)?;
+        all_found(&vars)?;
+        match vars.dynamic.first() {
+            None => Ok(filled),
+            Some((made, _)) => Err(refused(format!(
+                "{name} uses {{{{{made}}}}}, which is another value each time: its token could not be kept"
+            ))),
+        }
+    };
+    let now = time::OffsetDateTime::now_utc();
+    if let Some(login) = env.logins.get(name) {
+        // Where the scheme puts a token, read off what it does with one.
+        const TOKEN: &str = "TOKEN";
+        let placed = match extra {
+            Some(scheme) => {
+                let one =
+                    BTreeMap::from([(format!("{name}.{}", scheme.main_part()), TOKEN.into())]);
+                super::schemes::prepare(&filled(scheme)?, &one, &BTreeMap::new(), now)
+                    .ok()
+                    .and_then(|p| p.applied.place)
+            }
+            None => {
+                let value = Some((TOKEN.to_owned(), auth::Whose::Api));
+                auth::apply(name, auth::scheme(root, name)?, value)?.place
+            }
+        };
+        let at = placed.and_then(|(place, value)| {
+            let prefix = value.strip_suffix(TOKEN)?.to_owned();
+            Some((place, prefix))
+        });
+        let at = at.ok_or_else(|| {
+            refused(format!(
+                "{name} does not send a token: a login request is for a Bearer token or an API key"
+            ))
+        })?;
+        let applied = Applied::none(Some(name.to_owned()));
+        let got = login.login(name, &base_of(env)?, &mine.schemes, &env.schemes, at)?;
+        return Ok(Some(match got {
+            None => Prepared::new(applied),
+            Some((login, whose)) => Prepared {
+                also: login.secrets.clone(),
+                login: Some(login),
+                ..Prepared::new(Applied { whose, ..applied })
+            },
+        }));
+    }
+    match extra.filter(|s| s.oauth2().is_some()) {
+        None => Ok(None),
+        Some(scheme) => {
+            let scheme = filled(scheme)?;
+            super::schemes::prepare(&scheme, &mine.schemes, &env.schemes, now).map(Some)
+        }
+    }
+}
+
+/// `secrets` as they appear on the request line too: a path value and a query value are encoded.
+/// The longest first, so a secret that holds another is masked whole.
+fn with_encoded(mut secrets: Vec<String>) -> Vec<String> {
+    let encoded: Vec<String> = secrets
+        .iter()
+        .flat_map(|s| {
+            [
+                build::encode_segment(s),
+                url::form_urlencoded::byte_serialize(s.as_bytes()).collect(),
+                build::as_typed(s),
+            ]
+        })
+        .collect();
+    secrets.extend(encoded);
+    secrets.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    secrets.dedup();
+    secrets
+}
+
 /// Refuses a request that names a variable found nowhere.
 fn all_found(vars: &Variables) -> Result<(), Refused> {
     if vars.missing.is_empty() {
@@ -485,7 +613,7 @@ struct Built {
     /// Signs the request when it is whole (after the jar's cookies).
     sign: Option<super::signing::Signer>,
     /// OAuth 2: the token is asked for when the request is sent.
-    login: Option<super::tokens::Login>,
+    login: Option<Login>,
     /// HTTP Digest: the user and password, answered after the API's 401 challenge.
     digest: Option<(String, String)>,
 }
@@ -593,24 +721,12 @@ fn build_request(
     };
     let inherited = requests::inherited(&mine.items, &item);
     let empty = BTreeMap::new();
-    let mut vars = Variables::new(vec![
-        (Source::Plain, scripted.local.clone()),
-        (Source::Secret, mine.variables.clone()),
-        (
-            Source::Plain,
-            mine.prefs.variables.get(&env.id).unwrap_or(&empty).clone(),
-        ),
-        (
-            Source::Plain,
-            mine.prefs
-                .variables
-                .get(super::prefs::EVERY_ENVIRONMENT)
-                .unwrap_or(&empty)
-                .clone(),
-        ),
-        (Source::Plain, inherited.variables.clone()),
-        (Source::Plain, env.variables.clone()),
-    ]);
+    let mut vars = variables(
+        mine,
+        env,
+        scripted.local.clone(),
+        inherited.variables.clone(),
+    );
 
     vars.secrets_used.clone_from(&scripted.secrets);
 
@@ -752,8 +868,17 @@ fn build_request(
     let (mut also, mut sign, mut login, mut digest) = (Vec::new(), None, None, None);
     let chosen = auth::chosen(&draft.auth, &inherited.auth, root, op.as_ref());
     let extra = chosen.as_deref().and_then(|name| mine.scheme(name, root));
+    let asked = match &chosen {
+        Some(name) => token_login(name, mine, env)?,
+        None => None,
+    };
     let applied = match (chosen, extra) {
         (None, _) => Applied::none(None),
+        _ if asked.is_some() => {
+            let prepared = asked.expect("checked");
+            (also, login) = (prepared.also, prepared.login);
+            prepared.applied
+        }
         (Some(_), Some((scheme, own))) => {
             let scheme = scheme.filled(&mut vars, !own)?;
             all_found(&vars)?;
@@ -901,21 +1026,7 @@ fn build_request(
     if let Some((_, value)) = &applied.place {
         secrets.push(value.clone());
     }
-    // As they appear on the request line too: a path value and a query value are encoded.
-    let encoded: Vec<String> = secrets
-        .iter()
-        .flat_map(|s| {
-            [
-                build::encode_segment(s),
-                url::form_urlencoded::byte_serialize(s.as_bytes()).collect(),
-                build::as_typed(s),
-            ]
-        })
-        .collect();
-    secrets.extend(encoded);
-    // The longest first, so a secret that holds another is masked whole.
-    secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
-    secrets.dedup();
+    let secrets = with_encoded(secrets);
     let mut rules = requests::folder_rules(&mine.items, &item);
     rules.extend(
         item.after
@@ -1092,136 +1203,275 @@ fn replaced(list: &mut Vec<String>, name: &str) {
     }
 }
 
-/// Who asks for a token and for what: the send's context, for the request and its audit.
-struct Asked<'a> {
-    hub: &'a Arc<Hub>,
-    ctx: &'a Ctx,
-    profile: &'a ConnectApiProfile,
-    profile_id: &'a str,
-    via: &'a crate::core::route::Via,
-    target: &'a security_types::TargetRef,
-    env: &'a super::ApiEnvironmentTarget,
-    scheme: &'a str,
-    whose: auth::Whose,
-    parent: &'a str,
+/// The field of the error that says the person has to sign in first: the screen offers it.
+pub(super) const SIGN_IN_FIELD: &str = "request.auth.signIn";
+
+/// Puts `token` where `login`'s scheme sends it, in place of one that is there.
+fn place_token(built: &mut Built, login: &Login, token: String) {
+    let value = login.value(&token);
+    match &login.place {
+        Place::Header(name) => {
+            built.headers.retain(|(h, _)| !h.eq_ignore_ascii_case(name));
+            built.headers.push((name.clone(), value.clone()));
+        }
+        Place::Query(name) => {
+            built.url.path_query = build::with_param(&built.url.path_query, name, &value);
+        }
+        Place::Cookie(name) => {
+            let is_cookie = |(h, _): &(String, String)| h.eq_ignore_ascii_case("cookie");
+            let typed = built.headers.iter().position(is_cookie);
+            let typed = typed.map(|i| built.headers.remove(i).1).unwrap_or_default();
+            let mut all: Vec<&str> = typed
+                .split(';')
+                .map(str::trim)
+                .filter(|p| !p.is_empty() && p.split('=').next() != Some(name))
+                .collect();
+            let own = format!("{name}={value}");
+            all.push(&own);
+            built.headers.push(("Cookie".into(), all.join("; ")));
+        }
+    }
+    built.applied.place = Some((login.place.clone(), value.clone()));
+    let mut secrets = std::mem::take(&mut built.secrets);
+    secrets.extend([token, value]);
+    built.secrets = with_encoded(secrets);
 }
 
-/// The token of `login` for a send: held, else asked of its token endpoint, each request
-/// audited as `api.send.login` (DOC-30 §3.17.1). `again`: the API answered 401 to the held one.
-async fn token(
-    asked: &Asked<'_>,
-    tokens: &super::tokens::Tokens,
-    login: &super::tokens::Login,
-    again: bool,
-    left: Duration,
-) -> Result<super::tokens::Got, ToolError> {
-    use super::tokens::{Failed, Grant, read};
-    let url = Url::parse(login.settings.token_url.trim()).map_err(|_| {
-        ToolError::invalid(
-            TOOL,
-            "request.auth.scheme",
-            "the token URL is not an address",
-        )
-    })?;
-    let tls = match url.scheme() {
-        "https" => Some(Arc::new(super::client::tls_config(asked.profile)?)),
-        _ => None,
-    };
-    let secrets: Vec<&str> = login
-        .password
-        .iter()
-        .flat_map(|(u, p)| [u.as_str(), p.as_str()])
-        .chain(login.client_secret.as_deref())
-        .collect();
-    // Another base URL is another place: its token is not reused (OQ 35).
-    let fingerprint = format!("{}:{}", login.fingerprint, asked.env.base_url.trim());
-    let (url, tls, secrets) = (&url, &tls, &secrets);
-    let fetch = |grant: Grant| async move {
-        let (form, basic) = login.form(&grant);
+/// Who asks for a token and for what: the send's context, for the request and its audit.
+pub(super) struct Asked<'a> {
+    pub hub: &'a Arc<Hub>,
+    pub ctx: &'a Ctx,
+    pub profile: &'a ConnectApiProfile,
+    pub profile_id: &'a str,
+    pub via: &'a crate::core::route::Via,
+    pub target: &'a security_types::TargetRef,
+    pub env: &'a super::ApiEnvironmentTarget,
+    pub scheme: &'a str,
+    pub whose: auth::Whose,
+    pub parent: &'a str,
+}
+
+impl Asked<'_> {
+    /// Another base URL is another place: its token is not reused (OQ 35).
+    pub fn fingerprint(&self, login: &Login) -> String {
+        format!("{}:{}", login.fingerprint, self.env.base_url.trim())
+    }
+
+    /// Posts `form` to the provider's address `url`, reached as the API is, within `left`.
+    pub async fn post(
+        &self,
+        url: &str,
+        form: &[(String, String)],
+        basic: Option<String>,
+        left: Duration,
+    ) -> Result<super::http::Exchange, Failed> {
         let body = url::form_urlencoded::Serializer::new(String::new())
-            .extend_pairs(&form)
+            .extend_pairs(form)
             .finish();
+        let mut headers = vec![(
+            "Content-Type".to_owned(),
+            "application/x-www-form-urlencoded".to_owned(),
+        )];
+        headers.extend(basic.map(|b| ("Authorization".to_owned(), b)));
+        self.exchange("POST", url, &headers, body.into_bytes(), left)
+            .await
+    }
+
+    async fn exchange(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(String, String)],
+        body: Vec<u8>,
+        left: Duration,
+    ) -> Result<super::http::Exchange, Failed> {
+        let failed = |message: String, code: &str| Failed {
+            message,
+            code: code.to_owned(),
+        };
+        let url = Url::parse(url.trim())
+            .map_err(|_| failed("the token URL is not an address".into(), "request"))?;
+        let tls = match url.scheme() {
+            "https" => Some(Arc::new(
+                super::client::tls_config(self.profile).map_err(|e| failed(e.message, "tls"))?,
+            )),
+            _ => None,
+        };
         let mut request = hyper::Request::builder()
-            .method("POST")
+            .method(method)
             .uri(match url.query() {
                 Some(query) => format!("{}?{query}", url.path()),
                 None => url.path().to_owned(),
             })
-            .header(hyper::header::HOST, host_header(url))
-            .header(
-                hyper::header::CONTENT_TYPE,
-                "application/x-www-form-urlencoded",
-            )
-            .header(hyper::header::ACCEPT, "application/json")
-            .header(
-                hyper::header::USER_AGENT,
+            .header(hyper::header::HOST, host_header(&url));
+        let given = |name: &str| headers.iter().any(|(h, _)| h.eq_ignore_ascii_case(name));
+        for (name, value) in [
+            ("Accept", "application/json"),
+            (
+                "User-Agent",
                 concat!("Mightyconsole/", env!("CARGO_PKG_VERSION")),
-            );
-        if let Some(basic) = basic {
-            let mut value = hyper::header::HeaderValue::from_str(&basic).map_err(|_| Failed {
-                message: "the client id or secret cannot go in a header".into(),
-                code: "client".into(),
+            ),
+        ] {
+            if !given(name) {
+                request = request.header(name, value);
+            }
+        }
+        for (name, value) in headers {
+            let mut value = hyper::header::HeaderValue::from_str(value).map_err(|_| {
+                let message = "the client id or secret cannot go in a header";
+                failed(message.into(), "client")
             })?;
-            value.set_sensitive(true);
-            request = request.header(hyper::header::AUTHORIZATION, value);
+            value.set_sensitive(!name.eq_ignore_ascii_case("content-type"));
+            request = request.header(name, value);
         }
         let request = request
-            .body(super::http::body(vec![Piece::Bytes(body.into_bytes())]))
-            .map_err(|e| Failed {
-                message: e.to_string(),
-                code: "request".into(),
-            })?;
-        let connector = super::client::connector(asked.profile, asked.via.clone());
-        let (result, status) =
-            match super::http::exchange(connector, tls.clone(), url, request, left).await {
-                Ok(answer) => (
+            .body(super::http::body(vec![Piece::Bytes(body)]))
+            .map_err(|e| failed(e.to_string(), "request"))?;
+        let connector = super::client::connector(self.profile, self.via.clone());
+        super::http::exchange(connector, tls, &url, request, left)
+            .await
+            .map_err(|e| {
+                failed(
+                    format!("the token endpoint: {}", e.message),
+                    super::tokens::UNREACHABLE,
+                )
+            })
+    }
+
+    /// One request for a token. Each is audited as `api.send.login` (DOC-30 §3.17.1), one that is
+    /// given up too, but a device's polls that say to wait.
+    pub async fn ask(
+        &self,
+        login: &Login,
+        grant: &Grant,
+        left: Duration,
+    ) -> Result<Answer, Failed> {
+        let url = login.url(grant);
+        let mut entry = Entry {
+            asked: self,
+            fields: vec![
+                ("profile", self.profile_id.to_owned()),
+                ("environment", self.env.id.clone()),
+                ("scheme", self.scheme.to_owned()),
+                ("whose", self.whose.as_str().to_owned()),
+                ("grant", grant.name(login).to_owned()),
+                ("token_origin", origin(url)),
+            ],
+            error: Some("cancelled".to_owned()),
+        };
+        // What a failure's text must not show, as an address or a header writes it too.
+        let mut secrets = login.secrets.clone();
+        let result = match &login.kind {
+            Kind::OAuth(oauth) => {
+                let (form, basic) = oauth.form(grant);
+                // The code and the refresh token are secrets too, should they be echoed.
+                match grant {
+                    Grant::Refresh(t) | Grant::Device(t) => secrets.push(t.clone()),
+                    Grant::Code { code, verifier, .. } => {
+                        secrets.extend([code.clone(), verifier.clone()]);
+                    }
+                    Grant::Login => {}
+                }
+                secrets.extend(
+                    basic
+                        .iter()
+                        .filter_map(|b| b.strip_prefix("Basic "))
+                        .map(str::to_owned),
+                );
+                secrets = with_encoded(secrets);
+                self.post(url, &form, basic, left).await.and_then(|answer| {
+                    entry.fields.push(("status", answer.status.to_string()));
                     read(
                         answer.status,
                         &answer.body,
                         super::cookies::now_ms(),
-                        secrets,
-                    ),
-                    Some(answer.status),
-                ),
-                Err(e) => (
-                    Err(Failed {
-                        message: format!("the token endpoint: {}", e.message),
-                        code: "unreachable".into(),
-                    }),
-                    None,
-                ),
-            };
-        let mut fields = vec![
-            ("profile", asked.profile_id.to_owned()),
-            ("environment", asked.env.id.clone()),
-            ("scheme", asked.scheme.to_owned()),
-            ("whose", asked.whose.as_str().to_owned()),
-            ("grant", grant.name(login).to_owned()),
-            ("token_origin", url.origin().ascii_serialization()),
-        ];
-        if let Some(status) = status {
-            fields.push(("status", status.to_string()));
+                        &secrets,
+                        oauth.settings.use_id_token,
+                    )
+                })
+            }
+            Kind::Request(r) => {
+                secrets = with_encoded(secrets);
+                let sent = self.exchange(&r.method, &r.url, &r.headers, r.body.clone(), left);
+                match sent.await {
+                    Ok(answer) => {
+                        entry.fields.push(("status", answer.status.to_string()));
+                        r.read(answer.status, answer.body, super::cookies::now_ms())
+                            .await
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+        };
+        // A failed connection names the address, and a login request's path may hold a secret.
+        let result = result.map_err(|f| Failed {
+            message: secrets
+                .iter()
+                .filter(|s| !s.is_empty())
+                .fold(f.message, |m, s| m.replace(s, "•••")),
+            code: f.code,
+        });
+        entry.error = result.as_ref().err().map(|f| f.code.clone());
+        result
+    }
+}
+
+/// The audit's entry of a request for a token, written when it ends or is given up.
+struct Entry<'a> {
+    asked: &'a Asked<'a>,
+    fields: Vec<(&'static str, String)>,
+    error: Option<String>,
+}
+
+impl Drop for Entry<'_> {
+    fn drop(&mut self) {
+        if matches!(
+            self.error.as_deref(),
+            Some("authorization_pending" | "slow_down")
+        ) {
+            return;
         }
+        let asked = self.asked;
         asked.hub.audit_event(&crate::audit::Event::ApiLogin {
             principal: asked.ctx.principal().clone(),
             target: Some(asked.target.clone()),
             parent: asked.parent.to_owned(),
-            fields,
-            error: result.as_ref().err().map(|f| f.code.clone()),
+            fields: std::mem::take(&mut self.fields),
+            error: self.error.take(),
         });
-        result
-    };
+    }
+}
+
+/// The origin of the address `url`, for the audit and the screen.
+pub(super) fn origin(url: &str) -> String {
+    Url::parse(url.trim()).map_or_else(|_| String::new(), |u| u.origin().ascii_serialization())
+}
+
+/// The token of `login` for a send: held, else asked of its token endpoint ([`Asked::ask`]).
+/// `again`: the API answered 401 to the held one.
+pub(super) async fn token(
+    asked: &Asked<'_>,
+    tokens: &super::tokens::Tokens,
+    login: &Login,
+    again: bool,
+    left: Duration,
+) -> Result<super::tokens::Got, ToolError> {
+    let fetch = |grant: Grant| async move { asked.ask(login, &grant, left).await };
+    let fingerprint = asked.fingerprint(login);
     // The wait for the slot, a refresh and a login all count to the send's deadline.
     let got = tokens.get(
-        &asked.env.id,
-        asked.scheme,
+        (&asked.env.id, asked.scheme),
         &fingerprint,
         super::cookies::now_ms,
         again,
+        login.interactive(),
         fetch,
     );
     match tokio::time::timeout(left, got).await {
-        Ok(got) => got.map_err(|f| ToolError::new(ToolErrorKind::Remote, TOOL, f.message)),
+        Ok(got) => got.map_err(|f| match f.code.as_str() {
+            super::tokens::SIGN_IN => ToolError::invalid(TOOL, SIGN_IN_FIELD, f.message),
+            _ => ToolError::new(ToolErrorKind::Remote, TOOL, f.message),
+        }),
         Err(_) => Err(ToolError::new(
             ToolErrorKind::Connect,
             TOOL,
@@ -1231,6 +1481,43 @@ async fn token(
             ),
         )),
     }
+}
+
+/// Refuses requests one of which needs a sign-in the person has not made: in a run nobody is
+/// there to make it (DOC-40 §3.2).
+pub(super) async fn signed_in(
+    hub: &Arc<Hub>,
+    ctx: &Ctx,
+    value: &super::ApiConn,
+    environment: &str,
+    requests: &[ApiItemDraft],
+) -> Result<(), ToolError> {
+    let ready = ready_for(hub, ctx, &value.profile_id, environment).await?;
+    let names: std::collections::BTreeSet<String> = requests
+        .iter()
+        .filter_map(|r| scheme_name(r, &ready.mine))
+        .collect();
+    for name in names {
+        // One that cannot be prepared fails its own send, with the reason.
+        let Ok(Some(Prepared {
+            login: Some(login), ..
+        })) = token_login(&name, &ready.mine, &ready.env)
+        else {
+            continue;
+        };
+        if login.interactive() {
+            let asked = ready.asked(hub, ctx, &value.profile_id, &name, auth::Whose::Mine);
+            let now = super::cookies::now_ms();
+            let state = value
+                .tokens
+                .state(&ready.env.id, &name, &asked.fingerprint(&login));
+            if !state.is_some_and(|s| s.usable(now)) {
+                let message = format!("{name}: sign in before the run, nobody is asked during it");
+                return Err(ToolError::invalid(TOOL, SIGN_IN_FIELD, message));
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn send(
@@ -1251,14 +1538,38 @@ async fn send(
 }
 
 /// What a send and its preview start from: the environment, my settings and secrets.
-struct Ready {
-    profile: ConnectApiProfile,
-    target: security_types::TargetRef,
-    via: crate::core::route::Via,
-    env: super::ApiEnvironmentTarget,
+pub(super) struct Ready {
+    pub profile: ConnectApiProfile,
+    pub target: security_types::TargetRef,
+    pub via: crate::core::route::Via,
+    pub env: super::ApiEnvironmentTarget,
     store: Arc<crate::store::Store>,
     user: String,
-    mine: Mine,
+    pub mine: Mine,
+}
+
+impl Ready {
+    pub fn asked<'a>(
+        &'a self,
+        hub: &'a Arc<Hub>,
+        ctx: &'a Ctx,
+        profile_id: &'a str,
+        scheme: &'a str,
+        whose: auth::Whose,
+    ) -> Asked<'a> {
+        Asked {
+            hub,
+            ctx,
+            profile: &self.profile,
+            profile_id,
+            via: &self.via,
+            target: &self.target,
+            env: &self.env,
+            scheme,
+            whose,
+            parent: ctx.correlation_id(),
+        }
+    }
 }
 
 async fn ready(
@@ -1270,6 +1581,30 @@ async fn ready(
     environment: &str,
     draft: &ApiItemDraft,
 ) -> ToolResult<Ready> {
+    let mut ready = ready_for(hub, ctx, profile_id, environment).await?;
+    let named = draft.body.iter().flat_map(|b| {
+        b.form
+            .iter()
+            .filter_map(|f| f.file.as_ref())
+            .chain(&b.file)
+            .filter_map(|f| f.upload_id.clone())
+    });
+    for id in named.collect::<Vec<_>>() {
+        // One gone is refused by the build, with the field it is in.
+        if let Ok(file) = uploads.ready(ctx, conn_id, &id).await {
+            ready.mine.files.insert(id, file);
+        }
+    }
+    Ok(ready)
+}
+
+/// [`Ready`] without the files of a request.
+pub(super) async fn ready_for(
+    hub: &Arc<Hub>,
+    ctx: &Ctx,
+    profile_id: &str,
+    environment: &str,
+) -> Result<Ready, ToolError> {
     let (profile, target, via) = hub
         .connect_profile_via::<ConnectApiProfile>(ctx, TOOL, profile_id.to_owned())
         .await?;
@@ -1297,19 +1632,6 @@ async fn ready(
         blocking(move || read_mine(&store, &profile_id, &user, &env)).await?
     };
     let mut mine = mine;
-    let named = draft.body.iter().flat_map(|b| {
-        b.form
-            .iter()
-            .filter_map(|f| f.file.as_ref())
-            .chain(&b.file)
-            .filter_map(|f| f.upload_id.clone())
-    });
-    for id in named.collect::<Vec<_>>() {
-        // One gone is refused by the build, with the field it is in.
-        if let Ok(file) = uploads.ready(ctx, conn_id, &id).await {
-            mine.files.insert(id, file);
-        }
-    }
     mine.extra = profile.extra_schemes.clone();
     Ok(Ready {
         profile,
@@ -1380,8 +1702,13 @@ fn added_headers(
     let secret = Some(MASK.to_owned());
     let mut out = Vec::new();
     let mut credential: Vec<String> = Vec::new();
-    if built.login.is_some() || built.digest.is_some() {
+    if built.digest.is_some() {
         credential.push("Authorization".into());
+    }
+    match built.login.as_ref().map(|l| &l.place) {
+        Some(Place::Header(name)) => credential.push(name.clone()),
+        Some(Place::Cookie(_)) => credential.push("Cookie".into()),
+        _ => {}
     }
     if let Some(name) = built
         .sign
@@ -1714,13 +2041,25 @@ pub(super) async fn send_noted(
                 .collect()
         })
         .unwrap_or_default();
-    if built.login.is_some()
-        && built
-            .headers
-            .iter()
-            .any(|(h, _)| h.eq_ignore_ascii_case("authorization"))
-    {
-        replaced(&mut built.replaced, "Authorization");
+    match built.login.as_ref().map(|l| &l.place) {
+        Some(Place::Header(name))
+            if built
+                .headers
+                .iter()
+                .any(|(h, _)| h.eq_ignore_ascii_case(name)) =>
+        {
+            replaced(&mut built.replaced, name);
+        }
+        Some(Place::Query(name))
+            if built
+                .url
+                .url()
+                .query_pairs()
+                .any(|(n, _)| n == name.as_str()) =>
+        {
+            replaced(&mut built.replaced, &format!("query:{name}"));
+        }
+        _ => {}
     }
     let parent = ctx.correlation_id().to_owned();
     // What each hop starts from: without the jar's cookies, a signature or a Digest answer.
@@ -1778,7 +2117,7 @@ pub(super) async fn send_noted(
         let bytes_out = body_length(&built.body);
         let mut answer = None;
         for again in [false, true] {
-            if let Some(login) = &built.login {
+            if let Some(login) = built.login.take() {
                 let got = token(
                     &Asked {
                         hub,
@@ -1793,23 +2132,33 @@ pub(super) async fn send_noted(
                         parent: &parent,
                     },
                     &value.tokens,
-                    login,
+                    &login,
                     again,
                     left(),
                 )
-                .await?;
-                let bearer = format!("Bearer {}", got.access);
-                built
-                    .headers
-                    .retain(|(h, _)| !h.eq_ignore_ascii_case("authorization"));
-                built.headers.push(("Authorization".into(), bearer.clone()));
-                built.secrets.extend([got.access, bearer]);
-                built.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+                .await;
+                let got = match got {
+                    Ok(got) => got,
+                    // Only the person can get another one: the 401 is shown as it is.
+                    Err(e) if again && e.field.as_deref() == Some(SIGN_IN_FIELD) => {
+                        built.login = Some(login);
+                        break;
+                    }
+                    Err(e) => return Err(e.into()),
+                };
+                place_token(&mut built, &login, got.access);
+                if again {
+                    notes.push(("resent", "after 401, with a new login".to_owned()));
+                }
                 login_used = Some(ApiLoginUsed {
                     fetched_at: u64::try_from(got.fetched_at_ms).unwrap_or(0),
-                    unencrypted: login.settings.token_url.trim_start().starts_with("http:"),
+                    unencrypted: login
+                        .url(&super::tokens::Grant::Login)
+                        .trim_start()
+                        .starts_with("http:"),
                     resent: again,
                 });
+                built.login = Some(login);
             }
             let request = request_of(&method, &built, bytes_out, streamed)?;
             if sent_at == 0 {
@@ -1882,7 +2231,6 @@ pub(super) async fn send_noted(
             if !resend {
                 break;
             }
-            notes.push(("resent", "after 401, with a new login".to_owned()));
         }
         let answer = answer.expect("sent at least once");
         if use_jar {

@@ -1323,6 +1323,30 @@
       ],
       "type": "object"
     },
+    "ApiDeviceCode": {
+      "description": "What a person types on another device.",
+      "properties": {
+        "userCode": {
+          "type": "string"
+        },
+        "verificationUri": {
+          "description": "Where to type it.",
+          "type": "string"
+        },
+        "verificationUriComplete": {
+          "description": "The same with the code in it, when the provider gives one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "userCode",
+        "verificationUri"
+      ],
+      "type": "object"
+    },
     "ApiDriftClearOutput": {
       "properties": {
         "cleared": {
@@ -2140,14 +2164,76 @@
           "additionalProperties": false,
           "description": "OAuth 2 client credentials (RFC 6749 §4.4): the part `clientSecret`. The server asks for\nthe token and keeps it in memory ([`super::tokens`]).",
           "properties": {
+            "audience": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "authorizationUrl": {
+              "description": "Authorization code: the provider's sign-in page.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "clientAuth": {
               "$ref": "#/$defs/ClientAuth"
             },
             "clientId": {
               "type": "string"
             },
+            "deviceUrl": {
+              "description": "Device code: where a code is asked for.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "extra": {
+              "description": "More parameters of the requests to the provider.",
+              "items": {
+                "$ref": "#/$defs/OAuth2Param"
+              },
+              "type": "array"
+            },
+            "issuer": {
+              "description": "Authorization code: what the provider's `iss` must be (RFC 9207). Without it, an `iss` must\nhave the sign-in page's origin.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "name": {
               "type": "string"
+            },
+            "prefix": {
+              "description": "As a Bearer token's.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "queryParam": {
+              "description": "The query parameter that carries the token, in place of the header.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "refreshUrl": {
+              "description": "Where a token is refreshed; the token address when not given.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "resource": {
+              "description": "RFC 8707.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "scopes": {
               "items": {
@@ -2162,6 +2248,10 @@
             "type": {
               "const": "oauth2ClientCredentials",
               "type": "string"
+            },
+            "useIdToken": {
+              "description": "The ID token is sent, not the access token.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -2176,14 +2266,76 @@
           "additionalProperties": false,
           "description": "OAuth 2 password grant (RFC 6749 §4.3): the parts `username` and `password`, and\n`clientSecret` for a confidential client.",
           "properties": {
+            "audience": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "authorizationUrl": {
+              "description": "Authorization code: the provider's sign-in page.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "clientAuth": {
               "$ref": "#/$defs/ClientAuth"
             },
             "clientId": {
               "type": "string"
             },
+            "deviceUrl": {
+              "description": "Device code: where a code is asked for.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "extra": {
+              "description": "More parameters of the requests to the provider.",
+              "items": {
+                "$ref": "#/$defs/OAuth2Param"
+              },
+              "type": "array"
+            },
+            "issuer": {
+              "description": "Authorization code: what the provider's `iss` must be (RFC 9207). Without it, an `iss` must\nhave the sign-in page's origin.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "name": {
               "type": "string"
+            },
+            "prefix": {
+              "description": "As a Bearer token's.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "queryParam": {
+              "description": "The query parameter that carries the token, in place of the header.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "refreshUrl": {
+              "description": "Where a token is refreshed; the token address when not given.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "resource": {
+              "description": "RFC 8707.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "scopes": {
               "items": {
@@ -2198,6 +2350,214 @@
             "type": {
               "const": "oauth2Password",
               "type": "string"
+            },
+            "useIdToken": {
+              "description": "The ID token is sent, not the access token.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "tokenUrl",
+            "clientId"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "OAuth 2 authorization code with PKCE (DOC-40 §3.2): the person signs in at the provider in a\nbrowser window ([`super::sign_in`]). The part `clientSecret` for a confidential client.",
+          "properties": {
+            "audience": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "authorizationUrl": {
+              "description": "Authorization code: the provider's sign-in page.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "clientAuth": {
+              "$ref": "#/$defs/ClientAuth"
+            },
+            "clientId": {
+              "type": "string"
+            },
+            "deviceUrl": {
+              "description": "Device code: where a code is asked for.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "extra": {
+              "description": "More parameters of the requests to the provider.",
+              "items": {
+                "$ref": "#/$defs/OAuth2Param"
+              },
+              "type": "array"
+            },
+            "issuer": {
+              "description": "Authorization code: what the provider's `iss` must be (RFC 9207). Without it, an `iss` must\nhave the sign-in page's origin.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "prefix": {
+              "description": "As a Bearer token's.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "queryParam": {
+              "description": "The query parameter that carries the token, in place of the header.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "refreshUrl": {
+              "description": "Where a token is refreshed; the token address when not given.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "resource": {
+              "description": "RFC 8707.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "scopes": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "tokenUrl": {
+              "description": "Checked as a base URL is, and reached the same way (DOC-30 OQ 66).",
+              "type": "string"
+            },
+            "type": {
+              "const": "oauth2AuthorizationCode",
+              "type": "string"
+            },
+            "useIdToken": {
+              "description": "The ID token is sent, not the access token.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "tokenUrl",
+            "clientId"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "OAuth 2 device code (RFC 8628): the person types a code on another device. The part\n`clientSecret` for a confidential client.",
+          "properties": {
+            "audience": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "authorizationUrl": {
+              "description": "Authorization code: the provider's sign-in page.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "clientAuth": {
+              "$ref": "#/$defs/ClientAuth"
+            },
+            "clientId": {
+              "type": "string"
+            },
+            "deviceUrl": {
+              "description": "Device code: where a code is asked for.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "extra": {
+              "description": "More parameters of the requests to the provider.",
+              "items": {
+                "$ref": "#/$defs/OAuth2Param"
+              },
+              "type": "array"
+            },
+            "issuer": {
+              "description": "Authorization code: what the provider's `iss` must be (RFC 9207). Without it, an `iss` must\nhave the sign-in page's origin.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "prefix": {
+              "description": "As a Bearer token's.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "queryParam": {
+              "description": "The query parameter that carries the token, in place of the header.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "refreshUrl": {
+              "description": "Where a token is refreshed; the token address when not given.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "resource": {
+              "description": "RFC 8707.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "scopes": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "tokenUrl": {
+              "description": "Checked as a base URL is, and reached the same way (DOC-30 OQ 66).",
+              "type": "string"
+            },
+            "type": {
+              "const": "oauth2DeviceCode",
+              "type": "string"
+            },
+            "useIdToken": {
+              "description": "The ID token is sent, not the access token.",
+              "type": "boolean"
             }
           },
           "required": [
@@ -6334,6 +6694,25 @@
       ],
       "type": "object"
     },
+    "ApiSchemeInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "scheme": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "environment",
+        "scheme"
+      ],
+      "type": "object"
+    },
     "ApiScriptEvent": {
       "enum": [
         "before",
@@ -6775,6 +7154,97 @@
       ],
       "type": "object"
     },
+    "ApiSignInEvent": {
+      "properties": {
+        "message": {
+          "description": "Why it failed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/ApiSignInState"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "ApiSignInInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "id": {
+          "description": "`api.signIn.start` gave it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "id"
+      ],
+      "type": "object"
+    },
+    "ApiSignInStarted": {
+      "description": "A sign-in that waits.",
+      "properties": {
+        "device": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiDeviceCode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expiresAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "open": {
+          "description": "In a browser: the path on this server to open in a window, once.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "description": "The provider's origin, said before a window opens.",
+          "type": "string"
+        },
+        "redirectUri": {
+          "description": "In a browser: the return address to register at the provider.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "provider",
+        "expiresAt"
+      ],
+      "type": "object"
+    },
+    "ApiSignInState": {
+      "enum": [
+        "waiting",
+        "done",
+        "failed",
+        "expired",
+        "cancelled"
+      ],
+      "type": "string"
+    },
     "ApiSyncInput": {
       "properties": {
         "connId": {
@@ -7053,6 +7523,138 @@
         "cipher",
         "certificateSha256",
         "chain"
+      ],
+      "type": "object"
+    },
+    "ApiTokenGrant": {
+      "enum": [
+        "clientCredentials",
+        "password",
+        "authorizationCode",
+        "deviceCode",
+        "loginRequest"
+      ],
+      "type": "string"
+    },
+    "ApiTokenHeld": {
+      "oneOf": [
+        {
+          "enum": [
+            "none",
+            "held"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "expired",
+          "description": "Ended, and nothing to refresh it with.",
+          "type": "string"
+        }
+      ]
+    },
+    "ApiTokenStatus": {
+      "description": "The state of a scheme's token: never its value.",
+      "properties": {
+        "claims": {
+          "description": "The claims of a JWT, for a token of mine only."
+        },
+        "expiresAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "fetchedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "grant": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiTokenGrant"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Left out when the scheme cannot be used now: `problem` says why."
+        },
+        "problem": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "description": "The origin of who gives it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "refreshes": {
+          "description": "It is refreshed on its own.",
+          "type": "boolean"
+        },
+        "scheme": {
+          "type": "string"
+        },
+        "scopes": {
+          "description": "Those given, else those asked for.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "state": {
+          "$ref": "#/$defs/ApiTokenHeld"
+        },
+        "whose": {
+          "description": "`mine`, `api` or `none`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "scheme",
+        "whose",
+        "state",
+        "scopes",
+        "refreshes"
+      ],
+      "type": "object"
+    },
+    "ApiTokens": {
+      "properties": {
+        "tokens": {
+          "items": {
+            "$ref": "#/$defs/ApiTokenStatus"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "tokens"
+      ],
+      "type": "object"
+    },
+    "ApiTokensInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "environment"
       ],
       "type": "object"
     },
@@ -25305,6 +25907,48 @@
       ],
       "type": "object"
     },
+    "OAuth2Param": {
+      "additionalProperties": false,
+      "description": "One more parameter of a request to the provider.",
+      "properties": {
+        "in": {
+          "$ref": "#/$defs/OAuth2ParamIn"
+        },
+        "name": {
+          "type": "string"
+        },
+        "secret": {
+          "description": "The value is the scheme's part `extra.<name>`. Never in the sign-in address: the browser\nshows that one.",
+          "type": "boolean"
+        },
+        "value": {
+          "description": "Not a secret, and empty when `secret` is on.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "in",
+        "name"
+      ],
+      "type": "object"
+    },
+    "OAuth2ParamIn": {
+      "description": "Which request a parameter is added to.",
+      "oneOf": [
+        {
+          "enum": [
+            "token",
+            "refresh"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "signIn",
+          "description": "The sign-in page's address, or the request for a device code.",
+          "type": "string"
+        }
+      ]
+    },
     "OldRouteInput": {
       "additionalProperties": false,
       "description": "A route of an export file from before the tree.",
@@ -38334,6 +38978,71 @@
     },
     {
       "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSignInInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.signIn.cancel",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSchemeInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.signIn.start",
+      "output": {
+        "$ref": "#/$defs/ApiSignInStarted"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSignInInput"
+      },
+      "kind": "subscription",
+      "log_input": false,
+      "name": "api.signIn.watch",
+      "output": {
+        "$ref": "#/$defs/ApiSignInEvent"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": null,
+      "timeout_max_ms": null
+    },
+    {
+      "agent": "hidden",
       "deprecated": false,
       "error": {
         "$ref": "#/$defs/ToolError"
@@ -38482,6 +39191,71 @@
       ],
       "risk": "Read",
       "timeout_default_ms": 120000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSchemeInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.tokens.clear",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSchemeInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.tokens.fetch",
+      "output": {
+        "$ref": "#/$defs/ApiTokenStatus"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiTokensInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.tokens.status",
+      "output": {
+        "$ref": "#/$defs/ApiTokens"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
     {
@@ -46639,5 +47413,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:f130c57b92f5128cce4eb21b22d29acfa7d144f585b89f2e22ead432c4e200c9"
+  "schema_hash": "sha256:1fa079168be835004678aa6f7379a37bc38db42e3e16cdf8f2869713bbff1044"
 }

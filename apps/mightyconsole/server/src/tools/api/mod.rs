@@ -23,6 +23,7 @@ pub mod document;
 pub mod drift;
 pub mod history;
 pub mod http;
+pub mod login;
 pub mod marks;
 pub mod mine_schemes;
 pub mod mine_secrets;
@@ -38,6 +39,7 @@ pub mod schemes;
 pub mod scripts;
 pub mod search;
 pub mod send;
+pub mod sign_in;
 pub mod signing;
 mod swagger2;
 pub mod sync;
@@ -124,6 +126,9 @@ pub struct ApiEnvironmentTarget {
     /// The API's credential per security scheme: secrets.
     #[serde(default)]
     pub schemes: std::collections::BTreeMap<String, String>,
+    /// The login requests, by scheme (DOC-30 OQ 71).
+    #[serde(default)]
+    pub logins: std::collections::BTreeMap<String, login::ApiLoginRequest>,
 }
 
 impl fmt::Debug for ApiEnvironmentTarget {

@@ -75,11 +75,20 @@ fn sensitive(text: &str, field: &str) -> Result<HeaderValue, ToolError> {
 pub fn tls_config(profile: &ConnectApiProfile) -> Result<rustls::ClientConfig, ToolError> {
     // A token endpoint is reached as the API is: its pinned CA, expected name and client
     // certificate hold there too (DOC-30 OQ 66).
-    let token_urls = profile.extra_schemes.iter().filter_map(|s| match s {
-        super::schemes::ApiExtraScheme::Oauth2ClientCredentials(o)
-        | super::schemes::ApiExtraScheme::Oauth2Password(o) => Some(o.token_url.as_str()),
-        _ => None,
-    });
+    let token_urls = profile
+        .extra_schemes
+        .iter()
+        .filter_map(|s| s.oauth2())
+        .flat_map(|o| {
+            [
+                Some(&o.token_url),
+                o.refresh_url.as_ref(),
+                o.device_url.as_ref(),
+            ]
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+        });
     let https = profile
         .spec
         .iter()
