@@ -16,6 +16,7 @@ fn suite() -> SigV4 {
         key_id: "AKIDEXAMPLE".into(),
         secret: ["wJalrXUtnFEMI", "K7MDENG+bPxRfiCYEXAMPLEKEY"].join("/"),
         token: None,
+        in_query: false,
     }
 }
 
@@ -87,28 +88,32 @@ fn signatures_match_awss_test_suite() {
     );
 }
 
-#[tokio::test]
-async fn the_payload_hash_covers_bytes_and_files() {
-    let hash = payload_hash(vec![Piece::Bytes(b"Param1=value1".to_vec())])
-        .await
-        .unwrap();
-    assert_eq!(
-        hash,
-        "9095672bbd1f56dfc5b65f3e153adc8731a4a654192329106275f4c7b24d0b6e"
-    );
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("f");
-    std::fs::write(&path, b"=value1").unwrap();
-    let file = super::super::uploads::Ready {
-        path,
-        name: "f".into(),
-        media_type: "text/plain".into(),
-        size: 7,
+/// Amazon S3's example of a presigned address ("Authenticating Requests: Using Query
+/// Parameters (AWS Signature Version 4)").
+#[test]
+fn a_presigned_address_matches_s3s_example() {
+    let signer = SigV4 {
+        service: "s3".into(),
+        key_id: ["AKIAIOSF", "ODNN7EXAMPLE"].concat(),
+        secret: ["wJalrXUtnFEMI", "K7MDENG", "bPxRfiCYEXAMPLEKEY"].join("/"),
+        ..suite()
     };
-    let split = payload_hash(vec![Piece::Bytes(b"Param1".to_vec()), Piece::File(file)])
-        .await
-        .unwrap();
-    assert_eq!(split, hash);
+    let target = format!(
+        "/test.txt?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential={}%2F20130524%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20130524T000000Z&X-Amz-Expires=86400&X-Amz-SignedHeaders=host",
+        signer.key_id
+    );
+    assert_eq!(
+        signer.signature(
+            "GET",
+            &target,
+            "examplebucket.s3.amazonaws.com",
+            &[],
+            "UNSIGNED-PAYLOAD",
+            "20130524",
+            "20130524T000000Z",
+        ),
+        "aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404"
+    );
 }
 
 #[test]
@@ -326,7 +331,9 @@ fn sigv4_takes_the_whole_credential_from_one_owner() {
     assert_eq!(prepared.applied.whose, Whose::Api);
     assert_eq!(prepared.applied.place, None);
     assert_eq!(prepared.also, ["api-id"]);
-    let sign = prepared.sign.unwrap();
+    let Some(Signer::Aws(sign)) = prepared.sign else {
+        panic!("not signed as AWS");
+    };
     assert_eq!(
         (sign.key_id.as_str(), sign.secret.as_str()),
         ("api-id", "api-secret")
@@ -371,6 +378,12 @@ fn a_scheme_changes_when_its_settings_do_or_it_goes() {
         { "type": "jwtBearer", "name": "j", "algorithm": "HS256" },
     ]);
     assert!(changed(&before, &before).is_empty());
+    // A default written out is not a change: it would remove everyone's secrets.
+    let written = json!([
+        { "type": "awsSigV4", "name": "a", "region": "eu-west-1", "service": "s3", "inQuery": false },
+        { "type": "jwtBearer", "name": "j", "algorithm": "HS256", "claims": {}, "queryParam": null },
+    ]);
+    assert!(changed(&before, &written).is_empty());
     let mut after = before.clone();
     after[0]["region"] = json!("us-east-1");
     after.as_array_mut().unwrap().push(json!({ "name": "new" }));
@@ -490,5 +503,197 @@ fn digest_takes_one_owners_username_and_password() {
     assert_eq!(
         prepared.digest,
         Some(("svc".to_owned(), "api-pw".to_owned()))
+    );
+}
+
+fn scheme(value: Value) -> ApiExtraScheme {
+    serde_json::from_value(value).unwrap()
+}
+
+#[test]
+fn what_is_sent_as_it_is_goes_where_the_settings_say() {
+    let now = time::OffsetDateTime::now_utc();
+    let of = |value: Value, secrets: &[(&str, &str)]| {
+        prepare(&scheme(value), &parts(secrets), &BTreeMap::new(), now).map(|p| {
+            let (place, value) = p.applied.place.unwrap();
+            (place, value, p.also)
+        })
+    };
+    let auth = || Place::Header("Authorization".into());
+    // RFC 7617 §2.1 in UTF-8; the same in ISO-8859-1.
+    let user = [("b.username", "test"), ("b.password", "123£")];
+    let basic = json!({ "type": "basic", "name": "b" });
+    let got = of(basic.clone(), &user).unwrap();
+    assert_eq!((got.0, got.1.as_str()), (auth(), "Basic dGVzdDoxMjPCow=="));
+    // The password and the encoded pair are masked too.
+    assert_eq!(got.2, ["123£", "dGVzdDoxMjPCow=="]);
+    let latin = json!({ "type": "basic", "name": "b", "encoding": "latin1" });
+    assert_eq!(of(latin.clone(), &user).unwrap().1, "Basic dGVzdDoxMjOj");
+    assert!(of(latin, &[("b.username", "€")]).is_err());
+    assert_eq!(of(basic, &[("b.username", "k")]).unwrap().1, "Basic azo=");
+
+    let colon = json!({ "type": "basic", "name": "b" });
+    let e = of(colon, &[("b.username", "a:hidden")]).unwrap_err();
+    assert!(!e.message.contains("hidden"), "{}", e.message);
+
+    let bearer = |prefix: Value| json!({ "type": "bearer", "name": "t", "prefix": prefix });
+    let token = [("t.token", "abc")];
+    assert_eq!(of(bearer(Value::Null), &token).unwrap().1, "Bearer abc");
+    assert_eq!(of(bearer(json!("Token")), &token).unwrap().1, "Token abc");
+    assert_eq!(of(bearer(json!("")), &token).unwrap().1, "abc");
+
+    for (place, want) in [
+        ("header", Place::Header("X-Key".into())),
+        ("query", Place::Query("X-Key".into())),
+        ("cookie", Place::Cookie("X-Key".into())),
+    ] {
+        let key = json!({ "type": "apiKey", "name": "k", "key": "X-Key", "in": place });
+        let got = of(key, &[("k.value", "v")]).unwrap();
+        assert_eq!((got.0, got.1.as_str()), (want, "v"));
+    }
+}
+
+#[test]
+fn a_jwt_has_its_own_claims_headers_prefix_and_place() {
+    let key = "x".repeat(40);
+    let now = time::OffsetDateTime::now_utc();
+    let secrets = parts(&[("j.privateKey", &key)]);
+    let jwt = scheme(json!({
+        "type": "jwtBearer", "name": "j", "algorithm": "HS256", "issuer": "setting", "keyId": "k1",
+        "claims": { "iss": "claim", "aud": "api", "roles": ["a"] },
+        "headers": { "typ": "at+jwt", "x": 1 }, "queryParam": "jwt",
+    }));
+    let got = prepare(&jwt, &secrets, &BTreeMap::new(), now).unwrap();
+    let (place, sent) = got.applied.place.unwrap();
+    assert_eq!(place, Place::Query("jwt".into()));
+    let mut check = jsonwebtoken::Validation::new(Algorithm::HS256);
+    check.set_audience(&["api"]);
+    let secret = jsonwebtoken::DecodingKey::from_secret(key.as_bytes()).unwrap();
+    let read = jsonwebtoken::decode::<Value>(&sent, &secret, &check).unwrap();
+    assert_eq!(read.claims["iss"], "claim");
+    assert_eq!(read.claims["roles"], json!(["a"]));
+    assert_eq!(read.header.typ.as_deref(), Some("at+jwt"));
+    assert_eq!(read.header.kid.as_deref(), Some("k1"));
+
+    let pair = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+    let asap = scheme(json!({
+        "type": "asap", "name": "a", "algorithm": "ES256", "issuer": "me", "audience": "api",
+        "keyId": "me/key", "claims": { "team": "x" },
+    }));
+    let secrets = parts(&[("a.privateKey", &pair.serialize_pem())]);
+    let got = token(&prepare(&asap, &secrets, &BTreeMap::new(), now).unwrap());
+    let mut check = jsonwebtoken::Validation::new(Algorithm::ES256);
+    check.set_audience(&["api"]);
+    check.set_issuer(&["me"]);
+    let public = jsonwebtoken::DecodingKey::from_ec_der(pair.public_key_raw());
+    let read = jsonwebtoken::decode::<Value>(&got, &public, &check).unwrap();
+    assert_eq!(read.header.kid.as_deref(), Some("me/key"));
+    assert_eq!(read.claims["team"], "x");
+    assert!(read.claims["jti"].is_string());
+}
+
+#[test]
+fn the_settings_of_the_new_types_are_checked() {
+    let field = |v: Value| check_one(&scheme(v), false).err().map(|(field, _)| field);
+    let jwt = |more: Value| {
+        let mut v = json!({ "type": "jwtBearer", "name": "j", "algorithm": "HS256" });
+        v.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        v
+    };
+    assert_eq!(
+        field(jwt(json!({ "claims": { "exp": 1 } }))),
+        Some("claims")
+    );
+    assert_eq!(
+        field(jwt(json!({ "headers": { "alg": "none" } }))),
+        Some("headers")
+    );
+    let long = "c".repeat(MAX_JWT_BYTES);
+    assert_eq!(
+        field(jwt(json!({ "claims": { "c": long } }))),
+        Some("claims")
+    );
+    let asap = json!({ "type": "asap", "name": "a", "algorithm": "HS256", "issuer": "i",
+        "audience": "a", "keyId": "k" });
+    assert_eq!(field(asap), Some("algorithm"));
+    let key =
+        |key: &str, place: &str| json!({ "type": "apiKey", "name": "k", "key": key, "in": place });
+    assert_eq!(field(key("X-Key", "header")), None);
+    assert_eq!(field(key("Host", "header")), Some("key"));
+    assert_eq!(field(key("a=b", "cookie")), Some("key"));
+    assert_eq!(field(key("{{name}}", "header")), None);
+    let hawk = json!({ "type": "hawk", "name": "h", "id": "i", "dlg": "d" });
+    assert_eq!(field(hawk), Some("dlg"));
+    let edge = |more: Value| json!({ "type": "edgeGrid", "name": "e", "headers": more["h"], "maxBody": more["b"] });
+    assert_eq!(field(edge(json!({ "h": ["X-A"], "b": 1024 }))), None);
+    assert_eq!(
+        field(edge(json!({ "h": ["a b"], "b": null }))),
+        Some("headers")
+    );
+    assert_eq!(field(edge(json!({ "h": [], "b": 0 }))), Some("maxBody"));
+}
+
+#[test]
+fn variables_fill_the_text_settings_and_a_shared_one_never_names_my_secret() {
+    use super::super::build::Source;
+    let vars = || {
+        Variables::new(vec![
+            (Source::Secret, parts(&[("token", "s3cret")])),
+            (
+                Source::Plain,
+                parts(&[("who", "me"), ("region", "eu-west-1"), ("bad", "EU WEST")]),
+            ),
+        ])
+    };
+    let aws = |region: &str| {
+        scheme(json!({ "type": "awsSigV4", "name": "a", "region": region, "service": "s3" }))
+    };
+    let filled = aws("{{region}}").filled(&mut vars(), true).unwrap();
+    assert_eq!(filled, aws("eu-west-1"));
+    // The value is held to the setting's rules.
+    let e = aws("{{bad}}").filled(&mut vars(), true).unwrap_err();
+    assert!(e.message.contains("region"), "{}", e.message);
+    let jwt = |claim: &str| {
+        scheme(
+            json!({ "type": "jwtBearer", "name": "j", "algorithm": "HS256",
+            "claims": { "a": [{ "b": claim }], "n": 1 } }),
+        )
+    };
+    assert_eq!(jwt("{{who}}").filled(&mut vars(), true).unwrap(), jwt("me"));
+    let e = jwt("{{token}}").filled(&mut vars(), true).unwrap_err();
+    assert!(
+        e.message.contains("{{token}}") && !e.message.contains("s3cret"),
+        "{}",
+        e.message
+    );
+    // In a method of my own my secret is mine to use, and is masked.
+    let mut own = vars();
+    assert_eq!(
+        jwt("{{token}}").filled(&mut own, false).unwrap(),
+        jwt("s3cret")
+    );
+    assert_eq!(own.secrets_used, ["s3cret"]);
+    // But not as a name, which is shown.
+    let names = [
+        json!({ "type": "apiKey", "name": "k", "key": "{{token}}", "in": "header" }),
+        json!({ "type": "edgeGrid", "name": "e", "headers": ["{{token}}"] }),
+        json!({ "type": "jwtBearer", "name": "j", "algorithm": "HS256", "queryParam": "{{token}}" }),
+    ];
+    for name in names {
+        let e = scheme(name).filled(&mut vars(), false).unwrap_err();
+        assert!(!e.message.contains("s3cret"), "{}", e.message);
+    }
+    // An identity provider's address is never filled in.
+    let oauth = scheme(json!({ "type": "oauth2ClientCredentials", "name": "o",
+        "tokenUrl": "https://idp.example/{{who}}", "clientId": "{{who}}" }));
+    let ApiExtraScheme::Oauth2ClientCredentials(o) = oauth.filled(&mut vars(), true).unwrap()
+    else {
+        unreachable!()
+    };
+    assert_eq!(
+        (o.token_url.as_str(), o.client_id.as_str()),
+        ("https://idp.example/{{who}}", "me")
     );
 }

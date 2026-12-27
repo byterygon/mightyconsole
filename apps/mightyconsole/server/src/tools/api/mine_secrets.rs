@@ -83,21 +83,22 @@ pub fn owner(profile: &str, user: &str) -> Owner {
     Owner::new(OwnerKind::ApiPerson, format!("{profile}/{user}"))
 }
 
-/// The environment a field of mine names: `environments.<id>.schemes.<scheme>` or
-/// `environments.<id>.variables.<name>`.
+/// The environment a field of mine names: `environments.<id>.schemes.<scheme>` for a scheme of the
+/// API's, `environments.<id>.mySchemes.<name>.<part>` for one of my own
+/// ([`super::mine_schemes`]) or `environments.<id>.variables.<name>`.
 pub fn environment_of(field: &str) -> Option<&str> {
     let (id, rest) = field.strip_prefix("environments.")?.split_once('.')?;
-    let ok = match (
-        rest.strip_prefix("schemes."),
-        rest.strip_prefix("variables."),
-    ) {
-        (Some(scheme), _) => {
+    let ok = match rest.split_once('.')? {
+        ("schemes", scheme) => {
             !scheme.is_empty()
                 && scheme.chars().count() <= MAX_SCHEME
                 && !scheme.chars().any(char::is_control)
         }
-        (None, Some(name)) => is_variable(name),
-        (None, None) => false,
+        ("mySchemes", own) => own
+            .split_once('.')
+            .is_some_and(|(name, part)| is_id(name) && is_id(part)),
+        ("variables", name) => is_variable(name),
+        _ => false,
     };
     (ok && is_id(id)).then_some(id)
 }
@@ -158,7 +159,7 @@ fn check_field(field: &str) -> Result<&str, ToolError> {
         ToolError::invalid(
             TOOL,
             "field",
-            "environments.<id>.schemes.<scheme> or environments.<id>.variables.<name>",
+            "environments.<id>.schemes.<scheme>, environments.<id>.mySchemes.<name>.<part> or environments.<id>.variables.<name>",
         )
     })
 }
@@ -258,7 +259,13 @@ mod tests {
             environment_of("environments.dev.variables.token"),
             Some("dev")
         );
+        assert_eq!(
+            environment_of("environments.dev.mySchemes.hawk.key"),
+            Some("dev")
+        );
         for bad in [
+            "environments.dev.mySchemes.hawk",
+            "environments.dev.mySchemes.a.b.c",
             "environments.dev.token",
             "environments.dev.variables.1a",
             "environments.d.v.schemes.x",

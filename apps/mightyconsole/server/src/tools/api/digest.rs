@@ -1,11 +1,10 @@
 //! HTTP Digest authentication (RFC 7616, DOC-30 §3.16): the server sends without a credential,
 //! and when the API answers 401 with a `Digest` challenge it answers it and sends once more.
-//! `qop=auth` and the legacy form without `qop`; MD5, SHA-256 and their `-sess` forms.
-//! `auth-int` (a hash of the body) is not sent.
-
-use sha2::{Digest as _, Sha256};
+//! `qop=auth`, `auth-int` (with a hash of the body) and the legacy form without `qop`; MD5,
+//! SHA-256, SHA-512/256 and their `-sess` forms.
 
 use super::build::Refused;
+use super::signing::{Hash, hex, quote};
 
 /// A `Digest` challenge of a `WWW-Authenticate` header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,7 +69,7 @@ fn params(text: &str) -> Vec<(String, String)> {
 }
 
 /// The `Digest` challenges of the `WWW-Authenticate` headers `values`, the strongest first
-/// (SHA-256 before MD5).
+/// (SHA-512/256, SHA-256, then MD5).
 pub fn challenges<'a>(values: impl IntoIterator<Item = &'a str>) -> Vec<Challenge> {
     let mut found = Vec::new();
     for value in values {
@@ -97,8 +96,32 @@ pub fn challenges<'a>(values: impl IntoIterator<Item = &'a str>) -> Vec<Challeng
             rest = after;
         }
     }
-    found.sort_by_key(|c| !c.algorithm.to_ascii_uppercase().starts_with("SHA-256"));
+    found.sort_by_key(|c| match c.hash() {
+        Some(Hash::Sha512_256) => 0,
+        Some(Hash::Sha256) => 1,
+        _ => 2,
+    });
     found
+}
+
+impl Challenge {
+    /// The hash it asks for; none when this server does not send it.
+    fn hash(&self) -> Option<Hash> {
+        let name = self.algorithm.to_ascii_uppercase();
+        match name.strip_suffix("-SESS").unwrap_or(&name) {
+            "MD5" => Some(Hash::Md5),
+            "SHA-256" => Some(Hash::Sha256),
+            "SHA-512-256" => Some(Hash::Sha512_256),
+            _ => None,
+        }
+    }
+
+    /// The hash of the body its answer holds: it offers `auth-int` and not `auth`.
+    pub fn body_hash(&self) -> Option<Hash> {
+        let offers = |qop: &str| self.qop.iter().any(|q| q == qop);
+        self.hash()
+            .filter(|_| offers("auth-int") && !offers("auth"))
+    }
 }
 
 /// Where the scheme `name` starts in `text`: at its start or after a comma, as a whole word.
@@ -117,22 +140,9 @@ fn find_scheme(text: &str, name: &str) -> Option<usize> {
     None
 }
 
-fn hash(algorithm: &str, text: &str) -> String {
-    let bytes: Vec<u8> = if algorithm.starts_with("SHA-256") {
-        Sha256::digest(text.as_bytes()).to_vec()
-    } else {
-        md5::Md5::digest(text.as_bytes()).to_vec()
-    };
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// A quoted-string's contents (RFC 7230 §3.2.6).
-fn quote(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('"', "\\\"")
-}
-
 /// The `Authorization` value answering `challenge` for `method` `uri` as `user` with
-/// `password`, and its `response`; `cnonce` is the client's nonce (random for each answer).
+/// `password`, and its `response`; `cnonce` is the client's nonce (random for each answer),
+/// `body` the body's hash when [`Challenge::body_hash`] names one.
 pub fn answer(
     challenge: &Challenge,
     method: &str,
@@ -140,42 +150,40 @@ pub fn answer(
     user: &str,
     password: &str,
     cnonce: &str,
+    body: Option<&[u8]>,
 ) -> Result<(String, String), Refused> {
-    let algorithm = challenge.algorithm.to_ascii_uppercase();
-    if !["MD5", "MD5-SESS", "SHA-256", "SHA-256-SESS"].contains(&algorithm.as_str()) {
-        return Err(refused(format!(
+    let algorithm = challenge.hash().ok_or_else(|| {
+        refused(format!(
             "the API asks for Digest with {}, which this server does not send",
             challenge.algorithm
+        ))
+    })?;
+    let hash = |text: String| hex(&algorithm.of(text.as_bytes()));
+    let qop = if challenge.qop.is_empty() {
+        None
+    } else if challenge.qop.iter().any(|q| q == "auth") {
+        Some("auth")
+    } else if challenge.body_hash().is_some() && body.is_some() {
+        Some("auth-int")
+    } else {
+        return Err(refused(format!(
+            "the API asks for Digest with qop={}, which this server does not send",
+            challenge.qop.join(", ")
         )));
-    }
-    let qop = match (
-        challenge.qop.is_empty(),
-        challenge.qop.iter().any(|q| q == "auth"),
-    ) {
-        (true, _) => None,
-        (false, true) => Some("auth"),
-        (false, false) => {
-            return Err(refused(
-                "the API asks for Digest with qop=auth-int (a hash of the body), which this server does not send",
-            ));
-        }
     };
     let nc = "00000001";
-    let mut ha1 = hash(
-        &algorithm,
-        &format!("{user}:{}:{password}", challenge.realm),
-    );
-    if algorithm.ends_with("-SESS") {
-        ha1 = hash(&algorithm, &format!("{ha1}:{}:{cnonce}", challenge.nonce));
+    let mut ha1 = hash(format!("{user}:{}:{password}", challenge.realm));
+    if challenge.algorithm.to_ascii_uppercase().ends_with("-SESS") {
+        ha1 = hash(format!("{ha1}:{}:{cnonce}", challenge.nonce));
     }
-    let ha2 = hash(&algorithm, &format!("{method}:{uri}"));
-    let response = match qop {
-        Some(qop) => hash(
-            &algorithm,
-            &format!("{ha1}:{}:{nc}:{cnonce}:{qop}:{ha2}", challenge.nonce),
-        ),
-        None => hash(&algorithm, &format!("{ha1}:{}:{ha2}", challenge.nonce)),
-    };
+    let ha2 = hash(match (qop, body) {
+        (Some("auth-int"), Some(body)) => format!("{method}:{uri}:{}", hex(body)),
+        _ => format!("{method}:{uri}"),
+    });
+    let response = hash(match qop {
+        Some(qop) => format!("{ha1}:{}:{nc}:{cnonce}:{qop}:{ha2}", challenge.nonce),
+        None => format!("{ha1}:{}:{ha2}", challenge.nonce),
+    });
     let mut value = format!(
         "Digest username=\"{}\", realm=\"{}\", nonce=\"{}\", uri=\"{}\", algorithm={}, response=\"{response}\"",
         quote(user),

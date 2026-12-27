@@ -496,6 +496,20 @@ fn the_procedures_of_the_spec() {
             Risk::Write,
             defaults,
         ),
+        (
+            "api.schemes.mine.delete",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "api.schemes.mine.save",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
         ("api.send.preview", Query, "api.read", Risk::Read, defaults),
         // Sending (TSK-266): one procedure per risk, by method (DOC-30 §3.9.3).
         (

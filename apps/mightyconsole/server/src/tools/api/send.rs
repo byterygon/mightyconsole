@@ -328,6 +328,39 @@ pub(super) fn mask(text: &str, secrets: &[String]) -> String {
         .fold(text.to_owned(), |t, s| t.replace(s.as_str(), MASK))
 }
 
+/// Whether `text` holds one of `values`, however often and in whatever way it is percent-encoded.
+fn carries(text: &str, values: &[String]) -> bool {
+    let plain = |s: &str| s.replace('+', " ");
+    let mut text = text.to_owned();
+    for _ in 0..5 {
+        if values.iter().any(|v| plain(&text).contains(&plain(v))) {
+            return true;
+        }
+        let next = percent_encoding::percent_decode_str(&text)
+            .decode_utf8_lossy()
+            .into_owned();
+        if next == text {
+            return false;
+        }
+        text = next;
+    }
+    // Encoded more often than any API does: not shown.
+    true
+}
+
+/// `location` with every secret replaced by •••, also one of `values` (the credentials of the
+/// query) that the API spells in its own way.
+fn mask_location(location: &str, secrets: &[String], values: &[String]) -> String {
+    let shown = mask(location, secrets);
+    if !carries(&shown, values) {
+        return shown;
+    }
+    match shown.split_once('?') {
+        Some((path, _)) if !carries(path, values) => format!("{path}?{MASK}"),
+        _ => MASK.to_owned(),
+    }
+}
+
 /// What a send needs from the store, read in one blocking call.
 struct Mine {
     spec: Option<Arc<Value>>,
@@ -335,6 +368,8 @@ struct Mine {
     prefs: super::prefs::Prefs,
     /// My credentials for the environment, by scheme.
     schemes: BTreeMap<String, String>,
+    /// The secrets of my own methods, keyed as `schemes`.
+    own_schemes: BTreeMap<String, String>,
     /// My secret variables for the environment.
     variables: BTreeMap<String, String>,
     /// The version `spec` is (0 before the first copy).
@@ -363,19 +398,18 @@ fn read_mine(
         .map_err(|e| ToolError::new(ToolErrorKind::Remote, TOOL, e.0))?;
     let owner = super::mine_secrets::owner(profile, user);
     let secret_error = |e: SecretError| ToolError::new(ToolErrorKind::Remote, TOOL, e.to_string());
-    let (mut schemes, mut variables) = (BTreeMap::new(), BTreeMap::new());
+    let (mut schemes, mut own_schemes, mut variables) =
+        (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
     let prefix = format!("environments.{env}.");
     for status in vault.status(store, &owner).map_err(secret_error)? {
         let Some(rest) = status.field.strip_prefix(&prefix) else {
             continue;
         };
-        let into = match (
-            rest.strip_prefix("schemes."),
-            rest.strip_prefix("variables."),
-        ) {
-            (Some(name), _) => (&mut schemes, name.to_owned()),
-            (None, Some(name)) => (&mut variables, name.to_owned()),
-            (None, None) => continue,
+        let into = match rest.split_once('.') {
+            Some(("schemes", name)) => (&mut schemes, name.to_owned()),
+            Some(("mySchemes", name)) => (&mut own_schemes, name.to_owned()),
+            Some(("variables", name)) => (&mut variables, name.to_owned()),
+            _ => continue,
         };
         let value = vault
             .get(store, &owner, &status.field)
@@ -390,6 +424,7 @@ fn read_mine(
         items,
         prefs,
         schemes,
+        own_schemes,
         variables,
         spec_version: store
             .api_spec(profile)
@@ -399,6 +434,38 @@ fn read_mine(
         files: BTreeMap::new(),
         extra: Vec::new(),
         scripted: None,
+    })
+}
+
+impl Mine {
+    /// The extra scheme `name`, and whether it is my own. What the API defines goes first, its
+    /// extra schemes and then its spec's, so a method of mine never stands in for one of its.
+    fn scheme(
+        &self,
+        name: &str,
+        spec: Option<&Value>,
+    ) -> Option<(&super::schemes::ApiExtraScheme, bool)> {
+        let of =
+            |list: &'_ [super::schemes::ApiExtraScheme]| list.iter().position(|s| s.name() == name);
+        match of(&self.extra) {
+            Some(n) => Some((&self.extra[n], false)),
+            None if auth::scheme(spec, name).is_ok() => None,
+            None => of(&self.prefs.schemes).map(|n| (&self.prefs.schemes[n], true)),
+        }
+    }
+}
+
+/// Refuses a request that names a variable found nowhere.
+fn all_found(vars: &Variables) -> Result<(), Refused> {
+    if vars.missing.is_empty() {
+        return Ok(());
+    }
+    Err(Refused {
+        field: "variables".into(),
+        message: format!(
+            "no value for {}: set them in your variables or the environment's",
+            vars.missing.join(", ")
+        ),
     })
 }
 
@@ -415,8 +482,8 @@ struct Built {
     endpoint: String,
     /// The after-response rules: the folders', outermost first, then the request's own.
     rules: Vec<super::rules::Placed>,
-    /// AWS Signature v4, added when the request is whole (after the jar's cookies).
-    sign: Option<super::schemes::SigV4>,
+    /// Signs the request when it is whole (after the jar's cookies).
+    sign: Option<super::signing::Signer>,
     /// OAuth 2: the token is asked for when the request is sent.
     login: Option<super::tokens::Login>,
     /// HTTP Digest: the user and password, answered after the API's 401 challenge.
@@ -679,28 +746,24 @@ fn build_request(
             b.media_type.clone(),
         )),
     };
-    if !vars.missing.is_empty() {
-        return Err(Refused {
-            field: "variables".into(),
-            message: format!(
-                "no value for {}: set them in your variables or the environment's",
-                vars.missing.join(", ")
-            ),
-        });
-    }
+    all_found(&vars)?;
 
     // The credential, added by the server after the rest (§3.8.4).
     let (mut also, mut sign, mut login, mut digest) = (Vec::new(), None, None, None);
-    let applied = match auth::chosen(&draft.auth, &inherited.auth, root, op.as_ref()) {
-        None => Applied::none(None),
-        Some(name) if mine.extra.iter().any(|s| s.name() == name) => {
-            let extra = mine.extra.iter().find(|s| s.name() == name);
-            let prepared = super::schemes::prepare(
-                extra.expect("found above"),
-                &mine.schemes,
-                &env.schemes,
-                time::OffsetDateTime::now_utc(),
-            )?;
+    let chosen = auth::chosen(&draft.auth, &inherited.auth, root, op.as_ref());
+    let extra = chosen.as_deref().and_then(|name| mine.scheme(name, root));
+    let applied = match (chosen, extra) {
+        (None, _) => Applied::none(None),
+        (Some(_), Some((scheme, own))) => {
+            let scheme = scheme.filled(&mut vars, !own)?;
+            all_found(&vars)?;
+            // A method of my own never takes a secret of the API's, nor the API's one of my own's.
+            let (my, theirs) = match own {
+                true => (&mine.own_schemes, &empty),
+                false => (&mine.schemes, &env.schemes),
+            };
+            let now = time::OffsetDateTime::now_utc();
+            let prepared = super::schemes::prepare(&scheme, my, theirs, now)?;
             (also, sign, login, digest) = (
                 prepared.also,
                 prepared.sign,
@@ -709,7 +772,7 @@ fn build_request(
             );
             prepared.applied
         }
-        Some(name) => {
+        (Some(name), None) => {
             // Its secrets would be stored under the extra scheme's parts.
             if let Some(extra) = mine
                 .extra
@@ -1317,8 +1380,15 @@ fn added_headers(
     let secret = Some(MASK.to_owned());
     let mut out = Vec::new();
     let mut credential: Vec<String> = Vec::new();
-    if built.login.is_some() || built.digest.is_some() || built.sign.is_some() {
+    if built.login.is_some() || built.digest.is_some() {
         credential.push("Authorization".into());
+    }
+    if let Some(name) = built
+        .sign
+        .as_ref()
+        .and_then(|s| s.header(built.body.is_empty()))
+    {
+        credential.push(name.into());
     }
     match &built.applied.place {
         Some((Place::Header(name), _)) => credential.push(name.clone()),
@@ -1328,17 +1398,9 @@ fn added_headers(
     for name in &credential {
         out.push(row(name, secret.clone(), ApiHeaderFrom::Credential));
     }
-    if let Some(sign) = &built.sign {
-        for name in ["X-Amz-Date", "X-Amz-Content-Sha256"] {
-            out.push(row(name, None, ApiHeaderFrom::Credential));
-        }
-        if sign.token.is_some() {
-            out.push(row(
-                "X-Amz-Security-Token",
-                secret,
-                ApiHeaderFrom::Credential,
-            ));
-        }
+    for (name, masked) in built.sign.iter().flat_map(|s| s.others()) {
+        let value = secret.clone().filter(|_| masked);
+        out.push(row(name, value, ApiHeaderFrom::Credential));
     }
     let own = |name: &str| {
         draft.headers.iter().any(|h| !h.off && same(&h.name, name))
@@ -1365,8 +1427,10 @@ fn added_headers(
     let host = host_header(&built.url.base);
     out.push(row("Host", Some(host), ApiHeaderFrom::Server));
     if draft.body.is_some() {
-        let length = body_length(&built.body).to_string();
-        out.push(row("Content-Length", Some(length), ApiHeaderFrom::Server));
+        // A signature that goes in the body makes it longer.
+        let grows = built.sign.as_ref().is_some_and(|s| s.is_in_the_body());
+        let length = (!grows).then(|| body_length(&built.body).to_string());
+        out.push(row("Content-Length", length, ApiHeaderFrom::Server));
     }
     out
 }
@@ -1554,6 +1618,7 @@ pub(super) async fn send_noted(
             ],
             &mine.schemes,
         );
+        host.hide(mine.own_schemes.values().cloned());
         if let Some(run) = run {
             run.hide(host.hidden());
         }
@@ -1669,6 +1734,7 @@ pub(super) async fn send_noted(
         (Vec::<ApiFollowed>::new(), Vec::new(), Vec::new());
     let (mut first, mut sent_at, mut bytes_sent) = (None, 0, 0);
     let mut login_used = None;
+    let mut in_query: Vec<String>;
     let (answer, redirect, bytes_out) = loop {
         built.headers = plain.clone();
         // The jar's cookies first; the request's own and the credential's win (DOC-30 OQ 24).
@@ -1688,31 +1754,25 @@ pub(super) async fn send_noted(
         }
         hide.extend(jar.into_iter().map(|(_, v)| v));
         if let Some(sign) = &sign {
-            let hash = super::schemes::payload_hash(built.body.clone())
-                .await
-                .map_err(|e| {
-                    ToolError::invalid(
-                        TOOL,
-                        "request.body",
-                        format!("a file could not be read: {e}"),
-                    )
-                })?;
-            if built
-                .headers
-                .iter()
-                .any(|(h, _)| h.eq_ignore_ascii_case("authorization"))
+            if let Some(name) = sign.replaces(built.body.is_empty())
+                && built
+                    .headers
+                    .iter()
+                    .any(|(h, _)| h.eq_ignore_ascii_case(name))
             {
-                replaced(&mut built.replaced, "Authorization");
+                replaced(&mut built.replaced, name);
             }
-            let authorization = sign.sign(
-                &method,
-                &mut built.url.path_query,
-                &host_header(&built.url.base),
-                &mut built.headers,
-                &hash,
-                time::OffsetDateTime::now_utc(),
-            );
-            built.secrets.push(authorization);
+            let mut whole = super::signing::Whole {
+                method: &method,
+                url: &mut built.url,
+                headers: &mut built.headers,
+                body: &mut built.body,
+            };
+            let hide = sign
+                .sign(&mut whole, time::OffsetDateTime::now_utc(), &random_id())
+                .await
+                .map_err(refused)?;
+            built.secrets.extend(hide);
             built.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
         }
         let bytes_out = body_length(&built.body);
@@ -1772,24 +1832,38 @@ pub(super) async fn send_noted(
                             .map(|(_, v)| v.as_str()),
                     );
                     let cnonce = random_id();
-                    let answers: Vec<_> = challenges
-                        .iter()
-                        .map(|c| {
-                            super::digest::answer(
-                                c,
-                                &method,
-                                &built.url.path_query,
-                                user,
-                                password,
-                                &cnonce,
-                            )
-                        })
-                        .collect();
-                    // The strongest one this server can answer; refused only if none.
-                    let pick = answers.iter().position(Result::is_ok).unwrap_or(0);
-                    answers
-                        .into_iter()
-                        .nth(pick)
+                    // The strongest one this server can answer, refused only if none: the body
+                    // is hashed for that one alone, however many the API sends.
+                    let mut answered = None;
+                    for c in &challenges {
+                        let body = match c.body_hash() {
+                            Some(hash) => {
+                                let body = built.body.clone();
+                                super::signing::hash_body(hash, Vec::new(), body, b"", None)
+                                    .await
+                                    .map(Some)
+                                    .map_err(refused)?
+                            }
+                            None => None,
+                        };
+                        let answer = super::digest::answer(
+                            c,
+                            &method,
+                            &built.url.path_query,
+                            user,
+                            password,
+                            &cnonce,
+                            body.as_deref(),
+                        );
+                        let done = answer.is_ok();
+                        if done || answered.is_none() {
+                            answered = Some(answer);
+                        }
+                        if done {
+                            break;
+                        }
+                    }
+                    answered
                         .transpose()
                         .map_err(refused)?
                         .map(|answered| (user.clone(), answered))
@@ -1820,6 +1894,19 @@ pub(super) async fn send_noted(
                 .collect();
             cookies_set.extend(value.cookies.store(&env.id, &built.url.url(), &set));
         }
+        // The API may repeat the query in a redirect, and with it a credential that went there.
+        let mut ours = sign.as_ref().map_or(&[][..], |s| s.query()).to_vec();
+        if let Some((Place::Query(name), _)) = &built.applied.place {
+            ours.push(name);
+        }
+        in_query = built
+            .url
+            .url()
+            .query_pairs()
+            .filter(|(n, v)| ours.contains(&n.as_ref()) && built.secrets.iter().any(|s| s == v))
+            .map(|(_, v)| v.into_owned())
+            .filter(|v| !v.is_empty())
+            .collect();
         let shown = Shown::of(&method, &built);
         if first.is_none() {
             first = Some(shown.clone());
@@ -1840,13 +1927,17 @@ pub(super) async fn send_noted(
             .filter(|m| build::READ_METHODS.contains(m) || !env.protected)
             .map(str::to_owned);
         let (Some(to), Some(next), true) = (&follow, next, followed.len() < most as usize) else {
+            let follow = follow
+                .map(|f| build::without_params(&f, &ours))
+                .filter(|f| !carries(f, &in_query));
+            let location = mask_location(&location, &built.secrets, &in_query);
             break (answer, Some(ApiRedirect { location, follow }), bytes_out);
         };
         followed.push(ApiFollowed {
             status: answer.status,
             method: method.clone(),
             url: shown.url,
-            location: mask(&location, &built.secrets),
+            location: mask_location(&location, &built.secrets, &in_query),
             total_ms: answer.total_ms,
         });
         // Noted before the next hop goes out: one that fails is in the audit too.
@@ -1888,7 +1979,10 @@ pub(super) async fn send_noted(
             .iter()
             .map(|(name, value)| ApiHeaderValue {
                 name: name.clone(),
-                value: value.clone(),
+                value: match name.eq_ignore_ascii_case("location") {
+                    true => mask_location(value, &built.secrets, &in_query),
+                    false => value.clone(),
+                },
                 off: false,
             })
             .collect(),

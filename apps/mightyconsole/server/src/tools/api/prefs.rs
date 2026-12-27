@@ -46,6 +46,9 @@ pub struct Prefs {
     /// Keep the response bodies of my sends in history (DOC-30 OQ 23).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub history_bodies: bool,
+    /// My own sign-in methods ([`super::mine_schemes`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub schemes: Vec<super::schemes::ApiExtraScheme>,
 }
 
 #[derive(Debug, Clone, Serialize, TS, JsonSchema)]
@@ -68,6 +71,8 @@ pub struct ApiPrefsOutput {
     pub recent: Vec<String>,
     /// Whether history keeps my response bodies (7 days, at most 1 MiB each).
     pub history_bodies: bool,
+    /// My own sign-in methods; `api.schemes.mine` changes them.
+    pub schemes: Vec<super::schemes::ApiExtraScheme>,
 }
 
 /// Each part given replaces mine; the parts left out stay.
@@ -210,7 +215,16 @@ pub fn output(prefs: Prefs, envs: &[Env]) -> ApiPrefsOutput {
         favourites: prefs.favourites,
         recent: prefs.recent,
         history_bodies: prefs.history_bodies,
+        schemes: prefs.schemes,
     }
+}
+
+/// `prefs` as kept; none when nothing is set.
+pub(super) fn encode(prefs: &Prefs) -> Result<Option<Vec<u8>>, MineError> {
+    (*prefs != Prefs::default())
+        .then(|| serde_json::to_vec(prefs))
+        .transpose()
+        .map_err(|e| MineError::Store(StoreError(e.to_string())))
 }
 
 pub fn decode(bytes: Option<Vec<u8>>) -> Result<Prefs, MineError> {
@@ -275,11 +289,7 @@ impl ApiPrefsApi {
             store
                 .change_api_prefs(&profile, &user, |before| {
                     let prefs = apply(decode(before)?, input, &envs)?;
-                    let bytes = (prefs != Prefs::default())
-                        .then(|| serde_json::to_vec(&prefs))
-                        .transpose()
-                        .map_err(|e| MineError::Store(StoreError(e.to_string())))?;
-                    Ok((bytes, output(prefs, &envs)))
+                    Ok((encode(&prefs)?, output(prefs, &envs)))
                 })
                 .map_err(mine_error)
         })

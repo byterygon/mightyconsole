@@ -170,6 +170,19 @@ impl Variables {
         None
     }
 
+    /// The first variable in `text` whose value is a secret of the person's.
+    pub fn secret_in(&self, text: &str) -> Option<String> {
+        names(text)
+            .find(|name| {
+                let layer = self
+                    .layers
+                    .iter()
+                    .find(|(_, layer)| layer.contains_key(*name));
+                layer.is_some_and(|(source, _)| *source == Source::Secret)
+            })
+            .map(str::to_owned)
+    }
+
     /// `text` with each `{{name}}` replaced. A name found nowhere is listed in `missing` and left
     /// as typed (the send is refused before anything goes out). `{{` around text that is not a
     /// variable's name is text.
@@ -574,6 +587,25 @@ pub fn redirect_target(base: &Url, path: &str, credential: Option<(&str, &str)>)
         base: base.clone(),
         path_query,
     }
+}
+
+/// `path_query` without the query parameters `names`; the others stay as they are written.
+pub fn without_params(path_query: &str, names: &[&str]) -> String {
+    match path_query.split_once('?') {
+        None => path_query.to_owned(),
+        Some((path, query)) => match without_pairs(query, names) {
+            q if q.is_empty() => path.to_owned(),
+            q => format!("{path}?{q}"),
+        },
+    }
+}
+
+/// `form` (a query or a form body) without the pairs `names`.
+pub fn without_pairs(form: &str, names: &[&str]) -> String {
+    let kept = form.split('&').filter(|pair| {
+        url::form_urlencoded::parse(pair.as_bytes()).all(|(n, _)| !names.contains(&n.as_ref()))
+    });
+    kept.collect::<Vec<_>>().join("&")
 }
 
 /// A form body (`application/x-www-form-urlencoded`).

@@ -28,6 +28,7 @@ fn answers_match_rfc_7616() {
             "Mufasa",
             "Circle of Life",
             cnonce,
+            None,
         )
         .unwrap()
         .0
@@ -59,6 +60,7 @@ fn answers_match_rfc_2617_and_skip_other_schemes() {
         "Mufasa",
         "Circle Of Life",
         "0a4f113b",
+        None,
     )
     .unwrap()
     .0;
@@ -74,27 +76,37 @@ fn what_is_not_sent_is_refused_and_quotes_are_escaped() {
         algorithm: algorithm.into(),
         qop: qop.iter().map(|q| (*q).to_owned()).collect(),
     };
-    assert!(
-        answer(
-            &challenge("SHA-512-256", &["auth"]),
-            "GET",
-            "/",
-            "u",
-            "p",
-            "c"
-        )
-        .is_err()
-    );
-    assert!(answer(&challenge("MD5", &["auth-int"]), "GET", "/", "u", "p", "c").is_err());
+    let refused = |c: Challenge| answer(&c, "GET", "/", "u", "p", "c", None).is_err();
+    assert!(refused(challenge("SHA-1", &["auth"])));
+    assert!(refused(challenge("MD5", &["other"])));
+    // `auth-int` without the body's hash.
+    assert!(refused(challenge("MD5", &["auth-int"])));
     // The legacy form (no qop): no nc or cnonce.
-    let legacy = answer(&challenge("MD5", &[]), "GET", "/", "u", "p", "c")
+    let legacy = answer(&challenge("MD5", &[]), "GET", "/", "u", "p", "c", None)
         .unwrap()
         .0;
     assert!(!legacy.contains("cnonce"), "{legacy}");
-    let (sess, hash) =
-        answer(&challenge("MD5-sess", &["auth"]), "GET", "/", "u", "p", "c").unwrap();
+    let (sess, hash) = answer(
+        &challenge("MD5-sess", &["auth"]),
+        "GET",
+        "/",
+        "u",
+        "p",
+        "c",
+        None,
+    )
+    .unwrap();
     assert_eq!(response(&sess), hash);
-    let plain = answer(&challenge("MD5", &["auth"]), "GET", "/", "u", "p", "c").unwrap();
+    let plain = answer(
+        &challenge("MD5", &["auth"]),
+        "GET",
+        "/",
+        "u",
+        "p",
+        "c",
+        None,
+    )
+    .unwrap();
     assert_ne!(hash, plain.1);
     let quoted = answer(
         &challenge("MD5", &["auth"]),
@@ -103,6 +115,7 @@ fn what_is_not_sent_is_refused_and_quotes_are_escaped() {
         "a\"b\\c",
         "p",
         "c",
+        None,
     )
     .unwrap()
     .0;
@@ -118,7 +131,26 @@ fn what_is_not_sent_is_refused_and_quotes_are_escaped() {
     ]);
     let answers: Vec<_> = found
         .iter()
-        .map(|c| answer(c, "GET", "/", "u", "p", "c"))
+        .map(|c| answer(c, "GET", "/", "u", "p", "c", None))
         .collect();
     assert!(answers[0].is_err() && answers[1].is_ok());
+}
+
+/// `auth-int` hashes the body, here an empty one; the expected value is from Python's hashlib.
+#[test]
+fn auth_int_and_sha_512_256_are_answered() {
+    let found = challenges([
+        r#"Digest realm="r", nonce="n", algorithm=SHA-256, qop="auth""#,
+        r#"Digest realm="r", nonce="n", algorithm=SHA-512-256, qop="auth-int""#,
+    ]);
+    assert_eq!(found[0].algorithm, "SHA-512-256");
+    assert_eq!(found[0].body_hash(), Some(Hash::Sha512_256));
+    assert_eq!(found[1].body_hash(), None);
+    let body = Hash::Sha512_256.of(b"{}");
+    let (value, response) = answer(&found[0], "POST", "/a", "u", "p", "c", Some(&body)).unwrap();
+    assert!(value.contains("qop=auth-int"), "{value}");
+    assert_eq!(
+        response,
+        "01fff157cfde16b1adfcb222320b4f866dc835d4f604daeafcdd312e456d1ed8"
+    );
 }
