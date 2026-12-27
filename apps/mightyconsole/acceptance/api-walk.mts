@@ -610,11 +610,11 @@ async function main(server: string, evidence: string): Promise<number> {
     const ran = await counts(carol);
     check(ran === "All 3 | Passed 2 | Failed 1 | Skipped 0", `one request per row, and the row without a user fails (${ran})`);
     await run(carol, press(visible("Failed 1")));
-    await cdp.sleep(400);
+    must(await until(carol, `[...document.querySelectorAll("tbody tr")].filter((r) => r.checkVisibility()).length === 1`, 10_000), "only the failed one is listed");
     await run(carol, `${cell("User of the row")}.click()`);
     const detail = `document.querySelector('[aria-label="Details of the request"]')`;
     must(await until(carol, `${detail}?.innerText.includes("There is such a user")`, 10_000), "the failed one opens beside the table with its test");
-    check(/Repeat 2 · user missing/.test(await run<string>(carol, `${detail}.innerText`)), "and names its row of data");
+    check(await until(carol, `${detail}?.innerText.includes("Repeat 2 · user missing")`, 10_000), "and names its row of data");
     await run(carol, press(`[...${detail}.querySelectorAll("[role=tab]")].find((t) => t.textContent.trim() === "Console")`));
     check(await until(carol, `${detail}?.innerText.includes("Looked up missing")`, 10_000), "its console lines were kept with the run");
     await shot(carol, "carol-run");
@@ -641,8 +641,8 @@ async function main(server: string, evidence: string): Promise<number> {
     must(await until(carol, visible("Run again"), 60_000), "the contract run ends");
     const compared = await counts(carol);
     check(compared === "Differ 1 | As the spec says 1 | Not sent 2", `it says what differs, what does not and what was not sent (${compared})`);
-    check(await run<boolean>(carol, `document.body.innerText.includes("/name: another type than in the spec")`), "and where: the name is not a string");
-    check(/2 \/ 4/.test(await said(carol)), "with how much of the spec was covered");
+    check(await until(carol, `document.body.innerText.includes("/name: another type than in the spec")`, 10_000), "and where: the name is not a string");
+    check(await until(carol, `document.body.innerText.includes("2 / 4")`, 10_000), "with how much of the spec was covered");
     await shot(carol, "carol-contract");
     await carol.navigate(`${ORIGIN}/api/${API}/runs`);
     check(await until(carol, `[...document.querySelectorAll("table tbody tr")].filter((r) => r.checkVisibility()).length === 2`, 20_000), "both runs are in Carol's list");
@@ -650,7 +650,7 @@ async function main(server: string, evidence: string): Promise<number> {
     // Another person, who may only read.
     await bob.navigate(`${ORIGIN}/api/${API}/runs`);
     must(await until(bob, visible("Contract run…"), 30_000), "Bob's Runs tab");
-    check(new RegExp(`No runs of ${API} yet`).test(await said(bob)), "Carol's runs are not in Bob's list");
+    check(await until(bob, `document.body.innerText.includes("No runs of ${API} yet")`, 10_000), "Carol's runs are not in Bob's list");
     await run(bob, press(visible("Contract run…")));
     must(await until(bob, `${top}?.querySelector("[data-endpoint]")`, 15_000), "a viewer may start a contract run");
     check(await run<boolean>(bob, `["POST /users", "DELETE /users/{}"].every((k) => ${top}.querySelector('[data-endpoint="' + k + '"] [role=checkbox]').getAttribute("aria-disabled") === "true")`), "of what reads: the writes are off");
