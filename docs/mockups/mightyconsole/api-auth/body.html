@@ -1,0 +1,27 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-410 · DOC-40 · guidelines §4.1 to §4.3, §4.6, §4.8, §4.10</p>
+    <h1>API client: sign-in methods, variables, vaults and certificates</h1>
+    <p class="lead">A request signs in with any of fifteen kinds of method, in one tab that always looks the same. Variables from eight places are in one table. Secrets may stay in a vault. Certificates are kept per host.</p>
+    <p class="lead">Example data only. The rules behind these screens are in DOC-40. The review sheet is in English; the frames are in both languages.</p>
+  </header>
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-size">Window</span><div class="seg" data-ctl="size" aria-labelledby="lbl-size"><button type="button" data-v="1280">1280 × 720</button><button type="button" data-v="1920">1920 × 1080</button></div></div>
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-lang">Language</span><div class="seg" data-ctl="lang" aria-labelledby="lbl-lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+  <div id="parts" style="display: contents"></div>
+  <section class="part" id="questions" aria-labelledby="h-questions">
+    <div class="part-head"><p class="eyebrow">Q · Decisions</p><h2 class="s" id="h-questions">What is drawn, and the alternative</h2></div>
+    <ol class="choices">
+      <li><b>A method is set up once, then chosen.</b> Drawn: the Auth tab lists methods that exist; the kinds and their fields are in a sheet. Alternative: as in Postman, all kinds and their fields in the tab itself. Why: at 1280 × 720 the tab is about 230 px high, and most requests use what the API has. <span class="tagq">a-menu</span></li>
+      <li><b>Mine beside the API's.</b> Drawn: one row per secret, with a column for mine and one for the API's. Alternative: two blocks under each other, as today. Why: a method may have three secrets, and two blocks of three do not fit. <span class="tagq">a-tab</span></li>
+      <li><b>One table for all variables.</b> Drawn: every variable the request can use, and From says its place. Alternative: a tab per scope, as in Bruno. Why: the question is what will be sent, not where it is stored. <span class="tagq">v-tab</span></li>
+      <li><b>Import and vaults have no tab of their own.</b> Drawn: Import… in the variables' toolbar, and Vaults as a section of Settings. Alternative: a Vaults page in the API client. Why: a login belongs to a person, for all APIs. <span class="tagq">k-list</span></li>
+      <li><b>My certificate is in the Auth tab.</b> Drawn: one line under the method. Alternative: in Settings of the request. Why: it is a way to say who is asking, as the other methods are. <span class="tagq">a-mine</span></li>
+      <li><b>The section TLS becomes Certificates.</b> Drawn: the new name, with a list of hosts. Alternative: TLS stays. Why: the list holds certificates, and nothing else of TLS can be set. <span class="tagq">c-list</span></li>
+    </ol>
+  </section>
+</div>

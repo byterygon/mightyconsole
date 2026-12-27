@@ -1,0 +1,35 @@
+<style>
+/* TSK-410: sign-in methods, variables, vaults and certificates. The rest is the request screen's. */
+.mc .qs.big:not(.side) > :first-child { flex-grow: 2.6; }
+.mc .au-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .mc .au-2 > * { min-width: 0; }
+.mc .au-top { display: grid; grid-template-columns: minmax(260px, 380px) 1fr; gap: 16px; align-items: end; }
+.mc .au-top .src { white-space: normal; } .mc .au-top .src, .mc .au-src .src { font-size: inherit; } .mc .au-top .src .i { width: 16px; height: 16px; }
+.mc .au-line { display: flex; align-items: center; gap: 8px; min-height: var(--by-size-control-md); min-width: 0; }
+.mc .au-line .b { flex-shrink: 0; }
+.mc .au-line > .x { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc .au-t { table-layout: fixed; width: 100%; } .mc .au-t td { overflow: hidden; text-overflow: ellipsis; } .mc .au-t td.a { text-align: end; }
+.mc .au-t td .b { vertical-align: middle; }
+.mc .au-tok { display: grid; grid-template-columns: max-content 1fr max-content 1fr; gap: 6px 16px; margin: 0; padding: var(--by-space-inset-sm) var(--by-space-inset-md); border: 1px solid var(--by-color-border-subtle); border-radius: var(--by-radius-md); background: var(--by-color-bg-layer-alt); }
+.mc .au-tok dt { color: var(--by-color-fg-muted); } .mc .au-tok dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc .au-tok.one { grid-template-columns: max-content 1fr; }
+.mc .menu.tall { max-height: 420px; overflow: hidden; }
+.mc .menu .mi .d.w { white-space: nowrap; }
+.mc .sec2 { border-top: 1px solid var(--by-color-border-subtle); display: flex; flex-direction: column; gap: 12px; padding-top: 8px; }
+.mc .sec2 .h { display: flex; align-items: center; gap: 8px; font-weight: var(--by-font-weight-semibold); min-width: 0; } .mc .sec2 .h .v { color: var(--by-color-fg-muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc .au-code { font-family: var(--by-font-mono); font-size: 26px; letter-spacing: 3px; font-weight: 600; }
+.mc .au-win { flex: 1; display: flex; align-items: center; justify-content: center; background: var(--by-color-bg-canvas); }
+.mc .au-card { width: 420px; display: flex; flex-direction: column; gap: 12px; padding: 24px; border: 1px solid var(--by-color-border-subtle); border-radius: var(--by-radius-lg); background: var(--by-color-bg-surface); }
+.mc .au-card h2 { margin: 0; font-size: var(--by-text-subtitle-1-size); display: flex; align-items: center; gap: 8px; } .mc .au-card p { margin: 0; }
+.mc .au-bar { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border-bottom: 1px solid var(--by-color-border-subtle); background: var(--by-color-bg-layer-alt); font-size: 12px; font-family: var(--by-font-mono); }
+.mc .ste { flex: 1; min-width: 0; display: flex; } .mc .ste nav { width: 220px; flex-shrink: 0; padding: 16px 8px; display: flex; flex-direction: column; gap: 2px; border-inline-end: 1px solid var(--by-color-border-subtle); }
+.mc .ste nav span { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border-radius: var(--by-radius-md); } .mc .ste nav .on { background: var(--by-color-interactive-selected); box-shadow: inset 3px 0 0 var(--by-color-accent-bg); }
+.mc .ste .pg { flex: 1; min-width: 0; max-width: 860px; padding: 16px 24px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; } .mc .ste .pg h2 { margin: 0; font-size: var(--by-text-subtitle-1-size); }
+.mc .au-chain { display: flex; flex-direction: column; } .mc .au-chain > div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 4px 0; } .mc .au-chain .no { color: var(--by-color-fg-muted); text-decoration: line-through; }
+.mc .au-chain code, .mc code.mono { font-family: var(--by-font-mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc .au-drop { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 32px; border: 1px dashed var(--by-color-border-strong); border-radius: var(--by-radius-lg); color: var(--by-color-fg-muted); }
+.mc .p0 { margin: 0; } .mc .danger-t { color: var(--by-color-status-danger-fg); }
+.mc .mono.wrap { font-family: var(--by-font-mono); font-size: 12px; overflow-wrap: anywhere; }
+.mc .field > .tg { align-self: flex-start; } .mc .field .mon { flex: 1; min-width: 0; }
+.mc .qs > div:has(.au-top .menu), .mc .qp:has(.au-top .menu) { overflow: visible; } .mc .qs > div:has(.au-top .menu) { position: relative; z-index: 5; }
+.mc .drw .kvt td { padding-block: 4px; overflow: hidden; text-overflow: ellipsis; } .mc .au-line > .in:last-child { flex: 1; }
+</style>
