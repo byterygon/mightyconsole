@@ -980,6 +980,22 @@ async fn a_pac_file_picks_the_proxy_and_its_password_stays_with_the_file_it_was_
     assert!(reply.contains("the PAC file failed"), "{reply}");
     assert!(seen.lock().unwrap().is_empty());
 
+    // The proxy it picks passes the outbound policy like any other address.
+    a.call(
+        60,
+        "langgraph.test",
+        json!({ "draft": { "fields": { "url": format!("http://127.0.0.1:{port}") }, "secrets": {},
+                           "line": by_pac(json!({ "text": "function FindProxyForURL() { return 'PROXY 169.254.169.254:80' }" })) },
+                "basedOn": id }),
+    )
+    .await;
+    let reply = String::from_utf8_lossy(&a.frame(60).await.payload).to_string();
+    assert!(
+        reply.contains("169.254.169.254") && reply.contains("outbound"),
+        "{reply}"
+    );
+    assert!(seen.lock().unwrap().is_empty());
+
     // A login needs its password, and the password needs the same file.
     let update = |etag: &Value, pac: Value| json!({ "id": id, "etag": etag, "line": by_pac(pac) });
     a.call(
