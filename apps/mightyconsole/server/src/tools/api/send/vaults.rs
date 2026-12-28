@@ -61,9 +61,10 @@ impl Reading<'_> {
         };
         let mut out = BTreeMap::new();
         for (name, at, login) in wanted {
-            let value = read(&call, reader, &login, &at)
-                .await
-                .map_err(|why| invalid("vaults", why))?;
+            let value = read(&call, reader, &login, &at).await.map_err(|e| {
+                let names = vec![at.vault.clone(), at.path.clone(), at.key.clone()];
+                invalid(&format!("vaults.{}", e.code()), e.message(&at)).about(names)
+            })?;
             out.insert(name, value.to_string());
         }
         Ok(out)
@@ -121,7 +122,7 @@ impl Reading<'_> {
         }
         if !open.is_empty() {
             let why = format!("not confirmed: {}", open.join(", "));
-            return Err(invalid("acceptedReferences", why));
+            return Err(invalid("acceptedReferences", why).about(open));
         }
         found.sort_by(|a, b| a.0.cmp(&b.0));
         found.dedup_by(|a, b| a.0 == b.0);

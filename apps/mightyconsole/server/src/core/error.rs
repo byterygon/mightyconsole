@@ -133,6 +133,11 @@ pub struct ToolError {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub field: Option<String>,
+    /// For `Invalid`: what it is about, one by one (the questions not answered, the variables of a
+    /// circle).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(optional, as = "Option<Vec<String>>")]
+    pub names: Vec<String>,
     /// For `Invalid`: where in the field's text, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -157,6 +162,7 @@ impl ToolError {
             retryable: matches!(kind, ToolErrorKind::Connect),
             resource: None,
             field: None,
+            names: Vec::new(),
             position: None,
             host_key: None,
             hop: None,
@@ -199,6 +205,11 @@ impl ToolError {
             field: Some(field.into()),
             ..ToolError::new(ToolErrorKind::Invalid, system, message)
         }
+    }
+
+    pub fn about(mut self, names: Vec<String>) -> ToolError {
+        self.names = names;
+        self
     }
 
     pub fn with_remote(mut self, remote: RemoteError) -> ToolError {

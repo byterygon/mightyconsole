@@ -937,6 +937,7 @@ fn refused(message: String) -> Refused {
     Refused {
         field: "request.auth.scheme".into(),
         message,
+        names: Vec::new(),
     }
 }
 

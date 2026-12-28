@@ -21,6 +21,7 @@ fn refused(message: impl Into<String>) -> Refused {
     Refused {
         field: "request.auth.scheme".into(),
         message: message.into(),
+        names: Vec::new(),
     }
 }
 

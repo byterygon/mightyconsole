@@ -101,6 +101,10 @@ async fn my_requests_and_settings_are_mine_and_go_with_the_api() {
         json!({ "kind": "scheme", "scheme": "bearerAuth" })
     );
     assert_eq!(got["inherited"]["variables"], json!({ "user": "42" }));
+    assert_eq!(
+        got["inherited"]["variablesFrom"],
+        json!({ "user": users_id })
+    );
     alice
         .call(5, "api.requests.list", json!({ "connId": a }))
         .await;

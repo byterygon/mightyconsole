@@ -39,6 +39,7 @@ fn answer(line: &str, head: &str, body: &str, logins: &AtomicUsize) -> (u16, Val
             200,
             json!({ "data": { "data": { "password": "p2", "n": 5, "gone": null }, "metadata": { "version": 3 } } }),
         ),
+        "GET /base/v1/auth/token/lookup-self" => (200, json!({ "data": {} })),
         "GET /base/v1/kv/old" => (200, json!({ "data": { "password": "p1", "data": "d" } })),
         "GET /base/v1/kv/sealed" => (503, json!({ "errors": ["Vault is sealed"] })),
         "GET /base/v1/kv/large" => (200, json!({ "data": { "k": "x".repeat(MAX_ANSWER) } })),
@@ -232,6 +233,28 @@ async fn an_app_role_signs_in_again_once_when_its_token_ended() {
         read(role("other"), "kv/old#password").await,
         Err(VaultError::Login)
     );
+}
+
+#[tokio::test]
+async fn a_login_is_tried_and_an_app_roles_token_is_kept() {
+    let fake = fake().await;
+    let vaults = Vaults::new(vec![fake.settings.clone()]);
+    let ann = Reader::Person("ann".into());
+    let tried = async |login: &Login| vaults.try_login(&ann, &fake.settings, login).await;
+    assert_eq!(tried(&token("good")).await, Ok(()));
+    assert_eq!(tried(&token("bad")).await, Err(VaultError::Login));
+    let role = |secret: &str| Login::AppRole {
+        role_id: "role".into(),
+        secret_id: secret.into(),
+    };
+    assert_eq!(tried(&role("other")).await, Err(VaultError::Login));
+    assert_eq!(tried(&role("sid")).await, Ok(()));
+    // A secret id may be good for one login: the first read uses the token it gave.
+    let read = vaults
+        .read(&ann, &role("sid"), &at("kv/old#password"))
+        .await;
+    assert!(read.is_ok());
+    assert_eq!(fake.logins.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test]

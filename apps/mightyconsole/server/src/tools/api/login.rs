@@ -201,6 +201,7 @@ impl ApiLoginRequest {
         let refused = |message: String| Refused {
             field: "request.auth.scheme".into(),
             message,
+            names: Vec::new(),
         };
         let parts = self.parts();
         let part = |from: &BTreeMap<String, String>, part: &str| {
