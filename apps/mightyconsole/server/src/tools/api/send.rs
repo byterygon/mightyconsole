@@ -27,12 +27,14 @@ use ts_rs::TS;
 use url::Url;
 
 use super::auth::{self, Applied, Place};
-use super::build::{self, Piece, Refused, Source, Variables};
+use super::build::{self, Piece, Refused};
+use super::prefs::EVERY_ENVIRONMENT;
 use super::requests::{
     self, ApiHeaderValue, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, decode_all, mine_error,
 };
 use super::schemes::{ApiExtraScheme, Prepared};
 use super::tokens::{Answer, Failed, Grant, Kind, Login, read};
+use super::variables::{self, Answers, ApiAnswer, Around, MyVariables, Values, Variables};
 use super::{ConnectApiProfile, TOOL, blocking, conn, store_of};
 use crate::core::{Hub, ToolError, ToolErrorKind, ToolResult, random_id};
 use crate::secrets::SecretError;
@@ -71,6 +73,11 @@ pub struct ApiSendInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub protected_confirmed: Option<bool>,
+    /// The answers to the `{{?questions}}` of the request (DOC-40 §4.5): one without them is
+    /// refused, field `answers`, and says which it asks.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub answers: Option<Answers>,
 }
 
 /// Whose credential a send used, never its value.
@@ -372,8 +379,12 @@ pub(super) struct Mine {
     schemes: BTreeMap<String, String>,
     /// The secrets of my own methods, keyed as `schemes`.
     own_schemes: BTreeMap<String, String>,
-    /// My secret variables for the environment.
-    variables: BTreeMap<String, String>,
+    /// My variables, the secret ones for the environment too.
+    variables: MyVariables,
+    /// The other variables; `folders` is each request's.
+    around: Around,
+    /// The answers to the questions of the request.
+    answers: Arc<Answers>,
     /// The version `spec` is (0 before the first copy).
     spec_version: u64,
     /// The files the draft names, by upload id: uploaded by this session on this connection.
@@ -421,6 +432,14 @@ fn read_mine(
             into.0.insert(into.1, value);
         }
     }
+    let all_apis = store.api_prefs(super::prefs::ALL_APIS, user);
+    let all_apis = super::prefs::decode(all_apis.map_err(mine_error)?).map_err(mine_error)?;
+    let variables = MyVariables {
+        secret: variables,
+        environment: prefs.own(env),
+        every: prefs.own(EVERY_ENVIRONMENT),
+        all_apis: all_apis.own(EVERY_ENVIRONMENT),
+    };
     Ok(Mine {
         spec,
         items,
@@ -428,6 +447,8 @@ fn read_mine(
         schemes,
         own_schemes,
         variables,
+        around: Around::default(),
+        answers: Arc::default(),
         spec_version: store
             .api_spec(profile)
             .map_err(super::store_error)?
@@ -457,23 +478,70 @@ impl Mine {
     }
 }
 
-/// The variables of the environment: mine for it (the secret ones first), mine for every one, then
-/// `between` and the shared ones.
-fn variables(
+/// The variables a request finds: `given`, mine, `folders` and the shared ones.
+fn variables_of(mine: &Mine, given: Values, folders: Values) -> Variables {
+    let around = Around {
+        folders,
+        ..mine.around.clone()
+    };
+    variables::ordered(given, &mine.variables, &around).answered(Arc::clone(&mine.answers))
+}
+
+/// The variables of the folders `item` is in, under its own.
+fn folder_variables(mine: &Mine, item: &ApiItem) -> Values {
+    let mut out = requests::inherited(&mine.items, item).variables;
+    out.extend(item.variables.clone());
+    out
+}
+
+/// The questions `draft` asks at send, whether answered or not (DOC-40 §4.5).
+fn questions(draft: &ApiItemDraft, mine: &Mine) -> Vec<String> {
+    let item = item_of(draft, mine);
+    let sent = flat(draft, &item, mine);
+    let mut vars = variables_of(mine, Values::new(), folder_variables(mine, &item));
+    vars = vars.answered(Arc::default());
+    let mut ask = |text: &str| {
+        vars.resolve(text);
+    };
+    sent.params.iter().for_each(|p| ask(&p.value));
+    sent.headers.iter().for_each(|h| ask(&h.value));
+    ask(sent.path.as_deref().unwrap_or_default());
+    match &sent.body {
+        Some(b) if b.graphql.is_some() => {
+            b.graphql.iter().for_each(|g| {
+                ask(&g.query);
+                ask(&g.variables);
+            });
+        }
+        Some(b) if b.file.is_some() => {}
+        Some(b) if !b.form.is_empty() => {
+            let live = b.form.iter().filter(|f| !f.off && f.file.is_none());
+            live.for_each(|f| ask(&f.value));
+        }
+        Some(b) => ask(&b.text),
+        None => {}
+    }
+    let scheme = scheme_name(draft, mine);
+    if let Some((scheme, _)) = scheme.and_then(|name| mine.scheme(&name, mine.spec.as_deref()))
+        && let Ok(settings) = serde_json::to_string(scheme)
+    {
+        ask(&settings);
+    }
+    vars.asks
+}
+
+/// Refuses requests with a question `mine` has no answer to, before anything is sent.
+fn all_answered<'a>(
+    drafts: impl IntoIterator<Item = &'a ApiItemDraft>,
     mine: &Mine,
-    env: &super::ApiEnvironmentTarget,
-    local: BTreeMap<String, String>,
-    folders: BTreeMap<String, String>,
-) -> Variables {
-    let of = |id: &str| mine.prefs.variables.get(id).cloned().unwrap_or_default();
-    Variables::new(vec![
-        (Source::Plain, local),
-        (Source::Secret, mine.variables.clone()),
-        (Source::Plain, of(&env.id)),
-        (Source::Plain, of(super::prefs::EVERY_ENVIRONMENT)),
-        (Source::Plain, folders),
-        (Source::Plain, env.variables.clone()),
-    ])
+) -> Result<(), Refused> {
+    let mut open: Vec<String> = Vec::new();
+    for question in drafts.into_iter().flat_map(|d| questions(d, mine)) {
+        if !mine.answers.contains_key(&question) && !open.contains(&question) {
+            open.push(question);
+        }
+    }
+    variables::none_open(&open)
 }
 
 /// The scheme `draft` is sent with, if any.
@@ -508,9 +576,14 @@ pub(super) fn token_login(
         None => None,
     };
     let filled = |scheme: &ApiExtraScheme| {
-        let mut vars = variables(mine, env, BTreeMap::new(), BTreeMap::new());
+        let mut vars = variables_of(mine, Values::new(), Values::new());
         let filled = scheme.filled(&mut vars, true)?;
-        all_found(&vars)?;
+        if let Some(question) = vars.asks.first() {
+            return Err(refused(format!(
+                "{name} asks {question:?} at each send: its token could not be kept"
+            )));
+        }
+        vars.all_found()?;
         match vars.dynamic.first() {
             None => Ok(filled),
             Some((made, _)) => Err(refused(format!(
@@ -583,20 +656,6 @@ fn with_encoded(mut secrets: Vec<String>) -> Vec<String> {
     secrets
 }
 
-/// Refuses a request that names a variable found nowhere.
-fn all_found(vars: &Variables) -> Result<(), Refused> {
-    if vars.missing.is_empty() {
-        return Ok(());
-    }
-    Err(Refused {
-        field: "variables".into(),
-        message: format!(
-            "no value for {}: set them in your variables or the environment's",
-            vars.missing.join(", ")
-        ),
-    })
-}
-
 /// The request built, ready to go: what it sends and what the answer reports.
 struct Built {
     base: Url,
@@ -640,7 +699,7 @@ fn item_of(draft: &ApiItemDraft, mine: &Mine) -> ApiItem {
         headers: draft.headers.clone(),
         body: draft.body.clone(),
         auth: draft.auth.clone(),
-        variables: BTreeMap::new(),
+        variables: draft.variables.clone(),
         timeout_ms: draft.timeout_ms,
         settings: None,
         after: draft.after.clone().unwrap_or_default(),
@@ -721,12 +780,7 @@ fn build_request(
     };
     let inherited = requests::inherited(&mine.items, &item);
     let empty = BTreeMap::new();
-    let mut vars = variables(
-        mine,
-        env,
-        scripted.local.clone(),
-        inherited.variables.clone(),
-    );
+    let mut vars = variables_of(mine, scripted.local.clone(), folder_variables(mine, &item));
 
     vars.secrets_used.clone_from(&scripted.secrets);
 
@@ -862,7 +916,7 @@ fn build_request(
             b.media_type.clone(),
         )),
     };
-    all_found(&vars)?;
+    vars.all_found()?;
 
     // The credential, added by the server after the rest (§3.8.4).
     let (mut also, mut sign, mut login, mut digest) = (Vec::new(), None, None, None);
@@ -881,7 +935,7 @@ fn build_request(
         }
         (Some(_), Some((scheme, own))) => {
             let scheme = scheme.filled(&mut vars, !own)?;
-            all_found(&vars)?;
+            vars.all_found()?;
             // A method of my own never takes a secret of the API's, nor the API's one of my own's.
             let (my, theirs) = match own {
                 true => (&mine.own_schemes, &empty),
@@ -1483,16 +1537,19 @@ pub(super) async fn token(
     }
 }
 
-/// Refuses requests one of which needs a sign-in the person has not made: in a run nobody is
-/// there to make it (DOC-40 §3.2).
-pub(super) async fn signed_in(
+/// Refuses requests one of which needs a sign-in the person has not made or an answer they have
+/// not given: in a run nobody is there for it (DOC-40 §3.2, §4.5).
+pub(super) async fn prepared(
     hub: &Arc<Hub>,
     ctx: &Ctx,
     value: &super::ApiConn,
     environment: &str,
     requests: &[ApiItemDraft],
+    answers: Arc<Answers>,
 ) -> Result<(), ToolError> {
-    let ready = ready_for(hub, ctx, &value.profile_id, environment).await?;
+    let mut ready = ready_for(hub, ctx, &value.profile_id, environment).await?;
+    ready.mine.answers = answers;
+    all_answered(requests, &ready.mine).map_err(refused)?;
     let names: std::collections::BTreeSet<String> = requests
         .iter()
         .filter_map(|r| scheme_name(r, &ready.mine))
@@ -1633,6 +1690,12 @@ pub(super) async fn ready_for(
     };
     let mut mine = mine;
     mine.extra = profile.extra_schemes.clone();
+    let bases = variables::chain(&profile.environments, &env.id);
+    for base in bases.iter().skip(1) {
+        mine.around.inherited.under(mine.prefs.own(&base.id));
+    }
+    mine.around.shared = variables::shared(&profile.environments, &env.id);
+    mine.around.api = profile.variables.clone();
     Ok(Ready {
         profile,
         target,
@@ -1881,13 +1944,16 @@ pub(super) async fn send_noted(
         true => Vec::new(),
         false => super::scripts::placed(&profile, &mine.items, &item),
     };
+    let answers = input.answers.unwrap_or_default();
+    variables::check_answers(&answers).map_err(refused)?;
+    mine.answers = Arc::new(answers);
     if placed.is_empty() && run.is_none() {
         build::check_method(&method, write).map_err(refused)?;
     }
     if let Some(run) = run {
         run.may_send(&env, &method, !placed.is_empty())
             .map_err(|why| ToolError::new(ToolErrorKind::Conflict, TOOL, why))?;
-        run.start(&mut mine.variables, &mut mine.prefs, &env.id);
+        run.start(&mut mine.variables);
     }
     let confirm = |path: &str| {
         let ask = write && env.protected && run.is_none();
@@ -1904,6 +1970,8 @@ pub(super) async fn send_noted(
             false => Ok(()),
         }
     };
+    // Before a script runs: it may send, and nothing is sent until every question is answered.
+    all_answered([&draft], &mine).map_err(refused)?;
     let mut scripts = None;
     let mut flight = None;
     // A send of a run always has the scripts' side: its row and variables go through it.
@@ -1915,8 +1983,6 @@ pub(super) async fn send_noted(
         if run.is_none() {
             flight = Some(Flight::start(&user, &profile_id)?);
         }
-        let empty = BTreeMap::new();
-        let mine_at = |at: &str| mine.prefs.variables.get(at).unwrap_or(&empty).clone();
         let host = super::scripts::Host::new(
             super::scripts::Scene {
                 hub,
@@ -1929,7 +1995,11 @@ pub(super) async fn send_noted(
                 cookies: &value.cookies,
                 base: base_of(&env).map_err(refused)?,
                 write,
-                folder_variables: requests::inherited(&mine.items, &item).variables,
+                around: Around {
+                    folders: folder_variables(&mine, &item),
+                    ..mine.around.clone()
+                },
+                answers: Arc::clone(&mine.answers),
                 location: requests::ancestors(&mine.items, &item)
                     .into_iter()
                     .rev()
@@ -1938,14 +2008,11 @@ pub(super) async fn send_noted(
                     .collect(),
                 run,
             },
-            [
-                mine.variables.clone(),
-                mine_at(&env.id),
-                mine_at(super::prefs::EVERY_ENVIRONMENT),
-            ],
+            mine.variables.clone(),
             &mine.schemes,
         );
         host.hide(mine.own_schemes.values().cloned());
+        host.hide(variables::hidden(&mine.answers));
         if let Some(run) = run {
             run.hide(host.hidden());
         }
@@ -1967,11 +2034,8 @@ pub(super) async fn send_noted(
                 ..ApiSendOutput::default()
             });
         }
-        let ([secret, own, every], scripted) = host.variables();
-        mine.variables = secret;
-        mine.prefs.variables.insert(env.id.clone(), own);
-        let every_at = super::prefs::EVERY_ENVIRONMENT.to_owned();
-        mine.prefs.variables.insert(every_at, every);
+        let (changed, scripted) = host.variables();
+        mine.variables = changed;
         mine.scripted = Some(super::scripts::Scripted {
             method: work.method.clone(),
             path: work.path.clone(),
@@ -2460,7 +2524,7 @@ pub(super) async fn send_noted(
             note_variables(notes, &names);
             if let Some((host, ..)) = &scripts {
                 for s in &set {
-                    host.rule_set(&s.name, &s.value, s.secret);
+                    host.rule_set(&s.name, s.value.clone(), s.secret);
                 }
             }
             let (store, profile_id, user, env_id) = (
@@ -2484,7 +2548,8 @@ pub(super) async fn send_noted(
                 }
                 for s in set.into_iter().filter(|s| s.secret) {
                     let field = format!("environments.{env_id}.variables.{}", s.name);
-                    super::mine_secrets::put(&store, &profile_id, &user, &field, s.value)?;
+                    let value = variables::text(&s.value);
+                    super::mine_secrets::put(&store, &profile_id, &user, &field, value)?;
                 }
                 Ok(())
             })
@@ -2601,6 +2666,8 @@ impl ApiSendApi {
         risk = Risk::Read,
         audit = "always",
         redact = [
+            "answers",
+            "request.variables",
             "request.headers.value",
             "request.params[in=header|cookie].value",
             "request.body.text",
@@ -2623,6 +2690,8 @@ impl ApiSendApi {
         perm = "api.read",
         risk = Risk::Read,
         redact = [
+            "answers",
+            "request.variables",
             "request.headers.value",
             "request.params[in=header|cookie].value",
             "request.body.text",
@@ -2636,7 +2705,7 @@ impl ApiSendApi {
     async fn preview(&self, ctx: Ctx, input: ApiSendPreviewInput) -> ToolResult<ApiSendPreview> {
         let handle = conn(&self.0, &ctx, &input.conn_id)?;
         let draft = input.request;
-        let ready = ready(
+        let mut ready = ready(
             &self.0,
             &self.1,
             &ctx,
@@ -2646,6 +2715,12 @@ impl ApiSendApi {
             &draft,
         )
         .await?;
+        // A question is asked at send, not for a preview: it stands as it is typed.
+        let asked = questions(&draft, &ready.mine).into_iter().map(|q| {
+            let value = format!("{{{{?{q}}}}}");
+            (q, ApiAnswer { value, hide: false })
+        });
+        ready.mine.answers = Arc::new(asked.collect());
         let built = build_request(&draft, &ready.env, &ready.mine).map_err(refused)?;
         let use_jar = draft.settings.as_ref().and_then(|s| s.cookies);
         let jar = match use_jar.unwrap_or(true) {
@@ -2663,6 +2738,8 @@ impl ApiSendApi {
         perm = "api.write",
         risk = Risk::Write,
         redact = [
+            "answers",
+            "request.variables",
             "request.headers.value",
             "request.params[in=header|cookie].value",
             "request.body.text",

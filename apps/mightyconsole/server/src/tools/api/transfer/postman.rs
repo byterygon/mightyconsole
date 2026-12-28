@@ -14,13 +14,10 @@ use super::{
 use crate::core::script::MAX_SOURCE_BYTES;
 use crate::store::api_mine::MineError;
 
-/// `file` as JSON, with Postman's dynamic names written as ours.
+/// `file` as JSON; Postman's dynamic names are ours too.
 fn json(file: &str) -> Result<Value, MineError> {
-    let file = file
-        .trim_start_matches('\u{feff}')
-        .replace("{{$guid}}", "{{$uuid}}")
-        .replace("{{$randomUUID}}", "{{$uuid}}");
-    serde_json::from_str(&file).map_err(|_| unreadable("not JSON"))
+    let file = file.trim_start_matches('\u{feff}');
+    serde_json::from_str(file).map_err(|_| unreadable("not JSON"))
 }
 
 fn enabled(row: &&Value) -> bool {
@@ -35,9 +32,10 @@ fn values(out: &mut Imported, file: &str, scope: Scope) -> Result<(), MineError>
         .ok_or_else(|| unreadable("not a Postman environment or globals export"))?;
     for v in list.iter().filter(enabled) {
         out.variables.push(Variable {
+            as_is: false,
             scope: scope.clone(),
             name: text(&v["key"]),
-            value: text(&v["value"]),
+            value: v["value"].clone(),
             secret: v["type"] == "secret",
         });
     }
@@ -238,9 +236,10 @@ pub fn read(
     drop_auth(&mut out, &value);
     for v in rows(&value["variable"]).filter(enabled) {
         out.variables.push(Variable {
+            as_is: false,
             scope: Scope::Every,
             name: text(&v["key"]),
-            value: text(&v["value"]),
+            value: v["value"].clone(),
             secret: v["type"] == "secret",
         });
     }

@@ -9,6 +9,7 @@ import type { ApiChanges, ApiDriftOutput, ApiEndpoint, ApiIndexPage, ApiItemSumm
 import type { SidebarData } from "../types";
 import { specOf } from "./profile";
 import { forgetFile } from "./runs";
+import type { Values } from "./variables";
 
 export interface ApiState {
   versions: ApiVersionsOutput | null;
@@ -117,9 +118,9 @@ export async function markSeen(client: MightyClient, connId: string): Promise<vo
   set(connId, { prefs, changes: null });
 }
 
-/** My variables (§3.7), every scope at once; kept on the server. */
-export async function setVariables(client: MightyClient, connId: string, variables: Record<string, Record<string, string>>): Promise<void> {
-  const prefs = await client.api.prefs.set({ connId, variables });
+/** My variables (§3.7), every scope at once; kept on the server. `asIs`: the names in each scope whose value came from an answer, never filled in further. */
+export async function setVariables(client: MightyClient, connId: string, variables: Record<string, Values>, asIs?: Record<string, string[]>): Promise<void> {
+  const prefs = await client.api.prefs.set({ connId, variables, ...(asIs ? { asIs } : {}) });
   set(connId, { prefs });
 }
 

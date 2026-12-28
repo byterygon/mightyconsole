@@ -19,12 +19,13 @@ use sha2::{Digest, Sha256};
 use ts_rs::TS;
 
 use super::auth::{Applied, Place, Whose};
-use super::build::{self, Refused, Variables};
+use super::build::{self, Refused};
 use super::signing::{
     ApiHawkHash, ApiOAuth1In, ApiOAuth1Method, EDGE_GRID_BODY, EdgeGrid, Hash, Hawk, OAuth1,
     Signer, hex, mac,
 };
 use super::tokens::{How, Login};
+use super::variables::Variables;
 
 pub const MAX_SCHEMES: usize = 20;
 const MAX_TEXT: usize = 256;
@@ -497,7 +498,7 @@ pub fn check_one(scheme: &ApiExtraScheme, filled: bool) -> Result<(), (&'static 
         Some(value) => text(field, value),
         None => Ok(()),
     };
-    let open = |text: &str| !filled && build::names(text).next().is_some();
+    let open = |text: &str| !filled && super::variables::names(text).next().is_some();
     let prefix = |value: &Option<String>| match value.as_deref() {
         None | Some("") => Ok(()),
         Some(value) => text("prefix", value),

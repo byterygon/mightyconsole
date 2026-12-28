@@ -19,9 +19,9 @@ use ts_rs::TS;
 use serde_json::Value;
 
 use super::marks::{self, ApiBasis, ApiFit};
+use super::variables::Values;
 use super::{TOOL, blocking, conn, document_of, store_error, store_of};
 use crate::core::{Hub, ToolError, ToolErrorKind, ToolResult, random_id};
-use crate::profiles::api_tool::is_variable;
 use crate::store::Store;
 use crate::store::api_mine::{Items, MineError};
 
@@ -30,7 +30,6 @@ pub const MAX_DEPTH: usize = 4;
 pub(super) const MAX_NAME: usize = 200;
 const MAX_PATH: usize = 2048;
 pub(super) const MAX_PARAMS: usize = 500;
-const MAX_VARIABLES: usize = 200;
 const MAX_NOTES: usize = 10_000;
 const MAX_TAGS: usize = 20;
 const MAX_TAG: usize = 50;
@@ -256,8 +255,8 @@ pub struct ApiItemDraft {
     #[ts(optional = nullable)]
     pub body: Option<ApiBody>,
     pub auth: ApiAuthChoice,
-    /// A folder's variables, inherited by what it holds. Not secret: stored in plain text.
-    pub variables: BTreeMap<String, String>,
+    /// The request's own variables, or a folder's, inherited by what it holds. Not secret: stored in plain text.
+    pub variables: Values,
     #[serde(default)]
     #[ts(optional = nullable)]
     pub timeout_ms: Option<u64>,
@@ -311,7 +310,7 @@ pub struct ApiItem {
     #[serde(default)]
     pub auth: ApiAuthChoice,
     #[serde(default)]
-    pub variables: BTreeMap<String, String>,
+    pub variables: Values,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub timeout_ms: Option<u64>,
@@ -356,7 +355,7 @@ pub struct ApiInherited {
     #[ts(optional)]
     pub auth_from: Option<String>,
     pub headers: Vec<ApiHeaderValue>,
-    pub variables: BTreeMap<String, String>,
+    pub variables: Values,
 }
 
 /// One of my requests or folders in a list: no values.
@@ -612,16 +611,7 @@ pub(super) fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
     if let ApiAuthChoice::Scheme { scheme } = &draft.auth {
         check_text("request.auth.scheme", scheme, 128)?;
     }
-    if draft.variables.len() > MAX_VARIABLES
-        || draft.variables.keys().any(|name| !is_variable(name))
-    {
-        return Err(invalid(
-            "request.variables",
-            format!(
-                "at most {MAX_VARIABLES}; a name is a letter or _ and up to 63 letters, digits, _ . -"
-            ),
-        ));
-    }
+    super::variables::check(&draft.variables).map_err(|e| invalid("request.variables", e))?;
     if draft
         .notes
         .as_ref()
@@ -656,12 +646,6 @@ pub(super) fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
             }
         }
         ApiItemKind::Request => {
-            if !draft.variables.is_empty() {
-                return Err(invalid(
-                    "request.variables",
-                    "variables belong to folders, environments and your settings",
-                ));
-            }
             let method = draft.method.as_deref().unwrap_or_default();
             super::build::check_method_name(method).map_err(|e| invalid(&e.field, e.message))?;
             let path = draft.path.as_deref().unwrap_or_default();
@@ -1285,9 +1269,10 @@ pub(super) mod tests {
         let mut bad = draft(ApiItemKind::Folder, "f", None);
         bad.method = Some("GET".into());
         assert!(save(&mut items, bad, None, 1, None).is_err());
-        let mut bad = draft(ApiItemKind::Request, "r", None);
-        bad.variables.insert("a".into(), "1".into());
-        assert!(save(&mut items, bad, None, 1, None).is_err());
+        let mut own = draft(ApiItemKind::Request, "r", None);
+        own.variables.insert("a".into(), serde_json::json!(1));
+        let kept = save(&mut items, own, None, 1, None).unwrap();
+        assert_eq!(kept.variables["a"], 1, "a request may have its own");
         let mut bad = draft(ApiItemKind::Folder, "f", None);
         bad.variables.insert("1a".into(), "1".into());
         assert!(save(&mut items, bad, None, 1, None).is_err());

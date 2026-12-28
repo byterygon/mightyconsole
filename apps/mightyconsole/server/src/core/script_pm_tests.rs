@@ -170,18 +170,18 @@ pm.globals.set("a b", 1);"#;
     let error = ended.unwrap_err();
     assert_eq!(error.message, "Error: not a variable's name");
     assert_eq!(error.line, Some(8));
-    let change = |scope, name: &str, value: Option<&str>| Change {
+    let change = |scope, name: &str, value: Option<Value>| Change {
         scope,
         name: name.to_owned(),
-        value: value.map(str::to_owned),
+        value,
     };
     assert_eq!(
         changes.into_inner().unwrap(),
         [
-            change(Scope::Local, "both", Some("local")),
-            change(Scope::Environment, "n", Some("{\"a\":1}")),
+            change(Scope::Local, "both", Some(json!("local"))),
+            change(Scope::Environment, "n", Some(json!({ "a": 1 }))),
             change(Scope::Environment, "e", None),
-            change(Scope::Collection, "a b", Some("1")),
+            change(Scope::Global, "a b", Some(json!(1))),
         ]
     );
     assert_eq!(

@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 use url::Url;
 
 use super::requests::METHODS;
-use crate::profiles::api_tool::is_variable;
+use super::variables::{Variables, is_name};
 
 /// The body as sent, at most (§3.8.3).
 pub const MAX_BODY: usize = 1024 * 1024;
@@ -110,164 +110,10 @@ pub fn check_value(field: &str, value: &str) -> Result<(), Refused> {
     Ok(())
 }
 
-/// Where a variable's value comes from, for the masking of what was sent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Source {
-    /// My secret variables: masked wherever they appear in the timeline.
-    Secret,
-    Plain,
-}
-
-/// The variables of a send, in the order they are looked up (DOC-30 §3.7, OQ 60): my secret
-/// variables for the active environment, my variables for it, my variables for every
-/// environment, the folders' (nearest first, already merged), the environment's shared ones.
-#[derive(Debug, Default)]
-pub struct Variables {
-    layers: Vec<(Source, BTreeMap<String, String>)>,
-    /// Secret values used, masked in the timeline.
-    pub secrets_used: Vec<String>,
-    /// The dynamic values made for this send, `($uuid, value)`, shown in the timeline.
-    pub dynamic: Vec<(String, String)>,
-    /// Names found nowhere: the send is refused and lists them.
-    pub missing: Vec<String>,
-}
-
-/// The dynamic values (§3.17.3).
-pub const DYNAMIC: [&str; 7] = [
-    "$uuid",
-    "$timestamp",
-    "$isoTimestamp",
-    "$randomInt",
-    "$randomString",
-    "$randomEmail",
-    "$randomName",
-];
-
-impl Variables {
-    pub fn new(layers: Vec<(Source, BTreeMap<String, String>)>) -> Variables {
-        Variables {
-            layers,
-            ..Variables::default()
-        }
-    }
-
-    fn lookup(&mut self, name: &str) -> Option<String> {
-        if let Some(made) = DYNAMIC.contains(&name).then(|| dynamic(name)) {
-            self.dynamic.push((name.to_owned(), made.clone()));
-            return Some(made);
-        }
-        for (source, layer) in &self.layers {
-            if let Some(value) = layer.get(name) {
-                if *source == Source::Secret && !self.secrets_used.contains(value) {
-                    self.secrets_used.push(value.clone());
-                }
-                return Some(value.clone());
-            }
-        }
-        if !self.missing.iter().any(|m| m == name) {
-            self.missing.push(name.to_owned());
-        }
-        None
-    }
-
-    /// The first variable in `text` whose value is a secret of the person's.
-    pub fn secret_in(&self, text: &str) -> Option<String> {
-        names(text)
-            .find(|name| {
-                let layer = self
-                    .layers
-                    .iter()
-                    .find(|(_, layer)| layer.contains_key(*name));
-                layer.is_some_and(|(source, _)| *source == Source::Secret)
-            })
-            .map(str::to_owned)
-    }
-
-    /// `text` with each `{{name}}` replaced. A name found nowhere is listed in `missing` and left
-    /// as typed (the send is refused before anything goes out). `{{` around text that is not a
-    /// variable's name is text.
-    pub fn resolve(&mut self, text: &str) -> String {
-        let mut out = String::with_capacity(text.len());
-        let mut rest = text;
-        while let Some(open) = rest.find("{{") {
-            out.push_str(&rest[..open]);
-            let after = &rest[open + 2..];
-            let Some(close) = after.find("}}") else {
-                out.push_str(&rest[open..]);
-                return out;
-            };
-            let name = after[..close].trim();
-            let known = is_variable(name) || DYNAMIC.contains(&name);
-            match known.then(|| self.lookup(name)).flatten() {
-                Some(value) => out.push_str(&value),
-                None => out.push_str(&rest[open..open + 2 + close + 2]),
-            }
-            rest = &after[close + 2..];
-        }
-        out.push_str(rest);
-        out
-    }
-}
-
-/// The names of the `{{variables}}` in `text`, as [`Variables::resolve`] reads them.
-pub fn names(text: &str) -> impl Iterator<Item = &str> {
-    let mut rest = text;
-    std::iter::from_fn(move || {
-        let after = &rest[rest.find("{{")? + 2..];
-        let close = after.find("}}")?;
-        rest = &after[close + 2..];
-        Some(after[..close].trim())
-    })
-}
-
 fn random_bytes<const N: usize>() -> [u8; N] {
     let mut bytes = [0u8; N];
     getrandom::fill(&mut bytes).expect("OS randomness");
     bytes
-}
-
-pub(super) fn dynamic(name: &str) -> String {
-    const LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
-    const NAMES: [&str; 8] = [
-        "Alex Morgan",
-        "Sam Taylor",
-        "Jordan Lee",
-        "Chris Nguyen",
-        "Robin Garcia",
-        "Kim Tran",
-        "Taylor Smith",
-        "Casey Brown",
-    ];
-    let pick = |n: u8| LOWER[usize::from(n) % LOWER.len()] as char;
-    match name {
-        "$uuid" => {
-            let mut b = random_bytes::<16>();
-            b[6] = (b[6] & 0x0f) | 0x40;
-            b[8] = (b[8] & 0x3f) | 0x80;
-            let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
-            format!(
-                "{}-{}-{}-{}-{}",
-                &hex[..8],
-                &hex[8..12],
-                &hex[12..16],
-                &hex[16..20],
-                &hex[20..]
-            )
-        }
-        "$timestamp" => (security_types::unix_now_ms() / 1000).to_string(),
-        "$isoTimestamp" => {
-            let now = time::OffsetDateTime::now_utc();
-            now.format(&time::format_description::well_known::Rfc3339)
-                .unwrap_or_default()
-        }
-        "$randomInt" => (u32::from_le_bytes(random_bytes::<4>()) % 1001).to_string(),
-        "$randomString" => random_bytes::<12>().into_iter().map(pick).collect(),
-        "$randomEmail" => {
-            let user: String = random_bytes::<10>().into_iter().map(pick).collect();
-            format!("{user}@example.com")
-        }
-        _ => NAMES[usize::from(random_bytes::<1>()[0]) % NAMES.len()].to_owned(),
-    }
 }
 
 /// A path parameter's value as one path segment: everything but the unreserved characters is
@@ -351,7 +197,7 @@ pub fn fill_path(
             return bad("a {{ without its }}".into());
         };
         let name = after[..close].trim();
-        if !is_variable(name) && !DYNAMIC.contains(&name) {
+        if !is_name(name) {
             return bad(format!("{name:?} is not a variable's name"));
         }
         let value = vars.resolve(&format!("{{{{{name}}}}}"));
@@ -361,7 +207,8 @@ pub fn fill_path(
         if value == "." || value == ".." {
             return bad(format!("{name} is {value}, which is no part of a path"));
         }
-        let mut key = format!("${name}");
+        // Not the name: a question may hold a `?`, which no path may.
+        let mut key = format!("${}", values.len());
         while values.contains_key(&key) {
             key.push('$');
         }
@@ -775,9 +622,15 @@ mod tests {
         assert_eq!(e.field, "params.path:id");
     }
 
-    /// `path` filled with the variables `pairs` and built under the base.
+    use super::super::variables::{Around, MyVariables, Values, ordered};
+
+    /// `path` filled with the secret variables `pairs` and built under the base.
     fn typed(path: &str, pairs: &[(&str, &str)]) -> Result<String, Refused> {
-        let mut vars = Variables::new(vec![(Source::Secret, values(pairs))]);
+        let mine = MyVariables {
+            secret: values(pairs),
+            ..MyVariables::default()
+        };
+        let mut vars = ordered(Values::new(), &mine, &Around::default());
         let mut into = BTreeMap::new();
         let path = fill_path(path, &mut vars, &mut into)?;
         url(&base(), &path, &into, &[], true).map(|t| t.path().to_owned())
@@ -903,43 +756,6 @@ mod tests {
         assert!(check_header_name("h", "X-Request-Id").is_ok());
         assert!(check_value("h", "a\r\nX-Injected: 1").is_err());
         assert!(check_value("h", "a\tb").is_ok());
-    }
-
-    #[test]
-    fn variables_resolve_in_order_and_missing_ones_are_listed() {
-        let mut vars = Variables::new(vec![
-            (Source::Secret, values(&[("token", "s3cret")])),
-            (
-                Source::Plain,
-                values(&[("token", "plain"), ("user", "bob")]),
-            ),
-            (Source::Plain, values(&[("user", "alice"), ("host", "h")])),
-        ]);
-        assert_eq!(
-            vars.resolve("Bearer {{token}} for {{ user }} at {{host}}"),
-            "Bearer s3cret for bob at h"
-        );
-        assert_eq!(vars.secrets_used, ["s3cret"]);
-        assert_eq!(
-            vars.resolve("{{nope}} and {{x y}} and {{"),
-            "{{nope}} and {{x y}} and {{"
-        );
-        assert_eq!(vars.missing, ["nope"]);
-    }
-
-    #[test]
-    fn dynamic_values_are_made_at_send_and_listed() {
-        let mut vars = Variables::new(Vec::new());
-        let out = vars.resolve("{{$uuid}}|{{$randomInt}}|{{$randomEmail}}|{{$timestamp}}");
-        let parts: Vec<&str> = out.split('|').collect();
-        assert_eq!(parts[0].len(), 36);
-        assert_eq!(&parts[0][14..15], "4");
-        assert!(parts[1].parse::<u32>().unwrap() <= 1000);
-        assert!(parts[2].ends_with("@example.com"));
-        assert!(parts[3].parse::<u64>().unwrap() > 1_700_000_000);
-        assert_eq!(vars.dynamic.len(), 4);
-        assert!(vars.missing.is_empty());
-        assert_eq!(Variables::new(Vec::new()).resolve("{{$nope}}"), "{{$nope}}");
     }
 
     #[test]

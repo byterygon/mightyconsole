@@ -13,6 +13,7 @@ import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { Braces, ChevronDown } from "@/lib/icons";
 import type { MightyClient } from "@/app/client";
+import type { JsonValue } from "@/gen/api";
 import { setVariables, stateOf } from "./state";
 import { variableName } from "./secrets";
 
@@ -46,7 +47,7 @@ export function UseValue({ active, client, connId, env }: { active: { pointer: s
     if (!/^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(naming)) return setError(t(($) => $.use.invalid));
     try {
       const mine = stateOf(connId).prefs?.variables ?? {};
-      await setVariables(client, connId, { ...mine, [env]: { ...(mine[env] ?? {}), [naming]: textOf(active.value) } });
+      await setVariables(client, connId, { ...mine, [env]: { ...(mine[env] ?? {}), [naming]: active.value === null ? "null" : (active.value as JsonValue) } }, { [env]: [naming] });
       setDone(naming);
       setNaming(null);
       setError(null);

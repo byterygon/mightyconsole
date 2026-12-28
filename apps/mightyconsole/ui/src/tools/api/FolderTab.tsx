@@ -24,6 +24,7 @@ import { RunSheet } from "./RunSheet";
 import { openRun } from "./runs";
 import { reloadItems, useApiState, useReread } from "./state";
 import { Method, openRequest } from "./tree";
+import { fromRows, valueRows } from "./variables";
 
 type Draft = Omit<ApiItem, "basis" | "createdAt" | "updatedAt">;
 
@@ -158,7 +159,7 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
               <ScriptsPanel of="folder" name={draft.name} api={profile.name} scripts={draft.scripts} rules={draft.after} onScripts={(scripts) => setDraft(withScripts(draft, scripts))} onRules={(after) => setDraft({ ...draft, after })} inherited={afterOf(profile.fields).length} />
             </TabsContent>
             <TabsContent value="variables" className="pt-stack-md">
-              <KeyValueEditor aria-label={t(($) => $.folder.variables)} keyLabel={t(($) => $.request.colName)} value={Object.entries(draft.variables).map(([key, value]) => ({ key, value }))} onChange={(rows) => setDraft({ ...draft, variables: Object.fromEntries(rows.map((r) => [r.key, r.value])) })} addLabel={t(($) => $.vars.add)} size="small" />
+              <KeyValueEditor aria-label={t(($) => $.folder.variables)} keyLabel={t(($) => $.request.colName)} value={valueRows(draft.variables)} onChange={(rows) => setDraft({ ...draft, variables: fromRows(draft.variables, rows) })} addLabel={t(($) => $.vars.add)} size="small" />
               <p className="pt-stack-sm text-caption-1 text-fg-muted">{t(($) => $.folder.variablesLine)}</p>
             </TabsContent>
           </Tabs>

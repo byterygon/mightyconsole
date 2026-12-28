@@ -3,7 +3,7 @@
 //! looked at, my favourites and what I opened lately. Only the person reads and sets them, keyed
 //! by their own principal; a row with nothing set is removed.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ambidex::{Ctx, rpc};
 use ambidex_axum::accounts::StoreError;
@@ -13,16 +13,18 @@ use serde_json::Value;
 use ts_rs::TS;
 
 use super::requests::mine_error;
+use super::variables::{self, Own, Values, text};
 use super::{TOOL, blocking, conn, store_of};
 use crate::core::{Hub, ToolError, ToolErrorKind, ToolResult};
-use crate::profiles::api_tool::is_variable;
 use crate::store::api_mine::MineError;
 
 /// The key of my variables for every environment.
 pub const EVERY_ENVIRONMENT: &str = "*";
-/// My variables per environment (DOC-30 §3.7).
-pub(super) const MAX_VARIABLES: usize = 200;
-pub(super) const MAX_VARIABLE_BYTES: usize = 64 * 1024;
+/// The API my variables for all my APIs are kept under (DOC-40 §4.1), and the place of one in a
+/// [`VariableChange`]. No API and no environment has this id.
+pub const ALL_APIS: &str = "all APIs";
+/// The names in each place, by environment id and [`EVERY_ENVIRONMENT`].
+pub type Marks = BTreeMap<String, BTreeSet<String>>;
 const MAX_FAVOURITES: usize = 200;
 /// My last opened (DOC-30 §3.17.4).
 const MAX_RECENT: usize = 20;
@@ -36,7 +38,11 @@ pub struct Prefs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub active_environment: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub variables: BTreeMap<String, BTreeMap<String, String>>,
+    pub variables: BTreeMap<String, Values>,
+    /// The variables whose value came from an answer or a script: its `{{…}}` is text (DOC-40
+    /// §1, question 9). None only in a row kept before there was one; [`decode`] fills it in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub as_is: Option<Marks>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen_version: Option<u64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -51,6 +57,25 @@ pub struct Prefs {
     pub schemes: Vec<super::schemes::ApiExtraScheme>,
 }
 
+impl Prefs {
+    /// My variables of one place.
+    pub fn own(&self, at: &str) -> Own {
+        let marks = self.as_is.as_ref().and_then(|m| m.get(at));
+        Own {
+            values: self.variables.get(at).cloned().unwrap_or_default(),
+            as_is: marks.cloned().unwrap_or_default(),
+        }
+    }
+
+    pub(super) fn put_own(&mut self, at: &str, own: Own) {
+        self.variables.insert(at.to_owned(), own.values);
+        if !own.as_is.is_empty() {
+            let marks = self.as_is.get_or_insert_default();
+            marks.insert(at.to_owned(), own.as_is);
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiPrefsOutput {
@@ -62,7 +87,10 @@ pub struct ApiPrefsOutput {
     /// Whether I chose it.
     pub environment_chosen: bool,
     /// My variables by environment id, and `*` for every environment.
-    pub variables: BTreeMap<String, BTreeMap<String, String>>,
+    pub variables: BTreeMap<String, Values>,
+    /// Those whose value came from an answer or a script, by the same ids: a `{{…}}` in one is
+    /// text. One I change is mine again.
+    pub as_is: Marks,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub seen_version: Option<u64>,
@@ -85,7 +113,11 @@ pub struct ApiPrefsSetInput {
     pub active_environment: Option<String>,
     #[serde(default)]
     #[ts(optional = nullable)]
-    pub variables: Option<BTreeMap<String, BTreeMap<String, String>>>,
+    pub variables: Option<BTreeMap<String, Values>>,
+    /// Of `variables`, those I took from an answer, beside the ones already marked.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub as_is: Option<Marks>,
     #[serde(default)]
     #[ts(optional = nullable)]
     pub seen_version: Option<u64>,
@@ -165,20 +197,24 @@ pub fn apply(mut prefs: Prefs, input: ApiPrefsSetInput, envs: &[Env]) -> Result<
                     format!("this API has no environment {env:?}"),
                 ));
             }
-            if vars.len() > MAX_VARIABLES
-                || vars
-                    .iter()
-                    .any(|(name, value)| !is_variable(name) || value.len() > MAX_VARIABLE_BYTES)
-            {
-                return Err(invalid(
-                    "variables",
-                    format!(
-                        "at most {MAX_VARIABLES} per environment; a name is a letter or _ and up \
-                         to 63 letters, digits, _ . -; a value at most 64 KiB"
-                    ),
-                ));
+            variables::check(vars).map_err(|e| invalid("variables", e))?;
+        }
+        let before = prefs.as_is.take().unwrap_or_default();
+        let marked = |marks: &Marks, at: &str, name: &str| {
+            marks.get(at).is_some_and(|names| names.contains(name))
+        };
+        let given = input.as_is.unwrap_or_default();
+        let mut marks = Marks::new();
+        for (at, vars) in &variables {
+            for (name, value) in vars {
+                // Unchanged, it still has the value from outside.
+                let same = prefs.variables.get(at).and_then(|v| v.get(name)) == Some(value);
+                if marked(&given, at, name) || (same && marked(&before, at, name)) {
+                    marks.entry(at.clone()).or_default().insert(name.clone());
+                }
             }
         }
+        prefs.as_is = Some(marks);
         prefs.variables = variables
             .into_iter()
             .filter(|(_, v)| !v.is_empty())
@@ -211,6 +247,7 @@ pub fn output(prefs: Prefs, envs: &[Env]) -> ApiPrefsOutput {
         active_environment: chosen
             .or_else(|| envs.iter().find(|e| !e.protected).map(|e| e.id.clone())),
         variables: prefs.variables,
+        as_is: prefs.as_is.unwrap_or_default(),
         seen_version: prefs.seen_version,
         favourites: prefs.favourites,
         recent: prefs.recent,
@@ -221,20 +258,37 @@ pub fn output(prefs: Prefs, envs: &[Env]) -> ApiPrefsOutput {
 
 /// `prefs` as kept; none when nothing is set.
 pub(super) fn encode(prefs: &Prefs) -> Result<Option<Vec<u8>>, MineError> {
-    (*prefs != Prefs::default())
-        .then(|| serde_json::to_vec(prefs))
-        .transpose()
+    let mut prefs = prefs.clone();
+    prefs.as_is = prefs.as_is.filter(|marks| !marks.is_empty());
+    if prefs == Prefs::default() {
+        return Ok(None);
+    }
+    // Written even when empty: a row without it is an old one.
+    prefs.as_is.get_or_insert_default();
+    serde_json::to_vec(&prefs)
+        .map(Some)
         .map_err(|e| MineError::Store(StoreError(e.to_string())))
 }
 
 pub fn decode(bytes: Option<Vec<u8>>) -> Result<Prefs, MineError> {
-    bytes
+    let mut prefs: Prefs = bytes
         .map(|b| {
             serde_json::from_slice(&b)
                 .map_err(|e| MineError::Store(StoreError(format!("API settings: {e}"))))
         })
-        .transpose()
-        .map(Option::unwrap_or_default)
+        .transpose()?
+        .unwrap_or_default();
+    if prefs.as_is.is_none() {
+        // Kept when no value was filled in, and nobody knows which came from an answer: a `{{…}}`
+        // in one stays the text it was, until the person changes the value.
+        let named = |vars: &Values| -> BTreeSet<String> {
+            let named = vars.iter().filter(|(_, v)| text(v).contains("{{"));
+            named.map(|(name, _)| name.clone()).collect()
+        };
+        let marks = prefs.variables.iter().map(|(at, v)| (at.clone(), named(v)));
+        prefs.as_is = Some(marks.filter(|(_, names)| !names.is_empty()).collect());
+    }
+    Ok(prefs)
 }
 
 /// The environments of the API `profile`, as the store has it now.
@@ -276,7 +330,7 @@ impl ApiPrefsApi {
     }
 
     /// Changes the parts of my settings given.
-    #[rpc::mutation(perm = "api.read", risk = Risk::Write, redact = ["variables"])]
+    #[rpc::mutation(perm = "api.read", risk = Risk::Write, redact = ["variables", "asIs"])]
     async fn set(&self, ctx: Ctx, input: ApiPrefsSetInput) -> ToolResult<ApiPrefsOutput> {
         let profile = conn(&self.0, &ctx, &input.conn_id)?
             .value
@@ -298,8 +352,8 @@ impl ApiPrefsApi {
 }
 
 /// A variable of mine to set, or to remove with no value: where (an environment's id or
-/// [`EVERY_ENVIRONMENT`]), its name, its value.
-pub type VariableChange = (String, String, Option<String>);
+/// [`EVERY_ENVIRONMENT`], or [`ALL_APIS`]), its name, its value.
+pub type VariableChange = (String, String, Option<Value>);
 
 /// Changes my variables (an after-response rule, DOC-30 §3.16, or a script, DOC-39 §3.6), within
 /// the limits a person's settings keep.
@@ -309,31 +363,62 @@ pub fn change_variables(
     user: &str,
     changes: &[VariableChange],
 ) -> Result<(), ToolError> {
-    let envs = envs_of(store, profile)?;
+    let (every_api, changes): (Vec<_>, Vec<_>) =
+        changes.iter().cloned().partition(|(at, ..)| at == ALL_APIS);
+    if !every_api.is_empty() {
+        change_in(store, ALL_APIS, user, &every_api)?;
+    }
+    match changes.is_empty() {
+        true => Ok(()),
+        false => change_in(store, profile, user, &changes),
+    }
+}
+
+fn change_in(
+    store: &crate::store::Store,
+    profile: &str,
+    user: &str,
+    changes: &[VariableChange],
+) -> Result<(), ToolError> {
+    let envs = match profile {
+        ALL_APIS => Vec::new(),
+        profile => envs_of(store, profile)?,
+    };
     store
         .change_api_prefs(profile, user, |before| {
             let prefs = decode(before)?;
             let mut all = prefs.variables.clone();
+            let mut from_outside = Marks::new();
             for (at, name, value) in changes {
-                let mine = all.entry(at.clone()).or_default();
+                let at = if profile == ALL_APIS {
+                    EVERY_ENVIRONMENT
+                } else {
+                    at
+                };
+                let mine = all.entry(at.to_owned()).or_default();
                 match value {
-                    Some(value) => mine.insert(name.clone(), value.clone()),
-                    None => mine.remove(name),
+                    Some(value) => {
+                        mine.insert(name.clone(), value.clone());
+                        let marks = from_outside.entry(at.to_owned()).or_default();
+                        marks.insert(name.clone());
+                    }
+                    None => {
+                        mine.remove(name);
+                    }
                 };
             }
             let input = ApiPrefsSetInput {
                 conn_id: String::new(),
                 active_environment: None,
                 variables: Some(all),
+                as_is: Some(from_outside),
                 seen_version: None,
                 favourites: None,
                 recent: None,
                 history_bodies: None,
             };
             let prefs = apply(prefs, input, &envs)?;
-            let bytes = serde_json::to_vec(&prefs)
-                .map_err(|e| MineError::Store(StoreError(e.to_string())))?;
-            Ok((Some(bytes), ()))
+            Ok((encode(&prefs)?, ()))
         })
         .map_err(mine_error)
 }
@@ -348,6 +433,7 @@ mod tests {
             conn_id: String::new(),
             active_environment: None,
             variables: None,
+            as_is: None,
             seen_version: None,
             favourites: None,
             recent: None,
@@ -395,7 +481,7 @@ mod tests {
         let vars = |env: &str, name: &str| {
             Some(BTreeMap::from([(
                 env.to_owned(),
-                BTreeMap::from([(name.to_owned(), "v".to_owned())]),
+                BTreeMap::from([(name.to_owned(), json!("v"))]),
             )]))
         };
         let prefs = apply(
@@ -445,5 +531,45 @@ mod tests {
         ] {
             assert!(apply(prefs.clone(), bad, &envs).is_err());
         }
+    }
+
+    #[test]
+    fn a_value_from_outside_stays_text_until_i_change_it() {
+        let marked = |prefs: &Prefs| -> Vec<String> {
+            let names = prefs.own("*").as_is;
+            names.into_iter().collect()
+        };
+        let set = |prefs: Prefs, values: Value, from: &[&str]| {
+            let from: BTreeSet<String> = from.iter().map(|n| (*n).to_owned()).collect();
+            let set = ApiPrefsSetInput {
+                variables: Some(serde_json::from_value(json!({ "*": values })).unwrap()),
+                as_is: Some(BTreeMap::from([("*".to_owned(), from)])),
+                ..input()
+            };
+            apply(prefs, set, &[]).unwrap()
+        };
+        let took = set(
+            Prefs::default(),
+            json!({ "a": "{{b}}", "b": 1 }),
+            &["a", "gone"],
+        );
+        assert_eq!(marked(&took), ["a"]);
+        // Kept and read back, and still marked when only another one changes.
+        let back = decode(encode(&took).unwrap()).unwrap();
+        assert_eq!(back, took);
+        assert_eq!(
+            marked(&set(back.clone(), json!({ "a": "{{b}}", "b": 2 }), &[])),
+            ["a"]
+        );
+        let mine = set(back, json!({ "a": "{{c}}" }), &[]);
+        assert!(marked(&mine).is_empty());
+        let again = decode(encode(&mine).unwrap()).unwrap();
+        assert!(
+            marked(&again).is_empty(),
+            "what I typed is not taken for an old row's"
+        );
+        // A row from before values were filled in.
+        let old = json!({ "variables": { "*": { "a": "{{b}}", "b": "1" } } }).to_string();
+        assert_eq!(marked(&decode(Some(old.into_bytes())).unwrap()), ["a"]);
     }
 }

@@ -38,6 +38,7 @@ use super::scripts::{
 use super::send::{ApiSendInput, ApiSendOutput, INLINE_BYTES, clip, mask, send_noted};
 use super::transfer::export::ApiExportFile;
 use super::uploads::Uploads;
+use super::variables::{Answers, MyVariables};
 use super::{ApiConn, ApiEnvironmentTarget, ConnectApiProfile, TOOL, blocking, build, check, conn};
 use super::{requests, store_of};
 use crate::core::script::TestOutcome;
@@ -106,6 +107,10 @@ pub struct ApiRunInput {
     pub keep_bodies: bool,
     /// Writes the variables the run set to mine when it ends.
     pub keep_variables: bool,
+    /// The answers to the questions of its requests, asked once at the start; never kept.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub answers: Option<Answers>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
@@ -443,8 +448,8 @@ impl Budget {
 /// The variables as the run has them: mine at its start, then what it set.
 #[derive(Default)]
 struct Carried {
-    /// Secret, mine for the environment, mine for every one; none before the first send.
-    variables: Option<[BTreeMap<String, String>; 3]>,
+    /// None before the first send.
+    variables: Option<MyVariables>,
     changed: Changed,
     hide: Vec<String>,
 }
@@ -501,17 +506,9 @@ impl RunSend {
     }
 
     /// Puts the run's variables in place of the kept ones.
-    pub fn start(
-        &self,
-        secret: &mut BTreeMap<String, String>,
-        prefs: &mut super::prefs::Prefs,
-        env: &str,
-    ) {
-        if let Some([s, mine, every]) = lock(&self.carried).variables.clone() {
-            *secret = s;
-            prefs.variables.insert(env.to_owned(), mine);
-            let at = super::prefs::EVERY_ENVIRONMENT.to_owned();
-            prefs.variables.insert(at, every);
+    pub fn start(&self, mine: &mut MyVariables) {
+        if let Some(carried) = &lock(&self.carried).variables {
+            mine.clone_from(carried);
         }
     }
 
@@ -725,6 +722,7 @@ struct Engine {
     write: bool,
     budget: Arc<Budget>,
     carried: Arc<Mutex<Carried>>,
+    answers: Arc<Answers>,
     /// The spec of a contract run.
     spec: Option<Arc<serde_json::Value>>,
 }
@@ -827,6 +825,7 @@ impl Engine {
             request: draft.clone(),
             timeout_ms: None,
             protected_confirmed: None,
+            answers: Some((*self.answers).clone()),
         };
         let mut notes = vec![
             ("run", self.live.id.clone()),
@@ -1307,7 +1306,11 @@ impl ApiRunsApi {
             let message = format!("{} sends {method}: this run needs api.write", r.name);
             return Err(invalid("requests", message).into());
         }
-        super::send::signed_in(&self.hub, &ctx, &conn, &input.environment, &requests).await?;
+        let answers = input.answers.unwrap_or_default();
+        super::variables::check_answers(&answers).map_err(super::send::refused)?;
+        let answers = Arc::new(answers);
+        let known = Arc::clone(&answers);
+        super::send::prepared(&self.hub, &ctx, &conn, &input.environment, &requests, known).await?;
         let settings = ApiRunSettings {
             environment: input.environment,
             name: input.name,
@@ -1396,6 +1399,7 @@ impl ApiRunsApi {
             ctx,
             conn_id: input.conn_id,
             conn,
+            answers,
             store,
             live,
             settings,
@@ -1451,13 +1455,13 @@ impl ApiRunsApi {
 #[rpc::router(namespace = "api.runs")]
 impl ApiRunsApi {
     /// Starts a run of `GET`, `HEAD` and `OPTIONS` requests.
-    #[rpc::mutation(name = "startRead", perm = "api.read", risk = Risk::Read, audit = "always", redact = ["data.text"])]
+    #[rpc::mutation(name = "startRead", perm = "api.read", risk = Risk::Read, audit = "always", redact = ["data.text", "answers"])]
     async fn start_read(&self, ctx: Ctx, input: ApiRunInput) -> ToolResult<ApiRunStarted> {
         self.start(ctx, input, false).await
     }
 
     /// Starts a run of any requests; a protected environment still gets reads only.
-    #[rpc::mutation(name = "startWrite", perm = "api.write", risk = Risk::Write, redact = ["data.text"])]
+    #[rpc::mutation(name = "startWrite", perm = "api.write", risk = Risk::Write, redact = ["data.text", "answers"])]
     async fn start_write(&self, ctx: Ctx, input: ApiRunInput) -> ToolResult<ApiRunStarted> {
         self.start(ctx, input, true).await
     }

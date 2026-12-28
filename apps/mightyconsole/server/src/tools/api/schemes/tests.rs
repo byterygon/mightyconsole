@@ -720,15 +720,18 @@ fn the_settings_of_the_new_types_are_checked() {
 
 #[test]
 fn variables_fill_the_text_settings_and_a_shared_one_never_names_my_secret() {
-    use super::super::build::Source;
+    use super::super::variables::{Around, MyVariables, ordered};
     let vars = || {
-        Variables::new(vec![
-            (Source::Secret, parts(&[("token", "s3cret")])),
-            (
-                Source::Plain,
-                parts(&[("who", "me"), ("region", "eu-west-1"), ("bad", "EU WEST")]),
-            ),
-        ])
+        let mine = MyVariables {
+            secret: parts(&[("token", "s3cret")]),
+            ..MyVariables::default()
+        };
+        let plain = json!({ "who": "me", "region": "eu-west-1", "bad": "EU WEST" });
+        let around = Around {
+            folders: serde_json::from_value(plain).unwrap(),
+            ..Around::default()
+        };
+        ordered(BTreeMap::new(), &mine, &around)
     };
     let aws = |region: &str| {
         scheme(json!({ "type": "awsSigV4", "name": "a", "region": region, "service": "s3" }))

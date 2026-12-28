@@ -28,6 +28,7 @@ fn import_over(items: &mut Items, read: Imported, prefs: &Prefs) -> Applied {
     let to = Destination {
         environments: environments(),
         environment: Some("stg".into()),
+        shared: environments()[1].variables.clone(),
         spec: Some(&spec),
         prefs,
         secrets: BTreeSet::new(),
@@ -134,8 +135,8 @@ fn a_postman_collection_with_its_environment() {
         ]
     );
     // The collection's variable is for every environment, the environment's for Staging.
-    assert_eq!(applied.variables["*"]["page"], "2");
-    assert_eq!(applied.variables["stg"]["tenant"], "acme");
+    assert_eq!(applied.variables["*"].values["page"], "2");
+    assert_eq!(applied.variables["stg"].values["tenant"], "acme");
     assert_eq!((out.variables, out.variables_left_out), (2, 1));
     assert_eq!(secret(&applied, "cardToken").as_deref(), Some("tok"));
     assert_eq!(secret(&applied, "X-Api-Key").as_deref(), Some("typed-key"));
@@ -167,7 +168,7 @@ fn a_postman_collection_with_its_environment() {
         [
             ("X-Api-Key", "{{X-Api-Key}}"),
             ("X-Off", "1"),
-            ("X-Id", "{{$uuid}}")
+            ("X-Id", "{{$guid}}")
         ]
     );
     assert!(get.headers[1].off, "a row that is off stays off");
@@ -280,8 +281,8 @@ fn insomnia_v4_and_v5() {
         (out.dropped.auth, out.dropped.scripts, out.dropped.entries),
         (1, 1, 1)
     );
-    assert_eq!(applied.variables["*"]["base_url"], "x");
-    assert_eq!(applied.variables["stg"]["n"], "3");
+    assert_eq!(applied.variables["*"].values["base_url"], "x");
+    assert_eq!(applied.variables["stg"].values["n"], 3, "its type stays");
     let get = named(&items, "Get");
     assert_eq!(get.params[0].value, "{{id}}");
     assert!(!get.params[1].off && get.params[2].off);
@@ -294,7 +295,7 @@ fn insomnia_v4_and_v5() {
     let (items, applied) = import(read(v5).unwrap());
     let out = &applied.output;
     assert_eq!((out.requests, out.folders, out.matched), (1, 1, 1));
-    assert_eq!(applied.variables["*"]["base"], "y");
+    assert_eq!(applied.variables["*"].values["base"], "y");
     assert_eq!(out.variables_left_out, 1, "no environment of that name");
     assert_eq!(named(&items, "Pay").body.unwrap().text, "{}");
 }
@@ -322,7 +323,7 @@ fn a_bruno_collection() {
         (1, 1, 1)
     );
     assert_eq!(out.secrets_to_set, ["token"]);
-    assert_eq!(applied.variables["stg"]["region2"], "eu");
+    assert_eq!(applied.variables["stg"].values["region2"], "eu");
     let get = named(&items, "Get");
     assert_eq!(get.params.len(), 2);
     assert!(get.headers[0].off);
@@ -380,6 +381,7 @@ fn my_variables_are_not_replaced_and_too_many_secrets_import_nothing() {
     let to = Destination {
         environments: environments(),
         environment: Some("stg".into()),
+        shared: environments()[1].variables.clone(),
         spec: None,
         prefs: &prefs,
         secrets: BTreeSet::new(),
@@ -394,14 +396,16 @@ fn my_variables_are_not_replaced_and_too_many_secrets_import_nothing() {
 fn exported<'a>(
     items: &Items,
     environments: &'a [ApiEnvironmentTarget],
-    variables: &'a BTreeMap<String, BTreeMap<String, String>>,
+    variables: &'a BTreeMap<String, Values>,
 ) -> Export<'a> {
     Export {
         api: "Pay/ments",
         environments,
         environment: Some("stg"),
+        shared: environments[1].variables.clone(),
         items: requests::decode_all(items).unwrap(),
         variables,
+        as_is: BTreeMap::from([("stg".to_owned(), BTreeSet::from(["q".to_owned()]))]),
         secrets: vec![("stg".into(), "token".into())],
     }
 }
@@ -473,7 +477,7 @@ fn an_export_imports_back_the_same() {
     let environments = environments();
     let variables = BTreeMap::from([(
         "stg".to_owned(),
-        BTreeMap::from([("q".to_owned(), "x".to_owned())]),
+        BTreeMap::from([("q".to_owned(), json!("x"))]),
     )]);
     let export = exported(&items, &environments, &variables);
     assert_eq!(export.findings(ApiExportFormat::Postman), []);
@@ -482,7 +486,8 @@ fn an_export_imports_back_the_same() {
     assert_eq!(files[0].0, "Pay-ments.api-requests.json");
     let (again, applied) = import(read(&files[0].1.to_string()).unwrap());
     assert_eq!(essence(&again), essence(&items));
-    assert_eq!(applied.variables["stg"]["q"], "x");
+    assert_eq!(applied.variables["stg"].values["q"], "x");
+    assert!(applied.variables["stg"].as_is.contains("q"));
     assert_eq!(applied.output.secrets_to_set, ["token (Staging)"]);
     assert_eq!(names(&again), ["Pay", "Users", "Form"]);
     let get = named(&again, "Get");
@@ -495,8 +500,8 @@ fn an_export_imports_back_the_same() {
     let (again, applied) = import(read);
     assert_eq!(essence(&again), essence(&items));
     assert_eq!(names(&again), ["Pay", "Users", "Form"]);
-    assert_eq!(applied.variables["stg"]["q"], "x");
-    assert_eq!(applied.variables["stg"]["region"], "eu");
+    assert_eq!(applied.variables["stg"].values["q"], "x");
+    assert_eq!(applied.variables["stg"].values["region"], "eu");
     // The secret variable travels by name, without a value.
     assert!(applied.secrets.is_empty());
     assert!(environment.contains(r#""key":"token""#));
@@ -519,7 +524,7 @@ fn an_export_lists_what_looks_like_a_secret() {
     environments[1].variables.insert("k".into(), JWT.into());
     let variables = BTreeMap::from([(
         "stg".to_owned(),
-        BTreeMap::from([("jwt".to_owned(), JWT.to_owned())]),
+        BTreeMap::from([("jwt".to_owned(), json!(JWT))]),
     )]);
     let export = exported(&items, &environments, &variables);
     let keys =
@@ -579,8 +584,8 @@ fn the_environment_wins_over_the_collection_and_globals() {
     .unwrap();
     let (_, applied) = import(read);
     assert_eq!(secret(&applied, "s").as_deref(), Some("es"));
-    assert_eq!(applied.variables["stg"]["a"], "e");
-    assert_eq!(applied.variables["*"]["a"], "c");
+    assert_eq!(applied.variables["stg"].values["a"], "e");
+    assert_eq!(applied.variables["*"].values["a"], "c");
 }
 
 #[test]

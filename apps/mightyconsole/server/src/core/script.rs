@@ -122,8 +122,8 @@ pub enum Ask {
 pub struct Change {
     pub scope: Scope,
     pub name: String,
-    /// None removes it.
-    pub value: Option<String>,
+    /// None removes it; text, a number, true or false, or JSON.
+    pub value: Option<Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -133,6 +133,8 @@ pub enum Scope {
     Environment,
     /// Of every environment.
     Collection,
+    /// Of all the person's APIs.
+    Global,
     /// Of this send only.
     Local,
 }

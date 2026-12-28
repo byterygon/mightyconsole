@@ -235,14 +235,14 @@ pub fn outside(method: &str, path: &str) -> Value {
             "body": { "mediaType": "application/json", "text": "{\"n\":1}", "form": [] } })
 }
 
-fn echoed(out: &Value) -> Value {
+pub fn echoed(out: &Value) -> Value {
     let body = BASE64
         .decode(out["body"]["base64"].as_str().unwrap())
         .unwrap();
     serde_json::from_slice(&body).unwrap()
 }
 
-fn header<'a>(echo: &'a Value, name: &str) -> Option<&'a str> {
+pub fn header<'a>(echo: &'a Value, name: &str) -> Option<&'a str> {
     echo["headers"]
         .as_array()?
         .iter()

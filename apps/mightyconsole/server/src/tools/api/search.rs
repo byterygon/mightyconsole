@@ -125,7 +125,7 @@ fn places(item: &ApiItem, query: &str) -> Vec<ApiSearchPlace> {
     }
     for (name, value) in &item.variables {
         let place = format!("variables.{name}");
-        let text = pair(&place, name, value);
+        let text = pair(&place, name, &super::variables::text(value));
         look(place, &text);
     }
     if let Some(body) = &item.body {

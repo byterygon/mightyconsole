@@ -134,6 +134,8 @@ pub fn mount(
     router.mount(api::send::ApiResponseApi(Arc::clone(hub)))?;
     router.mount(api::mine_secrets::ApiMineSecretsApi(Arc::clone(hub)))?;
     router.mount(api::mine_schemes::ApiMineSchemesApi(Arc::clone(hub)))?;
+    router.mount(api::variables_api::ApiVariablesApi(Arc::clone(hub)))?;
+    router.mount(api::variables_api::ApiMyVariablesApi(Arc::clone(hub)))?;
     router.mount(api::sign_in::ApiSignInApi(
         Arc::clone(hub),
         Arc::clone(api_sign_ins),

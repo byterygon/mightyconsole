@@ -11,15 +11,13 @@ use serde_json::{Value, json};
 use url::Url;
 
 use super::{ProfileError, invalid, spec};
+use crate::tools::api::variables::{self, MAX_CHAIN, Values};
 
 pub const TOOL: &str = "api";
 /// "On this server's machine": a base URL or spec link may reach loopback (DOC-30 OQ 2).
 pub const HOST_FIELD: &str = "onServerHost";
 
 const MAX_ENVIRONMENTS: usize = 50;
-/// Shared variables of one environment (DOC-30 §3.7).
-const MAX_VARIABLES: usize = 200;
-const MAX_VARIABLE_BYTES: usize = 64 * 1024;
 const MAX_URL: usize = 2048;
 const MAX_NAME: usize = 128;
 /// Items on the set-up list (DOC-30 OQ 81).
@@ -38,6 +36,9 @@ struct Fields {
     spec: Option<Spec>,
     #[serde(default)]
     environments: Vec<Environment>,
+    /// Shared by everyone, for every environment (DOC-40 §4.1); not secret.
+    #[serde(default)]
+    variables: Values,
     #[serde(default)]
     #[allow(dead_code, reason = "only its shape is checked here")]
     tls: Option<Tls>,
@@ -116,7 +117,11 @@ struct Environment {
     base_url: String,
     /// Shared by everyone who uses the API, and not secret.
     #[serde(default)]
-    variables: BTreeMap<String, String>,
+    variables: Values,
+    /// The environment it builds on: its shared variables stand under this one's, and nothing
+    /// else of it (DOC-40 §4.2).
+    #[serde(default)]
+    base: Option<String>,
     #[serde(default)]
     color: Option<String>,
     /// A Write send needs a click (DOC-30 §3.17.2).
@@ -248,6 +253,30 @@ fn check_setup(items: &[SetupItem]) -> Result<(), ProfileError> {
     Ok(())
 }
 
+/// Each environment builds on one of the API's, at most [`MAX_CHAIN`] in a row and in no circle.
+fn check_bases(environments: &[Environment]) -> Result<(), ProfileError> {
+    for (n, env) in environments.iter().enumerate() {
+        let bad = |message: String| Err(invalid(&format!("fields.environments.{n}.base"), message));
+        let mut chain = vec![env];
+        while let Some(base) = chain.last().and_then(|e| e.base.as_deref()) {
+            let Some(base) = environments.iter().find(|e| e.id == base) else {
+                return bad(format!("this API has no environment {base:?}"));
+            };
+            let circle = chain.iter().any(|e| e.id == base.id);
+            chain.push(base);
+            if circle || chain.len() > MAX_CHAIN {
+                let names: Vec<&str> = chain.iter().map(|e| e.name.as_str()).collect();
+                let why = match circle {
+                    true => "environments build on each other".to_owned(),
+                    false => format!("at most {MAX_CHAIN} environments in a row"),
+                };
+                return bad(format!("{why}: {}", names.join(" → ")));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The record's rules, after writing it the one way (`normalise`).
 pub fn check_fields(fields: &mut Value) -> Result<(), ProfileError> {
     check(fields, 1)
@@ -291,6 +320,8 @@ fn check(fields: &mut Value, least: usize) -> Result<(), ProfileError> {
         return Err(invalid(&format!("fields.{field}"), message));
     }
     check_setup(&fields.setup)?;
+    variables::check(&fields.variables).map_err(|e| invalid("fields.variables", e))?;
+    check_bases(&fields.environments)?;
     let count = fields.environments.len();
     if count < least || count > MAX_ENVIRONMENTS {
         return Err(invalid(
@@ -318,12 +349,7 @@ fn check(fields: &mut Value, least: usize) -> Result<(), ProfileError> {
             return Err(invalid(&at("baseUrl"), "no ? or # in a base URL"));
         }
         super::check_color(&env.color)?;
-        if env.variables.len() > MAX_VARIABLES {
-            return Err(invalid(
-                &at("variables"),
-                format!("at most {MAX_VARIABLES} variables"),
-            ));
-        }
+        variables::check(&env.variables).map_err(|e| invalid(&at("variables"), e))?;
         if env.logins.len() > MAX_LOGINS {
             return Err(invalid(
                 &at("logins"),
@@ -335,14 +361,6 @@ fn check(fields: &mut Value, least: usize) -> Result<(), ProfileError> {
             login.check().map_err(|(field, message)| {
                 invalid(&at(&format!("logins.{scheme}.{field}")), message)
             })?;
-        }
-        for (name, value) in &env.variables {
-            if !is_variable(name) || value.len() > MAX_VARIABLE_BYTES {
-                return Err(invalid(
-                    &at("variables"),
-                    "a name is a letter or _ and up to 63 letters, digits, _ . -; a value at most 64 KiB",
-                ));
-            }
         }
     }
     Ok(())
@@ -598,12 +616,7 @@ mod tests {
                 json!({ "1a": "" }),
                 "environments.0.variables",
             ),
-            // A value for a secret has no place in the record.
-            (
-                "/environments/0/variables",
-                json!({ "a": { "token": "t" } }),
-                "fields",
-            ),
+            ("/environments/0/variables", json!(["a"]), "fields"),
         ];
         for (path, value, field) in broken {
             let mut record = fields();
@@ -628,6 +641,39 @@ mod tests {
         }
         rules["after"][0]["name"] = json!("x");
         check_fields(&mut rules).unwrap();
+    }
+
+    #[test]
+    fn an_environment_builds_on_up_to_three_others() {
+        let with = |bases: &[Option<&str>]| {
+            let all = bases.iter().enumerate().map(|(n, base)| {
+                json!({ "id": format!("e{n}"), "name": format!("E{n}"),
+                    "baseUrl": "https://a.example", "base": base })
+            });
+            let mut record = fields();
+            record["environments"] = all.collect();
+            match check_fields(&mut record) {
+                Ok(()) => Ok(()),
+                Err(ProfileError::Invalid { field, message }) => Err((field, message)),
+                other => panic!("{other:?}"),
+            }
+        };
+        with(&[None, Some("e0"), Some("e1"), Some("e2")]).unwrap();
+        for (bases, why) in [
+            (
+                &[None, Some("e0"), Some("e1"), Some("e2"), Some("e3")][..],
+                "at most 4",
+            ),
+            (&[Some("e1"), Some("e0")], "E0 → E1 → E0"),
+            (&[Some("e0")], "E0 → E0"),
+            (&[Some("gone")], "no environment"),
+        ] {
+            let (field, message) = with(bases).unwrap_err();
+            assert!(
+                field.ends_with(".base") && message.contains(why),
+                "{field}: {message}"
+            );
+        }
     }
 
     #[test]

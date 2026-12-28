@@ -5,6 +5,7 @@
 import { i18n } from "@/i18n/i18n";
 import type { MightyClient } from "@/app/client";
 import type { ApiFinding, ApiItemDraft } from "@/gen/api";
+import { valueText } from "./variables";
 
 /** Headers a sample leaves out anyway (the server's `LEFT_OUT`, DOC-30 §3.6): their findings never block a publish. */
 const LEFT_OUT = ["authorization", "proxy-authorization", "cookie", "x-api-key", "x-auth-token"];
@@ -40,7 +41,7 @@ export function whereOf(draft: ApiItemDraft, place: string): Where | null {
     const h = draft.headers[n]!;
     return { label: `header ${h.name}`, value: h.value, name: variableName(h.name), with: (d, value) => ({ ...d, headers: d.headers.map((x, i) => (i === n ? { ...x, value } : x)) }), leftOut: LEFT_OUT.includes(h.name.toLowerCase()) };
   }
-  if (kind === "variables" && rest in draft.variables) return { label: `variable ${rest}`, value: draft.variables[rest]!, name: variableName(rest), with: (d, value) => ({ ...d, variables: { ...d.variables, [rest]: value } }), leftOut: false };
+  if (kind === "variables" && rest in draft.variables) return { label: `variable ${rest}`, value: valueText(draft.variables[rest]), name: variableName(rest), with: (d, value) => ({ ...d, variables: { ...d.variables, [rest]: value } }), leftOut: false };
   return null;
 }
 

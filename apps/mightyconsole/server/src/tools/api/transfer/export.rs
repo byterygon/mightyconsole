@@ -13,9 +13,11 @@ use ts_rs::TS;
 use super::super::ApiEnvironmentTarget;
 use super::super::detect::{self, ApiFindingWhy};
 use super::super::prefs::EVERY_ENVIRONMENT;
+use super::super::prefs::Marks;
 use super::super::requests::{
     ApiBody, ApiItem, ApiItemKind, ApiParamIn, ApiParamValue, draft_of, in_order, inherited,
 };
+use super::super::variables::{Values, text};
 use super::native;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, TS, JsonSchema)]
@@ -87,10 +89,14 @@ pub struct Export<'a> {
     pub environments: &'a [ApiEnvironmentTarget],
     /// The environment of the Postman environment file.
     pub environment: Option<&'a str>,
+    /// The shared variables a request to it finds.
+    pub shared: Values,
     /// My requests and folders, and the samples asked for, by id.
     pub items: BTreeMap<String, ApiItem>,
     /// My variables by environment id and `*`.
-    pub variables: &'a BTreeMap<String, BTreeMap<String, String>>,
+    pub variables: &'a BTreeMap<String, Values>,
+    /// Those of `variables` that came from an answer or a script.
+    pub as_is: Marks,
     /// My secret variables: `(environment id, name)`.
     pub secrets: Vec<(String, String)>,
 }
@@ -101,6 +107,14 @@ impl Export<'_> {
             .iter()
             .find(|e| e.id == id)
             .map_or_else(|| id.to_owned(), |e| e.name.clone())
+    }
+
+    /// Where my variables of `id` go in our own format.
+    fn place(&self, id: &str) -> String {
+        match id {
+            EVERY_ENVIRONMENT => id.to_owned(),
+            _ => self.environment_name(id),
+        }
     }
 
     /// Every value that looks like a secret in what would be written.
@@ -126,10 +140,10 @@ impl Export<'_> {
             .filter(|e| {
                 format == ApiExportFormat::Postman && Some(e.id.as_str()) == self.environment
             })
-            .map(|e| ("shared", e.name.clone(), &e.variables));
+            .map(|e| ("shared", e.name.clone(), &self.shared));
         for (whose, at, variables) in mine.chain(shared) {
             for (name, value) in variables {
-                if let Some(why) = detect::why(value) {
+                if let Some(why) = detect::why(&text(value)) {
                     out.push(ApiExportFinding {
                         key: format!("{whose}:{at}.{name}"),
                         name: format!("{name} ({at})"),
@@ -174,13 +188,12 @@ impl Export<'_> {
             variables: self
                 .variables
                 .iter()
-                .map(|(id, v)| {
-                    let at = match id.as_str() {
-                        EVERY_ENVIRONMENT => id.clone(),
-                        _ => self.environment_name(id),
-                    };
-                    (at, v.clone())
-                })
+                .map(|(id, v)| (self.place(id), v.clone()))
+                .collect(),
+            as_is: self
+                .as_is
+                .iter()
+                .map(|(id, names)| (self.place(id), names.clone()))
                 .collect(),
             secret_variables: self
                 .secrets
@@ -197,7 +210,7 @@ impl Export<'_> {
     fn collection(&self) -> Value {
         // Postman keeps variables for a collection, not for a folder of it: the folders' go
         // there, the first of a name winning.
-        let mut variables: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut variables: BTreeMap<&str, &Value> = BTreeMap::new();
         for item in self.items.values() {
             for (name, value) in &item.variables {
                 variables.entry(name).or_insert(value);
@@ -339,24 +352,23 @@ impl Export<'_> {
             .iter()
             .find(|e| Some(e.id.as_str()) == self.environment);
         // The environment's shared variables, mine for every environment, mine for this one.
-        let mut values: BTreeMap<&str, &str> = BTreeMap::new();
+        let mut values = Values::new();
         if let Some(e) = environment {
-            values.extend(e.variables.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-            values.insert("baseUrl", &e.base_url);
+            values.extend(self.shared.clone());
+            values.insert("baseUrl".into(), e.base_url.clone().into());
         }
         for at in [Some(EVERY_ENVIRONMENT), self.environment]
             .into_iter()
             .flatten()
         {
-            let mine = self.variables.get(at).into_iter().flatten();
-            values.extend(mine.map(|(k, v)| (k.as_str(), v.as_str())));
+            values.extend(self.variables.get(at).cloned().unwrap_or_default());
         }
         let secrets: BTreeSet<&str> = self.secrets.iter().map(|(_, n)| n.as_str()).collect();
         let row = |key: &str, value: &str, kind: &str| json!({ "key": key, "value": value, "type": kind, "enabled": true });
         let rows: Vec<Value> = values
             .iter()
-            .filter(|(k, _)| !secrets.contains(**k))
-            .map(|(k, v)| row(k, v, "default"))
+            .filter(|(k, _)| !secrets.contains(k.as_str()))
+            .map(|(k, v)| row(k, &text(v), "default"))
             .chain(secrets.iter().map(|k| row(k, "", "secret")))
             .collect();
         let name = environment.map_or(self.api.to_owned(), |e| format!("{} {}", self.api, e.name));

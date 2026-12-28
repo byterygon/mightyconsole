@@ -149,9 +149,10 @@ pub fn read(value: &Value) -> Imported {
                 continue;
             }
             out.variables.push(Variable {
+                as_is: false,
                 scope: Scope::Named(at.clone()),
                 name,
-                value,
+                value: value.into(),
                 secret,
             });
         }

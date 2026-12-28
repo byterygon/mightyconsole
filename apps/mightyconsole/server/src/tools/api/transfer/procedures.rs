@@ -20,6 +20,7 @@ use super::super::requests::{
     ApiAuthChoice, ApiItem, ApiItemDraft, ApiItemKind, current_spec, decode_all, mine_error,
 };
 use super::super::send::INLINE_BYTES;
+use super::super::variables::{Own, Values, shared};
 use super::super::{ApiEnvironmentTarget, TOOL, blocking, conn, store_of};
 use super::export::{ApiExportFile, ApiExportInput, ApiExportOutput, Export};
 use super::{ApiCurlInput, ApiImportOutput, Destination, Imported, MAX_FILE};
@@ -65,6 +66,8 @@ pub struct ApiImportPostmanInput {
 struct Api {
     name: String,
     environments: Vec<ApiEnvironmentTarget>,
+    /// For every environment.
+    variables: Values,
     envs: Vec<prefs::Env>,
 }
 
@@ -83,7 +86,17 @@ fn api(store: &Store, profile: &str) -> Result<Api, ToolError> {
         envs: prefs::environments(&record.fields),
         name: record.name,
         environments,
+        variables: serde_json::from_value(record.fields["variables"].clone()).unwrap_or_default(),
     })
+}
+
+impl Api {
+    /// The shared variables a request to `environment` finds.
+    fn shared(&self, environment: Option<&str>) -> Values {
+        let mut out = self.variables.clone();
+        out.extend(shared(&self.environments, environment.unwrap_or_default()));
+        out
+    }
 }
 
 fn mine(store: &Store, profile: &str, user: &str) -> Result<Prefs, ToolError> {
@@ -143,8 +156,10 @@ fn import_into(
     let fields = secret_fields(store, profile, user)?;
     let keeps_secrets = fields.is_some();
     let spec = current_spec(store, profile)?;
+    let into = environment(&api, &prefs, into)?;
     let to = Destination {
-        environment: environment(&api, &prefs, into)?,
+        shared: api.shared(into.as_deref()),
+        environment: into,
         environments: api.environments,
         spec: spec.as_deref(),
         prefs: &prefs,
@@ -179,20 +194,17 @@ fn add_variables(
     store: &Store,
     profile: &str,
     user: &str,
-    variables: BTreeMap<String, BTreeMap<String, String>>,
+    variables: BTreeMap<String, Own>,
 ) -> Result<(), ToolError> {
     store
         .change_api_prefs(profile, user, |before| {
             let mut mine = prefs::decode(before)?;
-            for (at, values) in variables {
-                let kept = mine.variables.entry(at).or_default();
-                for (name, value) in values {
-                    kept.entry(name).or_insert(value);
-                }
+            for (at, new) in variables {
+                let mut own = mine.own(&at);
+                own.under(new);
+                mine.put_own(&at, own);
             }
-            let bytes = serde_json::to_vec(&mine)
-                .map_err(|e| MineError::Store(ambidex_axum::accounts::StoreError(e.to_string())))?;
-            Ok((Some(bytes), ()))
+            Ok((prefs::encode(&mine)?, ()))
         })
         .map_err(mine_error)
 }
@@ -282,9 +294,11 @@ fn write_export(
     let export = Export {
         api: &api.name,
         environments: &api.environments,
+        shared: api.shared(at.as_deref()),
         environment: at.as_deref(),
         items: exported_items(store, profile, user, input.samples == Some(true))?,
         variables: &prefs.variables,
+        as_is: prefs.as_is.clone().unwrap_or_default(),
         secrets,
     };
     let format = input.format.unwrap_or_default();

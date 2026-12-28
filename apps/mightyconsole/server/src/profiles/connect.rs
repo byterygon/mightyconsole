@@ -150,6 +150,7 @@ fn api(v: &View<'_>) -> Value {
                 "baseUrl": text(&e["baseUrl"]).trim(),
                 "protected": e["protected"] == Value::Bool(true),
                 "variables": if e["variables"].is_object() { e["variables"].clone() } else { json!({}) },
+                "base": e["base"],
                 "schemes": schemes,
                 "logins": if e["logins"].is_object() { e["logins"].clone() } else { json!({}) },
             })
@@ -159,6 +160,7 @@ fn api(v: &View<'_>) -> Value {
         "name": v.name,
         "spec": spec,
         "environments": environments,
+        "variables": if v.field("variables").is_object() { v.field("variables").clone() } else { json!({}) },
         "tls": {
             "caPem": non_empty(v.field("tls.caPem")),
             "serverName": non_empty(v.field("tls.serverName")),

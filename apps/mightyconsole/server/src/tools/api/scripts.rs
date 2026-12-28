@@ -25,15 +25,18 @@ use serde_json::{Value, json};
 use ts_rs::TS;
 use url::Url;
 
-use super::build::{self, Piece, Refused, Source, Variables};
+use super::build::{self, Piece, Refused};
 use super::mine_secrets;
-use super::prefs::{self, EVERY_ENVIRONMENT, MAX_VARIABLE_BYTES, MAX_VARIABLES, VariableChange};
+use super::prefs::{self, ALL_APIS, EVERY_ENVIRONMENT, VariableChange};
 use super::requests::{
     self, ApiBody, ApiFormField, ApiHeaderValue, ApiItem, ApiItemDraft, ApiParamIn,
 };
 use super::requests::{ApiGraphql, ApiParamValue, invalid};
 use super::rules::ApiRuleOn;
 use super::send::{AUDIT_PATH_BYTES, clip, host_header, mask};
+use super::variables::{
+    self, Answers, Around, MAX_VARIABLE_BYTES, MAX_VARIABLES, MyVariables, Values, Variables, text,
+};
 use super::{ApiEnvironmentTarget, ConnectApiProfile, blocking};
 use crate::core::script::{
     Ask, Change, CookieAction, CookieCall, LogLevel, MAX_SOURCE_BYTES, Scope, Script, ScriptError,
@@ -314,7 +317,7 @@ pub struct Scripted {
     /// The path under the base URL, when a script changed it.
     pub path: Option<String>,
     /// `pm.variables.set`: this send's own values, looked up first.
-    pub local: BTreeMap<String, String>,
+    pub local: Values,
     /// The person's secrets: a script may have written one into the request as it is.
     pub secrets: Vec<String>,
 }
@@ -368,14 +371,6 @@ struct Field {
     src: Option<Value>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     disabled: bool,
-}
-
-fn text(value: &Value) -> String {
-    match value {
-        Value::Null => String::new(),
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    }
 }
 
 /// `base` as text, with no `/` at its end.
@@ -669,11 +664,11 @@ impl Work {
         })
     }
 
-    /// How often each of `names` stands as `{{name}}` in the request.
-    fn uses(&self, names: &BTreeSet<String>) -> BTreeMap<String, usize> {
+    /// How often each name that `counts` stands as `{{name}}` in the request.
+    fn uses(&self, counts: &impl Fn(&str) -> bool) -> BTreeMap<String, usize> {
         fn walk(value: &Value, found: &mut impl FnMut(&str)) {
             match value {
-                Value::String(s) => build::names(s).for_each(&mut *found),
+                Value::String(s) => variables::names(s).for_each(&mut *found),
                 Value::Array(all) => all.iter().for_each(|v| walk(v, found)),
                 Value::Object(all) => all.values().for_each(|v| walk(v, found)),
                 _ => {}
@@ -681,7 +676,7 @@ impl Work {
         }
         let mut out = BTreeMap::new();
         let mut found = |name: &str| {
-            if names.contains(name) {
+            if out.contains_key(name) || counts(name) {
                 *out.entry(name.to_owned()).or_default() += 1;
             }
         };
@@ -774,7 +769,8 @@ pub struct Scene<'a> {
     pub base: Url,
     /// Whether the caller may send a method that writes: the send came through `api.send.write`.
     pub write: bool,
-    pub folder_variables: BTreeMap<String, String>,
+    pub around: Around,
+    pub answers: Arc<Answers>,
     /// The names of the API, the folders and the request.
     pub location: Vec<String>,
     /// The run the send is of (DOC-39 §5).
@@ -782,15 +778,12 @@ pub struct Scene<'a> {
 }
 
 /// Variables changed and not yet kept, by where and name; true for a secret one.
-pub type Changed = BTreeMap<(String, String), (Option<String>, bool)>;
+pub type Changed = BTreeMap<(String, String), (Option<Value>, bool)>;
 
 /// The variables as the scripts change them.
 struct State {
-    /// My secret variables for the environment.
-    secret: BTreeMap<String, String>,
-    mine: BTreeMap<String, String>,
-    every: BTreeMap<String, String>,
-    local: BTreeMap<String, String>,
+    mine: MyVariables,
+    local: Values,
     changed: Changed,
     /// Secret values that must not be shown.
     hide: Vec<String>,
@@ -858,21 +851,17 @@ fn mask_all(value: &mut Value, hide: &[String]) {
 }
 
 impl<'a> Host<'a> {
-    /// `variables`: my secret variables, mine for the environment, mine for every one. `schemes`:
-    /// my own credentials.
+    /// `schemes`: my own credentials.
     pub fn new(
         scene: Scene<'a>,
-        variables: [BTreeMap<String, String>; 3],
+        mine: MyVariables,
         schemes: &BTreeMap<String, String>,
     ) -> Host<'a> {
-        let [secret, mine, every] = variables;
         let host = Host {
             state: Mutex::new(State {
                 hide: Vec::new(),
-                secret,
                 mine,
-                every,
-                local: BTreeMap::new(),
+                local: Values::new(),
                 changed: BTreeMap::new(),
                 sent: Vec::new(),
                 ran: Vec::new(),
@@ -884,7 +873,7 @@ impl<'a> Host<'a> {
         };
         let known: Vec<String> = {
             let state = host.state();
-            let theirs = state.secret.values().chain(schemes.values());
+            let theirs = state.mine.secret.values().chain(schemes.values());
             theirs
                 .chain(host.scene.env.schemes.values())
                 .cloned()
@@ -911,9 +900,8 @@ impl<'a> Host<'a> {
         state.hide.dedup();
     }
 
-    /// The variables as they are now, for the request: secret ones, mine for the environment, mine
-    /// for every one, and what the send needs besides.
-    pub fn variables(&self) -> ([BTreeMap<String, String>; 3], Scripted) {
+    /// My variables as they are now, for the request, and what the send needs besides.
+    pub fn variables(&self) -> (MyVariables, Scripted) {
         let state = self.state();
         // The row of the data file goes after the send's own values (DOC-39 §3.6).
         let mut local = self.row();
@@ -924,19 +912,12 @@ impl<'a> Host<'a> {
             local,
             secrets: state.hide.clone(),
         };
-        let all = [
-            state.secret.clone(),
-            state.mine.clone(),
-            state.every.clone(),
-        ];
-        (all, scripted)
+        (state.mine.clone(), scripted)
     }
 
-    /// The row of the data file as variables: text as it is, other values as JSON.
-    fn row(&self) -> BTreeMap<String, String> {
-        let row = self.scene.run.iter().flat_map(|r| r.row.iter());
-        row.map(|(name, value)| (name.clone(), text(value)))
-            .collect()
+    /// The row of the data file as variables.
+    fn row(&self) -> Values {
+        self.scene.run.map(|r| (*r.row).clone()).unwrap_or_default()
     }
 
     /// The secrets known so far.
@@ -955,20 +936,21 @@ impl<'a> Host<'a> {
     }
 
     /// A variable an after-response rule set. In a run it is kept with the scripts' own.
-    pub fn rule_set(&self, name: &str, value: &str, secret: bool) {
+    pub fn rule_set(&self, name: &str, value: Value, secret: bool) {
         if secret {
-            self.hide([value.to_owned()]);
+            self.hide([text(&value)]);
         }
         let mut state = self.state();
         if self.scene.run.is_some() {
             let at = (self.scene.env.id.clone(), name.to_owned());
-            state.changed.insert(at, (Some(value.to_owned()), secret));
+            state.changed.insert(at, (Some(value.clone()), secret));
         }
-        let into = match secret {
-            true => &mut state.secret,
-            false => &mut state.mine,
-        };
-        into.insert(name.to_owned(), value.to_owned());
+        match secret {
+            true => {
+                state.mine.secret.insert(name.to_owned(), text(&value));
+            }
+            false => state.mine.environment.put(name, value),
+        }
     }
 
     fn input(
@@ -980,9 +962,10 @@ impl<'a> Host<'a> {
         answer: Option<&Value>,
     ) -> Value {
         let state = self.state();
-        let mut environment = state.mine.clone();
+        let mut environment = state.mine.environment.values.clone();
         if placed.theirs() {
-            environment.extend(state.secret.clone());
+            let secret = state.mine.secret.iter();
+            environment.extend(secret.map(|(k, v)| (k.clone(), Value::String(v.clone()))));
         }
         let cookies: Vec<Value> = cookies
             .iter()
@@ -998,9 +981,12 @@ impl<'a> Host<'a> {
             "request": seen,
             "scopes": {
                 "environment": environment,
-                "shared": self.scene.env.variables,
-                "collection": state.every,
-                "folders": self.scene.folder_variables,
+                "inherited": self.scene.around.inherited.values,
+                "shared": self.scene.around.shared,
+                "collection": state.mine.every.values,
+                "folders": self.scene.around.folders,
+                "api": self.scene.around.api,
+                "globals": state.mine.all_apis.values,
                 "data": row.unwrap_or(&BTreeMap::new()),
                 "local": state.local,
             },
@@ -1123,16 +1109,15 @@ impl<'a> Host<'a> {
         given: &Seen,
         got: Seen,
     ) -> Result<(), String> {
-        let secrets: BTreeSet<String> = match placed.theirs() {
-            true => BTreeSet::new(),
-            false => self.state().secret.keys().cloned().collect(),
-        };
-        let before = work.uses(&secrets);
+        // One of the person's variables may name a secret one: that counts too.
+        let vars = self.vars(true);
+        let secret = |name: &str| !placed.theirs() && vars.reaches_secret(name);
+        let before = work.uses(&secret);
         work.take(given, got, &self.scene.base, |name| {
             self.lookup(placed.theirs(), name)
         })?;
         self.may_send(work.method())?;
-        for (name, count) in work.uses(&secrets) {
+        for (name, count) in work.uses(&secret) {
             if count > before.get(&name).copied().unwrap_or(0) {
                 return Err(format!(
                     "the API's script added {{{{{name}}}}}, one of your secret variables: only your \
@@ -1205,30 +1190,33 @@ impl<'a> Host<'a> {
         match ask {
             Ask::Set(change) => self.set(placed.theirs(), change).map(|()| Value::Null),
             // An unknown one stays as typed.
-            Ask::Dynamic(name) => Ok(build::DYNAMIC
-                .contains(&name.as_str())
-                .then(|| build::dynamic(&name))
-                .into()),
+            Ask::Dynamic(name) => Ok(super::dynamic::make(&name).into()),
             Ask::Cookies(call) => self.cookies(placed.theirs(), &call),
             Ask::Send(request) => self.send(placed, event, &request).await,
         }
     }
 
-    /// My variable `name`, as a request resolves it.
+    /// The variables as they are now, as a request resolves them; without the secret ones for the
+    /// API's scripts.
+    fn vars(&self, theirs: bool) -> Variables {
+        let mut given = self.row();
+        let mut mine = {
+            let state = self.state();
+            given.extend(state.local.clone());
+            state.mine.clone()
+        };
+        if !theirs {
+            mine.secret.clear();
+        }
+        variables::ordered(given, &mine, &self.scene.around)
+            .answered(Arc::clone(&self.scene.answers))
+    }
+
+    /// The variable `name`, as a request resolves it.
     fn lookup(&self, theirs: bool, name: &str) -> Option<String> {
-        if let Some(value) = self.state().local.get(name) {
-            return Some(value.clone());
-        }
-        if let Some(value) = self.scene.run.and_then(|r| r.row.get(name)) {
-            return Some(text(value));
-        }
-        let state = self.state();
-        None.or_else(|| state.secret.get(name).filter(|_| theirs))
-            .or_else(|| state.mine.get(name))
-            .or_else(|| state.every.get(name))
-            .or_else(|| self.scene.folder_variables.get(name))
-            .or_else(|| self.scene.env.variables.get(name))
-            .cloned()
+        let mut vars = self.vars(theirs);
+        let value = vars.resolve(&format!("{{{{{name}}}}}"));
+        (variables::is_name(name) && vars.all_found().is_ok()).then_some(value)
     }
 
     fn set(&self, theirs: bool, change: Change) -> Result<(), String> {
@@ -1238,47 +1226,75 @@ impl<'a> Host<'a> {
                 "{name:?} is not a variable's name: a letter or _ and up to 63 letters, digits, _ . -"
             ));
         }
-        if value.as_ref().is_some_and(|v| v.len() > MAX_VARIABLE_BYTES) {
+        let written = value.as_ref().map(text);
+        if written
+            .as_ref()
+            .is_some_and(|v| v.len() > MAX_VARIABLE_BYTES)
+        {
             let most = MAX_VARIABLE_BYTES / 1024;
             return Err(format!("{name}: a value is at most {most} KiB"));
         }
         let mut state = self.state();
         let state = &mut *state;
-        if scope == Scope::Environment && !theirs && state.secret.contains_key(&name) {
+        if scope == Scope::Environment && !theirs && state.mine.secret.contains_key(&name) {
             return Err(format!(
                 "{name} is one of your secret variables: the API's script cannot change it"
             ));
         }
         // One that holds a secret is kept as a secret, and so is a new value of a secret one.
         let secret = scope != Scope::Local
-            && value.as_ref().filter(|v| !v.is_empty()).is_some_and(|v| {
-                (scope == Scope::Environment && state.secret.contains_key(&name))
+            && written.as_ref().filter(|v| !v.is_empty()).is_some_and(|v| {
+                (scope == Scope::Environment && state.mine.secret.contains_key(&name))
                     || state.hide.iter().any(|s| v.contains(s.as_str()))
             });
-        let (values, at) = match scope {
-            Scope::Local => (&mut state.local, None),
-            Scope::Collection => (&mut state.every, Some(EVERY_ENVIRONMENT)),
+        let at = match scope {
+            Scope::Local => None,
+            Scope::Collection => Some(EVERY_ENVIRONMENT),
+            Scope::Global => Some(ALL_APIS),
+            Scope::Environment => Some(self.scene.env.id.as_str()),
+        };
+        // What a script gives is text to a send: a `{{name}}` in it is not filled in.
+        let full = |has: bool, len: usize| match !has && len >= MAX_VARIABLES {
+            true => Err(format!("at most {MAX_VARIABLES} variables")),
+            false => Ok(()),
+        };
+        let mine = &mut state.mine;
+        let own = match scope {
+            Scope::Local => {
+                match &value {
+                    Some(value) => {
+                        full(state.local.contains_key(&name), state.local.len())?;
+                        state.local.insert(name.clone(), value.clone());
+                    }
+                    None => {
+                        state.local.remove(&name);
+                    }
+                }
+                None
+            }
             Scope::Environment if secret => {
-                state.mine.remove(&name);
-                (&mut state.secret, Some(self.scene.env.id.as_str()))
+                full(mine.secret.contains_key(&name), mine.secret.len())?;
+                mine.environment.remove(&name);
+                mine.secret
+                    .insert(name.clone(), written.clone().unwrap_or_default());
+                None
             }
             Scope::Environment => {
-                state.secret.remove(&name);
-                (&mut state.mine, Some(self.scene.env.id.as_str()))
+                mine.secret.remove(&name);
+                Some(&mut mine.environment)
             }
+            Scope::Collection => Some(&mut mine.every),
+            Scope::Global => Some(&mut mine.all_apis),
         };
-        match &value {
-            Some(value) => {
-                if values.len() >= MAX_VARIABLES && !values.contains_key(&name) {
-                    return Err(format!("at most {MAX_VARIABLES} variables"));
-                }
-                values.insert(name.clone(), value.clone());
+        match (own, &value) {
+            (Some(own), Some(value)) => {
+                full(own.values.contains_key(&name), own.values.len())?;
+                own.put(&name, value.clone());
             }
-            None => {
-                values.remove(&name);
-            }
+            (Some(own), None) => own.remove(&name),
+            (None, _) => {}
         }
-        let new_secret = value.clone().filter(|_| secret);
+        let new_secret = written.filter(|_| secret);
         if let Some(at) = at {
             state.changed.insert((at.to_owned(), name), (value, secret));
         }
@@ -1428,21 +1444,7 @@ impl<'a> Host<'a> {
         let said = |e: Refused| e.message;
         build::check_method_name(&method).map_err(said)?;
         self.may_send(&method)?;
-        let mut vars = {
-            let state = self.state();
-            let secret = match theirs {
-                true => state.secret.clone(),
-                false => BTreeMap::new(),
-            };
-            Variables::new(vec![
-                (Source::Plain, state.local.clone()),
-                (Source::Secret, secret),
-                (Source::Plain, state.mine.clone()),
-                (Source::Plain, state.every.clone()),
-                (Source::Plain, self.scene.folder_variables.clone()),
-                (Source::Plain, self.scene.env.variables.clone()),
-            ])
-        };
+        let mut vars = self.vars(theirs);
         let (path, query) = under_base(&self.scene.base, &request.url, |n| self.lookup(theirs, n))?;
         let mut values = BTreeMap::new();
         let path = build::fill_path(&path, &mut vars, &mut values).map_err(said)?;
@@ -1506,14 +1508,14 @@ impl<'a> Host<'a> {
             let most = build::MAX_BODY / 1024;
             return Err(format!("a request body is at most {most} KiB"));
         }
-        if let Some(name) = vars.missing.first() {
-            return Err(match self.state().secret.contains_key(name) {
-                true => format!(
-                    "{name} is one of your secret variables: only your own scripts may use it"
-                ),
-                false => format!("no value for {}", vars.missing.join(", ")),
-            });
+        if let Some(name) = vars.missing.first()
+            && self.state().mine.secret.contains_key(name)
+        {
+            return Err(format!(
+                "{name} is one of your secret variables: only your own scripts may use it"
+            ));
         }
+        vars.all_found().map_err(said)?;
         let has = |headers: &[(String, String)], name: &str| {
             headers.iter().any(|(h, _)| h.eq_ignore_ascii_case(name))
         };
@@ -1674,7 +1676,7 @@ pub async fn keep_changed(
             // A secret variable is one environment's: one for every environment goes to this.
             match value {
                 Some(value) if secret => {
-                    mine_secrets::put(&store, &profile, &user, &field(&name), value)?;
+                    mine_secrets::put(&store, &profile, &user, &field(&name), text(&value))?;
                     plain.push((at, name, None));
                 }
                 value => {

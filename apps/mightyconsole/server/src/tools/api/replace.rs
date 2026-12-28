@@ -11,6 +11,7 @@ use std::sync::Arc;
 use ambidex::{Ctx, rpc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use ts_rs::TS;
 
 use super::detect::{self, ApiFindingWhy};
@@ -272,7 +273,10 @@ fn visit(item: &mut ApiItem, look: &mut dyn FnMut(&str, Option<&mut String>, &mu
     }
     // A variable's name is what `{{name}}` in the requests points at.
     for (name, value) in &mut item.variables {
-        look(&format!("variables.{name}"), None, value);
+        // A number or JSON is changed by hand: a replace could leave neither.
+        if let Value::String(value) = value {
+            look(&format!("variables.{name}"), None, value);
+        }
     }
     if let Some(body) = &mut item.body {
         look("body.text", None, &mut body.text);
