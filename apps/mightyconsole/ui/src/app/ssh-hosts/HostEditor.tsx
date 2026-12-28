@@ -273,6 +273,7 @@ export function HostEditor({ open, onOpenChange, client, host, ownerByDefault = 
               kind={{ kind: "sshHost" }}
               draft={draft.line}
               stored={host?.line?.env}
+              thing={host ? { kind: "sshHost", id: host.id } : undefined}
               hostAccess={hostAccess}
               disabled={readOnly}
               onChange={(line) => set({ line })}

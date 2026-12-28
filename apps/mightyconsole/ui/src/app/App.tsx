@@ -41,6 +41,7 @@ import { AuditDialog } from "./audit/AuditDialog";
 import { useAudience } from "./sharing";
 import { MyAccessDialog } from "./my-access";
 import { useServices } from "./client";
+import { describeError } from "@/app/messages";
 import { AboutDialog, ShortcutsDialog } from "./dialogs/InfoDialogs";
 import { HostKeyDialog } from "./dialogs/HostKeyDialog";
 import { MoveDialog, type MovePlan, type MoveRun } from "./dialogs/MoveDialog";
@@ -1429,12 +1430,19 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
   }, [deleting, tools, client]);
   const closing = dialog.kind === "closeTab" ? state.tabs.find((t) => t.id === dialog.id) : undefined;
 
-  const doExport = (includeSecrets: boolean) => {
+  const doExport = async (includeSecrets: boolean) => {
     if (dialog.kind !== "export") return;
     const ids = new Set(dialog.ids ?? profiles.map((p) => p.id));
+    // The lists carry a PAC file's size only.
+    const things = [
+      ...profiles.filter((p) => ids.has(p.id)).map((p) => ({ kind: "connection" as const, id: p.id, line: p.line })),
+      ...sshHosts().map((h) => ({ kind: "sshHost" as const, id: h.id, line: h.line })),
+      ...savedProxies().map((p) => ({ kind: "proxy" as const, id: p.id, line: p.line })),
+    ].filter((x) => x.line?.pac);
+    const pacs = new Map(await Promise.all(things.map(async ({ kind, id }) => [`${kind}/${id}`, (await client.lines.pac({ thing: { kind, id } })).text] as const)));
     const file = exportFile(
       profiles.filter((p) => ids.has(p.id)),
-      { includeSecrets, app: state.info?.version ?? "0.1.0", hosts: sshHosts(), proxies: savedProxies() },
+      { includeSecrets, app: state.info?.version ?? "0.1.0", hosts: sshHosts(), proxies: savedProxies(), pacs },
     );
     const blob = new Blob([JSON.stringify(file, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -2084,7 +2092,7 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
       <DeleteProfileDialog open={deleting !== undefined} name={deleting?.name ?? ""} note={deleteNote && deleteNote.id === deleting?.id ? deleteNote.note : null} onCancel={closeDialog} onDelete={() => deleting && void doDelete(deleting.id)} />
       <DiscardChangesDialog open={leaving !== null || blocker.status === "blocked"} onKeep={keepEditing} onDiscard={discardChanges} />
       <CloseTabDialog open={closing !== undefined} title={closing ? ts(($) => $.strip.tabTitle, { title: titleOf(closing), profile: profileById(closing.profileId)?.name ?? "" }) : ""} onCancel={closeDialog} onClose={() => closing && closeTab(closing.id, true)} />
-      <ExportDialog open={dialog.kind === "export"} onOpenChange={(open) => !open && closeDialog()} count={exportCount} onExport={doExport} />
+      <ExportDialog open={dialog.kind === "export"} onOpenChange={(open) => !open && closeDialog()} count={exportCount} onExport={(secrets) => void doExport(secrets).catch((e: unknown) => toast.add({ title: describeError(e).title, type: "danger" }))} />
       <MoveDialog
         open={dialog.kind === "moveProfiles"}
         onOpenChange={(open) => !open && closeDialog()}

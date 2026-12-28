@@ -15,7 +15,7 @@
 //! - **Confirmation** (DOC-23 (bm)): a command or SSH command line starts not confirmed, and a
 //!   changed one is not confirmed again; nothing below it is tested or connected until a person
 //!   confirms it. A confirmation is never handed to another owner.
-//! - **Host access** (DOC-23 (bn)): saving or confirming a local command or a system-proxy line,
+//! - **Host access** (DOC-23 (bn)): saving or confirming a local command, a system-proxy or a PAC line,
 //!   or changing one, needs `profiles.hostAccess`.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -33,9 +33,11 @@ use super::routes::{
 };
 use super::routes_api::EnvView;
 use super::table::{self, LINES, Ownership, StoredProfile, WriteError};
-use super::tree::{LINE_TOOL, LineFields, LineMethod, LineSpec, Parent, Thing, Tree};
+use super::tree::{
+    LINE_TOOL, LineFields, LineMethod, LineSpec, PAC_PASSWORD, PacInput, Parent, Thing, Tree,
+};
 use super::{Access, ProfileError, ProfileService, invalid, now_text};
-use crate::core::{Empty, ToolError, ToolResult};
+use crate::core::{Empty, ToolError, ToolResult, pac};
 use crate::secrets::{Owner as SecretOwner, Secret};
 
 // ---- the wire --------------------------------------------------------------------------------
@@ -68,6 +70,10 @@ pub struct LineInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub command: Option<String>,
+    /// `pac`: the file, and the login of the proxies it names.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub pac: Option<PacInput>,
 }
 
 impl std::fmt::Debug for LineInput {
@@ -89,8 +95,23 @@ impl LineInput {
             env: self.env.clone().unwrap_or_default(),
             cwd: self.cwd.clone(),
             command: self.command.clone(),
+            pac: self.pac.clone(),
         }
     }
+}
+
+/// A PAC file as the caller may see it; `lines.pac` answers its text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PacView {
+    pub bytes: u32,
+    /// The link it was fetched from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub user: Option<String>,
 }
 
 /// A thing's Reached from as the caller may see it: never a secret value.
@@ -111,6 +132,9 @@ pub struct LineView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub pac: Option<PacView>,
     /// A command (local or on the host) a person must confirm before anything below it runs.
     pub needs_confirmation: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -127,6 +151,27 @@ pub struct LineConfirmInput {
     pub thing: Thing,
     /// The line's etag as the form read it: a line changed since is not confirmed unread.
     pub etag: String,
+}
+
+/// `lines.pac`: the thing whose PAC file to read.
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PacReadInput {
+    pub thing: Thing,
+}
+
+/// `lines.fetchPac`: where to read a PAC file from.
+#[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PacFetchInput {
+    /// `http://` or `https://`, without a login.
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PacText {
+    pub text: String,
 }
 
 /// `lines.impact`: the thing whose line or address a save is about to change.
@@ -185,6 +230,28 @@ impl LinesApi {
         })
         .await?;
         Ok(Empty {})
+    }
+
+    /// The text of the PAC file a thing is reached by, for whoever sees its Reached from.
+    #[rpc::query(perm = "profiles.personal", risk = Risk::Read)]
+    async fn pac(&self, ctx: Ctx, input: PacReadInput) -> ToolResult<PacText> {
+        let s = super::routes_api::service(&self.0)?;
+        let p = ctx.principal().clone();
+        let text = super::routes_api::blocking(move || s.pac_text(&p, &input.thing)).await?;
+        Ok(PacText { text })
+    }
+
+    /// Reads a PAC file from its link, once, for the form to show; nothing is kept. The server
+    /// makes the request itself, within the outbound policy, so it needs `profiles.hostAccess`,
+    /// as a line with the file does.
+    #[rpc::mutation(name = "fetchPac", perm = "profiles.personal", risk = Risk::Write)]
+    async fn fetch_pac(&self, ctx: Ctx, input: PacFetchInput) -> ToolResult<PacText> {
+        let s = super::routes_api::service(&self.0)?;
+        s.may_reach_host(ctx.principal())
+            .map_err(super::routes_api::tool_error)?;
+        let url = pac::link(&input.url).map_err(|e| ToolError::invalid("pac", "url", e))?;
+        let text = pac::fetch(&url).await?;
+        Ok(PacText { text })
     }
 
     /// One route of an export file from before the tree (DOC-29 "Migration"): once per
@@ -274,6 +341,15 @@ pub(crate) struct PlannedLine {
     remove: Vec<String>,
 }
 
+/// `spec` with the stored PAC file in it when it sends none.
+fn with_stored_pac(spec: &LineSpec, stored: Option<&LineFields>) -> LineSpec {
+    let mut spec = spec.clone();
+    if let Some(given) = spec.pac.as_mut().filter(|p| p.text.is_none()) {
+        given.text = stored.and_then(|s| s.pac.as_ref()).map(|p| p.text.clone());
+    }
+    spec
+}
+
 /// Whether two lines take the same way (from, method, settings), whatever their confirmation.
 fn same_way(a: Option<&LineFields>, b: Option<&LineFields>) -> bool {
     match (a, b) {
@@ -316,7 +392,8 @@ impl ProfileService {
         spec: &LineSpec,
     ) -> Result<PlannedLine, ProfileError> {
         let current = self.line_of(thing)?;
-        let (mut fields, given) = LineFields::of_spec(thing, spec)?;
+        let (mut fields, given) =
+            LineFields::of_spec(thing, &with_stored_pac(spec, current.as_ref()))?;
         let unchanged = current.as_ref().is_some_and(|c| c.same_as(&fields));
         let local = fields.method.needs_host_access()
             || current
@@ -334,7 +411,7 @@ impl ProfileService {
             .into_iter()
             .map(|s| s.field)
             .collect();
-        let wanted: BTreeSet<String> = fields
+        let mut wanted: BTreeSet<String> = fields
             .env
             .iter()
             .filter(|v| v.secret)
@@ -344,6 +421,17 @@ impl ProfileService {
             .into_iter()
             .map(|(k, v)| (k, Secret::new(v.into_bytes())))
             .collect();
+        // A stored password goes only to the proxies of the file it was typed for.
+        if fields.pac.as_ref().is_some_and(|p| p.user.is_some()) {
+            wanted.insert(PAC_PASSWORD.to_owned());
+            if set.is_empty() && !(unchanged && stored.contains(PAC_PASSWORD)) {
+                return Err(invalid(
+                    "line.pac.password",
+                    "enter the proxy's password: it is kept only while the PAC file, its link \
+                     and the user stay the same",
+                ));
+            }
+        }
         for field in &wanted {
             if !set.iter().any(|(k, _)| k == field) && !stored.contains(field) {
                 return Err(invalid(
@@ -501,6 +589,11 @@ impl ProfileService {
                     set: !v.secret || stored.contains(&format!("env.{}", v.name)),
                 })
                 .collect(),
+            pac: line.pac.map(|p| PacView {
+                bytes: u32::try_from(p.text.len()).unwrap_or(u32::MAX),
+                url: p.url,
+                user: p.user,
+            }),
             needs_confirmation: line.method.needs_confirmation(),
             from: line.from,
             method: line.method,
@@ -524,6 +617,15 @@ impl ProfileService {
             Thing::SshHost { id } => self.get_host(p, id),
             Thing::Proxy { id } => self.get_proxy(p, id),
         }
+    }
+
+    /// `lines.pac`: the text of the PAC file `thing` is reached by.
+    pub fn pac_text(&self, p: &Principal, thing: &Thing) -> Result<String, ProfileError> {
+        let (_, access) = self.thing_row(p, thing)?;
+        let line = self.line_of(thing)?.filter(|_| access != Access::Metadata);
+        line.and_then(|l| l.pac)
+            .map(|p| p.text)
+            .ok_or_else(|| invalid("thing", "it is not reached by a PAC file"))
     }
 
     /// The event a change of a thing's line sends: the thing's own.
@@ -725,11 +827,12 @@ impl ProfileService {
         keep_stored: bool,
         legacy: Option<&LineFields>,
     ) -> Result<(Option<Resolution>, bool), ProfileError> {
-        let (mut fields, given) = LineFields::of_spec(thing, spec)?;
+        let stored = self.line_of(thing)?;
+        let (mut fields, given) =
+            LineFields::of_spec(thing, &with_stored_pac(spec, stored.as_ref()))?;
         if fields.method.needs_host_access() {
             self.may_reach_host(p)?;
         }
-        let stored = self.line_of(thing)?;
         let other_way = own_line_changed(stored.as_ref(), legacy, &fields);
         match &stored {
             Some(s) if s.same_as(&fields) => fields.confirmed = s.confirmed.clone(),
@@ -838,6 +941,15 @@ impl ProfileService {
                 .collect(),
             cwd: line.cwd,
             command: line.command,
+            pac: line.pac.map(|p| PacInput {
+                text: Some(p.text),
+                url: p.url,
+                user: p.user,
+                password: secrets
+                    .get(PAC_PASSWORD)
+                    .and_then(Secret::as_str)
+                    .map(str::to_owned),
+            }),
         }))
     }
 }
@@ -952,8 +1064,8 @@ pub(crate) fn check_connection_line(
             )),
             (Parent::Server, _) => Err(invalid(
                 "line.method",
-                "a unix socket is on this server's own machine or on an SSH host: a command or \
-                 the system proxy cannot open one",
+                "a unix socket is on this server's own machine or on an SSH host: a command, \
+                 the system proxy or a PAC file cannot open one",
             )),
         };
     }

@@ -9,6 +9,7 @@ use std::time::Duration;
 use russh::keys::PrivateKey;
 use tokio::time::Instant;
 
+use crate::choose::ChooseHop;
 use crate::connect::{SystemTcp, TcpConnect};
 use crate::error::{HopFailure, HopRef, HostKeyFingerprint, RouteError, RouteErrorKind};
 use crate::name::{format_address, is_valid_host};
@@ -45,6 +46,8 @@ pub struct Dialer {
     budget: Duration,
     /// The System route (DOC-23 4.6): the environment, read at each dial.
     system: Option<Arc<EnvLookup>>,
+    /// Chooses the way at each dial (DOC-23 4.7).
+    chooser: Option<Arc<dyn ChooseHop>>,
 }
 
 impl fmt::Debug for Dialer {
@@ -60,6 +63,7 @@ impl fmt::Debug for Dialer {
                     .collect::<Vec<_>>(),
             ),
             None if self.system.is_some() => d.field("route", &"system proxy"),
+            None if self.chooser.is_some() => d.field("route", &"chosen at each dial"),
             None => d.field("route", &"direct"),
         };
         d.field("budget", &self.budget).finish()
@@ -103,6 +107,7 @@ impl Dialer {
             pool: None,
             budget: DEFAULT_BUDGET,
             system: None,
+            chooser: None,
         }
     }
 
@@ -117,6 +122,15 @@ impl Dialer {
     pub fn system_with(env: Arc<EnvLookup>) -> Dialer {
         Dialer {
             system: Some(env),
+            ..Dialer::direct()
+        }
+    }
+
+    /// The way `chooser` answers for each address (DOC-23 4.7): one proxy hop or Direct. When a
+    /// proxy, or the target without one, cannot be reached, the next of the answer is tried.
+    pub fn choosing(chooser: Arc<dyn ChooseHop>) -> Dialer {
+        Dialer {
+            chooser: Some(chooser),
             ..Dialer::direct()
         }
     }
@@ -223,6 +237,11 @@ impl Dialer {
         if let Some(env) = &self.system {
             return self.run_system(env, host, port, trace, use_pool).await;
         }
+        if let Some(chooser) = &self.chooser {
+            return self
+                .run_chosen(chooser.as_ref(), host, port, trace, use_pool)
+                .await;
+        }
         let budget_end = Instant::now() + self.budget;
         let Some(route) = &self.route else {
             let stream = self.tcp(host, port, &target, budget_end).await?;
@@ -317,18 +336,75 @@ impl Dialer {
     ) -> Result<BoxStream, RouteError> {
         let hop = crate::system::hop_for(env.as_ref(), host, port)
             .map_err(|message| RouteError::new(None, RouteErrorKind::Invalid, message))?;
+        let inner = self.by_way("system proxy", hop, self.budget)?;
+        Box::pin(inner.run(host, port, trace, use_pool)).await
+    }
+
+    /// The ways the chooser answers, in order, all within one budget. Only a way that cannot be
+    /// reached gives its place to the next: a proxy that refuses the login or the target, and an
+    /// address the connector forbids, end the dial.
+    async fn run_chosen(
+        &self,
+        chooser: &dyn ChooseHop,
+        host: &str,
+        port: u16,
+        trace: &mut Trace,
+        use_pool: bool,
+    ) -> Result<BoxStream, RouteError> {
+        let end = Instant::now() + self.budget;
+        let ways = tokio::time::timeout_at(end, chooser.choose(host, port))
+            .await
+            .map_err(|_| {
+                RouteError::new(
+                    None,
+                    RouteErrorKind::Timeout,
+                    format!(
+                        "the route's connect budget of {} ran out while choosing the proxy",
+                        seconds(self.budget)
+                    ),
+                )
+            })??;
+        let mut last = RouteError::new(
+            None,
+            RouteErrorKind::Invalid,
+            "no way to the target was chosen",
+        );
+        let count = ways.len();
+        for (index, way) in ways.into_iter().enumerate() {
+            // An even share of what is left: a proxy that never answers leaves time for the next.
+            let left = end.saturating_duration_since(Instant::now())
+                / u32::try_from(count - index).unwrap_or(u32::MAX);
+            if left.is_zero() {
+                break;
+            }
+            let direct = way.is_none();
+            let inner = self.by_way("chosen proxy", way, left)?;
+            match Box::pin(inner.run(host, port, trace, use_pool)).await {
+                Err(e)
+                    if matches!(e.kind, RouteErrorKind::Connect | RouteErrorKind::Timeout)
+                        && e.hop.as_ref().is_some_and(|h| direct || !h.is_target()) =>
+                {
+                    last = e;
+                }
+                ended => return ended,
+            }
+        }
+        Err(last)
+    }
+
+    /// One hop or Direct, with this dialer's connector, host keys and pool.
+    fn by_way(&self, name: &str, hop: Option<Hop>, budget: Duration) -> Result<Dialer, RouteError> {
         let inner = match hop {
-            Some(hop) => Dialer::through(Route::new("system proxy", vec![hop]))?,
+            Some(hop) => Dialer::through(Route::new(name, vec![hop]))?,
             None => Dialer::direct(),
         };
-        let inner = Dialer {
+        Ok(Dialer {
             connector: Arc::clone(&self.connector),
             host_keys: Arc::clone(&self.host_keys),
             pool: self.pool.clone(),
-            budget: self.budget,
+            budget,
             ..inner
-        };
-        Box::pin(inner.run(host, port, trace, use_pool)).await
+        })
     }
 
     fn enter_cap(&self, hop: &Hop) -> Duration {

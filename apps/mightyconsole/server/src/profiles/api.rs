@@ -609,7 +609,7 @@ impl ProfilesApi {
     }
 
     /// A new personal (the caller's) or shared (`profiles.manage`) profile.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value", "line.pac.password"])]
     async fn create(&self, ctx: Ctx, input: ProfileCreateInput) -> ToolResult<ProfileView> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -650,7 +650,7 @@ impl ProfilesApi {
 
     /// Changes the parts given, at `etag`. A changed target field removes the secrets of its
     /// target unless they are set in the same call (DOC-25 §3.4.8); the answer names them.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value", "line.pac.password"])]
     async fn update(&self, ctx: Ctx, input: ProfileUpdateInput) -> ToolResult<ProfileUpdateOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -724,7 +724,7 @@ impl ProfilesApi {
     /// becomes personal. An SSH host of another owner needs a replacement (`sshHostId`). The assignments scoped to it go; its connections end; the people who lose it
     /// are signed out.
     /// Taking another way unbinds its secrets as an edit does; the answer names them.
-    #[rpc::mutation(name = "move", perm = "profiles.personal", risk = Risk::Write, redact = ["line.env.value"])]
+    #[rpc::mutation(name = "move", perm = "profiles.personal", risk = Risk::Write, redact = ["line.env.value", "line.pac.password"])]
     async fn move_to(&self, ctx: Ctx, input: ProfileMoveInput) -> ToolResult<ProfileUpdateOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -755,7 +755,7 @@ impl ProfilesApi {
 
     /// Imports a browser record once (DOC-25 §3.4.9): a repeated call with the same `sourceId`
     /// answers the profile the first one made.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value", "line.pac.password"])]
     async fn import(&self, ctx: Ctx, input: ProfileImportInput) -> ToolResult<ProfileImportOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -1347,7 +1347,7 @@ impl SshHostsApi {
     }
 
     /// A new personal (the caller's) or shared (`profiles.manage`) host.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value", "line.pac.password"])]
     async fn create(&self, ctx: Ctx, input: SshHostCreateInput) -> ToolResult<SshHostView> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -1372,7 +1372,7 @@ impl SshHostsApi {
     /// Changes the parts given, at `etag`. A changed address, port or user, or a replaced trusted
     /// key, removes the login's secrets unless they are set in the same call; the answer names
     /// them.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value", "line.pac.password"])]
     async fn update(&self, ctx: Ctx, input: SshHostUpdateInput) -> ToolResult<SshHostUpdateOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -1414,7 +1414,7 @@ impl SshHostsApi {
 
     /// Gives the host to a workspace or makes a workspace's shared, by the rules of `profiles.move`;
     /// refused while a profile, a route or a link of the network map names it.
-    #[rpc::mutation(name = "move", perm = "profiles.personal", risk = Risk::Write, redact = ["line.env.value"])]
+    #[rpc::mutation(name = "move", perm = "profiles.personal", risk = Risk::Write, redact = ["line.env.value", "line.pac.password"])]
     async fn move_to(&self, ctx: Ctx, input: SshHostMoveInput) -> ToolResult<SshHostView> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -1433,7 +1433,7 @@ impl SshHostsApi {
 
     /// Imports a host from an export file once: a repeated call with the same `sourceId` answers
     /// the host the first one made. A name taken gets `-2`.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["secrets", "line.env.value", "line.pac.password"])]
     async fn import(&self, ctx: Ctx, input: SshHostImportInput) -> ToolResult<SshHostImportOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -1460,7 +1460,7 @@ impl SshHostsApi {
 
     /// Test of the host form: logs in over SSH with the draft and closes. The host key is checked
     /// as at connect: unknown or changed fails as `HostKey` with the key to trust.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Read, redact = ["secrets", "line.env.value"], audit = "always")]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Read, redact = ["secrets", "line.env.value", "line.pac.password"], audit = "always")]
     async fn test(&self, ctx: Ctx, input: SshHostTestInput) -> ToolResult<SshHostTestOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();

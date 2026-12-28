@@ -46,7 +46,7 @@
   },
   "from": {
     "choose": "Chưa truy cập từ đâu: hãy chọn",
-    "hint": "Máy hoặc proxy mở kết nối tới đối tượng này. Máy chủ này nghĩa là Mightyconsole tự mở, qua TCP, lệnh cục bộ hoặc proxy hệ thống. Chỉ liệt kê những thứ cùng chủ sở hữu.",
+    "hint": "Máy hoặc proxy mở kết nối tới đối tượng này. Máy chủ này nghĩa là Mightyconsole tự mở, qua TCP, lệnh cục bộ, proxy hệ thống hoặc tệp PAC. Chỉ liệt kê những thứ cùng chủ sở hữu.",
     "hosts": "SSH host",
     "how": "Cách mở",
     "label": "Truy cập từ",
@@ -55,7 +55,7 @@
     "parentUnreached": "chưa truy cập từ đâu",
     "proxies": "Các proxy",
     "server": "Máy chủ này",
-    "serverWays": "TCP, lệnh, proxy hệ thống"
+    "serverWays": "TCP, lệnh, proxy hệ thống, tệp PAC"
   },
   "hop": {
     "target": "Hệ thống đích {{label}}",
@@ -110,6 +110,7 @@
   "method": {
     "command": "Lệnh cục bộ",
     "connect": "CONNECT qua proxy",
+    "pac": "Tệp PAC",
     "sshChannel": "Kênh SSH",
     "sshCommand": "Lệnh SSH",
     "systemProxy": "Proxy hệ thống",
@@ -119,6 +120,17 @@
     "dismiss": "Đóng",
     "line": "Mọi kết nối đi qua các chặng như trước. Máy từng được truy cập theo hai cách giờ xuất hiện hai lần, kèm khoá và host key đã tin cậy: {{names}}. Để gộp, hãy truy cập mọi thứ từ một bản rồi xoá bản kia.",
     "title": "Route giờ là các đường trên sơ đồ này"
+  },
+  "pac": {
+    "choose": "Từ một tệp trên máy này",
+    "fetch": "Tải về",
+    "fetched": "Tải từ {{url}}. Máy chủ không tự tải lại.",
+    "file": "Tệp PAC",
+    "fileHint": "JavaScript có hàm FindProxyForURL(url, host). Tệp chạy trong sandbox, chỉ tra được tên miền. Mỗi câu trả lời được giữ 5 phút.",
+    "link": "Liên kết",
+    "linkHint": "Máy chủ này đọc tệp một lần và hiện ở đây trước khi bạn lưu.",
+    "passwordHint": "Gửi tới các proxy mà tệp nêu. Hãy nhập lại khi tệp, liên kết hoặc tên đăng nhập thay đổi.",
+    "tooLarge": "Tệp lớn hơn 1 MiB."
   },
   "path": {
     "label": "Đường đi: {{steps}}",
@@ -155,7 +167,7 @@
   },
   "refusal": {
     "directOnly": "Được truy cập qua TCP từ máy chủ này. Chưa hỗ trợ đường đi.",
-    "hostAccess": "Lệnh cục bộ và proxy hệ thống chạy hoặc đọc thứ gì đó trên máy của máy chủ, nên cần quyền profiles.hostAccess.",
+    "hostAccess": "Lệnh cục bộ, proxy hệ thống và tệp PAC chạy hoặc đọc thứ gì đó trên máy của máy chủ này, nên cần quyền profiles.hostAccess.",
     "socketMethod": "Unix socket nằm trên chính máy chủ này, hoặc được một SSH host mở qua kênh SSH.",
     "socketProxy": "Chọn một SSH host, hoặc Máy chủ này cho socket trên chính máy chủ. Với Engine nằm sau proxy, hãy dùng TCP.",
     "socketProxyTitle": "Proxy không mở được unix socket"

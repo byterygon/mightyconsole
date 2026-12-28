@@ -335,6 +335,8 @@ export function ProfileSheet({ open, onOpenChange, tool, source, base, mode, tak
               kind={kind}
               draft={draft.line}
               stored={base?.line?.env}
+              thing={base ? { kind: "connection", id: base.id } : undefined}
+              copy={mode !== "edit"}
               hostAccess={hostAccess}
               disabled={readOnly}
               onChange={(line) => setDraft((d) => ({ ...d, line }))}

@@ -90,6 +90,10 @@ pub enum Message {
     Dynamic {
         name: String,
     },
+    /// A PAC file looks up a name (DOC-23 §4.7).
+    Resolve {
+        name: String,
+    },
     /// A timer: go on after this time.
     Wait {
         ms: f64,
@@ -112,6 +116,7 @@ pub enum Ask {
     Send(Value),
     Cookies(CookieCall),
     Dynamic(String),
+    Resolve(String),
     Set(Change),
 }
 
@@ -366,6 +371,10 @@ impl ScriptWorkers {
 pub struct Tally {
     /// Of [`SEND_TIME`]. The request itself does not count.
     left: Duration,
+    /// What `left` began with.
+    whole: Duration,
+    /// Of one script's source.
+    max_source: usize,
     /// Scripts run.
     pub runs: usize,
     sends: usize,
@@ -386,6 +395,8 @@ impl Default for Tally {
     fn default() -> Self {
         Self {
             left: SEND_TIME,
+            whole: SEND_TIME,
+            max_source: MAX_SOURCE_BYTES,
             runs: 0,
             sends: 0,
             log_bytes: 0,
@@ -400,6 +411,16 @@ impl Default for Tally {
 }
 
 impl Tally {
+    /// For one script of up to `max_source` bytes that has `left` to finish.
+    pub fn within(left: Duration, max_source: usize) -> Tally {
+        Tally {
+            left,
+            whole: left,
+            max_source,
+            ..Tally::default()
+        }
+    }
+
     fn log(&mut self, line: LogLine) {
         let bytes = self.log_bytes + line.text.len();
         if self.log_cut || self.log.len() == MAX_LOG_LINES || bytes > MAX_LOG_BYTES {
@@ -474,10 +495,10 @@ impl ScriptWorker {
     where
         F: Future<Output = Result<Value, String>>,
     {
-        if script.source.len() > MAX_SOURCE_BYTES {
+        if script.source.len() > tally.max_source {
             return Err(ScriptError::new(
                 ScriptErrorKind::TooLarge,
-                format!("a script is at most {} KiB", MAX_SOURCE_BYTES / 1024),
+                format!("a script is at most {} KiB", tally.max_source / 1024),
             ));
         }
         if self.broken {
@@ -495,7 +516,7 @@ impl ScriptWorker {
                 ScriptErrorKind::TimedOut,
                 format!(
                     "the scripts of this send took more than {} s and were stopped",
-                    SEND_TIME.as_secs()
+                    tally.whole.as_secs()
                 ),
             )
         })??;
@@ -547,6 +568,10 @@ impl ScriptWorker {
                 }
                 Ok(Message::Dynamic { name }) => {
                     let answer = ask(Ask::Dynamic(name)).await;
+                    self.answer(answer).await?;
+                }
+                Ok(Message::Resolve { name }) => {
+                    let answer = ask(Ask::Resolve(name)).await;
                     self.answer(answer).await?;
                 }
                 Ok(Message::Set(change)) => {

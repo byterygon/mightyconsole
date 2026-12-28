@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { LineView, Parent, SshHostView, Thing } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
-import { exportFile, parentsFirst } from "@/profiles/transfer";
+import { exportFile, importedLine, parentsFirst } from "@/profiles/transfer";
 import { belowOf, changesWay, draftOfLine, lineInput, lineRefusal, parentChoices, pathOf, treeOf, waitingAt, withFrom } from "@/profiles/tree";
 
 const line = (from: Parent | null, extra: Partial<LineView> = {}): LineView => ({ from, method: from?.kind === "sshHost" ? "sshChannel" : "tcp", args: [], env: [], needsConfirmation: false, etag: "1", ...extra });
@@ -57,6 +57,29 @@ describe("the connection tree", () => {
     expect(changesWay(stored, moved)).toBe(true);
     expect(lineInput(moved)).toEqual({ from: { kind: "proxy", id: "p" }, method: "connect", program: null, args: null, env: null, cwd: null, command: null });
     expect(changesWay(undefined, draftOfLine(undefined))).toBe(false);
+  });
+});
+
+describe("a PAC file on a line", () => {
+  const stored = line(server, { method: "pac", pac: { bytes: 40, url: "http://wpad/p.pac", user: "ada" } });
+
+  it("keeps the stored file and login until one of them changes", () => {
+    const draft = draftOfLine(stored);
+    expect(changesWay(stored, draft)).toBe(false);
+    expect(lineInput(draft).pac).toEqual({ text: null, url: "http://wpad/p.pac", user: "ada", password: null });
+    expect(changesWay(stored, { ...draft, pac: { ...draft.pac, text: "x" } })).toBe(true);
+    expect(changesWay(stored, { ...draft, pac: { ...draft.pac, password: "p" } })).toBe(true);
+  });
+
+  it("goes along in a file with its link, without the login", () => {
+    const record = { id: "n", tool: "temporal", name: "n", fields: {}, secrets: {}, extras: {}, line: line(via("c")) } as unknown as ProfileRecord;
+    const own = { ...record, id: "o", line: stored };
+    const host = { id: "c", name: "c", fields: { host: "c", username: "u" }, line: stored } as unknown as SshHostView;
+    const file = exportFile([record, own], { includeSecrets: false, app: "x", hosts: [host], pacs: new Map([["sshHost/c", "file c"], ["connection/o", "file o"]]) });
+    const read = JSON.parse(JSON.stringify(file)) as typeof file;
+    expect(JSON.stringify(read)).not.toContain("ada");
+    expect(importedLine(read.sshHosts![0]!.line!, new Map()).pac).toEqual({ text: "file c", url: "http://wpad/p.pac", user: null, password: null });
+    expect(importedLine(read.profiles[1]!.line!, new Map()).pac).toEqual({ text: "file o", url: "http://wpad/p.pac", user: null, password: null });
   });
 });
 

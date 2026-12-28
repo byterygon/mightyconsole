@@ -10,6 +10,8 @@ export function methodLabel(t: TFunction<"network">, method: LineMethod): string
       return t(($) => $.method.command);
     case "systemProxy":
       return t(($) => $.method.systemProxy);
+    case "pac":
+      return t(($) => $.method.pac);
     case "connect":
       return t(($) => $.method.connect);
     case "sshChannel":

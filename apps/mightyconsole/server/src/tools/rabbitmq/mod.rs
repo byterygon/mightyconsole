@@ -294,7 +294,7 @@ impl RabbitmqApi {
 
     /// Test connection of the profile form: a line for the HTTP API and one for AMQP; nothing is
     /// kept. A draft that cannot be tried at all is `Invalid`, naming its field.
-    #[rpc::mutation(perm = "rabbitmq.read", risk = Risk::Read, redact = ["draft.secrets", "draft.line.env.value"], audit = "always")]
+    #[rpc::mutation(perm = "rabbitmq.read", risk = Risk::Read, redact = ["draft.secrets", "draft.line.env.value", "draft.line.pac.password"], audit = "always")]
     async fn test(&self, ctx: Ctx, input: ToolTestInput) -> ToolResult<RabbitmqTestOutput> {
         let (profile, _, via) = self
             .0

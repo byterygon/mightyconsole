@@ -23,8 +23,10 @@
 //! [`SessionPool`]). [`SshSession`] also serves a tool's own SSH connection (Docker's socket).
 //! SSH commands (`sshCommand`: a command run on an SSH host as the stream), local commands
 //! (`command`: a program on this machine, no shell, a clean environment) and the opt-in System
-//! route ([`Dialer::system`]) complete the kinds of DOC-23 section 4.
+//! route ([`Dialer::system`]) complete the kinds of DOC-23 section 4. A caller may also choose the
+//! proxy for each address itself ([`Dialer::choosing`]).
 
+mod choose;
 mod command;
 mod connect;
 mod dialer;
@@ -40,6 +42,7 @@ mod system;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 
+pub use choose::{ChooseHop, ChooseHopFuture};
 pub use command::{COMMAND_EARLY_EXIT, CommandHop};
 pub use connect::{SystemTcp, TcpConnect, TcpConnectFuture};
 pub use dialer::{

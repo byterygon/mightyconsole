@@ -45,6 +45,7 @@ async fn server(ask: Ask) -> Result<Value, String> {
         })),
         Ask::Set(change) if change.name == "a b" => Err("not a variable's name".into()),
         Ask::Set(_) => Ok(Value::Null),
+        Ask::Resolve(_) => Err("not for scripts".into()),
         Ask::Dynamic(name) => Ok(json!(format!("<{name}>"))),
         Ask::Cookies(call) => Ok(json!([format!("{:?}", call.action), call.url, call.args])),
     }

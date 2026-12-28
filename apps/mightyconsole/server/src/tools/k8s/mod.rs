@@ -286,7 +286,7 @@ impl K8sApi {
     #[rpc::mutation(
         perm = "k8s.read",
         risk = Risk::Read,
-        redact = ["draft.secrets", "draft.line.env.value"],
+        redact = ["draft.secrets", "draft.line.env.value", "draft.line.pac.password"],
         audit = "always"
     )]
     async fn test(&self, ctx: Ctx, input: K8sDraftInput) -> ToolResult<K8sTestOutput> {
@@ -344,7 +344,7 @@ impl K8sKubeconfigApi {
     /// The contexts of the profile form's kubeconfig, checked; connects to nothing. A saved
     /// profile's kubeconfig is read on the server (`basedOn`, the draft without one), so the
     /// form lists its contexts without the kubeconfig coming back (Open question 87).
-    #[rpc::query(perm = "k8s.read", risk = Risk::Read, redact = ["draft.secrets", "draft.line.env.value"])]
+    #[rpc::query(perm = "k8s.read", risk = Risk::Read, redact = ["draft.secrets", "draft.line.env.value", "draft.line.pac.password"])]
     async fn inspect(&self, ctx: Ctx, input: K8sDraftInput) -> ToolResult<KubeconfigInfo> {
         let (profile, _, _) = self
             .0

@@ -118,6 +118,7 @@ export function ProxyForm({ client, kind, owner, base, onSaved, onCancel }: Prox
         kind={{ kind: "proxy" }}
         draft={draft.line}
         stored={base?.line?.env}
+        thing={base ? { kind: "proxy", id: base.id } : undefined}
         hostAccess={hostAccess}
         onChange={(line) => set({ line })}
       />

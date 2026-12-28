@@ -381,7 +381,7 @@ pub fn is_own_machine(ip: IpAddr) -> bool {
 /// [`connect_tcp`] that refuses this machine's own addresses (an API not marked "On this
 /// server's machine", DOC-30 OQ 2). The addresses checked are the ones connected to, so a name
 /// cannot resolve elsewhere for the check and to loopback for the connection.
-async fn connect_tcp_away(
+pub async fn connect_tcp_away(
     system: &str,
     host: &str,
     port: u16,
@@ -653,8 +653,13 @@ impl tower_service::Service<Uri> for Connector {
                     .await
                     .map(|tcp| TokioIo::new(Conn::Tcp(tcp)))
                     .map_err(|e| BoxError::from(e.message)),
-                Some(routed) => routed
+                Some(routed) if own_machine => routed
                     .dial(&host, port, timeout)
+                    .await
+                    .map(|stream| TokioIo::new(Conn::Routed(stream)))
+                    .map_err(|e| BoxError::from(RouteFailure(e))),
+                Some(routed) => routed
+                    .dial_away(&host, port, timeout)
                     .await
                     .map(|stream| TokioIo::new(Conn::Routed(stream)))
                     .map_err(|e| BoxError::from(RouteFailure(e))),

@@ -591,7 +591,7 @@ impl ApiApi {
     #[rpc::mutation(
         perm = "api.read",
         risk = Risk::Read,
-        redact = ["draft.secrets", "draft.line.env.value"],
+        redact = ["draft.secrets", "draft.line.env.value", "draft.line.pac.password"],
         audit = "always",
         timeout_default = "2m",
         timeout_max = "5m",

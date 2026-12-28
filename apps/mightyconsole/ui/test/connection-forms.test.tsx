@@ -11,6 +11,8 @@ import { Toast } from "@/components/ui/toast";
 import type { ProfileRecord } from "@/profiles/record";
 import { ServicesContext } from "@/app/client";
 import { ProxyForm } from "@/app/network/ProxyForm";
+import { ReachedFrom } from "@/app/network/ReachedFrom";
+import { changesWay, draftOfLine, lineInput } from "@/profiles/tree";
 import { HostEditor } from "@/app/ssh-hosts/HostEditor";
 import { apiTool } from "@/tools/api";
 import { dockerTool } from "@/tools/docker";
@@ -546,5 +548,45 @@ describe("Reached from in the SSH host and proxy forms", () => {
     await settle(2);
     expect(expanded("Reached from")).toBe("true");
     expect(trigger("Reached from")?.textContent).toBe("Reached from · This server");
+  });
+
+  test("a PAC file: the stored one is shown, a fetched one replaces it, a typed one loses the link", async () => {
+    const pac = vi.fn(async () => ({ text: "stored file" }));
+    const fetchPac = vi.fn(async ({ url }: { url: string }) => {
+      if (url.includes("gone")) throw new Error("answered 404");
+      return { text: "fetched file" };
+    });
+    const client = { ...services.services.client, lines: { pac, fetchPac } } as never;
+    const line = { from: { kind: "server" }, method: "pac", args: [], env: [], pac: { bytes: 11, url: "http://wpad/a.pac", user: "ada" }, needsConfirmation: false, etag: "1" } as never;
+    let draft = draftOfLine(line);
+    function Harness() {
+      const [d, setD] = useState(draft);
+      draft = d;
+      return <ReachedFrom tree={new Map()} owner="personal" name="x" kind={{ kind: "sshHost" }} draft={d} thing={{ kind: "sshHost", id: "H" }} hostAccess onChange={setD} />;
+    }
+    render(
+      <ServicesContext.Provider value={{ ...services.services, client }}>
+        <Harness />
+      </ServicesContext.Provider>,
+    );
+    await settle(3);
+    expect(pac).toHaveBeenCalledWith({ thing: { kind: "sshHost", id: "H" } });
+    const file = () => field("PAC file") as unknown as HTMLTextAreaElement;
+    expect(file().value).toBe("stored file");
+    expect(changesWay(line, draft)).toBe(false);
+    expect(field("Password")!.placeholder).toBe("Set · type to replace");
+    await click(byRole("button", "Fetch")!);
+    await settle(2);
+    expect(file().value).toBe("fetched file");
+    expect(lineInput(draft).pac).toEqual({ text: "fetched file", url: "http://wpad/a.pac", user: "ada", password: null });
+    expect(field("Password")!.placeholder).toBe("Not set");
+    await typeText(field("Link")!, "http://wpad/gone");
+    await click(byRole("button", "Fetch")!);
+    await settle(2);
+    expect(byText("answered 404")).not.toBeNull();
+    expect(file().value).toBe("fetched file");
+    await typeText(file() as never, "typed file");
+    expect(lineInput(draft).pac).toMatchObject({ text: "typed file", url: null });
+    expect(await axeViolations()).toEqual([]);
   });
 });

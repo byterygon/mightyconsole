@@ -892,3 +892,190 @@ async fn a_docker_socket_on_an_ssh_host_goes_through_the_host_s_path() {
     mia.frame(14).await;
     assert!(seen.lock().unwrap().starts_with(b"SSH-"));
 }
+
+/// An HTTP server that answers every request with `body`, or sends it elsewhere.
+async fn file_server(body: String, status: &'static str) -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut client, _)) = listener.accept().await {
+            let mut buf = [0u8; 4096];
+            let _ = client.read(&mut buf).await;
+            let head = format!(
+                "HTTP/1.1 {status}\r\nLocation: http://127.0.0.1:{port}/other\r\nContent-Length: {}\r\n\r\n",
+                body.len()
+            );
+            let _ = client.write_all(head.as_bytes()).await;
+            let _ = client.write_all(body.as_bytes()).await;
+        }
+    });
+    port
+}
+
+fn by_pac(pac: Value) -> Value {
+    json!({ "from": { "kind": "server" }, "method": "pac", "pac": pac })
+}
+
+#[tokio::test]
+async fn a_pac_file_picks_the_proxy_and_its_password_stays_with_the_file_it_was_typed_for() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let mut mia = member(&t, &mut a, 1, "human:oidc:mia").await;
+    let (port, seen) = recorder().await;
+    let corp = forwarding_proxy().await;
+    let dead = closed_port();
+    let text = format!(
+        "function FindProxyForURL(url, host) {{\n\
+         if (url === 'https://127.0.0.1:{port}/') return 'PROXY 127.0.0.1:{}; PROXY 127.0.0.1:{corp}';\n\
+         throw new Error('asked for ' + url); }}",
+        dead.addr.port()
+    );
+    let save = |line: Value| {
+        json!({ "tool": "langgraph", "name": "LG", "owner": { "kind": "personal" },
+                "fields": { "url": format!("http://127.0.0.1:{port}") }, "line": line })
+    };
+
+    // The file is read by the server and its answer opens connections there: profiles.hostAccess.
+    mia.call(1, "profiles.create", save(by_pac(json!({ "text": text }))))
+        .await;
+    mia.error(1, Code::PermissionDenied).await;
+    mia.call(
+        2,
+        "lines.fetchPac",
+        json!({ "url": format!("http://127.0.0.1:{port}/") }),
+    )
+    .await;
+    mia.error(2, Code::PermissionDenied).await;
+    assert!(seen.lock().unwrap().is_empty());
+
+    // The first proxy is dead, the second one carries the request.
+    a.call(3, "profiles.create", save(by_pac(json!({ "text": text }))))
+        .await;
+    let profile = a.result(3).await;
+    assert_eq!(profile["line"]["pac"], json!({ "bytes": text.len() }));
+    let id = profile["id"].clone();
+    a.call(4, "langgraph.connect", json!({ "profileId": id }))
+        .await;
+    let _ = a.frame(4).await;
+    assert!(String::from_utf8_lossy(&seen.lock().unwrap()).contains("HTTP/1.1"));
+    let thing = json!({ "thing": { "kind": "connection", "id": id } });
+    a.call(5, "lines.pac", thing.clone()).await;
+    assert_eq!(a.result(5).await["text"], text);
+    // Another person's personal connection has no file for me.
+    mia.call(3, "lines.pac", thing).await;
+    mia.error(3, Code::NotFound).await;
+
+    // A file that fails refuses the connection: never Direct.
+    seen.lock().unwrap().clear();
+    a.call(
+        6,
+        "langgraph.test",
+        json!({ "draft": { "fields": { "url": format!("http://127.0.0.1:{port}") }, "secrets": {},
+                           "line": by_pac(json!({ "text": "function FindProxyForURL() { nothing.here }" })) },
+                "basedOn": id }),
+    )
+    .await;
+    let reply = String::from_utf8_lossy(&a.frame(6).await.payload).to_string();
+    assert!(reply.contains("the PAC file failed"), "{reply}");
+    assert!(seen.lock().unwrap().is_empty());
+
+    // A login needs its password, and the password needs the same file.
+    let update = |etag: &Value, pac: Value| json!({ "id": id, "etag": etag, "line": by_pac(pac) });
+    a.call(
+        7,
+        "profiles.update",
+        update(&profile["etag"], json!({ "user": "ada" })),
+    )
+    .await;
+    a.error(7, Code::InvalidArgument).await;
+    a.call(
+        8,
+        "profiles.update",
+        update(
+            &profile["etag"],
+            json!({ "user": "ada", "password": "pac-pw-5d1" }),
+        ),
+    )
+    .await;
+    let kept = a.result(8).await["profile"].clone();
+    assert_eq!(
+        kept["line"]["pac"],
+        json!({ "bytes": text.len(), "user": "ada" })
+    );
+    assert!(!kept.to_string().contains("pac-pw-5d1"));
+    a.call(
+        9,
+        "profiles.update",
+        update(&kept["etag"], json!({ "user": "ada" })),
+    )
+    .await;
+    let same = a.result(9).await["profile"].clone();
+    a.call(
+        10,
+        "profiles.update",
+        update(
+            &same["etag"],
+            json!({ "user": "ada", "text": format!("{text} ") }),
+        ),
+    )
+    .await;
+    let err = a.error(10, Code::InvalidArgument).await;
+    assert!(err.message.contains("password"), "{}", err.message);
+
+    // Nothing hangs below a thing reached by a PAC file.
+    let below = proxy(&mut a, 11, "below", corp, by_pac(json!({ "text": text }))).await;
+    let mut under = save(from_proxy(&below));
+    under["name"] = json!("LG 2");
+    a.call(12, "profiles.create", under).await;
+    let err = a.error(12, Code::InvalidArgument).await;
+    assert!(err.message.contains("PAC file"), "{}", err.message);
+}
+
+#[tokio::test]
+async fn a_pac_file_is_fetched_once_for_the_form() {
+    let t = start().await;
+    let admin = t.browser_as(&admin_id(&t), &[]).await;
+    let mut a = t.tab(&admin).await;
+    let good = file_server("function FindProxyForURL() {}".into(), "200 OK").await;
+    a.call(
+        1,
+        "lines.fetchPac",
+        json!({ "url": format!("http://127.0.0.1:{good}/proxy.pac") }),
+    )
+    .await;
+    assert_eq!(a.result(1).await["text"], "function FindProxyForURL() {}");
+    for (id, port, says) in [
+        (
+            2,
+            file_server("x".repeat(1024 * 1024 + 1), "200 OK").await,
+            "larger than",
+        ),
+        (
+            3,
+            file_server(String::new(), "302 Found").await,
+            "answered 302",
+        ),
+        (
+            4,
+            file_server("gone".into(), "404 Not Found").await,
+            "answered 404",
+        ),
+    ] {
+        a.call(
+            id,
+            "lines.fetchPac",
+            json!({ "url": format!("http://127.0.0.1:{port}/p?token=s3cret") }),
+        )
+        .await;
+        let err = a.error(id, Code::Unavailable).await;
+        assert!(
+            err.message.contains(says) && !err.message.contains("s3cret"),
+            "{}",
+            err.message
+        );
+    }
+    a.call(5, "lines.fetchPac", json!({ "url": "file:///etc/hosts" }))
+        .await;
+    a.error(5, Code::InvalidArgument).await;
+}

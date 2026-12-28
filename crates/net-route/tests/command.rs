@@ -368,3 +368,61 @@ async fn the_system_route_reads_the_proxy_variables_at_each_dial() {
     let none = Dialer::system_with(Arc::new(|_: &str| None));
     talk(none.dial("127.0.0.1", target.port()).await.unwrap()).await;
 }
+
+// --- A way chosen at each dial ------------------------------------------------------------
+
+struct Ways(Vec<Option<Hop>>);
+
+impl net_route::ChooseHop for Ways {
+    fn choose<'a>(&'a self, _: &'a str, _: u16) -> net_route::ChooseHopFuture<'a> {
+        Box::pin(async { Ok(self.0.clone()) })
+    }
+}
+
+#[tokio::test]
+async fn a_chosen_way_that_cannot_be_reached_gives_its_place_to_the_next() {
+    let target = echo_target("chosen").await;
+    let hosts: std::collections::HashMap<_, _> = [("echo.internal".to_owned(), target)].into();
+    let (proxy, _) = HttpProxy {
+        hosts: hosts.into(),
+        ..Default::default()
+    }
+    .start()
+    .await;
+    let (refuses, _) = HttpProxy {
+        status: Some(502),
+        ..Default::default()
+    }
+    .start()
+    .await;
+    let through = |at: std::net::SocketAddr| {
+        Some(Hop::HttpConnect(
+            HttpConnectHop::from_url(&format!("http://{at}")).unwrap(),
+        ))
+    };
+    let dead = {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.local_addr().unwrap()
+    };
+    let dialer = |ways| Dialer::choosing(Arc::new(Ways(ways)));
+    let next = dialer(vec![through(dead), through(proxy)]);
+    assert_eq!(
+        talk(next.dial("echo.internal", 7).await.unwrap()).await,
+        "HELLO chosen"
+    );
+    assert_eq!(next.test("echo.internal", 7).await.len(), 2);
+    // So does one that never answers, within the budget of the whole dial.
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let slow = dialer(vec![through(silent.local_addr().unwrap()), through(proxy)])
+        .with_budget(std::time::Duration::from_secs(1));
+    talk(slow.dial("echo.internal", 7).await.unwrap()).await;
+    // Direct that fails gives way too: the name exists only behind the proxy.
+    let direct = dialer(vec![None, through(proxy)]);
+    talk(direct.dial("echo.internal", 7).await.unwrap()).await;
+    // A proxy that answers ends the dial, whatever it answers.
+    let ended = dialer(vec![through(refuses), through(proxy)]);
+    assert!(ended.dial("echo.internal", 7).await.is_err());
+    // Nothing chosen is not Direct.
+    let none = dialer(vec![]).dial("127.0.0.1", target.port()).await;
+    assert_eq!(none.err().unwrap().kind, RouteErrorKind::Invalid);
+}

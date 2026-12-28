@@ -310,7 +310,7 @@ impl ProxiesApi {
     }
 
     /// A new personal (the caller's) or shared (`profiles.manage`) proxy.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["password", "line.env.value"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["password", "line.env.value", "line.pac.password"])]
     async fn create(&self, ctx: Ctx, input: ProxyCreateInput) -> ToolResult<ProxyView> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -332,7 +332,7 @@ impl ProxiesApi {
 
     /// Changes the parts given, at `etag`; a change of the address or the login removes the
     /// stored password unless the call sets it.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["password", "line.env.value"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["password", "line.env.value", "line.pac.password"])]
     async fn update(&self, ctx: Ctx, input: ProxyUpdateInput) -> ToolResult<ProxyUpdateOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();
@@ -368,7 +368,7 @@ impl ProxiesApi {
     }
 
     /// Imports a proxy from an export file once per `sourceId`.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["password", "line.env.value"])]
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, redact = ["password", "line.env.value", "line.pac.password"])]
     async fn import(&self, ctx: Ctx, input: ProxyImportInput) -> ToolResult<ProxyImportOutput> {
         let s = service(&self.0)?;
         let p = ctx.principal().clone();

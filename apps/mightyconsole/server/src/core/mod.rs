@@ -24,6 +24,7 @@ pub mod error;
 pub mod jq;
 pub mod messaging;
 pub mod outbound;
+pub mod pac;
 pub mod route;
 pub mod script;
 pub mod stored;
