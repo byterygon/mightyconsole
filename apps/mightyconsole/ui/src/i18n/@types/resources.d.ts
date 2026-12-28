@@ -7298,7 +7298,7 @@ export default interface Resources {
       "file": "PAC file",
       "fileHint": "JavaScript with a function FindProxyForURL(url, host). It runs in a sandbox and can look up names, nothing else. An answer is kept for 5 minutes.",
       "link": "Link",
-      "linkHint": "This server reads the file once and shows it here before you save.",
+      "linkHint": "This server reads the file once and shows it before you save.",
       "passwordHint": "Sent to the proxies the file names. Type it again when the file, its link or the username changes.",
       "tooLarge": "The file is larger than 1 MiB."
     },

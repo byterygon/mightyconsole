@@ -128,7 +128,7 @@
     "file": "Tệp PAC",
     "fileHint": "JavaScript có hàm FindProxyForURL(url, host). Tệp chạy trong sandbox, chỉ tra được tên miền. Mỗi câu trả lời được giữ 5 phút.",
     "link": "Liên kết",
-    "linkHint": "Máy chủ này đọc tệp một lần và hiện ở đây trước khi bạn lưu.",
+    "linkHint": "Máy chủ đọc tệp một lần và hiện ra trước khi bạn lưu.",
     "passwordHint": "Gửi tới các proxy mà tệp nêu. Hãy nhập lại khi tệp, liên kết hoặc tên đăng nhập thay đổi.",
     "tooLarge": "Tệp lớn hơn 1 MiB."
   },

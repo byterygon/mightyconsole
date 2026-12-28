@@ -575,9 +575,14 @@ describe("Reached from in the SSH host and proxy forms", () => {
     expect(file().value).toBe("stored file");
     expect(changesWay(line, draft)).toBe(false);
     expect(field("Password")!.placeholder).toBe("Set · type to replace");
+    let answer!: (v: { text: string }) => void;
+    fetchPac.mockImplementationOnce(() => new Promise((r) => (answer = r)));
     await click(byRole("button", "Fetch")!);
-    await settle(2);
+    await typeText(field("Username")!, "grace");
+    await act(async () => answer({ text: "fetched file" }));
     expect(file().value).toBe("fetched file");
+    expect(draft.pac.user).toBe("grace");
+    await typeText(field("Username")!, "ada");
     expect(lineInput(draft).pac).toEqual({ text: "fetched file", url: "http://wpad/a.pac", user: "ada", password: null });
     expect(field("Password")!.placeholder).toBe("Not set");
     await typeText(field("Link")!, "http://wpad/gone");

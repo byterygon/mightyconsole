@@ -175,13 +175,24 @@ function How({ t, methods, draft, off, disabled, onChange }: { t: ReturnType<typ
   return (
     <Field>
       <FieldLabel>{t(($) => $.from.how)}</FieldLabel>
-      <ToggleGroup aria-label={t(($) => $.from.how)} value={[draft.method]} onValueChange={(v) => v[0] && onChange(withMethod(draft, v[0] as LineMethod))} disabled={disabled}>
-        {methods.map((m) => (
-          <ToggleGroupItem key={m} value={m} disabled={off.includes(m)}>
-            {methodLabel(t, m)}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+      {/* Four ways do not fit beside each other in a panel. */}
+      {methods.length > 3 ? (
+        <Select aria-label={t(($) => $.from.how)} items={methods.map((m) => ({ value: m, label: methodLabel(t, m) }))} value={draft.method} onValueChange={(v) => v && onChange(withMethod(draft, v as LineMethod))} disabled={disabled}>
+          {methods.map((m) => (
+            <SelectItem key={m} value={m} disabled={off.includes(m)}>
+              {methodLabel(t, m)}
+            </SelectItem>
+          ))}
+        </Select>
+      ) : (
+        <ToggleGroup aria-label={t(($) => $.from.how)} value={[draft.method]} onValueChange={(v) => v[0] && onChange(withMethod(draft, v[0] as LineMethod))} disabled={disabled}>
+          {methods.map((m) => (
+            <ToggleGroupItem key={m} value={m} disabled={off.includes(m)}>
+              {methodLabel(t, m)}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      )}
     </Field>
   );
 }

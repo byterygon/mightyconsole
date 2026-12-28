@@ -1,7 +1,7 @@
 // The PAC file of a line (DOC-29, TSK-416): typed, dropped, or fetched from its link by the server,
 // which shows it before it is saved. A stored file is read when the form shows it; the draft holds
 // a text only when it is another one, so an unchanged form changes nothing.
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ServicesContext } from "@/app/client";
 import { HintLabel } from "@/app/form-parts";
@@ -28,7 +28,12 @@ export function PacFields({ draft, thing, copy = false, disabled, onChange }: { 
   const [link, setLink] = useState(pac.url);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const set = (patch: Partial<PacDraft>) => onChange({ ...draft, pac: { ...pac, ...patch } });
+  // An answer that comes late joins what was typed meanwhile.
+  const latest = useRef(draft);
+  useEffect(() => {
+    latest.current = draft;
+  });
+  const set = (patch: Partial<PacDraft>) => onChange({ ...latest.current, pac: { ...latest.current.pac, ...patch } });
   // Another file by hand did not come from the link.
   const typed = (text: string) => set(text === saved && !copy ? { text: null, url: pac.stored?.url ?? "" } : { text, url: "" });
 
@@ -86,6 +91,11 @@ export function PacFields({ draft, thing, copy = false, disabled, onChange }: { 
         </div>
         <FieldDescription>{t(($) => $.pac.linkHint)}</FieldDescription>
       </Field>
+      {failed ? (
+        <Alert intent="danger">
+          <AlertDescription>{failed}</AlertDescription>
+        </Alert>
+      ) : null}
       <Field>
         <HintLabel hint={t(($) => $.pac.fileHint)}>{t(($) => $.pac.file)}</HintLabel>
         <Textarea value={pac.text ?? saved ?? ""} onValueChange={typed} rows={6} className="font-mono" spellCheck={false} disabled={disabled} />
@@ -95,11 +105,6 @@ export function PacFields({ draft, thing, copy = false, disabled, onChange }: { 
         <FieldLabel>{t(($) => $.pac.choose)}</FieldLabel>
         <FileInput accept=".pac,.dat,.js,.txt" onFilesChange={(files) => void take(files[0])} disabled={disabled} />
       </Field>
-      {failed ? (
-        <Alert intent="danger">
-          <AlertDescription>{failed}</AlertDescription>
-        </Alert>
-      ) : null}
       <div className="grid grid-cols-2 items-start gap-inline-md">
         <Field>
           <FieldLabel>{t(($) => $.proxy.username)}</FieldLabel>
