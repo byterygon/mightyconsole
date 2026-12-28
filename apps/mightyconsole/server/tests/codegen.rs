@@ -3074,29 +3074,54 @@ fn the_procedures_of_the_spec() {
         assert!(redact(&format!("{tool}.connect")).is_empty(), "{tool}");
     }
     // Secret values given to the profile procedures never reach the digest or a log.
-    // So do a Reached from's secret command variables (DOC-29).
-    assert_eq!(redact("profiles.create"), ["secrets", "line.env.value"]);
-    assert_eq!(redact("profiles.update"), ["secrets", "line.env.value"]);
-    assert_eq!(redact("profiles.import"), ["secrets", "line.env.value"]);
+    // So do a Reached from's secret command variables (DOC-29) and its PAC file's password.
+    assert_eq!(
+        redact("profiles.create"),
+        ["secrets", "line.env.value", "line.pac.password"]
+    );
+    assert_eq!(
+        redact("profiles.update"),
+        ["secrets", "line.env.value", "line.pac.password"]
+    );
+    assert_eq!(
+        redact("profiles.import"),
+        ["secrets", "line.env.value", "line.pac.password"]
+    );
     for name in [
         "sshHosts.create",
         "sshHosts.update",
         "sshHosts.test",
         "sshHosts.import",
     ] {
-        assert_eq!(redact(name), ["secrets", "line.env.value"], "{name}");
+        assert_eq!(
+            redact(name),
+            ["secrets", "line.env.value", "line.pac.password"],
+            "{name}"
+        );
     }
     for name in ["proxies.create", "proxies.update", "proxies.import"] {
-        assert_eq!(redact(name), ["password", "line.env.value"], "{name}");
+        assert_eq!(
+            redact(name),
+            ["password", "line.env.value", "line.pac.password"],
+            "{name}"
+        );
     }
     for name in ["profiles.move", "sshHosts.move"] {
-        assert_eq!(redact(name), ["line.env.value"], "{name}");
+        assert_eq!(
+            redact(name),
+            ["line.env.value", "line.pac.password"],
+            "{name}"
+        );
     }
     assert_eq!(redact("secrets.set"), ["value"]);
     // Test codec takes the form's draft, as Test connection does.
     assert_eq!(
         redact("temporal.testCodec"),
-        ["draft.secrets", "draft.line.env.value"]
+        [
+            "draft.secrets",
+            "draft.line.env.value",
+            "draft.line.pac.password"
+        ]
     );
     // Test connection's draft secrets are used for the call only (DOC-25 §3.4.7).
     for tool in [
@@ -3109,14 +3134,22 @@ fn the_procedures_of_the_spec() {
     ] {
         assert_eq!(
             redact(&format!("{tool}.test")),
-            ["draft.secrets", "draft.line.env.value"],
+            [
+                "draft.secrets",
+                "draft.line.env.value",
+                "draft.line.pac.password"
+            ],
             "{tool}"
         );
     }
     // A registry's secrets: typed in the form's draft for a test, else opened on the server.
     assert_eq!(
         redact("messaging.registry.test"),
-        ["draft.secrets", "draft.line.env.value"]
+        [
+            "draft.secrets",
+            "draft.line.env.value",
+            "draft.line.pac.password"
+        ]
     );
     assert!(redact("messaging.registry.set").is_empty());
 }

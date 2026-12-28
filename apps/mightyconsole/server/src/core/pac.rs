@@ -54,10 +54,11 @@ enum Entry {
 
 /// The file's digest, the host and the port.
 type Asked = ([u8; 32], String, u16);
+/// When the file answered, and what.
+type Kept = (Instant, Vec<Entry>);
 
 static WORKERS: LazyLock<ScriptWorkers> = LazyLock::new(ScriptWorkers::new);
-static ANSWERS: LazyLock<Mutex<HashMap<Asked, (Instant, Vec<Entry>)>>> =
-    LazyLock::new(Mutex::default);
+static ANSWERS: LazyLock<Mutex<HashMap<Asked, Kept>>> = LazyLock::new(Mutex::default);
 
 /// A line's PAC file with the login its proxies get.
 #[derive(Clone)]
