@@ -138,7 +138,8 @@ fn drafts(tool: &str) -> Vec<Value> {
             .into(),
         "api" => vec![
             json!({ "spec": { "link": format!("http://{closed}/docs"), "credential": "basic", "username": "u" },
-                    "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://{closed}") }],
+                    "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("http://{closed}"),
+                        "logins": { "lg": { "path": "/login", "body": "{{password}}" } } }],
                     "extraSchemes": [
                         { "type": "jwtBearer", "name": "jwt", "algorithm": "HS256" },
                         { "type": "awsSigV4", "name": "aws", "region": "us-east-1", "service": "s3" },
@@ -148,7 +149,13 @@ fn drafts(tool: &str) -> Vec<Value> {
                         { "type": "basic", "name": "ba" },
                         { "type": "oauth1", "name": "o1", "consumerKey": "ck", "method": "PLAINTEXT" },
                         { "type": "edgeGrid", "name": "eg" },
-                        { "type": "wsse", "name": "ws" }] }),
+                        { "type": "wsse", "name": "ws" },
+                        { "type": "oauth2AuthorizationCode", "name": "web", "tokenUrl": format!("http://{closed}/token"),
+                          "authorizationUrl": format!("http://{closed}/authorize"), "clientId": "app",
+                          "extra": [{ "in": "token", "name": "akey", "secret": true }] },
+                        { "type": "oauth2DeviceCode", "name": "dev", "tokenUrl": format!("http://{closed}/token"),
+                          "deviceUrl": format!("http://{closed}/device"), "clientId": "app" },
+                        { "type": "bearer", "name": "lg" }] }),
             json!({ "spec": { "link": format!("https://{closed}/docs"), "credential": "header", "headerName": "X-Seed" },
                     "environments": [{ "id": "dev", "name": "dev", "baseUrl": format!("https://{closed}") }] }),
         ],
@@ -158,7 +165,7 @@ fn drafts(tool: &str) -> Vec<Value> {
 
 /// An API's credentials of an environment: a spec scheme's value and the parts of its extra
 /// schemes (DOC-30 §3.9.2, OQ 66).
-const API_SCHEME_SECRETS: [&str; 19] = [
+const API_SCHEME_SECRETS: [&str; 23] = [
     "environments.dev.schemes.bearerAuth",
     "environments.dev.schemes.jwt.privateKey",
     "environments.dev.schemes.aws.accessKeyId",
@@ -178,6 +185,10 @@ const API_SCHEME_SECRETS: [&str; 19] = [
     "environments.dev.schemes.eg.accessToken",
     "environments.dev.schemes.ws.username",
     "environments.dev.schemes.ws.password",
+    "environments.dev.schemes.web.clientSecret",
+    "environments.dev.schemes.web.extra.akey",
+    "environments.dev.schemes.dev.clientSecret",
+    "environments.dev.schemes.lg.password",
 ];
 
 /// Every answer frame's payload, as text.

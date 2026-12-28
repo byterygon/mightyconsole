@@ -24,6 +24,7 @@ mod api_profiles;
 mod api_requests;
 mod api_runs;
 mod api_send;
+mod api_sign_in;
 mod api_specs;
 mod audit;
 mod audit_api;

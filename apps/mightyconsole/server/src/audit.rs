@@ -532,6 +532,16 @@ pub enum Event {
         fields: Vec<Note>,
         error: Option<String>,
     },
+    /// The end of a person's sign-in at an identity provider for the API client (DOC-40 §9.3); the
+    /// call that waited for it is its parent. `fields`: identifiers and the provider's origin;
+    /// `error`: a code, never what the provider sent.
+    ApiSignIn {
+        principal: Principal,
+        target: Option<security_types::TargetRef>,
+        parent: String,
+        fields: Vec<Note>,
+        error: Option<String>,
+    },
 }
 
 /// Which entry of a command on a host ([`Event::HostCommand`]).
@@ -585,6 +595,7 @@ impl Event {
             Event::HostCommand { .. } => "command.end",
             Event::ApiSync { .. } => "api.spec.sync",
             Event::ApiLogin { .. } => "api.send.login",
+            Event::ApiSignIn { .. } => "api.signIn.done",
             Event::ApiScriptSend { .. } => "api.send.script",
             Event::ApiRun { end: false, .. } => "api.runs.send",
             Event::ApiRun { end: true, .. } => "api.runs.end",
@@ -901,6 +912,12 @@ impl Event {
                     fields,
                     error,
                     ..
+                }
+                | Event::ApiSignIn {
+                    principal,
+                    fields,
+                    error,
+                    ..
                 } => {
                     let mut all = vec![
                         ("tool", "api".to_owned()),
@@ -936,9 +953,9 @@ impl Event {
                 input_digest,
                 ..
             } => (target.clone(), Risk::Write, *input_digest),
-            Event::ApiSync { target, .. } | Event::ApiLogin { target, .. } => {
-                (target.clone(), Risk::Read, Digest::ZERO)
-            }
+            Event::ApiSync { target, .. }
+            | Event::ApiLogin { target, .. }
+            | Event::ApiSignIn { target, .. } => (target.clone(), Risk::Read, Digest::ZERO),
             Event::ApiScriptSend { target, risk, .. } | Event::ApiRun { target, risk, .. } => {
                 (target.clone(), *risk, Digest::ZERO)
             }
@@ -947,6 +964,7 @@ impl Event {
         let parent_correlation_id = match self {
             Event::ApiSync { parent, .. }
             | Event::ApiLogin { parent, .. }
+            | Event::ApiSignIn { parent, .. }
             | Event::ApiScriptSend { parent, .. }
             | Event::ApiRun { parent, .. } => Some(parent.clone()),
             _ => None,
@@ -1079,10 +1097,17 @@ impl Event {
                 fields,
                 error,
                 ..
+            }
+            | Event::ApiSignIn {
+                principal,
+                fields,
+                error,
+                ..
             } => format!(
                 "{} by {}: {}{}",
                 match self {
                     Event::ApiLogin { .. } => "api.send.login",
+                    Event::ApiSignIn { .. } => "api.signIn.done",
                     _ => "api.spec.sync (on connect)",
                 },
                 principal.id,

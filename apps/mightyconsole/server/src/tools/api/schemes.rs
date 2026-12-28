@@ -24,6 +24,7 @@ use super::signing::{
     ApiHawkHash, ApiOAuth1In, ApiOAuth1Method, EDGE_GRID_BODY, EdgeGrid, Hash, Hawk, OAuth1,
     Signer, hex, mac,
 };
+use super::tokens::{How, Login};
 
 pub const MAX_SCHEMES: usize = 20;
 const MAX_TEXT: usize = 256;
@@ -199,6 +200,12 @@ pub enum ApiExtraScheme {
     /// OAuth 2 password grant (RFC 6749 §4.3): the parts `username` and `password`, and
     /// `clientSecret` for a confidential client.
     Oauth2Password(OAuth2),
+    /// OAuth 2 authorization code with PKCE (DOC-40 §3.2): the person signs in at the provider in a
+    /// browser window ([`super::sign_in`]). The part `clientSecret` for a confidential client.
+    Oauth2AuthorizationCode(OAuth2),
+    /// OAuth 2 device code (RFC 8628): the person types a code on another device. The part
+    /// `clientSecret` for a confidential client.
+    Oauth2DeviceCode(OAuth2),
     /// HTTP Digest (RFC 7616) with the parts `username` and `password`, answered after the API's
     /// 401 challenge ([`super::digest`]).
     Digest { name: String },
@@ -237,6 +244,76 @@ pub struct OAuth2 {
     #[serde(default, skip_serializing_if = "is_default")]
     #[ts(optional, as = "Option<ClientAuth>")]
     pub client_auth: ClientAuth,
+    /// Authorization code: the provider's sign-in page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub authorization_url: Option<String>,
+    /// Device code: where a code is asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub device_url: Option<String>,
+    /// Authorization code: what the provider's `iss` must be (RFC 9207). Without it, an `iss` must
+    /// have the sign-in page's origin.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub issuer: Option<String>,
+    /// Where a token is refreshed; the token address when not given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub refresh_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub audience: Option<String>,
+    /// RFC 8707.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub resource: Option<String>,
+    /// More parameters of the requests to the provider.
+    #[serde(default, skip_serializing_if = "is_default")]
+    #[ts(optional, as = "Option<Vec<OAuth2Param>>")]
+    pub extra: Vec<OAuth2Param>,
+    /// As a Bearer token's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub prefix: Option<String>,
+    /// The query parameter that carries the token, in place of the header.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub query_param: Option<String>,
+    /// The ID token is sent, not the access token.
+    #[serde(default, skip_serializing_if = "is_default")]
+    #[ts(optional, as = "Option<bool>")]
+    pub use_id_token: bool,
+}
+
+/// One more parameter of a request to the provider.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(rename = "ApiOAuth2Param")]
+pub struct OAuth2Param {
+    #[serde(rename = "in")]
+    pub place: OAuth2ParamIn,
+    pub name: String,
+    /// Not a secret, and empty when `secret` is on.
+    #[serde(default, skip_serializing_if = "is_default")]
+    #[ts(optional, as = "Option<String>")]
+    pub value: String,
+    /// The value is the scheme's part `extra.<name>`. Never in the sign-in address: the browser
+    /// shows that one.
+    #[serde(default, skip_serializing_if = "is_default")]
+    #[ts(optional, as = "Option<bool>")]
+    pub secret: bool,
+}
+
+/// Which request a parameter is added to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename = "ApiOAuth2ParamIn")]
+pub enum OAuth2ParamIn {
+    /// The sign-in page's address, or the request for a device code.
+    SignIn,
+    Token,
+    Refresh,
 }
 
 /// How the client authenticates to the token endpoint (RFC 6749 §2.3.1).
@@ -265,14 +342,15 @@ impl ApiExtraScheme {
             | ApiExtraScheme::Wsse { name }
             | ApiExtraScheme::EdgeGrid { name, .. }
             | ApiExtraScheme::Digest { name } => name,
-            ApiExtraScheme::Oauth2ClientCredentials(o) | ApiExtraScheme::Oauth2Password(o) => {
-                &o.name
-            }
+            ApiExtraScheme::Oauth2ClientCredentials(o)
+            | ApiExtraScheme::Oauth2Password(o)
+            | ApiExtraScheme::Oauth2AuthorizationCode(o)
+            | ApiExtraScheme::Oauth2DeviceCode(o) => &o.name,
         }
     }
 
     /// The part whose presence decides whose credential is used.
-    fn main_part(&self) -> &'static str {
+    pub(super) fn main_part(&self) -> &'static str {
         match self {
             // An empty password is a credential too; an empty user name is not.
             ApiExtraScheme::Basic { .. } => "username",
@@ -283,9 +361,10 @@ impl ApiExtraScheme {
             ApiExtraScheme::Oauth1 { method, .. } if method.is_rsa() => "privateKey",
             ApiExtraScheme::Oauth1 { .. } => "consumerSecret",
             ApiExtraScheme::Hawk { .. } => "key",
-            ApiExtraScheme::Oauth2ClientCredentials(_) | ApiExtraScheme::EdgeGrid { .. } => {
-                "clientSecret"
-            }
+            ApiExtraScheme::Oauth2ClientCredentials(_)
+            | ApiExtraScheme::Oauth2AuthorizationCode(_)
+            | ApiExtraScheme::Oauth2DeviceCode(_)
+            | ApiExtraScheme::EdgeGrid { .. } => "clientSecret",
             ApiExtraScheme::Oauth2Password(_)
             | ApiExtraScheme::Digest { .. }
             | ApiExtraScheme::Wsse { .. } => "password",
@@ -295,10 +374,17 @@ impl ApiExtraScheme {
     /// Whether the server asks another address for the credential: only the API's editors add
     /// such a scheme (DOC-40 §1, question 1).
     pub fn calls_elsewhere(&self) -> bool {
-        matches!(
-            self,
-            ApiExtraScheme::Oauth2ClientCredentials(_) | ApiExtraScheme::Oauth2Password(_)
-        )
+        self.oauth2().is_some()
+    }
+
+    pub fn oauth2(&self) -> Option<&OAuth2> {
+        match self {
+            ApiExtraScheme::Oauth2ClientCredentials(o)
+            | ApiExtraScheme::Oauth2Password(o)
+            | ApiExtraScheme::Oauth2AuthorizationCode(o)
+            | ApiExtraScheme::Oauth2DeviceCode(o) => Some(o),
+            _ => None,
+        }
     }
 
     /// The scheme with the `{{variables}}` of its text settings filled in (DOC-40 §3.1); its name
@@ -331,7 +417,7 @@ impl ApiExtraScheme {
         let bad = |e: serde_json::Error| refused(format!("{name}: {e}"));
         let mut value = serde_json::to_value(self).map_err(bad)?;
         for (field, v) in value.as_object_mut().into_iter().flatten() {
-            if ["type", "name", "tokenUrl"].contains(&field.as_str()) {
+            if ["type", "name"].contains(&field.as_str()) || PROVIDER.contains(&field.as_str()) {
                 continue;
             }
             // The name of a header, parameter or cookie: shown as it is, so it holds no secret.
@@ -539,15 +625,53 @@ pub fn check_one(scheme: &ApiExtraScheme, filled: bool) -> Result<(), (&'static 
                 return Err(("maxBody", format!("1 to {} bytes", build::MAX_BODY)));
             }
         }
-        ApiExtraScheme::Oauth2ClientCredentials(o) | ApiExtraScheme::Oauth2Password(o) => {
-            if !is_token_url(&o.token_url) {
-                return Err((
-                    "tokenUrl",
-                    "an http:// or https:// address without a login or #, at most 2048 characters"
+        ApiExtraScheme::Oauth2ClientCredentials(o)
+        | ApiExtraScheme::Oauth2Password(o)
+        | ApiExtraScheme::Oauth2AuthorizationCode(o)
+        | ApiExtraScheme::Oauth2DeviceCode(o) => {
+            let in_browser = matches!(scheme, ApiExtraScheme::Oauth2AuthorizationCode(_));
+            let on_device = matches!(scheme, ApiExtraScheme::Oauth2DeviceCode(_));
+            for (field, url, needed, taken) in [
+                ("tokenUrl", Some(&o.token_url), true, true),
+                ("refreshUrl", o.refresh_url.as_ref(), false, true),
+                (
+                    "authorizationUrl",
+                    o.authorization_url.as_ref(),
+                    in_browser,
+                    in_browser,
+                ),
+                ("deviceUrl", o.device_url.as_ref(), on_device, on_device),
+            ] {
+                let fine = match url {
+                    None => !needed,
+                    Some(url) => taken && is_token_url(url),
+                };
+                if !fine {
+                    return Err((
+                        field,
+                        match taken {
+                            true => "an http:// or https:// address without a login or #, at most 2048 characters",
+                            false => "this grant does not use it",
+                        }
                         .into(),
-                ));
+                    ));
+                }
+            }
+            if let Some(url) = &o.authorization_url
+                && let Ok(url) = url::Url::parse(url.trim())
+                && let Some((name, _)) = url.query_pairs().find(|(n, _)| is_flows(n))
+            {
+                return Err(("authorizationUrl", format!("{name} is set by the server")));
             }
             text("clientId", &o.client_id)?;
+            optional("issuer", &o.issuer)?;
+            optional("audience", &o.audience)?;
+            optional("resource", &o.resource)?;
+            prefix(&o.prefix)?;
+            if let Some(name) = &o.query_param {
+                named("queryParam", name, ApiKeyIn::Query)?;
+            }
+            check_extra(&o.extra).map_err(|message| ("extra", message))?;
             if o.scopes.len() > MAX_SCOPES || !o.scopes.iter().all(|s| is_scope(s)) {
                 return Err((
                     "scopes",
@@ -562,6 +686,87 @@ pub fn check_one(scheme: &ApiExtraScheme, filled: bool) -> Result<(), (&'static 
 }
 
 const MAX_SCOPES: usize = 20;
+/// More parameters of the requests to a provider, and one's value (DOC-40 §8).
+const MAX_EXTRA: usize = 20;
+const MAX_EXTRA_BYTES: usize = 4096;
+/// The settings that say who the identity provider is: never filled in from a variable.
+const PROVIDER: [&str; 5] = [
+    "tokenUrl",
+    "refreshUrl",
+    "authorizationUrl",
+    "deviceUrl",
+    "issuer",
+];
+
+/// Whether the flow itself sets the parameter `name`, or reads the answer by it (`response_mode`),
+/// or it would bring others (`request`, RFC 9101).
+fn is_flows(name: &str) -> bool {
+    const FLOWS: [&str; 24] = [
+        "assertion",
+        "audience",
+        "client_assertion",
+        "client_assertion_type",
+        "client_id",
+        "client_secret",
+        "code",
+        "code_challenge",
+        "code_challenge_method",
+        "code_verifier",
+        "device_code",
+        "grant_type",
+        "password",
+        "redirect_uri",
+        "refresh_token",
+        "request",
+        "request_uri",
+        "resource",
+        "response_mode",
+        "response_type",
+        "scope",
+        "state",
+        "user_code",
+        "username",
+    ];
+    FLOWS.iter().any(|f| f.eq_ignore_ascii_case(name))
+}
+
+fn check_extra(extra: &[OAuth2Param]) -> Result<(), String> {
+    if extra.len() > MAX_EXTRA {
+        return Err(format!("at most {MAX_EXTRA} parameters"));
+    }
+    let mut seen = BTreeSet::new();
+    for p in extra {
+        let name = &p.name;
+        // No brace: a name is never filled in.
+        if !(1..=128).contains(&name.len())
+            || !name.bytes().all(|b| b.is_ascii_graphic() && b != b'{')
+        {
+            return Err("a name has 1 to 128 printable characters, no space or {".into());
+        }
+        if is_flows(name) {
+            return Err(format!(
+                "{name} is set by the server or has its own setting"
+            ));
+        }
+        if !seen.insert((p.place as u8, name)) {
+            return Err(format!("{name} is there twice"));
+        }
+        if p.value.len() > MAX_EXTRA_BYTES || p.value.chars().any(char::is_control) {
+            return Err(format!(
+                "{name}: at most {MAX_EXTRA_BYTES} bytes, no control characters"
+            ));
+        }
+        if p.secret && !p.value.is_empty() {
+            return Err(format!("{name} is a secret: its value is not a setting"));
+        }
+        if p.secret && p.place == OAuth2ParamIn::SignIn {
+            return Err(format!(
+                "{name} is a secret, and the address of the sign-in page is shown"
+            ));
+        }
+    }
+    Ok(())
+}
 
 /// A token endpoint's address: as a base URL's (DOC-30 OQ 66), with no fragment.
 fn is_token_url(text: &str) -> bool {
@@ -615,13 +820,13 @@ pub struct Prepared {
     /// Signs the request once it is whole ([`super::signing`]).
     pub sign: Option<Signer>,
     /// OAuth 2: the token is asked for when the request is sent ([`super::tokens`]).
-    pub login: Option<super::tokens::Login>,
+    pub login: Option<Login>,
     /// Digest: the user and password, answered after the API's 401 ([`super::digest`]).
     pub digest: Option<(String, String)>,
 }
 
 impl Prepared {
-    fn new(applied: Applied) -> Prepared {
+    pub(super) fn new(applied: Applied) -> Prepared {
         Prepared {
             applied,
             also: Vec::new(),
@@ -718,6 +923,23 @@ pub fn prepare(
             .filter(|v| !v.is_empty())
             .cloned()
     };
+    // The person signs in, so the token is theirs, whoever's client it is.
+    let how = match scheme {
+        ApiExtraScheme::Oauth2AuthorizationCode(o) => Some((o, How::Browser)),
+        ApiExtraScheme::Oauth2DeviceCode(o) => Some((o, How::Device)),
+        _ => None,
+    };
+    if let Some((settings, how)) = how {
+        let part = |part: &str| part_of(mine, part).or_else(|| part_of(api, part));
+        return oauth(
+            scheme,
+            settings,
+            Whose::Mine,
+            how,
+            part("clientSecret"),
+            part,
+        );
+    }
     let (from, whose) = match (
         part_of(mine, scheme.main_part()),
         part_of(api, scheme.main_part()),
@@ -950,35 +1172,15 @@ pub fn prepare(
                 None => Some(main.clone()),
                 Some(_) => part_of(from, "clientSecret").or_else(|| part_of(api, "clientSecret")),
             };
-            let also: Vec<String> = password
-                .iter()
-                .flat_map(|(u, p)| [u.clone(), p.clone()])
-                .chain(client_secret.clone())
-                .filter(|v| *v != main)
-                .collect();
-            let fingerprint = {
-                let mut hash = Sha256::new();
-                hash.update(serde_json::to_vec(scheme).unwrap_or_default());
-                for part in [Some(whose.as_str()), Some(main.as_str())]
-                    .into_iter()
-                    .chain([password.as_ref().map(|(u, _)| u.as_str())])
-                    .chain([client_secret.as_deref()])
-                {
-                    hash.update([0]);
-                    hash.update(part.unwrap_or_default());
-                }
-                hex(&hash.finalize())
+            let extra = |part: &str| part_of(from, part).or_else(|| part_of(api, part));
+            let how = match password {
+                Some((username, password)) => How::Password { username, password },
+                None => How::ClientCredentials,
             };
-            Ok(Prepared {
-                also,
-                login: Some(super::tokens::Login {
-                    settings: settings.clone(),
-                    password,
-                    client_secret,
-                    fingerprint,
-                }),
-                ..Prepared::new(applied(None))
-            })
+            oauth(scheme, settings, whose, how, client_secret, extra)
+        }
+        ApiExtraScheme::Oauth2AuthorizationCode(_) | ApiExtraScheme::Oauth2DeviceCode(_) => {
+            unreachable!("prepared above")
         }
         ApiExtraScheme::Digest { .. } => {
             let username = needs("username")?;
@@ -989,6 +1191,64 @@ pub fn prepare(
             })
         }
     }
+}
+
+/// The login of an OAuth 2 scheme. `part`: a secret of the scheme.
+fn oauth(
+    scheme: &ApiExtraScheme,
+    settings: &OAuth2,
+    whose: Whose,
+    how: How,
+    client_secret: Option<String>,
+    part: impl Fn(&str) -> Option<String>,
+) -> Result<Prepared, Refused> {
+    let mut settings = settings.clone();
+    let mut secrets = Vec::new();
+    if let How::Password { username, password } = &how {
+        secrets.extend([username.clone(), password.clone()]);
+    }
+    secrets.extend(client_secret.clone());
+    for p in settings.extra.iter_mut().filter(|p| p.secret) {
+        let name = format!("extra.{}", p.name);
+        p.value =
+            part(&name).ok_or_else(|| refused(format!("{} needs its {name}", scheme.name())))?;
+        secrets.push(p.value.clone());
+    }
+    let mut hash = Sha256::new();
+    hash.update(serde_json::to_vec(scheme).unwrap_or_default());
+    hash.update(whose.as_str());
+    // Which of them are there is said by their places: one missing is not another's value.
+    for secret in [client_secret.as_deref().unwrap_or("\0")]
+        .into_iter()
+        .chain(secrets.iter().map(String::as_str))
+    {
+        hash.update([0]);
+        hash.update(secret);
+    }
+    Ok(Prepared {
+        also: secrets.clone(),
+        login: Some(Login {
+            place: match &settings.query_param {
+                Some(name) => Place::Query(name.clone()),
+                None => Place::Header("Authorization".into()),
+            },
+            prefix: match &settings.query_param {
+                Some(_) => String::new(),
+                None => prefixed(settings.prefix.as_deref(), ""),
+            },
+            kind: super::tokens::Kind::OAuth(Box::new(super::tokens::OAuth {
+                settings,
+                how,
+                client_secret,
+            })),
+            secrets,
+            fingerprint: hex(&hash.finalize()),
+        }),
+        ..Prepared::new(Applied {
+            whose,
+            ..Applied::none(Some(scheme.name().to_owned()))
+        })
+    })
 }
 
 /// The DER of the PEM key `pem`, as jsonwebtoken reads it: PKCS#8, but PKCS#1 for RSA (`rsa`).

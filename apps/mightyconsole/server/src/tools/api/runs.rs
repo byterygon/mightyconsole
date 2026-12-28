@@ -1307,6 +1307,7 @@ impl ApiRunsApi {
             let message = format!("{} sends {method}: this run needs api.write", r.name);
             return Err(invalid("requests", message).into());
         }
+        super::send::signed_in(&self.hub, &ctx, &conn, &input.environment, &requests).await?;
         let settings = ApiRunSettings {
             environment: input.environment,
             name: input.name,

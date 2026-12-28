@@ -532,6 +532,28 @@ fn the_procedures_of_the_spec() {
                 Some(Duration::from_secs(360)),
             ),
         ),
+        // Signing in at a provider and the tokens held (TSK-412).
+        (
+            "api.signIn.cancel",
+            Mutation,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "api.signIn.start",
+            Mutation,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "api.signIn.watch",
+            Subscription,
+            "api.read",
+            Risk::Read,
+            (None, None),
+        ),
         ("api.spec.changes", Query, "api.read", Risk::Read, defaults),
         ("api.spec.endpoint", Query, "api.read", Risk::Read, defaults),
         ("api.spec.index", Query, "api.read", Risk::Read, defaults),
@@ -557,6 +579,21 @@ fn the_procedures_of_the_spec() {
                 Some(Duration::from_secs(300)),
             ),
         ),
+        (
+            "api.tokens.clear",
+            Mutation,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "api.tokens.fetch",
+            Mutation,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        ("api.tokens.status", Query, "api.read", Risk::Read, defaults),
         // My trash: my own deleted requests (TSK-395).
         (
             "api.trash.delete",

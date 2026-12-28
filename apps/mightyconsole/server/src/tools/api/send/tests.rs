@@ -37,6 +37,7 @@ fn env() -> ApiEnvironmentTarget {
         protected: false,
         variables: [("user".to_owned(), "shared-user".to_owned())].into(),
         schemes: [("bearerAuth".to_owned(), "api-token".to_owned())].into(),
+        logins: BTreeMap::new(),
     }
 }
 

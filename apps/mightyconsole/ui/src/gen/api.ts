@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:f130c57b92f5128cce4eb21b22d29acfa7d144f585b89f2e22ead432c4e200c9";
+export const SCHEMA_HASH = "sha256:1fa079168be835004678aa6f7379a37bc38db42e3e16cdf8f2869713bbff1044";
 
 // ---- Types
 
@@ -333,6 +333,19 @@ export type ApiCurlInput = { connId: string, command: string, };
  */
 export type ApiDefinition = { name: string, url: string, };
 
+/**
+ * What a person types on another device.
+ */
+export type ApiDeviceCode = { userCode: string, 
+/**
+ * Where to type it.
+ */
+verificationUri: string, 
+/**
+ * The same with the code in it, when the provider gives one.
+ */
+verificationUriComplete?: string, };
+
 export type ApiDriftClearOutput = { cleared: number, };
 
 export type ApiDriftOutput = { 
@@ -538,7 +551,7 @@ headers?: Array<string>,
 /**
  * How much of a POST's body is signed; 128 KiB when not given.
  */
-maxBody?: number | null, } | { "type": "oauth2ClientCredentials" } & ApiOAuth2 | { "type": "oauth2Password" } & ApiOAuth2 | { "type": "digest", name: string, };
+maxBody?: number | null, } | { "type": "oauth2ClientCredentials" } & ApiOAuth2 | { "type": "oauth2Password" } & ApiOAuth2 | { "type": "oauth2AuthorizationCode" } & ApiOAuth2 | { "type": "oauth2DeviceCode" } & ApiOAuth2 | { "type": "digest", name: string, };
 
 /**
  * A file a body sends (DOC-30 OQ 27, OQ 68): the bytes stay on the server under `uploadId`
@@ -1058,12 +1071,68 @@ export type ApiOAuth2 = { name: string,
 /**
  * Checked as a base URL is, and reached the same way (DOC-30 OQ 66).
  */
-tokenUrl: string, clientId: string, scopes?: Array<string>, clientAuth?: ApiOAuth2ClientAuth, };
+tokenUrl: string, clientId: string, scopes?: Array<string>, clientAuth?: ApiOAuth2ClientAuth, 
+/**
+ * Authorization code: the provider's sign-in page.
+ */
+authorizationUrl?: string | null, 
+/**
+ * Device code: where a code is asked for.
+ */
+deviceUrl?: string | null, 
+/**
+ * Authorization code: what the provider's `iss` must be (RFC 9207). Without it, an `iss` must
+ * have the sign-in page's origin.
+ */
+issuer?: string | null, 
+/**
+ * Where a token is refreshed; the token address when not given.
+ */
+refreshUrl?: string | null, audience?: string | null, 
+/**
+ * RFC 8707.
+ */
+resource?: string | null, 
+/**
+ * More parameters of the requests to the provider.
+ */
+extra?: Array<ApiOAuth2Param>, 
+/**
+ * As a Bearer token's.
+ */
+prefix?: string | null, 
+/**
+ * The query parameter that carries the token, in place of the header.
+ */
+queryParam?: string | null, 
+/**
+ * The ID token is sent, not the access token.
+ */
+useIdToken?: boolean, };
 
 /**
  * How the client authenticates to the token endpoint (RFC 6749 §2.3.1).
  */
 export type ApiOAuth2ClientAuth = "basic" | "body";
+
+/**
+ * One more parameter of a request to the provider.
+ */
+export type ApiOAuth2Param = { in: ApiOAuth2ParamIn, name: string, 
+/**
+ * Not a secret, and empty when `secret` is on.
+ */
+value?: string, 
+/**
+ * The value is the scheme's part `extra.<name>`. Never in the sign-in address: the browser
+ * shows that one.
+ */
+secret?: boolean, };
+
+/**
+ * Which request a parameter is added to.
+ */
+export type ApiOAuth2ParamIn = "signIn" | "token" | "refresh";
 
 /**
  * A parameter: where it goes, its name and its type with its format (`string uuid`).
@@ -1707,6 +1776,8 @@ export type ApiSchemeFound = { name: string,
  */
 kind: string, };
 
+export type ApiSchemeInput = { connId: string, environment: string, scheme: string, };
+
 export type ApiScriptEvent = "before" | "after";
 
 /**
@@ -1869,6 +1940,37 @@ export type ApiSendPreviewInput = { connId: string, environment: string, request
  */
 export type ApiServer = { url: string, description?: string, };
 
+export type ApiSignInEvent = { state: ApiSignInState, 
+/**
+ * Why it failed.
+ */
+message?: string, };
+
+export type ApiSignInInput = { connId: string, 
+/**
+ * `api.signIn.start` gave it.
+ */
+id: string, };
+
+/**
+ * A sign-in that waits.
+ */
+export type ApiSignInStarted = { id: string, 
+/**
+ * The provider's origin, said before a window opens.
+ */
+provider: string, expiresAt: number, 
+/**
+ * In a browser: the path on this server to open in a window, once.
+ */
+open?: string, 
+/**
+ * In a browser: the return address to register at the provider.
+ */
+redirectUri?: string, device?: ApiDeviceCode, };
+
+export type ApiSignInState = "waiting" | "done" | "failed" | "expired" | "cancelled";
+
 export type ApiSyncInput = { connId: string, 
 /**
  * Sync now even within 30 s of the last attempt, and fetch the whole document again.
@@ -1953,6 +2055,43 @@ certificateSha256: string,
  * How many certificates the server sent.
  */
 chain: number, };
+
+export type ApiTokenGrant = "clientCredentials" | "password" | "authorizationCode" | "deviceCode" | "loginRequest";
+
+export type ApiTokenHeld = "none" | "held" | "expired";
+
+/**
+ * The state of a scheme's token: never its value.
+ */
+export type ApiTokenStatus = { scheme: string, 
+/**
+ * Left out when the scheme cannot be used now: `problem` says why.
+ */
+grant?: ApiTokenGrant, 
+/**
+ * `mine`, `api` or `none`.
+ */
+whose: string, state: ApiTokenHeld, 
+/**
+ * The origin of who gives it.
+ */
+provider?: string, 
+/**
+ * Those given, else those asked for.
+ */
+scopes: Array<string>, fetchedAt?: number, expiresAt?: number, 
+/**
+ * It is refreshed on its own.
+ */
+refreshes: boolean, 
+/**
+ * The claims of a JWT, for a token of mine only.
+ */
+claims?: JsonValue, problem?: string, };
+
+export type ApiTokens = { tokens: Array<ApiTokenStatus>, };
+
+export type ApiTokensInput = { connId: string, environment: string, };
 
 export type ApiTrashDeleteInput = { connId: string, 
 /**
@@ -10564,6 +10703,9 @@ export interface Procedures {
   readonly "api.send.preview": ProcedureDef<"query", ApiSendPreviewInput, ApiSendPreview, ToolError>;
   readonly "api.send.read": ProcedureDef<"mutation", ApiSendInput, ApiSendOutput, ToolError>;
   readonly "api.send.write": ProcedureDef<"mutation", ApiSendInput, ApiSendOutput, ToolError>;
+  readonly "api.signIn.cancel": ProcedureDef<"mutation", ApiSignInInput, Empty, ToolError>;
+  readonly "api.signIn.start": ProcedureDef<"mutation", ApiSchemeInput, ApiSignInStarted, ToolError>;
+  readonly "api.signIn.watch": ProcedureDef<"subscription", ApiSignInInput, ApiSignInEvent, ToolError>;
   readonly "api.spec.changes": ProcedureDef<"query", ApiChangesInput, ApiChanges, ToolError>;
   readonly "api.spec.endpoint": ProcedureDef<"query", ApiEndpointInput, ApiEndpointDetail, ToolError>;
   readonly "api.spec.index": ProcedureDef<"query", ApiIndexInput, ApiIndexPage, ToolError>;
@@ -10571,6 +10713,9 @@ export interface Procedures {
   readonly "api.spec.sync": ProcedureDef<"mutation", ApiSyncInput, ApiSyncOutput, ToolError>;
   readonly "api.spec.versions": ProcedureDef<"query", ApiConnIdInput, ApiVersionsOutput, ToolError>;
   readonly "api.test": ProcedureDef<"mutation", ToolTestInput, ApiTestOutput, ToolError>;
+  readonly "api.tokens.clear": ProcedureDef<"mutation", ApiSchemeInput, Empty, ToolError>;
+  readonly "api.tokens.fetch": ProcedureDef<"mutation", ApiSchemeInput, ApiTokenStatus, ToolError>;
+  readonly "api.tokens.status": ProcedureDef<"query", ApiTokensInput, ApiTokens, ToolError>;
   readonly "api.trash.delete": ProcedureDef<"mutation", ApiTrashDeleteInput, Empty, ToolError>;
   readonly "api.trash.list": ProcedureDef<"query", ApiConnIdInput, ApiTrashListOutput, ToolError>;
   readonly "api.trash.restore": ProcedureDef<"mutation", ApiRequestIdsInput, Empty, ToolError>;
@@ -11080,6 +11225,11 @@ export interface Api {
       readonly read: Procedures["api.send.read"];
       readonly write: Procedures["api.send.write"];
     };
+    readonly signIn: {
+      readonly cancel: Procedures["api.signIn.cancel"];
+      readonly start: Procedures["api.signIn.start"];
+      readonly watch: Procedures["api.signIn.watch"];
+    };
     readonly spec: {
       readonly changes: Procedures["api.spec.changes"];
       readonly endpoint: Procedures["api.spec.endpoint"];
@@ -11089,6 +11239,11 @@ export interface Api {
       readonly versions: Procedures["api.spec.versions"];
     };
     readonly test: Procedures["api.test"];
+    readonly tokens: {
+      readonly clear: Procedures["api.tokens.clear"];
+      readonly fetch: Procedures["api.tokens.fetch"];
+      readonly status: Procedures["api.tokens.status"];
+    };
     readonly trash: {
       readonly delete: Procedures["api.trash.delete"];
       readonly list: Procedures["api.trash.list"];
@@ -12532,6 +12687,38 @@ export const procedures: Api = {
         timeoutMaxMs: 360000,
       },
     },
+    signIn: {
+      cancel: {
+        name: "api.signIn.cancel",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      start: {
+        name: "api.signIn.start",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      watch: {
+        name: "api.signIn.watch",
+        kind: "subscription",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: null,
+        timeoutMaxMs: null,
+      },
+    },
     spec: {
       changes: {
         name: "api.spec.changes",
@@ -12603,6 +12790,38 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 120000,
       timeoutMaxMs: 300000,
+    },
+    tokens: {
+      clear: {
+        name: "api.tokens.clear",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      fetch: {
+        name: "api.tokens.fetch",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      status: {
+        name: "api.tokens.status",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
     trash: {
       delete: {

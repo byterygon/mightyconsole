@@ -11,12 +11,12 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Add, Delete } from "@/lib/icons";
-import { EXTRA_TYPES, type ExtraScheme, type ExtraType, JWT_ALGORITHMS, MAX_EXTRA, extraSchemesOf, newExtra } from "./profile";
+import { EXTRA_TYPES, type ExtraScheme, type ExtraType, JWT_ALGORITHMS, MAX_EXTRA, extraSchemesOf, newExtra, withExtraSchemes } from "./profile";
 
 export function ExtraSchemesFold({ fields, errors, onFields, disabled }: { fields: Record<string, unknown>; errors: Record<string, string>; onFields(patch: Record<string, unknown>): void; disabled?: boolean | undefined }) {
   const { t } = useTranslation("api");
   const all = extraSchemesOf(fields);
-  const setAll = (next: ExtraScheme[]) => onFields({ extraSchemes: next.length > 0 ? next : null });
+  const setAll = (next: ExtraScheme[]) => onFields({ extraSchemes: withExtraSchemes(fields, next) });
   const set = (n: number, patch: Record<string, unknown>) => setAll(all.map((x, i) => (i === n ? { ...x, ...patch } : x)));
   const typeLabel = (type: ExtraType) => t(($) => $.extra.types[type]);
   const add = () => {
