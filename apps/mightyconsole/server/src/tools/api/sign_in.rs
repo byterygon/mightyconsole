@@ -718,9 +718,13 @@ impl ApiSignInApi {
             code: code.to_owned(),
         };
         let settings = async || {
-            let ready = ready_for(&self.0, ctx, &waiting.profile_id, &waiting.environment)
+            let mut ready = ready_for(&self.0, ctx, &waiting.profile_id, &waiting.environment)
                 .await
                 .map_err(|e| failed(&e.message, "access"))?;
+            ready
+                .parts(&self.0, ctx, value, &waiting.scheme)
+                .await
+                .map_err(|e| failed(&e.message, "settings"))?;
             let (login, whose) =
                 login_of(&ready, &waiting.scheme).map_err(|e| failed(&e.message, "settings"))?;
             let asked = ready.asked(&self.0, ctx, &waiting.profile_id, &waiting.scheme, whose);
@@ -802,7 +806,9 @@ impl ApiSignInApi {
     async fn start(&self, ctx: Ctx, input: ApiSchemeInput) -> ToolResult<ApiSignInStarted> {
         let handle = conn(&self.0, &ctx, &input.conn_id)?;
         let profile_id = handle.value.profile_id.clone();
-        let ready = ready_for(&self.0, &ctx, &profile_id, &input.environment).await?;
+        let mut ready = ready_for(&self.0, &ctx, &profile_id, &input.environment).await?;
+        let value = &handle.value;
+        ready.parts(&self.0, &ctx, value, &input.scheme).await?;
         let (login, whose) = login_of(&ready, &input.scheme)?;
         let asked = ready.asked(&self.0, &ctx, &profile_id, &input.scheme, whose);
         let Kind::OAuth(oauth) = &login.kind else {
@@ -959,15 +965,19 @@ impl ApiTokensApi {
     #[rpc::query(perm = "api.read", risk = Risk::Read)]
     async fn status(&self, ctx: Ctx, input: ApiTokensInput) -> ToolResult<ApiTokens> {
         let value = conn(&self.0, &ctx, &input.conn_id)?.value;
-        let ready = ready_for(&self.0, &ctx, &value.profile_id, &input.environment).await?;
+        let mut ready = ready_for(&self.0, &ctx, &value.profile_id, &input.environment).await?;
         let extra = ready.mine.extra.iter().filter(|s| s.oauth2().is_some());
-        let names: BTreeSet<&str> = extra
-            .map(|s| s.name())
-            .chain(ready.env.logins.keys().map(String::as_str))
+        let names: BTreeSet<String> = extra
+            .map(|s| s.name().to_owned())
+            .chain(ready.env.logins.keys().cloned())
             .collect();
         let mut tokens = Vec::new();
         for name in names {
-            tokens.push(status_of(&self.0, &ctx, &value, &ready, name));
+            // A vault that does not answer leaves the parts as they are typed: no token fits them.
+            let read = ready.parts(&self.0, &ctx, &value, &name).await;
+            let mut status = status_of(&self.0, &ctx, &value, &ready, &name);
+            status.problem = status.problem.or(read.err().map(|e| e.message));
+            tokens.push(status);
         }
         Ok(ApiTokens { tokens })
     }
@@ -976,7 +986,8 @@ impl ApiTokensApi {
     #[rpc::mutation(perm = "api.read", risk = Risk::Read, audit = "always")]
     async fn fetch(&self, ctx: Ctx, input: ApiSchemeInput) -> ToolResult<ApiTokenStatus> {
         let value = conn(&self.0, &ctx, &input.conn_id)?.value;
-        let ready = ready_for(&self.0, &ctx, &value.profile_id, &input.environment).await?;
+        let mut ready = ready_for(&self.0, &ctx, &value.profile_id, &input.environment).await?;
+        ready.parts(&self.0, &ctx, &value, &input.scheme).await?;
         self.0.audit_notes().add(&ctx, named(&input));
         let (login, whose) = login_of(&ready, &input.scheme)?;
         self.0

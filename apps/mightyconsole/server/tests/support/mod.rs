@@ -109,6 +109,7 @@ pub fn config(dir: &Path, ui: Option<std::path::PathBuf>) -> ServeConfig {
         policy: Default::default(),
         outbound: Default::default(),
         nats_monitor: Default::default(),
+        vaults: Vec::new(),
     }
 }
 

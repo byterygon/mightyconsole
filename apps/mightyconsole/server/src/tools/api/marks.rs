@@ -563,6 +563,7 @@ mod tests {
             scripts: None,
             notes: None,
             tags: Vec::new(),
+            from_sample: None,
             position: None,
             basis: None,
             etag: String::new(),

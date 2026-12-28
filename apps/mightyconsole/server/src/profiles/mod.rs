@@ -373,6 +373,15 @@ fn check_secrets(
                 format!("larger than {} bytes", size_limit(&field)),
             ));
         }
+        if api
+            && crate::vaults::login::vault_of(&field).is_some()
+            && !crate::vaults::login::is_kept(&value)
+        {
+            return Err(invalid(
+                &format!("secrets.{field}"),
+                format!("give {field}.token, or {field}.roleId and {field}.secretId, with a save"),
+            ));
+        }
         if field == "headerValues" && db::mapsource::is_map(fields) {
             db::mapsource::check_headers(&value)
                 .map_err(|why| invalid(&format!("secrets.{field}"), why))?;
@@ -795,6 +804,15 @@ impl ProfileService {
         Ok(removed)
     }
 
+    /// The logins to vaults given with an API's save, as they are kept (DOC-40 §5).
+    fn open_vault_logins(
+        &self,
+        secrets: &mut BTreeMap<String, String>,
+    ) -> Result<(), ProfileError> {
+        crate::vaults::login::open(&self.hub.vaults(), secrets)
+            .map_err(|(field, why)| invalid(&format!("secrets.{field}"), why))
+    }
+
     /// `profiles.create` and the body of `profiles.import`.
     #[allow(clippy::too_many_arguments, reason = "the record's parts")]
     pub fn create(
@@ -822,6 +840,7 @@ impl ProfileService {
             .unwrap_or_else(|| Value::Object(Default::default()));
         if tool == api_tool::TOOL {
             certificates::open(&mut fields, &mut secrets)?;
+            self.open_vault_logins(&mut secrets)?;
         }
         check_record(spec, &fields, &extras)?;
         if tool == api_tool::TOOL {
@@ -963,6 +982,7 @@ impl ProfileService {
         let line = draft.line;
         if next.tool == api_tool::TOOL {
             certificates::open(&mut next.fields, &mut secrets)?;
+            self.open_vault_logins(&mut secrets)?;
         }
         check_record(spec, &next.fields, &next.extras)?;
         if next.tool == api_tool::TOOL {

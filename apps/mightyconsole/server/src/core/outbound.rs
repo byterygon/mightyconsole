@@ -494,6 +494,8 @@ pub struct Connector {
     via: Via,
     /// Whether a Direct connection may reach this machine itself (loopback).
     own_machine: bool,
+    /// The address is the operator's own configuration: the policy is not asked.
+    operator: bool,
 }
 
 impl Connector {
@@ -503,6 +505,7 @@ impl Connector {
             timeout,
             via: Via::Direct,
             own_machine: true,
+            operator: false,
         }
     }
 
@@ -510,6 +513,13 @@ impl Connector {
     /// loopback is the hop's machine, not this one, and the line's own rules apply.
     pub fn own_machine(mut self, allowed: bool) -> Connector {
         self.own_machine = allowed;
+        self
+    }
+
+    /// For an address of the configuration file (a vault), never one of a profile's: the rules of
+    /// `[outbound]` are about what a profile may reach.
+    pub fn of_the_operator(mut self) -> Connector {
+        self.operator = true;
         self
     }
 
@@ -612,11 +622,12 @@ impl tower_service::Service<Uri> for Connector {
     }
 
     fn call(&mut self, uri: Uri) -> Self::Future {
-        let (system, timeout, via, own_machine) = (
+        let (system, timeout, via, own_machine, operator) = (
             self.system,
             self.timeout,
             self.via.clone(),
             self.own_machine,
+            self.operator,
         );
         Box::pin(async move {
             let host = uri.host().ok_or("the URL has no host")?.to_owned();
@@ -626,6 +637,14 @@ impl tower_service::Service<Uri> for Connector {
                 _ => 80,
             });
             match via.routed() {
+                None if operator => {
+                    let open = TcpStream::connect((host.as_str(), port));
+                    let tcp = match timeout {
+                        Some(limit) => tokio::time::timeout(limit, open).await??,
+                        None => open.await?,
+                    };
+                    Ok(TokioIo::new(Conn::Tcp(tcp)))
+                }
                 None if own_machine => connect_tcp(system, &host, port, timeout)
                     .await
                     .map(|tcp| TokioIo::new(Conn::Tcp(tcp)))

@@ -532,6 +532,15 @@ pub enum Event {
         fields: Vec<Note>,
         error: Option<String>,
     },
+    /// One value read from a vault of the configuration (DOC-40 §9.3), a child of the call it is
+    /// for. `fields`: the vault, path, key and whose login; `error`: a code. Never the value.
+    VaultRead {
+        principal: Principal,
+        target: Option<security_types::TargetRef>,
+        parent: String,
+        fields: Vec<Note>,
+        error: Option<String>,
+    },
     /// The end of a person's sign-in at an identity provider for the API client (DOC-40 §9.3); the
     /// call that waited for it is its parent. `fields`: identifiers and the provider's origin;
     /// `error`: a code, never what the provider sent.
@@ -596,6 +605,7 @@ impl Event {
             Event::ApiSync { .. } => "api.spec.sync",
             Event::ApiLogin { .. } => "api.send.login",
             Event::ApiSignIn { .. } => "api.signIn.done",
+            Event::VaultRead { .. } => "vaults.read",
             Event::ApiScriptSend { .. } => "api.send.script",
             Event::ApiRun { end: false, .. } => "api.runs.send",
             Event::ApiRun { end: true, .. } => "api.runs.end",
@@ -918,6 +928,12 @@ impl Event {
                     fields,
                     error,
                     ..
+                }
+                | Event::VaultRead {
+                    principal,
+                    fields,
+                    error,
+                    ..
                 } => {
                     let mut all = vec![
                         ("tool", "api".to_owned()),
@@ -955,6 +971,7 @@ impl Event {
             } => (target.clone(), Risk::Write, *input_digest),
             Event::ApiSync { target, .. }
             | Event::ApiLogin { target, .. }
+            | Event::VaultRead { target, .. }
             | Event::ApiSignIn { target, .. } => (target.clone(), Risk::Read, Digest::ZERO),
             Event::ApiScriptSend { target, risk, .. } | Event::ApiRun { target, risk, .. } => {
                 (target.clone(), *risk, Digest::ZERO)
@@ -965,6 +982,7 @@ impl Event {
             Event::ApiSync { parent, .. }
             | Event::ApiLogin { parent, .. }
             | Event::ApiSignIn { parent, .. }
+            | Event::VaultRead { parent, .. }
             | Event::ApiScriptSend { parent, .. }
             | Event::ApiRun { parent, .. } => Some(parent.clone()),
             _ => None,
@@ -1103,11 +1121,18 @@ impl Event {
                 fields,
                 error,
                 ..
+            }
+            | Event::VaultRead {
+                principal,
+                fields,
+                error,
+                ..
             } => format!(
                 "{} by {}: {}{}",
                 match self {
                     Event::ApiLogin { .. } => "api.send.login",
                     Event::ApiSignIn { .. } => "api.signIn.done",
+                    Event::VaultRead { .. } => "vaults.read",
                     _ => "api.spec.sync (on connect)",
                 },
                 principal.id,

@@ -2920,6 +2920,32 @@ fn the_procedures_of_the_spec() {
         ("term.resize", Mutation, "term.write", Risk::Write, defaults),
         ("term.signal", Mutation, "term.write", Risk::Write, defaults),
         ("term.write", Mutation, "term.write", Risk::Write, defaults),
+        // Vaults (DOC-40 §9.1, TSK-417): their names, my own logins, and a check that says only
+        // whether a reference can be read.
+        ("vaults.check", Mutation, "api.read", Risk::Read, defaults),
+        ("vaults.forget", Mutation, "app.self", Risk::Read, defaults),
+        ("vaults.list", Query, "app.self", Risk::Read, defaults),
+        (
+            "vaults.login.remove",
+            Mutation,
+            "app.self",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "vaults.login.set",
+            Mutation,
+            "app.self",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "vaults.login.status",
+            Query,
+            "app.self",
+            Risk::Read,
+            defaults,
+        ),
         // Workspaces (DOC-27 §3.5, TSK-168): workspaces.manage on the workspace, held by its
         // admins and tenant administrators through the Authorizer's hook.
         (
@@ -2984,6 +3010,7 @@ fn the_procedures_of_the_spec() {
     assert_eq!(redact("app.account.totp.remove"), ["current"]);
     // My credentials for an API (DOC-30 §3.11).
     assert_eq!(redact("api.mine.secrets.set"), ["value"]);
+    assert_eq!(redact("vaults.login.set"), ["token", "roleId", "secretId"]);
     assert_eq!(
         redact("api.mine.certificate.set"),
         ["files.keyPem", "files.pfx", "files.passphrase"]

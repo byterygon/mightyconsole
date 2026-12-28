@@ -138,6 +138,7 @@ pub fn blank(name: &str) -> ApiItemDraft {
         scripts: None,
         notes: None,
         tags: None,
+        from_sample: None,
     }
 }
 

@@ -25,6 +25,17 @@ use crate::profiles::api_tool::is_variable;
 /// Variables of one place, by name: a string is text, any other value keeps its type.
 pub type Values = BTreeMap<String, Value>;
 
+/// How the name of a value kept in a vault begins (DOC-40 §5).
+pub const VAULT: &str = "vault:";
+
+/// Why `name` is refused as a reference to a vault.
+pub fn not_a_reference(name: &str) -> String {
+    format!(
+        "{name} is not a reference to a vault: vault:<name>/<path>#<key>, with the path of a \
+         key-value secret"
+    )
+}
+
 /// Variables of one place at most, and the longest value (DOC-40 §8).
 pub const MAX_VARIABLES: usize = 200;
 pub const MAX_VARIABLE_BYTES: usize = 64 * 1024;
@@ -245,6 +256,10 @@ struct Layer {
 pub struct Variables {
     layers: Arc<Vec<Layer>>,
     answers: Arc<Answers>,
+    /// What was read from the vaults, by reference.
+    vaults: Arc<BTreeMap<String, String>>,
+    /// References that were not read, and whether a value the API's editors share names them.
+    pub wanted: BTreeMap<String, bool>,
     /// Secret values used, masked in the timeline.
     pub secrets_used: Vec<String>,
     /// The dynamic values made for this send, `($uuid, value)`, shown in the timeline.
@@ -276,11 +291,17 @@ impl Variables {
         self
     }
 
+    pub fn with_vaults(mut self, vaults: Arc<BTreeMap<String, String>>) -> Variables {
+        self.vaults = vaults;
+        self
+    }
+
     /// The same variables with nothing used yet.
     fn probe(&self) -> Variables {
         Variables {
             layers: Arc::clone(&self.layers),
             answers: Arc::clone(&self.answers),
+            vaults: Arc::clone(&self.vaults),
             ..Variables::default()
         }
     }
@@ -297,6 +318,9 @@ impl Variables {
             return refused("variables", why.clone());
         }
         none_open(&self.asks)?;
+        if let Some(name) = self.wanted.keys().next() {
+            return refused("vaults", format!("{name} was not read from its vault"));
+        }
         if !self.missing.is_empty() {
             let names = self.missing.join(", ");
             return refused(
@@ -378,6 +402,19 @@ impl Variables {
                 self.hide(&answer.value);
             }
             return Some(answer.value);
+        }
+        if name.starts_with(VAULT) {
+            if crate::vaults::Reference::parse(name).is_none() {
+                self.refuse(not_a_reference(name));
+                return None;
+            }
+            let Some(value) = self.vaults.get(name).cloned() else {
+                *self.wanted.entry(name.to_owned()).or_default() |= self.shared.is_some();
+                return None;
+            };
+            self.filled += value.len();
+            self.hide(&value);
+            return Some(value);
         }
         if let Some(made) = dynamic::make(name) {
             self.dynamic.push((name.to_owned(), made.clone()));
@@ -464,7 +501,7 @@ impl Variables {
             probe.lookup(name);
         }
         // A shared one that names a secret is refused before the secret is used.
-        !probe.secrets_used.is_empty() || probe.wrong.is_some()
+        !probe.secrets_used.is_empty() || !probe.wanted.is_empty() || probe.wrong.is_some()
     }
 
     /// `text` with each `{{name}}` replaced. A name found nowhere is listed in `missing` and left
@@ -520,9 +557,13 @@ fn steps(mut path: &str) -> Option<Vec<Step<'_>>> {
     Some(out)
 }
 
-/// Whether `{{name}}` is a variable, a place inside one, a dynamic value or a question; anything
+/// Whether `{{name}}` is a variable, a place inside one, a dynamic value, a question or a
+/// reference to a vault; anything
 /// else between braces is text.
 pub fn is_name(name: &str) -> bool {
+    if name.starts_with(VAULT) {
+        return true;
+    }
     if let Some(question) = name.strip_prefix('?') {
         let question = question.trim();
         return !question.is_empty()

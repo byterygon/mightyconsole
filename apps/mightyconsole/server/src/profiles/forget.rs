@@ -159,6 +159,11 @@ pub(crate) fn forget_person_in(
             super::api_tool::remove_in(write, &owner, |_| true)?;
         }
     }
+    super::api_tool::remove_in(
+        write,
+        &SecretOwner::new(OwnerKind::VaultPerson, user),
+        |_| true,
+    )?;
     if let Some(account) = ambidex_axum::accounts::account_id_of(user) {
         out.rows +=
             crate::store::forget_setup_links_in(write, account).map_err(|e| store_err(e.0))?;
@@ -197,6 +202,11 @@ pub(crate) fn owners_in(
             out.insert(user.to_owned());
         }
     }
+    out.extend(crate::secrets::table::owners_in(
+        &secrets,
+        OwnerKind::VaultPerson,
+        "",
+    )?);
     out.extend(crate::store::api_mine::people_in(write).map_err(|e| store_err(e.0))?);
     out.extend(crate::store::db_snapshots::people_in(write).map_err(|e| store_err(e.0))?);
     out.retain(|user| ambidex_axum::accounts::account_id_of(user).is_some());

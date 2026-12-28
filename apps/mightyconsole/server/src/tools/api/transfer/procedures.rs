@@ -261,6 +261,7 @@ fn samples_folder() -> ApiItem {
         scripts: None,
         notes: None,
         tags: Vec::new(),
+        from_sample: None,
         position: None,
         basis: None,
         etag: String::new(),

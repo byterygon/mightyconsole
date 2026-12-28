@@ -404,6 +404,17 @@ pub struct ApiConn {
     pub cookies: cookies::Jar,
     /// The tokens the server asked for, for this connection only (DOC-30 OQ 35).
     pub tokens: tokens::Tokens,
+    /// The references to a vault that a shared variable or a sample names and the person
+    /// confirmed, each with the base URL its value goes to (DOC-40 §5).
+    accepted: std::sync::Mutex<std::collections::BTreeSet<(String, String)>>,
+}
+
+impl ApiConn {
+    fn accepted(&self) -> std::sync::MutexGuard<'_, std::collections::BTreeSet<(String, String)>> {
+        self.accepted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
 /// The servers of `doc`, resolved against `base` with their variables at their defaults.
@@ -553,6 +564,7 @@ impl ApiApi {
             responses: send::Held::default(),
             cookies: cookies::Jar::default(),
             tokens: tokens::Tokens::default(),
+            accepted: std::sync::Mutex::default(),
         };
         let handle = self
             .0
@@ -727,7 +739,7 @@ mod tests {
     }
 }
 
-fn conn(hub: &Hub, ctx: &Ctx, conn_id: &str) -> Result<Handle<ApiConn>, ToolError> {
+pub(crate) fn conn(hub: &Hub, ctx: &Ctx, conn_id: &str) -> Result<Handle<ApiConn>, ToolError> {
     hub.get::<ApiConn>(&ctx.session().id, TOOL, conn_id)
 }
 
@@ -741,7 +753,7 @@ fn store_of(hub: &Hub) -> Result<Arc<Store>, ToolError> {
     })
 }
 
-async fn blocking<T: Send + 'static>(
+pub(crate) async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, ToolError> + Send + 'static,
 ) -> Result<T, ToolError> {
     tokio::task::spawn_blocking(work)

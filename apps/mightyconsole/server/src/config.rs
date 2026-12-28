@@ -54,6 +54,14 @@
 //! source = "command"         # stdout is the key in base64; no shell, 30 s
 //! command = ["vault", "kv", "get", "-field=kek", "secret/mightyconsole"]
 //!
+//! # Vaults secrets may be read from (DOC-40 §5); people and APIs store their own logins.
+//! [[vaults]]
+//! name = "corp"
+//! kind = "hashicorp"
+//! address = "https://vault.example.internal:8200"
+//! ca_file = "/etc/mightyconsole/vault-ca.pem"   # the system's CAs when absent
+//! namespace = "team-a"                          # optional
+//!
 //! [auth.oidc]
 //! issuer = "https://idp.example.com/dex"
 //! client_id = "mightyconsole"
@@ -74,6 +82,8 @@ use serde::Deserialize;
 use zeroize::Zeroizing;
 
 use audit_jsonl::SegmentPolicy;
+
+use crate::vaults::VaultSettings;
 
 use security_types::{Scope, ScopeEntry};
 
@@ -107,6 +117,78 @@ pub struct FileConfig {
     pub outbound: OutboundSection,
     #[serde(default)]
     pub nats: NatsSection,
+    #[serde(default)]
+    pub vaults: Vec<VaultSection>,
+}
+
+/// One `[[vaults]]` (DOC-40 §5): a vault people and APIs may read secrets from, each with a login
+/// of their own.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VaultSection {
+    pub name: String,
+    /// `hashicorp`.
+    pub kind: String,
+    /// `https://…`.
+    pub address: String,
+    /// The CA to trust instead of the system's.
+    pub ca_file: Option<PathBuf>,
+    pub namespace: Option<String>,
+}
+
+/// Resolves the `[[vaults]]`; a mistake in one refuses the start.
+pub fn vaults(sections: Vec<VaultSection>, file: &Path) -> Result<Vec<VaultSettings>, String> {
+    if sections.len() > crate::vaults::MAX_VAULTS {
+        let most = crate::vaults::MAX_VAULTS;
+        return Err(format!("[[vaults]]: at most {most}"));
+    }
+    let mut out: Vec<VaultSettings> = Vec::new();
+    for (i, section) in sections.into_iter().enumerate() {
+        let at = format!("[[vaults]] #{}", i + 1);
+        if !crate::vaults::is_vault_name(&section.name) {
+            return Err(format!(
+                "{at}: name {:?}: up to 64 letters, digits, - and _",
+                section.name
+            ));
+        }
+        if out.iter().any(|v| v.name == section.name) {
+            return Err(format!("{at}: another vault is named {:?}", section.name));
+        }
+        if section.kind != "hashicorp" {
+            return Err(format!("{at}: kind {:?}: hashicorp", section.kind));
+        }
+        let address = url::Url::parse(&section.address).ok().filter(|u| {
+            u.scheme() == "https"
+                && u.has_host()
+                && u.username().is_empty()
+                && u.password().is_none()
+                && u.query().is_none()
+                && u.fragment().is_none()
+        });
+        let address = address.ok_or_else(|| {
+            format!("{at}: address: https://host[:port], without a login, ? or #")
+        })?;
+        let ca_pem = section.ca_file.map(|path| {
+            let path = relative_to(file, &path);
+            let bad = |e: String| format!("{at}: ca_file {}: {e}", path.display());
+            let pem = std::fs::read_to_string(&path).map_err(|e| bad(e.to_string()))?;
+            crate::core::client_cert::certificates(&pem).map_err(bad)?;
+            Ok::<_, String>(pem)
+        });
+        let namespace = section.namespace;
+        if let Some(n) = &namespace
+            && (n.is_empty() || !n.bytes().all(|b| b.is_ascii_graphic()))
+        {
+            return Err(format!("{at}: namespace: printable ASCII without spaces"));
+        }
+        out.push(VaultSettings {
+            name: section.name,
+            address,
+            ca_pem: ca_pem.transpose()?,
+            namespace,
+        });
+    }
+    Ok(out)
 }
 
 /// `[nats]`: the NATS tool.
@@ -728,6 +810,31 @@ pub fn duration(text: &str) -> Result<Duration, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mistake_in_a_vault_refuses_the_start() {
+        let read = |text: &str| {
+            let file: FileConfig = toml::from_str(text).map_err(|e| e.to_string())?;
+            vaults(file.vaults, Path::new("/etc/mc/config.toml"))
+        };
+        let one = "[[vaults]]\nname='corp'\nkind='hashicorp'\naddress='https://v.example:8200'\n";
+        let all = read(&format!("{one}namespace='team-a'")).unwrap();
+        assert_eq!(all[0].address.as_str(), "https://v.example:8200/");
+        assert_eq!(all[0].namespace.as_deref(), Some("team-a"));
+        assert_eq!(read("").unwrap(), []);
+        for (text, why) in [
+            (one.replace("https", "http"), "address"),
+            (one.replace("//v", "//u:p@v"), "address"),
+            (one.replace("corp", "a/b"), "name"),
+            (one.replace("hashicorp", "aws"), "kind"),
+            (format!("{one}{one}"), "another vault"),
+            (format!("{one}token='x'"), "unknown field"),
+            (format!("{one}ca_file='missing.pem'"), "/etc/mc/missing.pem"),
+        ] {
+            let e = read(&text).unwrap_err();
+            assert!(e.contains(why), "{why}: {e}");
+        }
+    }
 
     #[test]
     fn the_nats_monitor_section_has_bounded_limits() {

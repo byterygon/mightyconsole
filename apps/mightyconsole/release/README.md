@@ -439,6 +439,25 @@ new chain that names it). Beyond that:
   redirects are not followed, and TLS is always verified: an internal certificate needs the API's
   **Pinned CA**, there is no way to skip it. Every send, sync, connect and Test is in the audit
   log with the method, endpoint, status and sizes, never a header, cookie, query or body value.
+- **API client: secrets from HashiCorp Vault.** List the vaults a request may read from in
+  `DATA/config.toml` (at most 20); a mistake here refuses the start:
+
+  ```toml
+  [[vaults]]
+  name = "corp"
+  kind = "hashicorp"
+  address = "https://vault.corp.example:8200"
+  ca_file = "/etc/mightyconsole/vault-ca.pem"   # optional
+  namespace = "team-a"                          # optional
+  ```
+
+  The server has no login of its own: each person stores their Vault token or AppRole, and an API
+  has the one its editors stored, so Vault's own policies decide what each may read. A request
+  then names a value as `{{vault:corp/secret/data/payments#password}}`: the path as Vault's API
+  has it (with `data/` for version 2 of the key-value store) and the key. The server only reads,
+  keeps a value in memory for 5 minutes, and writes each read to the audit log with the path and
+  key, never the value. The address is not checked against `[outbound]`. Changing it removes the
+  logins stored for it at the next start.
 - **API client: limits.** Per person, 120 sends a minute over all APIs and 4 in flight per API;
   Test (a discovery with typed credentials) 20 a minute. A request body is at most 1 MiB; a
   response's headers at most 256 KiB and its body 32 MiB (a longer one is cut and marked, and

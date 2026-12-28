@@ -298,6 +298,11 @@ pub struct ApiItemDraft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub tags: Option<Vec<String>>,
+    /// It was copied from a sample, which another person wrote: the vault references in it are
+    /// asked about at the first send (DOC-40 §5). Kept once set.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub from_sample: Option<bool>,
 }
 
 /// A request or folder as kept.
@@ -347,6 +352,11 @@ pub struct ApiItem {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(optional, as = "Option<Vec<String>>")]
     pub tags: Vec<String>,
+    /// It was copied from a sample, which another person wrote: the vault references in it are
+    /// asked about at the first send (DOC-40 §5). Kept once set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub from_sample: Option<bool>,
     /// Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -760,6 +770,7 @@ pub(super) fn draft_of(item: &ApiItem) -> ApiItemDraft {
         scripts: item.scripts.clone(),
         notes: item.notes.clone(),
         tags: (!item.tags.is_empty()).then(|| item.tags.clone()),
+        from_sample: item.from_sample,
     }
 }
 
@@ -822,6 +833,9 @@ pub fn save(
         scripts: draft.scripts.filter(|s| !s.is_empty()),
         notes: draft.notes.filter(|n| !n.trim().is_empty()),
         tags: tidy_tags(draft.tags.unwrap_or_default()),
+        from_sample: (draft.from_sample == Some(true)
+            || before.as_ref().is_some_and(|b| b.from_sample == Some(true)))
+        .then_some(true),
         position,
         basis: before.as_ref().and_then(|b| b.basis.clone()),
         etag: random_id(),
@@ -1092,6 +1106,7 @@ pub(super) mod tests {
             scripts: None,
             notes: None,
             tags: None,
+            from_sample: None,
         }
     }
 

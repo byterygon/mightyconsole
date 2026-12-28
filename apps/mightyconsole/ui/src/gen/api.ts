@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:8d00a066fa27c0ac6689fdd82f965e3a94a6f1537ed569aa2fbc9ebded17de28";
+export const SCHEMA_HASH = "sha256:7f4066317a67d2b6b161f54b94e8be4ad6d33910363cde877c5efe325b713de3";
 
 // ---- Types
 
@@ -923,6 +923,11 @@ authFrom?: string, headers: Array<ApiHeaderValue>, variables: { [key in string]:
  */
 export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: JsonValue }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, scripts?: ApiScripts, notes?: string, tags?: Array<string>, 
 /**
+ * It was copied from a sample, which another person wrote: the vault references in it are
+ * asked about at the first send (DOC-40 §5). Kept once set.
+ */
+fromSample?: boolean, 
+/**
  * Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
  */
 position?: number, 
@@ -971,7 +976,12 @@ scripts?: ApiScripts | null,
 /**
  * My own words about it, plain text. Never sent, and never in a sample.
  */
-notes?: string | null, tags?: Array<string> | null, };
+notes?: string | null, tags?: Array<string> | null, 
+/**
+ * It was copied from a sample, which another person wrote: the vault references in it are
+ * asked about at the first send (DOC-40 §5). Kept once set.
+ */
+fromSample?: boolean | null, };
 
 export type ApiItemKind = "request" | "folder";
 
@@ -1727,7 +1737,13 @@ keepVariables: boolean,
 /**
  * The answers to the questions of its requests, asked once at the start; never kept.
  */
-answers?: { [key in string]: ApiAnswer } | null, };
+answers?: { [key in string]: ApiAnswer } | null, 
+/**
+ * The vault references of a shared variable or a sample that the person confirms to read with
+ * their login (DOC-40 §5): one without is refused the first time, field
+ * `acceptedReferences`, and says which.
+ */
+acceptedReferences?: Array<string> | null, };
 
 /**
  * Why a contract run left an endpoint out.
@@ -1858,6 +1874,11 @@ export type ApiSaveOutput = {
  * Warnings: values that look like secrets, to move to a secret variable.
  */
 findings: Array<ApiFinding>, id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: JsonValue }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, scripts?: ApiScripts, notes?: string, tags?: Array<string>, 
+/**
+ * It was copied from a sample, which another person wrote: the vault references in it are
+ * asked about at the first send (DOC-40 §5). Kept once set.
+ */
+fromSample?: boolean, 
 /**
  * Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
  */
@@ -2027,7 +2048,13 @@ protectedConfirmed?: boolean | null,
  * The answers to the `{{?questions}}` of the request (DOC-40 §4.5): one without them is
  * refused, field `answers`, and says which it asks.
  */
-answers?: { [key in string]: ApiAnswer } | null, };
+answers?: { [key in string]: ApiAnswer } | null, 
+/**
+ * The vault references of a shared variable or a sample that the person confirms to read with
+ * their login (DOC-40 §5): one without is refused the first time, field
+ * `acceptedReferences`, and says which.
+ */
+acceptedReferences?: Array<string> | null, };
 
 export type ApiSendOutput = { status: number, reason: string, headers: Array<ApiHeaderValue>, body: ApiResponseBody, 
 /**
@@ -10406,6 +10433,64 @@ bytes: number, decodedBytes: number, encoding: string,
  */
 preview: string, };
 
+export type VaultCheckInput = { 
+/**
+ * A connection of the API client: what the check is made for.
+ */
+connId: string, 
+/**
+ * `vault:corp/secret/data/payments#password`.
+ */
+reference: string, };
+
+export type VaultCheckOutput = { exists: boolean, 
+/**
+ * Why it cannot be read; never the value.
+ */
+problem?: string, };
+
+/**
+ * My login to one vault: everything but its value.
+ */
+export type VaultLogin = { vault: string, 
+/**
+ * `token` or `appRole`.
+ */
+kind: string, 
+/**
+ * Unix ms.
+ */
+setAt: number, };
+
+export type VaultLoginRemoveOutput = { removed: boolean, };
+
+/**
+ * A token, or a role id with its secret id.
+ */
+export type VaultLoginSetInput = { vault: string, 
+/**
+ * Never answered.
+ */
+token?: string | null, 
+/**
+ * Never answered.
+ */
+roleId?: string | null, 
+/**
+ * Never answered.
+ */
+secretId?: string | null, };
+
+export type VaultLoginsOutput = { logins: Array<VaultLogin>, };
+
+export type VaultNameInput = { vault: string, };
+
+export type VaultsOutput = { 
+/**
+ * The names of the vaults of the configuration; their addresses are the operator's.
+ */
+names: Array<string>, };
+
 export type VolumeNameInput = { connId: string, name: string, };
 
 /**
@@ -11276,6 +11361,12 @@ export interface Procedures {
   readonly "term.resize": ProcedureDef<"mutation", TermResizeInput, Empty, ToolError>;
   readonly "term.signal": ProcedureDef<"mutation", TermSignalInput, Empty, ToolError>;
   readonly "term.write": ProcedureDef<"mutation", TermWriteInput, Empty, ToolError>;
+  readonly "vaults.check": ProcedureDef<"mutation", VaultCheckInput, VaultCheckOutput, ToolError>;
+  readonly "vaults.forget": ProcedureDef<"mutation", Empty, Empty, ToolError>;
+  readonly "vaults.list": ProcedureDef<"query", Empty, VaultsOutput, ToolError>;
+  readonly "vaults.login.remove": ProcedureDef<"mutation", VaultNameInput, VaultLoginRemoveOutput, ToolError>;
+  readonly "vaults.login.set": ProcedureDef<"mutation", VaultLoginSetInput, VaultLogin, ToolError>;
+  readonly "vaults.login.status": ProcedureDef<"query", Empty, VaultLoginsOutput, ToolError>;
   readonly "workspaces.assignments.set": ProcedureDef<"mutation", AssignmentsSetInput, WorkspaceView, ToolError>;
   readonly "workspaces.directory": ProcedureDef<"query", DirectoryInput, DirectoryOutput, ToolError>;
   readonly "workspaces.get": ProcedureDef<"query", WorkspaceIdInput, WorkspaceView, ToolError>;
@@ -11999,6 +12090,16 @@ export interface Api {
     readonly resize: Procedures["term.resize"];
     readonly signal: Procedures["term.signal"];
     readonly write: Procedures["term.write"];
+  };
+  readonly vaults: {
+    readonly check: Procedures["vaults.check"];
+    readonly forget: Procedures["vaults.forget"];
+    readonly list: Procedures["vaults.list"];
+    readonly login: {
+      readonly remove: Procedures["vaults.login.remove"];
+      readonly set: Procedures["vaults.login.set"];
+      readonly status: Procedures["vaults.login.status"];
+    };
   };
   readonly workspaces: {
     readonly assignments: {
@@ -16992,6 +17093,70 @@ export const procedures: Api = {
       deprecated: false,
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
+    },
+  },
+  vaults: {
+    check: {
+      name: "vaults.check",
+      kind: "mutation",
+      perm: "api.read",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    forget: {
+      name: "vaults.forget",
+      kind: "mutation",
+      perm: "app.self",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    list: {
+      name: "vaults.list",
+      kind: "query",
+      perm: "app.self",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    login: {
+      remove: {
+        name: "vaults.login.remove",
+        kind: "mutation",
+        perm: "app.self",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      set: {
+        name: "vaults.login.set",
+        kind: "mutation",
+        perm: "app.self",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      status: {
+        name: "vaults.login.status",
+        kind: "query",
+        perm: "app.self",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
     },
   },
   workspaces: {

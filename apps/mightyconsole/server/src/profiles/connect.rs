@@ -887,6 +887,7 @@ impl ProfileService {
         let extras = draft.extras.unwrap_or_else(|| json!({}));
         if tool == super::api_tool::TOOL {
             super::certificates::open(&mut draft.fields, &mut draft.secrets)?;
+            self.open_vault_logins(&mut draft.secrets)?;
         }
         check_record(spec, &draft.fields, &extras)?;
         if tool == super::api_tool::TOOL {

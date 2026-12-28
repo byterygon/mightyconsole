@@ -300,6 +300,8 @@ fn the_sensitive_reads_are_the_ones_the_spec_names() {
             "temporal.payload.download",
             "temporal.test",
             "temporal.workflows.downloadHistory",
+            // Whether a reference to a vault can be read (DOC-40 §9.1).
+            "vaults.check",
             // A workspace's directory search (DOC-27 OQ 11).
             "workspaces.directory",
         ]

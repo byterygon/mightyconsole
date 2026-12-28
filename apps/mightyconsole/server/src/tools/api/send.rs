@@ -80,6 +80,12 @@ pub struct ApiSendInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub answers: Option<Answers>,
+    /// The vault references of a shared variable or a sample that the person confirms to read with
+    /// their login (DOC-40 §5): one without is refused the first time, field
+    /// `acceptedReferences`, and says which.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub accepted_references: Option<Vec<String>>,
 }
 
 /// Whose credential a send used, never its value.
@@ -391,6 +397,10 @@ pub(super) struct Mine {
     around: Around,
     /// The answers to the questions of the request.
     answers: Arc<Answers>,
+    /// What was read from the vaults with my login, by reference.
+    vaults: Arc<BTreeMap<String, String>>,
+    /// Every value read from a vault for this send, the API's too: masked.
+    hidden: Vec<String>,
     /// The version `spec` is (0 before the first copy).
     spec_version: u64,
     /// The files the draft names, by upload id: uploaded by this session on this connection.
@@ -458,6 +468,8 @@ fn read_mine(
         variables,
         around: Around::default(),
         answers: Arc::default(),
+        vaults: Arc::default(),
+        hidden: Vec::new(),
         spec_version: store
             .api_spec(profile)
             .map_err(super::store_error)?
@@ -493,7 +505,9 @@ fn variables_of(mine: &Mine, given: Values, folders: Values) -> Variables {
         folders,
         ..mine.around.clone()
     };
-    variables::ordered(given, &mine.variables, &around).answered(Arc::clone(&mine.answers))
+    variables::ordered(given, &mine.variables, &around)
+        .answered(Arc::clone(&mine.answers))
+        .with_vaults(Arc::clone(&mine.vaults))
 }
 
 /// The variables of the folders `item` is in, under its own.
@@ -503,8 +517,9 @@ fn folder_variables(mine: &Mine, item: &ApiItem) -> Values {
     out
 }
 
-/// The questions `draft` asks at send, whether answered or not (DOC-40 §4.5).
-fn questions(draft: &ApiItemDraft, mine: &Mine) -> Vec<String> {
+/// The variables of `draft` once every text it sends was filled in: the questions it asks at send,
+/// whether answered or not (DOC-40 §4.5), and the vault references not read yet (§5).
+fn used(draft: &ApiItemDraft, mine: &Mine) -> Variables {
     let item = item_of(draft, mine);
     let sent = flat(draft, &item, mine);
     let mut vars = variables_of(mine, Values::new(), folder_variables(mine, &item));
@@ -531,12 +546,22 @@ fn questions(draft: &ApiItemDraft, mine: &Mine) -> Vec<String> {
         None => {}
     }
     let scheme = scheme_name(draft, mine);
-    if let Some((scheme, _)) = scheme.and_then(|name| mine.scheme(&name, mine.spec.as_deref()))
+    if let Some((scheme, own)) = scheme.and_then(|name| mine.scheme(&name, mine.spec.as_deref()))
         && let Ok(settings) = serde_json::to_string(scheme)
     {
-        ask(&settings);
+        let before = vars.wanted.clone();
+        vars.resolve(&settings);
+        // The API's method may not name a secret of mine: the build refuses it, nothing is read.
+        if !own {
+            vars.wanted = before;
+        }
     }
-    vars.asks
+    // Another person wrote a sample: what it names is asked about, as a shared variable's is.
+    let stored = draft.id.as_deref().and_then(|id| mine.items.get(id));
+    if draft.from_sample == Some(true) || stored.is_some_and(|i| i.from_sample == Some(true)) {
+        vars.wanted.values_mut().for_each(|shared| *shared = true);
+    }
+    vars
 }
 
 /// Refuses requests with a question `mine` has no answer to, before anything is sent.
@@ -545,7 +570,7 @@ fn all_answered<'a>(
     mine: &Mine,
 ) -> Result<(), Refused> {
     let mut open: Vec<String> = Vec::new();
-    for question in drafts.into_iter().flat_map(|d| questions(d, mine)) {
+    for question in drafts.into_iter().flat_map(|d| used(d, mine).asks) {
         if !mine.answers.contains_key(&question) && !open.contains(&question) {
             open.push(question);
         }
@@ -715,6 +740,7 @@ fn item_of(draft: &ApiItemDraft, mine: &Mine) -> ApiItem {
         variables: draft.variables.clone(),
         timeout_ms: draft.timeout_ms,
         settings: None,
+        from_sample: None,
         after: draft.after.clone().unwrap_or_default(),
         scripts: draft.scripts.clone(),
         notes: None,
@@ -1112,6 +1138,7 @@ fn build_request(
         headers.push(("Accept-Encoding".into(), super::http::ACCEPTED.into()));
     }
     let mut secrets = vars.secrets_used.clone();
+    secrets.extend(mine.hidden.iter().cloned());
     secrets.extend(applied.secret.clone());
     secrets.extend(also);
     if let Some((_, value)) = &applied.place {
@@ -1613,15 +1640,19 @@ pub(super) async fn prepared(
     environment: &str,
     requests: &[ApiItemDraft],
     answers: Arc<Answers>,
+    accepted: &[String],
 ) -> Result<(), ToolError> {
     let mut ready = ready_for(hub, ctx, &value.profile_id, environment).await?;
     ready.mine.answers = answers;
     all_answered(requests, &ready.mine).map_err(refused)?;
+    let drafts: Vec<&ApiItemDraft> = requests.iter().collect();
+    ready.values(hub, ctx, value, &drafts, accepted).await?;
     let names: std::collections::BTreeSet<String> = requests
         .iter()
         .filter_map(|r| scheme_name(r, &ready.mine))
         .collect();
     for name in names {
+        ready.parts(hub, ctx, value, &name).await?;
         // One that cannot be prepared fails its own send, with the reason.
         let Ok(Some(Prepared {
             login: Some(login), ..
@@ -1673,6 +1704,45 @@ pub(super) struct Ready {
 }
 
 impl Ready {
+    /// [`vaults::Reading::values`] for `drafts`.
+    async fn values(
+        &mut self,
+        hub: &Arc<Hub>,
+        ctx: &Ctx,
+        conn: &super::ApiConn,
+        drafts: &[&ApiItemDraft],
+        accepted: &[String],
+    ) -> Result<(), ToolError> {
+        let target = &self.target;
+        let reading = vaults::Reading {
+            hub,
+            ctx,
+            conn,
+            target,
+        };
+        reading
+            .values(drafts, &self.env, accepted, &mut self.mine)
+            .await
+    }
+
+    /// Reads what the parts of the scheme `name` keep in a vault ([`vaults::Reading::parts`]).
+    pub async fn parts(
+        &mut self,
+        hub: &Arc<Hub>,
+        ctx: &Ctx,
+        conn: &super::ApiConn,
+        name: &str,
+    ) -> Result<(), ToolError> {
+        let target = &self.target;
+        let reading = vaults::Reading {
+            hub,
+            ctx,
+            conn,
+            target,
+        };
+        reading.parts(name, &mut self.env, &mut self.mine).await
+    }
+
     pub fn asked<'a>(
         &'a self,
         hub: &'a Arc<Hub>,
@@ -1991,7 +2061,7 @@ pub(super) async fn send_noted(
         profile,
         target,
         via,
-        env,
+        mut env,
         store,
         user,
         mut mine,
@@ -2023,15 +2093,16 @@ pub(super) async fn send_noted(
             .map_err(|why| ToolError::new(ToolErrorKind::Conflict, TOOL, why))?;
         run.start(&mut mine.variables);
     }
+    let (protected, name) = (env.protected, env.name.clone());
     let confirm = |path: &str| {
-        let ask = write && env.protected && run.is_none();
+        let ask = write && protected && run.is_none();
         match ask && input.protected_confirmed != Some(true) {
             true => Err(ToolError::invalid(
                 TOOL,
                 "protectedConfirmed",
                 format!(
                     "{} is protected: confirm sending {} {path} to it",
-                    env.name,
+                    name,
                     draft.method.as_deref().unwrap_or_default(),
                 ),
             )),
@@ -2040,6 +2111,19 @@ pub(super) async fn send_noted(
     };
     // Before a script runs: it may send, and nothing is sent until every question is answered.
     all_answered([&draft], &mine).map_err(refused)?;
+    let accepted = input.accepted_references.unwrap_or_default();
+    let reading = vaults::Reading {
+        hub,
+        ctx,
+        conn: &value,
+        target: &target,
+    };
+    reading
+        .values(&[&draft], &env, &accepted, &mut mine)
+        .await?;
+    if let Some(name) = scheme_name(&draft, &mine) {
+        reading.parts(&name, &mut env, &mut mine).await?;
+    }
     let mut scripts = None;
     let mut flight = None;
     // A send of a run always has the scripts' side: its row and variables go through it.
@@ -2068,6 +2152,7 @@ pub(super) async fn send_noted(
                     ..mine.around.clone()
                 },
                 answers: Arc::clone(&mine.answers),
+                vaults: Arc::clone(&mine.vaults),
                 location: requests::ancestors(&mine.items, &item)
                     .into_iter()
                     .rev()
@@ -2081,6 +2166,7 @@ pub(super) async fn send_noted(
         );
         host.hide(mine.own_schemes.values().cloned());
         host.hide(variables::hidden(&mine.answers));
+        host.hide(mine.hidden.iter().cloned());
         if let Some(run) = run {
             run.hide(host.hidden());
         }
@@ -2119,6 +2205,16 @@ pub(super) async fn send_noted(
     let sent = scripts
         .as_ref()
         .map_or(&draft, |(_, work, _, _)| &work.draft);
+    if mine.scripted.is_some() {
+        // A script of mine may have added one.
+        reading.values(&[sent], &env, &accepted, &mut mine).await?;
+        if let Some((host, ..)) = &scripts {
+            host.hide(mine.hidden.iter().cloned());
+            if let Some(run) = run {
+                run.hide(host.hidden());
+            }
+        }
+    }
     let mut built = build_request(sent, &env, &mine).map_err(refused)?;
     let api_rules = profile.after.iter().enumerate();
     let api_rules =
@@ -2813,7 +2909,11 @@ impl ApiSendApi {
         )
         .await?;
         // A question is asked at send, not for a preview: it stands as it is typed.
-        let asked = questions(&draft, &ready.mine).into_iter().map(|q| {
+        let used = used(&draft, &ready.mine);
+        // Nor is a vault read for one.
+        let named = used.wanted.into_keys();
+        ready.mine.vaults = Arc::new(named.map(|n| (n.clone(), format!("{{{{{n}}}}}"))).collect());
+        let asked = used.asks.into_iter().map(|q| {
             let value = format!("{{{{?{q}}}}}");
             (q, ApiAnswer { value, hide: false })
         });
@@ -2887,6 +2987,8 @@ impl ApiResponseApi {
         })
     }
 }
+
+mod vaults;
 
 #[cfg(test)]
 mod tests;

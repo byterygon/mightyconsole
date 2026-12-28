@@ -3732,6 +3732,13 @@
           "description": "Changes at every save: a save naming another refuses (another tab saved first).",
           "type": "string"
         },
+        "fromSample": {
+          "description": "It was copied from a sample, which another person wrote: the vault references in it are\nasked about at the first send (DOC-40 §5). Kept once set.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "headers": {
           "default": [],
           "items": {
@@ -3884,6 +3891,14 @@
             "null"
           ]
         },
+        "fromSample": {
+          "default": null,
+          "description": "It was copied from a sample, which another person wrote: the vault references in it are\nasked about at the first send (DOC-40 §5). Kept once set.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "headers": {
           "items": {
             "$ref": "#/$defs/ApiHeaderValue"
@@ -4031,6 +4046,14 @@
             "null"
           ]
         },
+        "fromSample": {
+          "default": null,
+          "description": "It was copied from a sample, which another person wrote: the vault references in it are\nasked about at the first send (DOC-40 §5). Kept once set.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "headers": {
           "items": {
             "$ref": "#/$defs/ApiHeaderValue"
@@ -4147,7 +4170,8 @@
         "variables",
         "timeoutMs",
         "settings",
-        "after"
+        "after",
+        "fromSample"
       ],
       "type": "object"
     },
@@ -6183,6 +6207,17 @@
     },
     "ApiRunInput": {
       "properties": {
+        "acceptedReferences": {
+          "default": null,
+          "description": "The vault references of a shared variable or a sample that the person confirms to read with\ntheir login (DOC-40 §5): one without is refused the first time, field\n`acceptedReferences`, and says which.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "answers": {
           "additionalProperties": {
             "$ref": "#/$defs/ApiAnswer"
@@ -6850,6 +6885,13 @@
           },
           "type": "array"
         },
+        "fromSample": {
+          "description": "It was copied from a sample, which another person wrote: the vault references in it are\nasked about at the first send (DOC-40 §5). Kept once set.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "headers": {
           "default": [],
           "items": {
@@ -7310,6 +7352,17 @@
     },
     "ApiSendInput": {
       "properties": {
+        "acceptedReferences": {
+          "default": null,
+          "description": "The vault references of a shared variable or a sample that the person confirms to read with\ntheir login (DOC-40 §5): one without is refused the first time, field\n`acceptedReferences`, and says which.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "answers": {
           "additionalProperties": {
             "$ref": "#/$defs/ApiAnswer"
@@ -36242,6 +36295,152 @@
       ],
       "type": "object"
     },
+    "VaultCheckInput": {
+      "properties": {
+        "connId": {
+          "description": "A connection of the API client: what the check is made for.",
+          "type": "string"
+        },
+        "reference": {
+          "description": "`vault:corp/secret/data/payments#password`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "reference"
+      ],
+      "type": "object"
+    },
+    "VaultCheckOutput": {
+      "properties": {
+        "exists": {
+          "type": "boolean"
+        },
+        "problem": {
+          "description": "Why it cannot be read; never the value.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "exists"
+      ],
+      "type": "object"
+    },
+    "VaultLogin": {
+      "description": "My login to one vault: everything but its value.",
+      "properties": {
+        "kind": {
+          "description": "`token` or `appRole`.",
+          "type": "string"
+        },
+        "setAt": {
+          "description": "Unix ms.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "vault": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault",
+        "kind",
+        "setAt"
+      ],
+      "type": "object"
+    },
+    "VaultLoginRemoveOutput": {
+      "properties": {
+        "removed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "removed"
+      ],
+      "type": "object"
+    },
+    "VaultLoginSetInput": {
+      "description": "A token, or a role id with its secret id.",
+      "properties": {
+        "roleId": {
+          "default": null,
+          "description": "Never answered.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "secretId": {
+          "default": null,
+          "description": "Never answered.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "token": {
+          "default": null,
+          "description": "Never answered.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "vault": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault"
+      ],
+      "type": "object"
+    },
+    "VaultLoginsOutput": {
+      "properties": {
+        "logins": {
+          "items": {
+            "$ref": "#/$defs/VaultLogin"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "logins"
+      ],
+      "type": "object"
+    },
+    "VaultNameInput": {
+      "properties": {
+        "vault": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "vault"
+      ],
+      "type": "object"
+    },
+    "VaultsOutput": {
+      "properties": {
+        "names": {
+          "description": "The names of the vaults of the configuration; their addresses are the operator's.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "names"
+      ],
+      "type": "object"
+    },
     "VolumeNameInput": {
       "properties": {
         "connId": {
@@ -47910,6 +48109,137 @@
     },
     {
       "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/VaultCheckInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "vaults.check",
+      "output": {
+        "$ref": "#/$defs/VaultCheckOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/Empty"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "vaults.forget",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "app.self",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/Empty"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "vaults.list",
+      "output": {
+        "$ref": "#/$defs/VaultsOutput"
+      },
+      "perm": "app.self",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/VaultNameInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "vaults.login.remove",
+      "output": {
+        "$ref": "#/$defs/VaultLoginRemoveOutput"
+      },
+      "perm": "app.self",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/VaultLoginSetInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "vaults.login.set",
+      "output": {
+        "$ref": "#/$defs/VaultLogin"
+      },
+      "perm": "app.self",
+      "redact": [
+        "token",
+        "roleId",
+        "secretId"
+      ],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/Empty"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "vaults.login.status",
+      "output": {
+        "$ref": "#/$defs/VaultLoginsOutput"
+      },
+      "perm": "app.self",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
       "deprecated": false,
       "error": {
         "$ref": "#/$defs/ToolError"
@@ -48037,5 +48367,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:8d00a066fa27c0ac6689fdd82f965e3a94a6f1537ed569aa2fbc9ebded17de28"
+  "schema_hash": "sha256:7f4066317a67d2b6b161f54b94e8be4ad6d33910363cde877c5efe325b713de3"
 }
