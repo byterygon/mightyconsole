@@ -2,7 +2,7 @@
 // differs from the default is stored, so a request left alone stays as it was.
 import type { ApiItemDraft, ApiRequestSettings } from "@/gen/api";
 
-export const DEFAULTS = { timeoutMs: 30_000, followRedirects: false, maxRedirects: 5, encodeUrl: true, cookies: true } as const;
+export const DEFAULTS = { timeoutMs: 30_000, followRedirects: false, maxRedirects: 5, encodeUrl: true, cookies: true, acceptCompressed: false } as const;
 export const MAX_TIMEOUT_S = 300;
 export const MAX_REDIRECTS = 20;
 

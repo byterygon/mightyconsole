@@ -189,6 +189,17 @@ pub enum ApiAuthChoice {
     },
 }
 
+/// The HTTP a request is sent with (DOC-40 §6.2). Left out: HTTP/2 when the API picks it in the TLS
+/// handshake, else HTTP/1.1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+pub enum ApiHttpVersion {
+    #[serde(rename = "1.1")]
+    Http1,
+    /// Over `http://` too, without asking the API first.
+    #[serde(rename = "2")]
+    Http2,
+}
+
 /// How one request is sent (DOC-30 §3.8, mockup p-settings). Left out: the defaults.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -213,6 +224,14 @@ pub struct ApiRequestSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub leave_out: Option<Vec<String>>,
+    /// The HTTP version; the best both sides have when left out. NTLM always uses 1.1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub http_version: Option<ApiHttpVersion>,
+    /// Ask for a compressed answer (`Accept-Encoding`); off by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub accept_compressed: Option<bool>,
 }
 
 /// The headers `leaveOut` may name. The rest are the credential's, or HTTP needs them.

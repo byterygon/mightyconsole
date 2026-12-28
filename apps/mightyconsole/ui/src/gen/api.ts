@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:3100a8fc18d1b38f0caa675bc637694d9bf88b8a6f93746f6311c234cb535123";
+export const SCHEMA_HASH = "sha256:171b3749823d9dd6d78019d21fb9be935497b2727f9b9410871cbdd11d7abbd0";
 
 // ---- Types
 
@@ -598,7 +598,7 @@ headers?: Array<string>,
 /**
  * How much of a POST's body is signed; 128 KiB when not given.
  */
-maxBody?: number | null, } | { "type": "oauth2ClientCredentials" } & ApiOAuth2 | { "type": "oauth2Password" } & ApiOAuth2 | { "type": "oauth2AuthorizationCode" } & ApiOAuth2 | { "type": "oauth2DeviceCode" } & ApiOAuth2 | { "type": "digest", name: string, };
+maxBody?: number | null, } | { "type": "oauth2ClientCredentials" } & ApiOAuth2 | { "type": "oauth2Password" } & ApiOAuth2 | { "type": "oauth2AuthorizationCode" } & ApiOAuth2 | { "type": "oauth2DeviceCode" } & ApiOAuth2 | { "type": "digest", name: string, } | { "type": "ntlm", name: string, domain?: string | null, workstation?: string | null, };
 
 /**
  * A file a body sends (DOC-30 OQ 27, OQ 68): the bytes stay on the server under `uploadId`
@@ -773,6 +773,12 @@ export type ApiHistoryList = {
  * The newest first.
  */
 entries: Array<ApiHistoryEntry>, };
+
+/**
+ * The HTTP a request is sent with (DOC-40 §6.2). Left out: HTTP/2 when the API picks it in the TLS
+ * handshake, else HTTP/1.1.
+ */
+export type ApiHttpVersion = "1.1" | "2";
 
 /**
  * What was in a file and is not imported.
@@ -1462,7 +1468,15 @@ cookies?: boolean | null,
 /**
  * Headers the server adds that this request goes without: `Content-Type`, `User-Agent`.
  */
-leaveOut?: Array<string> | null, };
+leaveOut?: Array<string> | null, 
+/**
+ * The HTTP version; the best both sides have when left out. NTLM always uses 1.1.
+ */
+httpVersion?: ApiHttpVersion | null, 
+/**
+ * Ask for a compressed answer (`Accept-Encoding`); off by default.
+ */
+acceptCompressed?: boolean | null, };
 
 export type ApiRequestsListOutput = { items: Array<ApiItemSummary>, };
 
@@ -1508,7 +1522,7 @@ bytes: number,
  */
 cut: boolean, 
 /**
- * `gzip` or `deflate` when the server decompressed it.
+ * `gzip`, `deflate`, `br` or `zstd` when the server decompressed it.
  */
 decoded?: string, 
 /**
@@ -2133,13 +2147,17 @@ export type ApiTimeline = {
  */
 requestLine: string, requestHeaders: Array<ApiHeaderValue>, bytesOut: number, 
 /**
- * `HTTP/1.1 200 OK`
+ * `HTTP/1.1 200 OK`, `HTTP/2 200 OK`
  */
 responseLine: string, timings: ApiTimings, tls?: ApiTls, 
 /**
  * The redirects followed before this exchange, in order.
  */
 redirects: Array<ApiFollowed>, 
+/**
+ * NTLM's three messages before the answer, masked; none with another method.
+ */
+handshake: Array<string>, 
 /**
  * The hops of the Reached from line, `ssh bastion`; none when Direct.
  */

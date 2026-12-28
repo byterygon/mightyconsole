@@ -172,6 +172,28 @@ impl server::Handler for Host {
         Ok(())
     }
 
+    async fn channel_open_direct_tcpip(
+        &mut self,
+        channel: Channel<Msg>,
+        host: &str,
+        port: u32,
+        _originator: &str,
+        _originator_port: u32,
+        reply: server::ChannelOpenHandle,
+        _session: &mut Session,
+    ) -> Result<(), Self::Error> {
+        let target = format!("{host}:{port}");
+        let Ok(mut upstream) = tokio::net::TcpStream::connect(target).await else {
+            reply.reject(ChannelOpenFailure::ConnectFailed).await;
+            return Ok(());
+        };
+        reply.accept().await;
+        tokio::spawn(async move {
+            let _ = tokio::io::copy_bidirectional(&mut channel.into_stream(), &mut upstream).await;
+        });
+        Ok(())
+    }
+
     async fn channel_open_direct_streamlocal(
         &mut self,
         channel: Channel<Msg>,
@@ -590,14 +612,14 @@ fn engine_basics(api: &str, path: &str) -> Response<Full<Bytes>> {
     }
 }
 
-struct Lab {
+pub(crate) struct Lab {
     addr: SocketAddr,
     host_key: PublicKey,
     client_key_text: String,
     seen: Seen,
 }
 
-async fn lab() -> Lab {
+pub(crate) async fn lab() -> Lab {
     let host_key = key();
     let client_key = key();
     let seen = Seen::default();
@@ -2491,7 +2513,7 @@ async fn person(t: &TestServer, admin: &mut Tab, id: u32, user: &str, role: Opti
 }
 
 /// The host's login as the stand-in sshd takes it, with its key (`secrets`) and trusted key.
-fn team_host(lab: &Lab, name: &str, owner: Value) -> Value {
+pub(crate) fn team_host(lab: &Lab, name: &str, owner: Value) -> Value {
     json!({
         "name": name, "owner": owner,
         "fields": { "host": "127.0.0.1", "port": lab.addr.port(), "username": USER,

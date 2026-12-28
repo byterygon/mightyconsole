@@ -66,7 +66,7 @@ async fn refusing_proxy(status: u16) -> u16 {
 }
 
 /// An HTTP CONNECT proxy that joins the client to the address it asked for.
-async fn forwarding_proxy() -> u16 {
+pub(crate) async fn forwarding_proxy() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -124,7 +124,7 @@ async fn recorder() -> (u16, std::sync::Arc<std::sync::Mutex<Vec<u8>>>) {
     (port, seen)
 }
 
-fn direct() -> Value {
+pub(crate) fn direct() -> Value {
     json!({ "from": { "kind": "server" }, "method": "tcp" })
 }
 
@@ -132,15 +132,15 @@ fn nothing() -> Value {
     json!({ "from": null, "method": "tcp" })
 }
 
-fn from_proxy(id: &Value) -> Value {
+pub(crate) fn from_proxy(id: &Value) -> Value {
     json!({ "from": { "kind": "proxy", "id": id }, "method": "connect" })
 }
 
-fn from_host(id: &Value) -> Value {
+pub(crate) fn from_host(id: &Value) -> Value {
     json!({ "from": { "kind": "sshHost", "id": id }, "method": "sshChannel" })
 }
 
-async fn proxy(tab: &mut Tab, id: u32, name: &str, port: u16, line: Value) -> Value {
+pub(crate) async fn proxy(tab: &mut Tab, id: u32, name: &str, port: u16, line: Value) -> Value {
     tab.call(
         id,
         "proxies.create",

@@ -17,6 +17,8 @@ export interface Shape {
   body: string | null;
   /** Multipart parts, for languages that have a form builder (curl); else the text carries them. */
   parts: { name: string; value: string; file: boolean }[] | null;
+  /** The HTTP version chosen in the request's settings; drawn by the languages that have one. */
+  version?: "1.1" | "2" | undefined;
 }
 
 const hasAuth = (a: ApiAuthChoice) => a.kind !== "none";
@@ -39,6 +41,7 @@ export function shapeOf(draft: ApiItemDraft, base: string, inherited: readonly {
     if (h.off) out.add(h.name.toLowerCase());
     else if (!out.has(h.name.toLowerCase())) add(h.name, h.value);
   }
+  if (draft.settings?.acceptCompressed) add("Accept-Encoding", "gzip, deflate, br, zstd");
   if (hasAuth(draft.auth)) add("Authorization", "Bearer <token>");
   const body: ApiBody | null | undefined = draft.body;
   const media = (type: string) => void (left.includes("content-type") || add("Content-Type", type));
@@ -63,7 +66,7 @@ export function shapeOf(draft: ApiItemDraft, base: string, inherited: readonly {
       media(body.mediaType);
     }
   }
-  return { method, url: `${base.replace(/\/+$/, "")}${path}${query.length > 0 ? `?${query.join("&")}` : ""}`, headers, body: text, parts };
+  return { method, url: `${base.replace(/\/+$/, "")}${path}${query.length > 0 ? `?${query.join("&")}` : ""}`, headers, body: text, parts, version: draft.settings?.httpVersion ?? undefined };
 }
 
 const safeJson = (text: string): unknown => {
@@ -79,9 +82,13 @@ const sq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
 
 export function snippet(language: SnippetLanguage, s: Shape): string {
   const withBody = s.body !== null;
+  // Over http:// HTTP/2 is spoken without asking the API first, as the server does.
+  const plain = !s.url.startsWith("https:");
   switch (language) {
     case "curl": {
-      const lines = [`curl -X ${s.method} ${sq(s.url)}`, ...s.headers.map(([n, v]) => `  -H ${sq(`${n}: ${v}`)}`)];
+      const version = s.version === "2" ? (plain ? "--http2-prior-knowledge " : "--http2 ") : s.version ? "--http1.1 " : "";
+      const compressed = s.headers.some(([n]) => n.toLowerCase() === "accept-encoding") ? "--compressed " : "";
+      const lines = [`curl ${version}${compressed}-X ${s.method} ${sq(s.url)}`, ...s.headers.map(([n, v]) => `  -H ${sq(`${n}: ${v}`)}`)];
       if (s.parts) lines.push(...s.parts.map((p) => `  -F ${sq(`${p.name}=${p.file ? "@" : ""}${p.value}`)}`));
       else if (withBody) lines.push(`  --data-raw ${sq(s.body!)}`);
       return lines.join(" \\\n");
@@ -90,7 +97,7 @@ export function snippet(language: SnippetLanguage, s: Shape): string {
       const url = new URL(s.url.replace(/\{[^}]*\}/g, "x"));
       // The request target keeps the spec's `{name}` placeholders that no value filled.
       const target = s.url.slice(s.url.indexOf(url.host) + url.host.length) || "/";
-      return [`${s.method} ${target} HTTP/1.1`, `Host: ${url.host}`, ...s.headers.map(([n, v]) => `${n}: ${v}`), ...(withBody ? ["", s.body!] : [])].join("\n");
+      return [`${s.method} ${target} HTTP/${s.version ?? "1.1"}`, `Host: ${url.host}`, ...s.headers.map(([n, v]) => `${n}: ${v}`), ...(withBody ? ["", s.body!] : [])].join("\n");
     }
     case "fetch":
       return [
@@ -127,7 +134,14 @@ export function snippet(language: SnippetLanguage, s: Shape): string {
         `func main() {`,
         `\treq, _ := http.NewRequest(${q(s.method)}, ${q(s.url)}, ${withBody ? `strings.NewReader(${q(s.body)})` : "nil"})`,
         ...s.headers.map(([n, v]) => `\treq.Header.Set(${q(n)}, ${q(v)})`),
-        `\tres, err := http.DefaultClient.Do(req)`,
+        ...(s.version
+          ? [
+              `\tprotocols := new(http.Protocols)`,
+              `\tprotocols.Set${s.version === "1.1" ? "HTTP1" : plain ? "UnencryptedHTTP2" : "HTTP2"}(true)`,
+              `\tclient := &http.Client{Transport: &http.Transport{Protocols: protocols}}`,
+              `\tres, err := client.Do(req)`,
+            ]
+          : [`\tres, err := http.DefaultClient.Do(req)`]),
         `\tif err != nil {`,
         `\t\tpanic(err)`,
         `\t}`,
@@ -148,6 +162,7 @@ export function snippet(language: SnippetLanguage, s: Shape): string {
         `        HttpRequest request = HttpRequest.newBuilder(URI.create(${q(s.url)}))`,
         ...s.headers.map(([n, v]) => `            .header(${q(n)}, ${q(v)})`),
         `            .method(${q(s.method)}, ${withBody ? `HttpRequest.BodyPublishers.ofString(${q(s.body)})` : "HttpRequest.BodyPublishers.noBody()"})`,
+        ...(s.version ? [`            .version(HttpClient.Version.HTTP_${s.version === "2" ? "2" : "1_1"})`] : []),
         `            .build();`,
         `        HttpResponse<String> response = HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());`,
         `        System.out.println(response.statusCode() + " " + response.body());`,
@@ -158,6 +173,7 @@ export function snippet(language: SnippetLanguage, s: Shape): string {
       return [
         `using var client = new HttpClient();`,
         `using var request = new HttpRequestMessage(new HttpMethod(${q(s.method)}), ${q(s.url)});`,
+        ...(s.version ? [`request.Version = new Version(${s.version === "2" ? "2, 0" : "1, 1"});`, `request.VersionPolicy = HttpVersionPolicy.RequestVersionExact;`] : []),
         ...s.headers.filter(([n]) => n.toLowerCase() !== "content-type").map(([n, v]) => `request.Headers.TryAddWithoutValidation(${q(n)}, ${q(v)});`),
         ...(withBody ? [`request.Content = new StringContent(${q(s.body)}, System.Text.Encoding.UTF8, ${q(s.headers.find(([n]) => n.toLowerCase() === "content-type")?.[1] ?? "text/plain")});`] : []),
         `using var response = await client.SendAsync(request);`,

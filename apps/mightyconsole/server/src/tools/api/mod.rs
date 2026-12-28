@@ -29,6 +29,7 @@ pub mod login;
 pub mod marks;
 pub mod mine_schemes;
 pub mod mine_secrets;
+pub mod ntlm;
 pub mod page;
 pub mod prefs;
 pub mod read;
