@@ -4,6 +4,7 @@
 // own credentials are secrets `environments.<id>.schemes.<scheme>`; the server names every secret
 // by its field path, so the browser keys are the same.
 import type { ApiAfterRule } from "@/gen/api";
+import type { Values } from "./variables";
 import { i18n } from "@/i18n/i18n";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ProfileSchema } from "../types";
@@ -24,7 +25,9 @@ export interface Environment {
   baseUrl: string;
   color?: string;
   protected?: boolean;
-  variables?: Record<string, string>;
+  variables?: Values;
+  /** The environment it builds on: the form does not show it, and keeps it. */
+  base?: string;
   /** The login requests: the form does not show them, and keeps them. */
   logins?: unknown;
 }
@@ -76,7 +79,8 @@ export function environmentsOf(fields: Record<string, unknown>): Environment[] {
       baseUrl: str(o["baseUrl"]),
       ...(typeof o["color"] === "string" ? { color: o["color"] } : {}),
       ...(o["protected"] === true ? { protected: true } : {}),
-      ...(Object.keys(object(o["variables"])).length > 0 ? { variables: object(o["variables"]) as Record<string, string> } : {}),
+      ...(Object.keys(object(o["variables"])).length > 0 ? { variables: object(o["variables"]) as Values } : {}),
+      ...(typeof o["base"] === "string" ? { base: o["base"] } : {}),
       ...(o["logins"] !== undefined ? { logins: o["logins"] } : {}),
     };
   });

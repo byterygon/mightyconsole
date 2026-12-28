@@ -504,6 +504,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "api.schemes.mine.importNetrc",
+            Query,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
             "api.schemes.mine.save",
             Mutation,
             "api.read",
@@ -636,6 +643,28 @@ fn the_procedures_of_the_spec() {
             "api.uploads.start",
             Mutation,
             "api.write",
+            Risk::Write,
+            defaults,
+        ),
+        // My variables for all my APIs, and a dropped .env file (TSK-415).
+        (
+            "api.variables.importEnv",
+            Query,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "api.variables.mine.get",
+            Query,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
+            "api.variables.mine.set",
+            Mutation,
+            "api.read",
             Risk::Write,
             defaults,
         ),
@@ -2940,6 +2969,8 @@ fn the_procedures_of_the_spec() {
         assert_eq!(
             redact(send),
             [
+                "answers",
+                "request.variables",
                 "request.headers.value",
                 "request.params[in=header|cookie].value",
                 "request.body.text",
@@ -2951,9 +2982,14 @@ fn the_procedures_of_the_spec() {
             ]
         );
     }
-    // The rows of a run's data file (DOC-39 §5).
-    for run in ["readData", "startRead", "startWrite"] {
-        assert_eq!(redact(&format!("api.runs.{run}")), ["data.text"]);
+    // The rows of a run's data file (DOC-39 §5), and the answers to its questions (DOC-40 §4.5).
+    assert_eq!(redact("api.runs.readData"), ["data.text"]);
+    for run in ["startRead", "startWrite"] {
+        assert_eq!(redact(&format!("api.runs.{run}")), ["data.text", "answers"]);
+    }
+    // Dropped files may hold passwords.
+    for read in ["api.variables.importEnv", "api.schemes.mine.importNetrc"] {
+        assert_eq!(redact(read), ["text"]);
     }
     // No connect takes a secret (DOC-25 §3.4.7): the server opens the stored profile's.
     for tool in [

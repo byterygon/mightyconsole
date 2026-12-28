@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { CodeEditor } from "@/components/ui/code-editor";
 import type { ApiFit, ApiItem } from "@/gen/api";
 import { Method } from "./tree";
+import { valueText } from "./variables";
 
 const languageOf = (mediaType: string) => (mediaType.includes("json") ? "json" : mediaType.includes("xml") ? "xml" : "plaintext");
 
@@ -37,7 +38,7 @@ export function SampleView({ request, fit, version }: { request: ApiItem; fit?: 
       {list(t(($) => $.sample.params), request.params.map((p) => ({ name: p.name, value: p.value, note: p.off ? `${p.in} · ${t(($) => $.rows.off)}` : p.in })))}
       {list(t(($) => $.sample.headers), request.headers.map((h) => ({ name: h.name, value: h.value, ...(h.off ? { note: t(($) => $.rows.off) } : {}) })))}
       {body && text !== "" ? <CodeEditor aria-label={t(($) => $.body.text)} readOnly language={languageOf(body.mediaType)} value={text} onValueChange={() => undefined} className="min-h-panel-xs" /> : null}
-      {list(t(($) => $.sample.variables), Object.entries(request.variables).map(([name, value]) => ({ name, value })))}
+      {list(t(($) => $.sample.variables), Object.entries(request.variables).map(([name, value]) => ({ name, value: valueText(value) })))}
       {fit ? <p className="text-caption-1 text-fg-muted">{fit.marks.length > 0 ? t(($) => $.sample.marks, { count: fit.marks.length, version: version ?? 0 }) : t(($) => $.sample.matches)}</p> : null}
     </div>
   );

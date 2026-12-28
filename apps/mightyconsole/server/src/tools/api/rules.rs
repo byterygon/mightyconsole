@@ -49,7 +49,7 @@ pub enum ApiAssertOp {
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum ApiAfterRule {
     /// Sets my variable `name` for the environment: the expression's first value, a string as
-    /// it is, anything else as JSON text. A secret one goes to my secret store.
+    /// it is, anything else with its type. A secret one goes to my secret store.
     #[serde(rename_all = "camelCase")]
     SetVariable {
         name: String,
@@ -116,7 +116,8 @@ pub struct ApiRuleResult {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Set {
     pub name: String,
-    pub value: String,
+    /// As the answer has it: text, a number, true or false, or JSON.
+    pub value: Value,
     pub secret: bool,
 }
 
@@ -304,10 +305,6 @@ pub fn outcome(rules: &[Placed], ran: &[Value]) -> (Vec<ApiRuleResult>, Vec<Set>
             ApiAfterRule::SetVariable { name, secret, .. } => {
                 r.variable = Some(name.clone());
                 if present && !value.is_null() {
-                    let text = match &value {
-                        Value::String(s) => s.clone(),
-                        v => v.to_string(),
-                    };
                     r.actual = if *secret {
                         "•••".into()
                     } else {
@@ -315,7 +312,7 @@ pub fn outcome(rules: &[Placed], ran: &[Value]) -> (Vec<ApiRuleResult>, Vec<Set>
                     };
                     set.push(Set {
                         name: name.clone(),
-                        value: text,
+                        value,
                         secret: *secret,
                     });
                 } else {
@@ -497,7 +494,7 @@ mod tests {
                 },
                 Set {
                     name: "userId".into(),
-                    value: "7".into(),
+                    value: 7.into(),
                     secret: false
                 },
             ]

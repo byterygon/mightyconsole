@@ -142,7 +142,7 @@ impl ApiLoginRequest {
             .into_iter()
             .flatten()
             .chain(self.headers.iter().map(|h| h.value.as_str()))
-            .flat_map(build::names)
+            .flat_map(super::variables::names)
             .filter(|n| is_part(n))
             .collect()
     }

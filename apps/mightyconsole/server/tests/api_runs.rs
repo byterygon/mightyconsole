@@ -12,7 +12,7 @@ use crate::api_send::{echo_site, outside, scripted, scripts};
 use crate::support::*;
 
 /// Saves a request with these scripts; its id.
-async fn save(
+pub async fn save(
     tab: &mut Tab,
     n: u32,
     conn: &Value,
@@ -37,7 +37,7 @@ async fn save(
     tab.result(n).await["id"].clone()
 }
 
-fn input(conn: &Value, requests: &[&Value], more: Value) -> Value {
+pub fn input(conn: &Value, requests: &[&Value], more: Value) -> Value {
     let mut input = json!({ "connId": conn, "environment": "dev", "name": "Flow", "requests": requests,
         "stopOnFailure": false, "keepBodies": false, "keepVariables": false });
     for (key, value) in more.as_object().into_iter().flatten() {
@@ -46,13 +46,13 @@ fn input(conn: &Value, requests: &[&Value], more: Value) -> Value {
     input
 }
 
-async fn start_run(tab: &mut Tab, n: u32, procedure: &str, input: Value) -> Value {
+pub async fn start_run(tab: &mut Tab, n: u32, procedure: &str, input: Value) -> Value {
     tab.call(n, procedure, input).await;
     tab.result(n).await["runId"].clone()
 }
 
 /// Waits for the run's end; the run and its rows.
-async fn ended(tab: &mut Tab, n: u32, conn: &Value, run: &Value) -> Value {
+pub async fn ended(tab: &mut Tab, n: u32, conn: &Value, run: &Value) -> Value {
     for i in 0..400 {
         tab.call(
             n + i,
@@ -213,7 +213,7 @@ async fn a_run_sends_in_order_with_its_data_and_keeps_its_variables_to_itself() 
     bob.call(410, "api.prefs.get", json!({ "connId": conn }))
         .await;
     let prefs = bob.result(410).await;
-    assert_eq!(prefs["variables"]["dev"]["last"], "7", "{prefs}");
+    assert_eq!(prefs["variables"]["dev"]["last"], 7, "{prefs}");
     assert_eq!(prefs["variables"]["dev"]["token"], Value::Null);
 
     bob.call(411, "api.runs.list", json!({ "connId": conn }))

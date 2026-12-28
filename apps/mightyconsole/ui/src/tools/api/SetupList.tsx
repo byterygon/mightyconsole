@@ -14,12 +14,13 @@ import type { ApiMineSecret } from "@/gen/api";
 import { Checkmark, ErrorCircle, Key, LockClosed } from "@/lib/icons";
 import { type Environment, type SetupItem, extraSchemesOf, schemeSecret } from "./profile";
 import { setVariables, stateOf } from "./state";
+import { type Values, valueText } from "./variables";
 
 const ALL = "*";
 const secretField = (env: string, name: string) => `environments.${env}.variables.${name}`;
 
 /** Which items of the list are done for `env`: a variable has a value in mine or the environment's shared ones, a secret and a credential are set by me (or, for a credential, by the API). */
-export function progressOf(items: readonly SetupItem[], env: Environment, vars: Record<string, Record<string, string>>, mine: readonly ApiMineSecret[], apiHas: readonly string[]): { item: SetupItem; done: boolean }[] {
+export function progressOf(items: readonly SetupItem[], env: Environment, vars: Record<string, Values>, mine: readonly ApiMineSecret[], apiHas: readonly string[]): { item: SetupItem; done: boolean }[] {
   return items.map((item) => {
     switch (item.kind) {
       case "variable":
@@ -74,7 +75,7 @@ export function SetupList({ client, connId, env, items, fields, mine, apiHas, on
                 {item.note ? <span className="text-fg-muted">· {item.note}</span> : null}
               </span>
               {item.kind === "variable" ? (
-                <Input size="small" aria-label={t(($) => $.setup.valueOf, { name: item.name })} className="min-w-0 flex-1 font-mono" value={vars[env.id]?.[item.name] ?? ""} placeholder={env.variables?.[item.name] ?? vars[ALL]?.[item.name] ?? ""} onValueChange={(v) => setVar(item.name, v)} />
+                <Input size="small" aria-label={t(($) => $.setup.valueOf, { name: item.name })} className="min-w-0 flex-1 font-mono" value={valueText(vars[env.id]?.[item.name])} placeholder={valueText(env.variables?.[item.name] ?? vars[ALL]?.[item.name])} onValueChange={(v) => setVar(item.name, v)} />
               ) : item.kind === "credential" && hasParts(item.name) ? (
                 <span className="text-caption-1 text-fg-muted">{t(($) => $.setup.onAuth)}</span>
               ) : secret?.field === field ? (

@@ -30,6 +30,7 @@ import type { ConnectionFormProps } from "../types";
 import { ExtraSchemesFold } from "./ExtraSchemesFold";
 import { SetupFold } from "./SetupFold";
 import { ENV_COLORS, ENV_TEXT, type Environment, PARTS, type SpecCredential, environmentId, environmentsOf, envColor, extraSchemesOf, partSecret, schemeSecret, specOf, storedSchemes } from "./profile";
+import { fromRows, valueRows } from "./variables";
 
 const PEM_CERTIFICATE = "-----BEGIN CERTIFICATE-----";
 const str = (v: unknown) => (typeof v === "string" ? v : "");
@@ -203,8 +204,8 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
                     keyLabel={t(($) => $.form.variable)}
                     valueLabel={t(($) => $.form.value)}
                     addLabel={t(($) => $.form.addVariable)}
-                    value={Object.entries(e.variables ?? {}).map(([key, value]) => ({ key, value }))}
-                    onChange={(rows) => setEnv(n, { variables: Object.fromEntries(rows.map((r) => [r.key, r.value])) })}
+                    value={valueRows(e.variables ?? {})}
+                    onChange={(rows) => setEnv(n, { variables: fromRows(e.variables ?? {}, rows) })}
                     readOnly={disabled}
                   />
                 </Fold>

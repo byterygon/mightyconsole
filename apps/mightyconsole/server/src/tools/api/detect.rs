@@ -15,6 +15,7 @@ use ts_rs::TS;
 
 use super::requests::{ApiItem, ApiParamIn};
 use super::rules::ApiAfterRule;
+use super::variables::text;
 
 /// Findings listed for one request.
 const MAX_FINDINGS: usize = 50;
@@ -89,7 +90,7 @@ pub fn scan(item: &ApiItem) -> Vec<ApiFinding> {
         );
     }
     for (name, value) in &item.variables {
-        add(format!("variables.{name}"), why(value));
+        add(format!("variables.{name}"), why(&text(value)));
     }
     if let Some(body) = &item.body {
         add("body.text".into(), why(&body.text));
@@ -119,6 +120,29 @@ pub fn scan(item: &ApiItem) -> Vec<ApiFinding> {
         add("notes".into(), why(notes));
     }
     out
+}
+
+/// Whether a name or a question is of a secret (`DB_PASSWORD`, `What is the API key?`).
+pub(super) fn is_secret_name(name: &str) -> bool {
+    const IN: [&str; 10] = [
+        "password",
+        "passwd",
+        "passphrase",
+        "secret",
+        "token",
+        "apikey",
+        "accesskey",
+        "privatekey",
+        "credential",
+        "authorization",
+    ];
+    const WHOLE: [&str; 4] = ["pass", "pwd", "pin", "otp"];
+    let lower = name.to_lowercase();
+    let mut words = lower.split(|c: char| !c.is_alphanumeric());
+    let joined: String = lower.chars().filter(|c| c.is_alphanumeric()).collect();
+    IN.iter().any(|w| joined.contains(w))
+        || lower.contains("mật khẩu")
+        || words.any(|w| WHOLE.contains(&w))
 }
 
 fn secret_header(name: &str) -> bool {
@@ -298,6 +322,22 @@ mod tests {
             ("", None),
         ] {
             assert_eq!(why(value), want, "{value}");
+        }
+    }
+
+    #[test]
+    fn a_name_or_a_question_may_be_of_a_secret() {
+        for name in [
+            "DB_PASSWORD",
+            "stripe.api-key",
+            "What is the API key?",
+            "Mật khẩu của bạn",
+            "one time PIN",
+        ] {
+            assert!(is_secret_name(name), "{name}");
+        }
+        for name in ["user", "Which customer?", "SPINNER", "compass", "HOST"] {
+            assert!(!is_secret_name(name), "{name}");
         }
     }
 

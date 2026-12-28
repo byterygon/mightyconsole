@@ -18,9 +18,10 @@ import { type Environment, setupOf } from "./profile";
 import type { ProfileRecord } from "@/profiles/record";
 import { SetupList } from "./SetupList";
 import { setVariables, useApiState } from "./state";
+import { type Values, valueText } from "./variables";
 
 const ALL = "*";
-const NONE: Record<string, string> = {};
+const NONE: Values = {};
 const secretField = (env: string, name: string) => `environments.${env}.variables.${name}`;
 
 type Source = "shared" | "folder" | "mine" | "over" | "secret" | "none";
@@ -31,7 +32,7 @@ export function VariablesPanel({ client, connId, env, profile, folder = NONE, on
   env: Environment | undefined;
   profile: ProfileRecord;
   /** The variables the request's folders give it. */
-  folder?: Record<string, string>;
+  folder?: Values;
   /** My secrets each time they are read or changed here. */
   onSecrets?: (secrets: ApiMineSecret[]) => void;
 }) {
@@ -55,7 +56,7 @@ export function VariablesPanel({ client, connId, env, profile, folder = NONE, on
   }, [client, connId]);
   // What I typed and the server has not answered yet: shown, and the base of the next save, which
   // waits for the one before it, so a key pressed while one saves is neither undone nor overwritten.
-  const [pending, setPending] = useState<Record<string, Record<string, string>> | null>(null);
+  const [pending, setPending] = useState<Record<string, Values> | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const last = useRef<object | null>(null);
   const vars = pending ?? prefs?.variables ?? {};
@@ -71,8 +72,8 @@ export function VariablesPanel({ client, connId, env, profile, folder = NONE, on
     if (vars[env.id]?.[name] !== undefined || vars[ALL]?.[name] !== undefined) return given ? "over" : "mine";
     return given ?? "none";
   };
-  const valueOf = (name: string) => vars[env?.id ?? ""]?.[name] ?? vars[ALL]?.[name] ?? folder[name] ?? env?.variables?.[name] ?? "";
-  const save = (next: Record<string, Record<string, string>>) => {
+  const valueOf = (name: string) => valueText(vars[env?.id ?? ""]?.[name] ?? vars[ALL]?.[name] ?? folder[name] ?? env?.variables?.[name]);
+  const save = (next: Record<string, Values>) => {
     setPending(next);
     last.current = next;
     const done = () => void (last.current === next && setPending(null));
@@ -86,7 +87,7 @@ export function VariablesPanel({ client, connId, env, profile, folder = NONE, on
   };
   /** Takes my value of `name` away, in every scope (one save). */
   const drop = (name: string) => {
-    const next: Record<string, Record<string, string>> = {};
+    const next: Record<string, Values> = {};
     for (const [scope, list] of Object.entries(vars)) {
       const { [name]: _gone, ...rest } = list;
       next[scope] = rest;

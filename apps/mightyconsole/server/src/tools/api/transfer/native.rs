@@ -7,7 +7,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::super::prefs::Marks;
 use super::super::requests::ApiItemDraft;
+use super::super::variables::Values;
 use super::{Imported, Scope, Variable, unreadable};
 use crate::store::api_mine::MineError;
 
@@ -28,7 +30,10 @@ pub struct File {
     pub requests: Vec<ApiItemDraft>,
     /// `*` and environment names.
     #[serde(default)]
-    pub variables: BTreeMap<String, BTreeMap<String, String>>,
+    pub variables: BTreeMap<String, Values>,
+    /// Those whose value came from an answer or a script, by the same places.
+    #[serde(default)]
+    pub as_is: Marks,
     #[serde(default)]
     pub secret_variables: Vec<SecretName>,
 }
@@ -66,6 +71,7 @@ pub fn read(value: Value) -> Result<Imported, MineError> {
         ..Imported::default()
     };
     for (environment, variables) in file.variables {
+        let marks = file.as_is.get(&environment).cloned().unwrap_or_default();
         let scope = match environment.as_str() {
             "*" => Scope::Every,
             _ => Scope::Named(environment),
@@ -73,6 +79,7 @@ pub fn read(value: Value) -> Result<Imported, MineError> {
         for (name, value) in variables {
             out.variables.push(Variable {
                 scope: scope.clone(),
+                as_is: marks.contains(&name),
                 name,
                 value,
                 secret: false,

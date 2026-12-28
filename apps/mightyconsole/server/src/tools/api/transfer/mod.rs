@@ -33,15 +33,16 @@ use super::requests::{
     ApiItemKind, ApiParamIn, ApiParamValue, MAX_DEPTH,
 };
 use super::scripts::{self, ApiScripts};
+use super::variables::{MAX_VARIABLES, Own, Values};
 use crate::profiles::api_tool::is_variable;
 use crate::store::api_mine::{Items, MAX_ITEMS, MAX_ROW, MineError};
 
+pub use super::variables::text;
 pub use postman::read as read_postman;
 
 /// One imported file, at most: a call stays under the frame limit.
 pub const MAX_FILE: usize = 8 * 1024 * 1024;
 const MAX_NAME: usize = 200;
-const MAX_VARIABLES: usize = 200;
 const MAX_SECRET: usize = 64 * 1024;
 /// Findings and problems listed in an answer.
 const MAX_LISTED: usize = 100;
@@ -61,8 +62,11 @@ pub enum Scope {
 pub struct Variable {
     pub scope: Scope,
     pub name: String,
-    pub value: String,
+    /// Text, or a value with its type.
+    pub value: Value,
     pub secret: bool,
+    /// Our own export says the value came from an answer or a script.
+    pub as_is: bool,
 }
 
 /// What was in a file and is not imported.
@@ -206,15 +210,6 @@ pub fn file_fields(field: ApiFormField, from: &Value) -> Vec<ApiFormField> {
     paths.into_iter().map(one).collect()
 }
 
-/// A JSON value as the text of a field.
-pub fn text(value: &Value) -> String {
-    match value {
-        Value::Null => String::new(),
-        Value::String(s) => s.clone(),
-        other => other.to_string(),
-    }
-}
-
 /// The rows of a list.
 pub fn rows(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
@@ -334,6 +329,8 @@ pub struct ApiImportOutput {
 /// The API and the person an import goes into, as they are now.
 pub struct Destination<'a> {
     pub environments: Vec<ApiEnvironmentTarget>,
+    /// The shared variables of `environment`: the API's, its own and its bases'.
+    pub shared: Values,
     /// The environment variables and secrets go into: asked for, else my active one.
     pub environment: Option<String>,
     pub spec: Option<&'a Value>,
@@ -347,7 +344,7 @@ pub struct Destination<'a> {
 pub struct Applied {
     pub output: ApiImportOutput,
     /// By environment id or `*`.
-    pub variables: BTreeMap<String, BTreeMap<String, String>>,
+    pub variables: BTreeMap<String, Own>,
     /// `(field, value)` of my secrets.
     pub secrets: Vec<(String, String)>,
 }
@@ -372,15 +369,12 @@ impl Keep<'_> {
         let env = self.to.environment.as_deref().unwrap_or_default();
         self.has_secret(&secret_field(env, name))
             || [env, EVERY_ENVIRONMENT].iter().any(|at| {
-                [&self.to.prefs.variables, &self.out.variables]
-                    .iter()
-                    .any(|m| m.get(*at).is_some_and(|v| v.contains_key(name)))
+                let mine = self.to.prefs.variables.get(*at);
+                let new = self.out.variables.get(*at);
+                mine.is_some_and(|v| v.contains_key(name))
+                    || new.is_some_and(|v| v.values.contains_key(name))
             })
-            || self
-                .to
-                .environments
-                .iter()
-                .any(|e| e.id == env && e.variables.contains_key(name))
+            || self.to.shared.contains_key(name)
     }
 
     fn environment(&self) -> Result<String, MineError> {
@@ -395,7 +389,8 @@ impl Keep<'_> {
 
     /// One of the file's variables: mine stay as they are.
     fn variable(&mut self, v: Variable) -> Result<(), MineError> {
-        if v.value.is_empty() {
+        let written = text(&v.value);
+        if written.is_empty() {
             return Ok(());
         }
         let at = match &v.scope {
@@ -408,12 +403,12 @@ impl Keep<'_> {
                 .find(|e| e.name.eq_ignore_ascii_case(name) || e.id == *name)
                 .map(|e| e.id.clone()),
         };
-        let fits = is_variable(&v.name) && v.value.len() <= MAX_SECRET;
+        let fits = is_variable(&v.name) && written.len() <= MAX_SECRET;
         let Some(at) = at.filter(|_| fits) else {
             self.out.output.variables_left_out += 1;
             return Ok(());
         };
-        if v.secret || detect::why(&v.value).is_some() {
+        if v.secret || detect::why(&written).is_some() {
             // Secrets are kept per environment: one for every environment goes to the active one.
             let env = match at.as_str() {
                 EVERY_ENVIRONMENT => self.environment()?,
@@ -423,23 +418,26 @@ impl Keep<'_> {
             if self.has_secret(&field) {
                 self.out.output.kept_mine += 1;
             } else {
-                self.out.secrets.push((field, v.value));
+                self.out.secrets.push((field, written));
                 self.out.output.secret_variables += 1;
             }
             return Ok(());
         }
         let mine = self.to.prefs.variables.get(&at);
         let new = self.out.variables.get(&at);
-        let count = mine.map_or(0, BTreeMap::len) + new.map_or(0, BTreeMap::len);
+        let count = mine.map_or(0, BTreeMap::len) + new.map_or(0, |n| n.values.len());
         if mine.is_some_and(|m| m.contains_key(&v.name)) {
             self.out.output.kept_mine += 1;
-        } else if new.is_some_and(|m| m.contains_key(&v.name)) {
+        } else if new.is_some_and(|m| m.values.contains_key(&v.name)) {
             // Said twice in the file: the first one counts.
         } else if count >= MAX_VARIABLES {
             self.out.output.variables_left_out += 1;
         } else {
             let vars = self.out.variables.entry(at).or_default();
-            vars.insert(v.name, v.value);
+            if v.as_is {
+                vars.as_is.insert(v.name.clone());
+            }
+            vars.values.insert(v.name, v.value);
             self.out.output.variables += 1;
         }
         Ok(())

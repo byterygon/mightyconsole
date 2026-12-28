@@ -130,7 +130,7 @@ fn a_script_changes_each_part_and_the_rest_stays() {
 
 #[test]
 fn a_reference_is_counted_wherever_a_send_resolves_it() {
-    let names = BTreeSet::from(["pin".to_owned()]);
+    let names = |name: &str| name == "pin";
     let mut w = work(json!({}));
     assert!(w.uses(&names).is_empty());
     let given = w.seen(&base());

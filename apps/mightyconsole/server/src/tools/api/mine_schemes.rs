@@ -12,6 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use super::env_file::{ApiDroppedFileInput, ApiNetrcFile, read_netrc};
 use super::prefs::{Prefs, decode, encode};
 use super::requests::{current_spec, mine_error};
 use super::schemes::{ApiExtraScheme, MAX_SCHEMES, check_one};
@@ -149,6 +150,29 @@ impl ApiMineSchemesApi {
         .await?;
         self.0.audit_notes().add(&ctx, vec![("scheme", name)]);
         Ok(out)
+    }
+
+    /// The logins of a `netrc` file, to choose from for a Basic method; saves nothing.
+    #[rpc::query(name = "importNetrc", perm = "api.read", risk = Risk::Read, redact = ["text"])]
+    async fn import_netrc(&self, ctx: Ctx, input: ApiDroppedFileInput) -> ToolResult<ApiNetrcFile> {
+        let profile = conn(&self.0, &ctx, &input.conn_id)?
+            .value
+            .profile_id
+            .clone();
+        let store = store_of(&self.0)?;
+        let read = move || {
+            let record = store
+                .profile(&profile)
+                .map_err(super::store_error)?
+                .ok_or_else(|| ToolError::connection_gone(TOOL))?;
+            let hosts = super::transfer::rows(&record.fields["environments"]).filter_map(|e| {
+                let url = url::Url::parse(e["baseUrl"].as_str()?.trim()).ok()?;
+                Some((e["id"].as_str()?.to_owned(), url.host_str()?.to_owned()))
+            });
+            read_netrc(&input.text, &hosts.collect::<Vec<_>>())
+                .map_err(|e| ToolError::invalid(TOOL, "text", e))
+        };
+        Ok(blocking(read).await?)
     }
 
     /// Removes a sign-in method of my own and its secrets.

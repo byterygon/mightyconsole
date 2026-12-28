@@ -1,8 +1,8 @@
 // Postman's `pm` on the worker's `host` (DOC-39 §4). The server reads every message as untrusted, so
 // nothing here is a security check: what a script may send, read or change is decided there.
 //
-// `host.input` is JSON: { event, request, response?, scopes: { environment, shared, collection, folders,
-// data, local }, cookies, info }. A variable's change is told at once, so it stays when the script
+// `host.input` is JSON: { event, request, response?, scopes: { environment, inherited, shared,
+// collection, folders, api, globals, data, local }, cookies, info }. A variable's change is told at once, so it stays when the script
 // fails later; the changed request goes back in the `done` message.
 import { modules } from "./modules.js";
 
@@ -224,18 +224,23 @@ chai.use(({ Assertion }, { flag }) => {
 
 // Variables ----------------------------------------------------------------------------------
 const NAME = /\{\{([^{}]+)\}\}/g;
+/** A value as the server keeps it: a number, true or false and JSON keep their type. */
+const kept = (value) => {
+  if (value === undefined || value === null) return "";
+  return typeof value === "object" || typeof value === "boolean" || Number.isFinite(value) ? value : String(value);
+};
+const written = (value) => (typeof value === "object" && value !== null ? JSON.stringify(value) : value);
 class Scope {
   #values;
   #scope;
   #under;
-  /** `under`: the environment's shared values, read where the person has none of their own. */
+  /** `under`: what is read where the person has none of their own. */
   constructor(scope, values, under) { this.#scope = scope; this.#values = new Map(Object.entries(values ?? {})); this.#under = new Map(Object.entries(under ?? {})); }
   has(name) { return this.#values.has(name) || this.#under.has(name); }
   get(name) { return this.#values.has(name) ? this.#values.get(name) : this.#under.get(name); }
   set(name, value) {
     if (this.#scope === "data") throw new Error("pm.iterationData is read only");
-    const text = value === undefined || value === null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
-    ask({ type: "set", scope: this.#scope, name: String(name), value: text });
+    ask({ type: "set", scope: this.#scope, name: String(name), value: kept(value) });
     this.#values.set(String(name), value);
   }
   unset(name) {
@@ -253,7 +258,7 @@ class Scope {
 }
 const replaceIn = (template, read) => {
   if (typeof template === "object" && template !== null) return JSON.parse(replaceIn(JSON.stringify(template), read));
-  return typeof template === "string" ? template.replace(NAME, (all, name) => (name.startsWith("$") ? dynamic(name) : read(name)) ?? all) : template;
+  return typeof template === "string" ? template.replace(NAME, (all, name) => (name.startsWith("$") ? dynamic(name) : written(read(name))) ?? all) : template;
 };
 const dynamic = (name) => ask({ type: "dynamic", name });
 class Skipped extends Error {}
@@ -264,13 +269,15 @@ class Skipped extends Error {}
 globalThis.start = (theirs) => {
 host = theirs;
 const input = JSON.parse(host.input);
-const environment = new Scope("environment", input.scopes.environment, input.scopes.shared);
+const environment = new Scope("environment", input.scopes.environment, { ...input.scopes.shared, ...input.scopes.inherited });
 const collection = new Scope("collection", input.scopes.collection);
 const iterationData = new Scope("data", input.scopes.data);
 const local = new Scope("local", input.scopes.local);
-const folders = new Scope("data", input.scopes.folders);
-// DOC-30 §3.7: mine for the environment, mine for every one, the folders', the environment's shared.
-const order = [local, iterationData, Scope.own(environment), collection, folders, environment];
+const [inherited, folders, shared, api] = ["inherited", "folders", "shared", "api"].map((name) => new Scope("data", input.scopes[name]));
+// Mine for all my APIs; reads mine for this API too, where scripts kept their globals before.
+const globals = new Scope("global", input.scopes.globals, input.scopes.collection);
+// DOC-40 §4.1, as the server fills in a request.
+const order = [local, iterationData, Scope.own(environment), inherited, collection, folders, shared, api, Scope.own(globals)];
 const variables = {
   has: (name) => order.some((s) => s.has(name)),
   get: (name) => order.find((s) => s.has(name))?.get(name),
@@ -346,7 +353,7 @@ const pm = {
   request,
   environment,
   collectionVariables: collection,
-  globals: collection,
+  globals,
   iterationData,
   variables,
   cookies: Object.assign(cookies, { jar }),
@@ -370,7 +377,7 @@ Object.defineProperty(pm.execution, "runRequest", { get: missing("pm.execution.r
 const tests = {};
 const xml2Json = (text) => { let json; modules.xml2js.parseString(text, { explicitArray: false, async: false }, (_, value) => { json = value; }); return json; };
 const pair = (scope) => ({ get: (n) => scope.get(n), set: (n, v) => scope.set(n, v), clear: (n) => scope.unset(n), all: () => scope.clear() });
-const [env, globals] = [pair(environment), pair(collection)];
+const [env, all] = [pair(environment), pair(globals)];
 Object.assign(globalThis, {
   pm,
   tests,
@@ -380,13 +387,13 @@ Object.assign(globalThis, {
   CryptoJS: modules["crypto-js"],
   cheerio: modules.cheerio,
   environment: environment.toObject(),
-  globals: collection.toObject(),
+  globals: globals.toObject(),
   data: iterationData.toObject(),
   iteration: pm.info.iteration,
   request: { method: request.method, url: request.url.toString(), headers: request.headers.toObject(), data: request.body.toString() },
   postman: {
     setEnvironmentVariable: env.set, getEnvironmentVariable: env.get, clearEnvironmentVariable: env.clear, clearEnvironmentVariables: env.all,
-    setGlobalVariable: globals.set, getGlobalVariable: globals.get, clearGlobalVariable: globals.clear, clearGlobalVariables: globals.all,
+    setGlobalVariable: all.set, getGlobalVariable: all.get, clearGlobalVariable: all.clear, clearGlobalVariables: all.all,
     setNextRequest,
     getResponseHeader: (name) => response?.headers.get(name),
     getResponseCookie: (name) => cookies.get(name),

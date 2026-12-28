@@ -35,7 +35,8 @@ fn env() -> ApiEnvironmentTarget {
         name: "Staging".into(),
         base_url: "https://api.example/v1".into(),
         protected: false,
-        variables: [("user".to_owned(), "shared-user".to_owned())].into(),
+        variables: [("user".to_owned(), json!("shared-user"))].into(),
+        base: None,
         schemes: [("bearerAuth".to_owned(), "api-token".to_owned())].into(),
         logins: BTreeMap::new(),
     }
@@ -48,7 +49,12 @@ fn mine() -> Mine {
         prefs: super::super::prefs::Prefs::default(),
         schemes: BTreeMap::new(),
         own_schemes: BTreeMap::new(),
-        variables: BTreeMap::new(),
+        variables: MyVariables::default(),
+        around: Around {
+            shared: env().variables,
+            ..Around::default()
+        },
+        answers: Arc::default(),
         spec_version: 1,
         files: BTreeMap::new(),
         extra: Vec::new(),
@@ -212,7 +218,7 @@ fn a_secret_is_masked_as_it_goes_on_the_request_line_too() {
     let mut e = env();
     e.schemes.insert("key".into(), "a/b= c".into());
     let mut mine = mine();
-    mine.variables.insert("user".into(), "u/v= w".into());
+    mine.variables.secret.insert("user".into(), "u/v= w".into());
     let mut d = draft();
     d.auth = ApiAuthChoice::Scheme {
         scheme: "key".into(),
@@ -238,16 +244,15 @@ fn a_secret_is_masked_as_it_goes_on_the_request_line_too() {
 #[test]
 fn variables_follow_the_order_and_secret_ones_are_masked() {
     let mut mine = mine();
-    mine.variables.insert("user".into(), "secret-user".into());
-    mine.prefs.variables.insert(
-        "staging".into(),
-        [("user".to_owned(), "my-user".to_owned())].into(),
-    );
+    mine.variables
+        .secret
+        .insert("user".into(), "secret-user".into());
+    mine.variables.environment.values = [("user".to_owned(), json!("my-user"))].into();
     let built = build_request(&draft(), &env(), &mine).unwrap();
     assert!(built.url.path().ends_with("/secret-user"));
     assert!(built.secrets.contains(&"secret-user".to_owned()));
     assert_eq!(mask("/users/secret-user", &built.secrets), "/users/•••");
-    mine.variables.clear();
+    mine.variables.secret.clear();
     let built = build_request(&draft(), &env(), &mine).unwrap();
     assert!(built.url.path().ends_with("/my-user"));
 }
@@ -634,7 +639,7 @@ fn the_headers_a_send_adds_are_told_masked_and_with_where_they_come_from() {
         updated_at: 0,
     };
     mine.items.insert("f".into(), folder);
-    mine.variables.insert("s".into(), "my-secret".into());
+    mine.variables.secret.insert("s".into(), "my-secret".into());
     let mut d = draft();
     d.parent = Some("f".into());
     d.headers.push(ApiHeaderValue {
@@ -675,7 +680,7 @@ fn the_headers_a_send_adds_are_told_masked_and_with_where_they_come_from() {
 #[test]
 fn a_secret_in_a_typed_path_or_a_query_as_typed_is_masked() {
     let mut mine = mine();
-    mine.variables.insert("s".into(), "a b/ç".into());
+    mine.variables.secret.insert("s".into(), "a b/ç".into());
     let mut d = draft();
     (d.endpoint, d.path) = (None, Some("/x/{{s}}".into()));
     d.params = vec![param(ApiParamIn::Query, "q", "{{s}}")];
@@ -735,4 +740,40 @@ fn a_form_row_that_is_off_and_a_header_left_out_are_not_sent() {
         let refused = build_request(&d, &env(), &mine()).err().unwrap();
         assert_eq!(refused.field, "request.settings.leaveOut", "{name}");
     }
+}
+
+#[test]
+fn a_question_is_found_wherever_a_send_would_ask_it() {
+    let mut d = draft();
+    d.params[1].value = "{{?Which one}}".into();
+    d.variables.insert("who".into(), json!("{{?Who}}"));
+    d.headers.push(ApiHeaderValue {
+        name: "X-Who".into(),
+        value: "{{who}}".into(),
+        off: false,
+    });
+    d.headers.push(ApiHeaderValue {
+        name: "X-Off".into(),
+        value: "{{?Not this}}".into(),
+        off: true,
+    });
+    let mut mine = mine();
+    let mut asked = questions(&d, &mine);
+    asked.sort();
+    assert_eq!(asked, ["Which one", "Who"]);
+    let e = all_answered([&d], &mine).unwrap_err();
+    assert_eq!(e.field, "answers");
+    let answer = |value: &str, hide| ApiAnswer {
+        value: value.into(),
+        hide,
+    };
+    mine.answers = Arc::new(BTreeMap::from([
+        ("Which one".to_owned(), answer("", false)),
+        ("Who".to_owned(), answer("{{user}}", true)),
+    ]));
+    all_answered([&d], &mine).unwrap();
+    let built = build_request(&d, &env(), &mine).unwrap();
+    // An answer is text, and masked when the person hides it.
+    assert_eq!(header(&built, "x-who"), Some("{{user}}"));
+    assert!(built.secrets.contains(&"{{user}}".to_owned()));
 }

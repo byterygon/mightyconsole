@@ -90,9 +90,10 @@ fn variables(out: &mut Imported, environment: &Value, scope: &Scope) {
     let secret: Vec<String> = rows(&environment["confidentialKeys"]).map(text).collect();
     for (name, value) in environment["data"].as_object().into_iter().flatten() {
         out.variables.push(Variable {
+            as_is: false,
             scope: scope.clone(),
             name: name.clone(),
-            value: text(value),
+            value: value.clone(),
             secret: secret.contains(name),
         });
     }

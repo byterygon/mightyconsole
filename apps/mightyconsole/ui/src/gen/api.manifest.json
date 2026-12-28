@@ -503,7 +503,7 @@
       "description": "A rule run after the answer.",
       "oneOf": [
         {
-          "description": "Sets my variable `name` for the environment: the expression's first value, a string as\nit is, anything else as JSON text. A secret one goes to my secret store.",
+          "description": "Sets my variable `name` for the environment: the expression's first value, a string as\nit is, anything else with its type. A secret one goes to my secret store.",
           "properties": {
             "expression": {
               "type": "string"
@@ -553,6 +553,24 @@
           "type": "object"
         }
       ]
+    },
+    "ApiAnswer": {
+      "description": "The answer to a question of a send (DOC-40 §4.5); never kept.",
+      "properties": {
+        "hide": {
+          "description": "Masked in the timeline and the history.",
+          "type": "boolean"
+        },
+        "value": {
+          "description": "Empty: sent as empty text.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "hide"
+      ],
+      "type": "object"
     },
     "ApiAssertOp": {
       "oneOf": [
@@ -1435,6 +1453,22 @@
       ],
       "type": "object"
     },
+    "ApiDroppedFileInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "text": {
+          "description": "What the file holds, at most 1 MiB.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "text"
+      ],
+      "type": "object"
+    },
     "ApiDynamicValue": {
       "description": "A dynamic value made for the send (§3.17.3).",
       "properties": {
@@ -1634,6 +1668,70 @@
       "required": [
         "connId",
         "key"
+      ],
+      "type": "object"
+    },
+    "ApiEnvFile": {
+      "properties": {
+        "unread": {
+          "description": "Lines that are neither a value nor a comment.",
+          "items": {
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "variables": {
+          "items": {
+            "$ref": "#/$defs/ApiEnvVariable"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "variables",
+        "unread"
+      ],
+      "type": "object"
+    },
+    "ApiEnvVariable": {
+      "description": "One name of a `.env` file. The last of a name counts, as it does for the programs that read\nthese files.",
+      "properties": {
+        "line": {
+          "description": "The line it is on, from 1.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "problem": {
+          "description": "Why it cannot be a variable here.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "refers": {
+          "description": "It holds `$OTHER`, which is kept as text.",
+          "type": "boolean"
+        },
+        "secret": {
+          "description": "It looks like a secret: proposed as a secret variable.",
+          "type": "boolean"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value",
+        "line",
+        "secret",
+        "refers"
       ],
       "type": "object"
     },
@@ -3524,9 +3622,7 @@
           "type": "array"
         },
         "variables": {
-          "additionalProperties": {
-            "type": "string"
-          },
+          "additionalProperties": true,
           "type": "object"
         }
       },
@@ -3686,9 +3782,7 @@
           "type": "integer"
         },
         "variables": {
-          "additionalProperties": {
-            "type": "string"
-          },
+          "additionalProperties": true,
           "default": {},
           "type": "object"
         }
@@ -3840,10 +3934,8 @@
           ]
         },
         "variables": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "description": "A folder's variables, inherited by what it holds. Not secret: stored in plain text.",
+          "additionalProperties": true,
+          "description": "The request's own variables, or a folder's, inherited by what it holds. Not secret: stored in plain text.",
           "type": "object"
         }
       },
@@ -3989,10 +4081,8 @@
           ]
         },
         "variables": {
-          "additionalProperties": {
-            "type": "string"
-          },
-          "description": "A folder's variables, inherited by what it holds. Not secret: stored in plain text.",
+          "additionalProperties": true,
+          "description": "The request's own variables, or a folder's, inherited by what it holds. Not secret: stored in plain text.",
           "type": "object"
         }
       },
@@ -4464,6 +4554,117 @@
       ],
       "type": "object"
     },
+    "ApiMyVariables": {
+      "properties": {
+        "asIs": {
+          "description": "Those whose value came from an answer or a script.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
+        "findings": {
+          "description": "Those that look like a secret (`variables.<name>`): a secret belongs to one environment.",
+          "items": {
+            "$ref": "#/$defs/ApiFinding"
+          },
+          "type": "array"
+        },
+        "sharedFindings": {
+          "description": "Those the API's editors share that do: `variables.<name>` and\n`environments.<id>.variables.<name>`.",
+          "items": {
+            "$ref": "#/$defs/ApiFinding"
+          },
+          "type": "array"
+        },
+        "variables": {
+          "additionalProperties": true,
+          "type": "object"
+        }
+      },
+      "required": [
+        "variables",
+        "asIs",
+        "findings",
+        "sharedFindings"
+      ],
+      "type": "object"
+    },
+    "ApiMyVariablesInput": {
+      "properties": {
+        "asIs": {
+          "default": null,
+          "description": "Those I took from an answer, beside the ones already marked: a `{{…}}` in one is text.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "uniqueItems": true
+        },
+        "connId": {
+          "type": "string"
+        },
+        "variables": {
+          "additionalProperties": true,
+          "description": "All of them: one left out is removed.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "connId",
+        "variables"
+      ],
+      "type": "object"
+    },
+    "ApiNetrcFile": {
+      "properties": {
+        "logins": {
+          "items": {
+            "$ref": "#/$defs/ApiNetrcLogin"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "logins"
+      ],
+      "type": "object"
+    },
+    "ApiNetrcLogin": {
+      "description": "One login of a `netrc` file, for a Basic method.",
+      "properties": {
+        "environments": {
+          "description": "The environments of the API on that host.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "login": {
+          "type": "string"
+        },
+        "machine": {
+          "description": "None for the file's `default`, which is for every other host.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "password": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "login",
+        "password",
+        "environments"
+      ],
+      "type": "object"
+    },
     "ApiNotSent": {
       "description": "Why a request was not sent.",
       "oneOf": [
@@ -4635,6 +4836,17 @@
             "null"
           ]
         },
+        "asIs": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "description": "Those whose value came from an answer or a script, by the same ids: a `{{…}}` in one is\ntext. One I change is mine again.",
+          "type": "object"
+        },
         "environmentChosen": {
           "description": "Whether I chose it.",
           "type": "boolean"
@@ -4673,9 +4885,7 @@
         },
         "variables": {
           "additionalProperties": {
-            "additionalProperties": {
-              "type": "string"
-            },
+            "additionalProperties": true,
             "type": "object"
           },
           "description": "My variables by environment id, and `*` for every environment.",
@@ -4685,6 +4895,7 @@
       "required": [
         "environmentChosen",
         "variables",
+        "asIs",
         "favourites",
         "recent",
         "historyBodies",
@@ -4699,6 +4910,21 @@
           "default": null,
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "asIs": {
+          "additionalProperties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "uniqueItems": true
+          },
+          "default": null,
+          "description": "Of `variables`, those I took from an answer, beside the ones already marked.",
+          "type": [
+            "object",
             "null"
           ]
         },
@@ -4743,9 +4969,7 @@
         },
         "variables": {
           "additionalProperties": {
-            "additionalProperties": {
-              "type": "string"
-            },
+            "additionalProperties": true,
             "type": "object"
           },
           "default": null,
@@ -5834,6 +6058,16 @@
     },
     "ApiRunInput": {
       "properties": {
+        "answers": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ApiAnswer"
+          },
+          "description": "The answers to the questions of its requests, asked once at the start; never kept.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "connId": {
           "type": "string"
         },
@@ -6587,9 +6821,7 @@
           "type": "integer"
         },
         "variables": {
-          "additionalProperties": {
-            "type": "string"
-          },
+          "additionalProperties": true,
           "default": {},
           "type": "object"
         }
@@ -6953,6 +7185,16 @@
     },
     "ApiSendInput": {
       "properties": {
+        "answers": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ApiAnswer"
+          },
+          "description": "The answers to the `{{?questions}}` of the request (DOC-40 §4.5): one without them is\nrefused, field `answers`, and says which it asks.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "connId": {
           "type": "string"
         },
@@ -38164,7 +38406,8 @@
       },
       "perm": "api.read",
       "redact": [
-        "variables"
+        "variables",
+        "asIs"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -38688,7 +38931,8 @@
       },
       "perm": "api.read",
       "redact": [
-        "data.text"
+        "data.text",
+        "answers"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -38711,7 +38955,8 @@
       },
       "perm": "api.write",
       "redact": [
-        "data.text"
+        "data.text",
+        "answers"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -38871,6 +39116,29 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiDroppedFileInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.schemes.mine.importNetrc",
+      "output": {
+        "$ref": "#/$defs/ApiNetrcFile"
+      },
+      "perm": "api.read",
+      "redact": [
+        "text"
+      ],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiMineSchemeSaveInput"
       },
       "kind": "mutation",
@@ -38902,6 +39170,8 @@
       },
       "perm": "api.read",
       "redact": [
+        "answers",
+        "request.variables",
         "request.headers.value",
         "request.params[in=header|cookie].value",
         "request.body.text",
@@ -38933,6 +39203,8 @@
       },
       "perm": "api.read",
       "redact": [
+        "answers",
+        "request.variables",
         "request.headers.value",
         "request.params[in=header|cookie].value",
         "request.body.text",
@@ -38963,6 +39235,8 @@
       },
       "perm": "api.write",
       "redact": [
+        "answers",
+        "request.variables",
         "request.headers.value",
         "request.params[in=header|cookie].value",
         "request.body.text",
@@ -39401,6 +39675,74 @@
       },
       "perm": "api.write",
       "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiDroppedFileInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.variables.importEnv",
+      "output": {
+        "$ref": "#/$defs/ApiEnvFile"
+      },
+      "perm": "api.read",
+      "redact": [
+        "text"
+      ],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.variables.mine.get",
+      "output": {
+        "$ref": "#/$defs/ApiMyVariables"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiMyVariablesInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.variables.mine.set",
+      "output": {
+        "$ref": "#/$defs/ApiMyVariables"
+      },
+      "perm": "api.read",
+      "redact": [
+        "variables",
+        "asIs"
+      ],
       "risk": "Write",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
@@ -47413,5 +47755,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:1fa079168be835004678aa6f7379a37bc38db42e3e16cdf8f2869713bbff1044"
+  "schema_hash": "sha256:3100a8fc18d1b38f0caa675bc637694d9bf88b8a6f93746f6311c234cb535123"
 }

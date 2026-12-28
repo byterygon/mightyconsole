@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:1fa079168be835004678aa6f7379a37bc38db42e3e16cdf8f2869713bbff1044";
+export const SCHEMA_HASH = "sha256:3100a8fc18d1b38f0caa675bc637694d9bf88b8a6f93746f6311c234cb535123";
 
 // ---- Types
 
@@ -139,6 +139,19 @@ value?: string, from: ApiHeaderFrom, };
  * A rule run after the answer.
  */
 export type ApiAfterRule = { "kind": "setVariable", name: string, expression: string, secret: boolean, } | { "kind": "assert", expression: string, op: ApiAssertOp, value: string, };
+
+/**
+ * The answer to a question of a send (DOC-40 §4.5); never kept.
+ */
+export type ApiAnswer = { 
+/**
+ * Empty: sent as empty text.
+ */
+value: string, 
+/**
+ * Masked in the timeline and the history.
+ */
+hide: boolean, };
 
 export type ApiAssertOp = "equals" | "notEquals" | "contains" | "matches" | "exists" | "isType" | "lessThan" | "greaterThan";
 
@@ -381,6 +394,12 @@ found: string, count: number,
  */
 first: number, last: number, };
 
+export type ApiDroppedFileInput = { connId: string, 
+/**
+ * What the file holds, at most 1 MiB.
+ */
+text: string, };
+
 /**
  * A dynamic value made for the send (§3.17.3).
  */
@@ -443,6 +462,34 @@ export type ApiEndpointInput = { connId: string,
  * The endpoint key, `GET /users/{}`.
  */
 key: string, version?: number | null, };
+
+export type ApiEnvFile = { variables: Array<ApiEnvVariable>, 
+/**
+ * Lines that are neither a value nor a comment.
+ */
+unread: Array<number>, };
+
+/**
+ * One name of a `.env` file. The last of a name counts, as it does for the programs that read
+ * these files.
+ */
+export type ApiEnvVariable = { name: string, value: string, 
+/**
+ * The line it is on, from 1.
+ */
+line: number, 
+/**
+ * It looks like a secret: proposed as a secret variable.
+ */
+secret: boolean, 
+/**
+ * It holds `$OTHER`, which is kept as text.
+ */
+refers: boolean, 
+/**
+ * Why it cannot be a variable here.
+ */
+problem?: string, };
 
 /**
  * Whether an environment's base URL answers.
@@ -863,12 +910,12 @@ export type ApiInherited = { auth: ApiAuthChoice,
 /**
  * The folder `auth` comes from.
  */
-authFrom?: string, headers: Array<ApiHeaderValue>, variables: { [key in string]: string }, };
+authFrom?: string, headers: Array<ApiHeaderValue>, variables: { [key in string]: JsonValue }, };
 
 /**
  * A request or folder as kept.
  */
-export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, scripts?: ApiScripts, notes?: string, tags?: Array<string>, 
+export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: JsonValue }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, scripts?: ApiScripts, notes?: string, tags?: Array<string>, 
 /**
  * Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
  */
@@ -903,9 +950,9 @@ endpoint?: string | null, method?: string | null,
  */
 path?: string | null, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody | null, auth: ApiAuthChoice, 
 /**
- * A folder's variables, inherited by what it holds. Not secret: stored in plain text.
+ * The request's own variables, or a folder's, inherited by what it holds. Not secret: stored in plain text.
  */
-variables: { [key in string]: string }, timeoutMs?: number | null, settings?: ApiRequestSettings | null, 
+variables: { [key in string]: JsonValue }, timeoutMs?: number | null, settings?: ApiRequestSettings | null, 
 /**
  * After-response rules: set my variables, assert (DOC-30 §3.16). A folder's run for what it
  * holds, before the request's own.
@@ -1049,6 +1096,46 @@ from: string,
  */
 to: ApiEndpoint, };
 
+export type ApiMyVariables = { variables: { [key in string]: JsonValue }, 
+/**
+ * Those whose value came from an answer or a script.
+ */
+asIs: Array<string>, 
+/**
+ * Those that look like a secret (`variables.<name>`): a secret belongs to one environment.
+ */
+findings: Array<ApiFinding>, 
+/**
+ * Those the API's editors share that do: `variables.<name>` and
+ * `environments.<id>.variables.<name>`.
+ */
+sharedFindings: Array<ApiFinding>, };
+
+export type ApiMyVariablesInput = { connId: string, 
+/**
+ * All of them: one left out is removed.
+ */
+variables: { [key in string]: JsonValue }, 
+/**
+ * Those I took from an answer, beside the ones already marked: a `{{…}}` in one is text.
+ */
+asIs?: Array<string> | null, };
+
+export type ApiNetrcFile = { logins: Array<ApiNetrcLogin>, };
+
+/**
+ * One login of a `netrc` file, for a Basic method.
+ */
+export type ApiNetrcLogin = { 
+/**
+ * None for the file's `default`, which is for every other host.
+ */
+machine?: string, login: string, password: string, 
+/**
+ * The environments of the API on that host.
+ */
+environments: Array<string>, };
+
 /**
  * Why a request was not sent.
  */
@@ -1188,7 +1275,12 @@ environmentChosen: boolean,
 /**
  * My variables by environment id, and `*` for every environment.
  */
-variables: { [key in string]: { [key in string]: string } }, seenVersion?: number, favourites: Array<string>, 
+variables: { [key in string]: { [key in string]: JsonValue } }, 
+/**
+ * Those whose value came from an answer or a script, by the same ids: a `{{…}}` in one is
+ * text. One I change is mine again.
+ */
+asIs: { [key in string]: Array<string> }, seenVersion?: number, favourites: Array<string>, 
 /**
  * Newest first.
  */
@@ -1205,7 +1297,11 @@ schemes: Array<ApiExtraScheme>, };
 /**
  * Each part given replaces mine; the parts left out stay.
  */
-export type ApiPrefsSetInput = { connId: string, activeEnvironment?: string | null, variables?: { [key in string]: { [key in string]: string } } | null, seenVersion?: number | null, favourites?: Array<string> | null, recent?: Array<string> | null, historyBodies?: boolean | null, };
+export type ApiPrefsSetInput = { connId: string, activeEnvironment?: string | null, variables?: { [key in string]: { [key in string]: JsonValue } } | null, 
+/**
+ * Of `variables`, those I took from an answer, beside the ones already marked.
+ */
+asIs?: { [key in string]: Array<string> } | null, seenVersion?: number | null, favourites?: Array<string> | null, recent?: Array<string> | null, historyBodies?: boolean | null, };
 
 /**
  * A 3xx answer: where it points, and the path to send to when it may be followed (same origin,
@@ -1596,7 +1692,11 @@ delayMs?: number | null, stopOnFailure: boolean, keepBodies: boolean,
 /**
  * Writes the variables the run set to mine when it ends.
  */
-keepVariables: boolean, };
+keepVariables: boolean, 
+/**
+ * The answers to the questions of its requests, asked once at the start; never kept.
+ */
+answers?: { [key in string]: ApiAnswer } | null, };
 
 /**
  * Why a contract run left an endpoint out.
@@ -1726,7 +1826,7 @@ export type ApiSaveOutput = {
 /**
  * Warnings: values that look like secrets, to move to a secret variable.
  */
-findings: Array<ApiFinding>, id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: string }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, scripts?: ApiScripts, notes?: string, tags?: Array<string>, 
+findings: Array<ApiFinding>, id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: JsonValue }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, scripts?: ApiScripts, notes?: string, tags?: Array<string>, 
 /**
  * Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
  */
@@ -1891,7 +1991,12 @@ timeoutMs?: number | null,
 /**
  * The person confirmed a Write send to a protected environment (§3.17.2).
  */
-protectedConfirmed?: boolean | null, };
+protectedConfirmed?: boolean | null, 
+/**
+ * The answers to the `{{?questions}}` of the request (DOC-40 §4.5): one without them is
+ * refused, field `answers`, and says which it asks.
+ */
+answers?: { [key in string]: ApiAnswer } | null, };
 
 export type ApiSendOutput = { status: number, reason: string, headers: Array<ApiHeaderValue>, body: ApiResponseBody, 
 /**
@@ -10699,6 +10804,7 @@ export interface Procedures {
   readonly "api.samples.list": ProcedureDef<"query", ApiConnIdInput, ApiSamplesListOutput, ToolError>;
   readonly "api.samples.publish": ProcedureDef<"mutation", ApiSamplePublishInput, ApiSamplePublishOutput, ToolError>;
   readonly "api.schemes.mine.delete": ProcedureDef<"mutation", ApiMineSchemeNameInput, ApiMineSchemesOutput, ToolError>;
+  readonly "api.schemes.mine.importNetrc": ProcedureDef<"query", ApiDroppedFileInput, ApiNetrcFile, ToolError>;
   readonly "api.schemes.mine.save": ProcedureDef<"mutation", ApiMineSchemeSaveInput, ApiMineSchemesOutput, ToolError>;
   readonly "api.send.preview": ProcedureDef<"query", ApiSendPreviewInput, ApiSendPreview, ToolError>;
   readonly "api.send.read": ProcedureDef<"mutation", ApiSendInput, ApiSendOutput, ToolError>;
@@ -10723,6 +10829,9 @@ export interface Procedures {
   readonly "api.uploads.finish": ProcedureDef<"mutation", ApiUploadFinishInput, ApiUploadFinishOutput, ToolError>;
   readonly "api.uploads.part": ProcedureDef<"mutation", ApiUploadPartInput, ApiUploadPartOutput, ToolError>;
   readonly "api.uploads.start": ProcedureDef<"mutation", ApiUploadStartInput, ApiUploadStartOutput, ToolError>;
+  readonly "api.variables.importEnv": ProcedureDef<"query", ApiDroppedFileInput, ApiEnvFile, ToolError>;
+  readonly "api.variables.mine.get": ProcedureDef<"query", ApiConnIdInput, ApiMyVariables, ToolError>;
+  readonly "api.variables.mine.set": ProcedureDef<"mutation", ApiMyVariablesInput, ApiMyVariables, ToolError>;
   readonly "app.account.changePassword": ProcedureDef<"mutation", ChangePasswordInput, Empty, ToolError>;
   readonly "app.account.totp.begin": ProcedureDef<"mutation", Empty, TotpEnrolmentOutput, ToolError>;
   readonly "app.account.totp.confirm": ProcedureDef<"mutation", TotpConfirmInput, RecoveryCodes, ToolError>;
@@ -11217,6 +11326,7 @@ export interface Api {
     readonly schemes: {
       readonly mine: {
         readonly delete: Procedures["api.schemes.mine.delete"];
+        readonly importNetrc: Procedures["api.schemes.mine.importNetrc"];
         readonly save: Procedures["api.schemes.mine.save"];
       };
     };
@@ -11254,6 +11364,13 @@ export interface Api {
       readonly finish: Procedures["api.uploads.finish"];
       readonly part: Procedures["api.uploads.part"];
       readonly start: Procedures["api.uploads.start"];
+    };
+    readonly variables: {
+      readonly importEnv: Procedures["api.variables.importEnv"];
+      readonly mine: {
+        readonly get: Procedures["api.variables.mine.get"];
+        readonly set: Procedures["api.variables.mine.set"];
+      };
     };
   };
   readonly app: {
@@ -12643,6 +12760,16 @@ export const procedures: Api = {
           timeoutDefaultMs: 30000,
           timeoutMaxMs: 300000,
         },
+        importNetrc: {
+          name: "api.schemes.mine.importNetrc",
+          kind: "query",
+          perm: "api.read",
+          risk: "Read",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
         save: {
           name: "api.schemes.mine.save",
           kind: "mutation",
@@ -12895,6 +13022,40 @@ export const procedures: Api = {
         deprecated: false,
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
+      },
+    },
+    variables: {
+      importEnv: {
+        name: "api.variables.importEnv",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      mine: {
+        get: {
+          name: "api.variables.mine.get",
+          kind: "query",
+          perm: "api.read",
+          risk: "Read",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        set: {
+          name: "api.variables.mine.set",
+          kind: "mutation",
+          perm: "api.read",
+          risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
       },
     },
   },

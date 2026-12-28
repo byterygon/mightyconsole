@@ -21,6 +21,8 @@ pub mod digest;
 pub mod discover;
 pub mod document;
 pub mod drift;
+pub mod dynamic;
+pub mod env_file;
 pub mod history;
 pub mod http;
 pub mod login;
@@ -46,6 +48,8 @@ pub mod sync;
 pub mod tokens;
 pub mod transfer;
 pub mod uploads;
+pub mod variables;
+pub mod variables_api;
 
 use std::fmt;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -122,7 +126,10 @@ pub struct ApiEnvironmentTarget {
     pub protected: bool,
     /// Shared and not secret (DOC-30 §3.7).
     #[serde(default)]
-    pub variables: std::collections::BTreeMap<String, String>,
+    pub variables: variables::Values,
+    /// The environment it builds on (DOC-40 §4.2).
+    #[serde(default)]
+    pub base: Option<String>,
     /// The API's credential per security scheme: secrets.
     #[serde(default)]
     pub schemes: std::collections::BTreeMap<String, String>,
@@ -152,6 +159,9 @@ pub struct ConnectApiProfile {
     pub spec: Option<ApiSpecSource>,
     #[serde(default)]
     pub environments: Vec<ApiEnvironmentTarget>,
+    /// The API's shared variables, for every environment (DOC-40 §4.1).
+    #[serde(default)]
+    pub variables: variables::Values,
     #[serde(default)]
     pub tls: Option<TlsOptions>,
     /// "On this server's machine": loopback may be reached (DOC-30 OQ 2).
