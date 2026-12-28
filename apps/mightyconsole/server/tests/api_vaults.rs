@@ -170,7 +170,9 @@ async fn a_send_reads_a_vault_with_the_right_login_and_shows_no_value() {
     // An API without a login says that it is the API's that is missing, not mine.
     let secrets = json!({ "environments.dev.schemes.team.username": "svc",
         "environments.dev.schemes.team.password": part });
-    tab.call(41, "profiles.create", api(secrets)).await;
+    let mut other = api(secrets);
+    other["name"] = json!("y");
+    tab.call(41, "profiles.create", other).await;
     let other = tab.result(41).await["id"].clone();
     tab.call(42, "api.connect", json!({ "profileId": other }))
         .await;
