@@ -2683,6 +2683,36 @@
             "name"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "NTLM version 2 (DOC-40 §3.3) with the parts `username` (`user`, `DOMAIN\\user` or\n`user@domain`) and `password`: signs in one HTTP/1.1 connection ([`super::ntlm`]).",
+          "properties": {
+            "domain": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "type": {
+              "const": "ntlm",
+              "type": "string"
+            },
+            "workstation": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "name"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -3234,6 +3264,22 @@
         "entries"
       ],
       "type": "object"
+    },
+    "ApiHttpVersion": {
+      "description": "The HTTP a request is sent with (DOC-40 §6.2). Left out: HTTP/2 when the API picks it in the TLS\nhandshake, else HTTP/1.1.",
+      "oneOf": [
+        {
+          "enum": [
+            "1.1"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "2",
+          "description": "Over `http://` too, without asking the API first.",
+          "type": "string"
+        }
+      ]
     },
     "ApiImportDropped": {
       "description": "What was in a file and is not imported.",
@@ -5390,6 +5436,13 @@
     "ApiRequestSettings": {
       "description": "How one request is sent (DOC-30 §3.8, mockup p-settings). Left out: the defaults.",
       "properties": {
+        "acceptCompressed": {
+          "description": "Ask for a compressed answer (`Accept-Encoding`); off by default.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "cookies": {
           "description": "Send the jar's cookies and keep the ones the answer sets; on by default.",
           "type": [
@@ -5410,6 +5463,17 @@
             "boolean",
             "null"
           ]
+        },
+        "httpVersion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiHttpVersion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The HTTP version; the best both sides have when left out. NTLM always uses 1.1."
         },
         "leaveOut": {
           "description": "Headers the server adds that this request goes without: `Content-Type`, `User-Agent`.",
@@ -5553,7 +5617,7 @@
           "type": "boolean"
         },
         "decoded": {
-          "description": "`gzip` or `deflate` when the server decompressed it.",
+          "description": "`gzip`, `deflate`, `br` or `zstd` when the server decompressed it.",
           "type": [
             "string",
             "null"
@@ -7653,6 +7717,13 @@
           },
           "type": "array"
         },
+        "handshake": {
+          "description": "NTLM's three messages before the answer, masked; none with another method.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "hops": {
           "description": "The hops of the Reached from line, `ssh bastion`; none when Direct.",
           "items": {
@@ -7678,7 +7749,7 @@
           "type": "string"
         },
         "responseLine": {
-          "description": "`HTTP/1.1 200 OK`",
+          "description": "`HTTP/1.1 200 OK`, `HTTP/2 200 OK`",
           "type": "string"
         },
         "timings": {
@@ -7702,6 +7773,7 @@
         "responseLine",
         "timings",
         "redirects",
+        "handshake",
         "hops",
         "dynamic"
       ],
@@ -47755,5 +47827,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:3100a8fc18d1b38f0caa675bc637694d9bf88b8a6f93746f6311c234cb535123"
+  "schema_hash": "sha256:171b3749823d9dd6d78019d21fb9be935497b2727f9b9410871cbdd11d7abbd0"
 }

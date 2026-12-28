@@ -1,7 +1,7 @@
 //! One exchange of a send (DOC-30 §3.8.2, §3.8.5, §3.16 Timeline): a new connection through the
 //! API's Reached from line and the outbound policy ([`Connector`]), TLS verified by
-//! [`crate::core::tls::client_config`], HTTP/1.1, and the response read within its limits. Each
-//! step is timed for the timeline; nothing is pooled, so a cancelled call drops its connection.
+//! [`crate::core::tls::client_config`], HTTP/1.1 or HTTP/2 (DOC-40 §6.2), NTLM's messages where the
+//! request signs in with it, and the response read within its limits. Each step is timed for the timeline; nothing is pooled, so a cancelled call drops its connection.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use http_body_util::combinators::UnsyncBoxBody;
 use http_body_util::{BodyExt as _, Full, StreamBody};
-use hyper::Request;
-use hyper::body::Frame;
-use hyper_util::rt::TokioIo;
+use hyper::body::{Body as _, Frame, Incoming};
+use hyper::header::{AUTHORIZATION, CONTENT_LENGTH, HOST, HeaderValue, WWW_AUTHENTICATE};
+use hyper::{Request, Response, Version};
+use hyper_util::rt::{TokioExecutor, TokioIo};
 use rustls::ClientConfig;
 use rustls::pki_types::ServerName;
 use sha2::{Digest as _, Sha256};
@@ -20,6 +21,8 @@ use url::Url;
 
 use super::TOOL;
 use super::build::Piece;
+use super::ntlm::Ntlm;
+use super::requests::ApiHttpVersion;
 use crate::core::outbound::{Conn, Connector};
 use crate::core::{ToolError, ToolErrorKind};
 
@@ -27,6 +30,29 @@ use crate::core::{ToolError, ToolErrorKind};
 pub const MAX_HEADERS_BYTES: usize = 256 * 1024;
 /// Response body at most; past it the read stops and the response is marked cut.
 pub const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
+
+/// The largest window a zstd answer may ask for, as a power of two: 8 MiB (DOC-40 §6.3).
+const ZSTD_WINDOW_LOG: u32 = 23;
+/// What `Accept-Encoding` says when a request asks for a compressed answer.
+pub const ACCEPTED: &str = "gzip, deflate, br, zstd";
+/// The body of an NTLM challenge at most: it is read so that the connection can go on.
+const MAX_CHALLENGE_BODY: usize = 1024 * 1024;
+
+/// What a request asks of its connection.
+#[derive(Clone, Copy)]
+pub struct Wire<'a> {
+    /// `None`: the best both sides have.
+    pub version: Option<ApiHttpVersion>,
+    pub ntlm: Option<&'a Ntlm>,
+}
+
+impl Wire<'_> {
+    /// HTTP/1.1, for what has no settings of its own: a token endpoint, a script's request.
+    pub const HTTP1: Wire<'static> = Wire {
+        version: Some(ApiHttpVersion::Http1),
+        ntlm: None,
+    };
+}
 
 /// The TLS of an exchange, for the timeline.
 #[derive(Debug, Clone, Default)]
@@ -42,15 +68,19 @@ pub struct TlsFacts {
 /// What came back, with the timings of each step in milliseconds.
 #[derive(Debug, Default)]
 pub struct Exchange {
+    /// `HTTP/1.1`, `HTTP/2`.
+    pub version: String,
+    /// The `Authorization` that ended an NTLM handshake.
+    pub signed: Option<String>,
     pub status: u16,
     pub reason: String,
     pub headers: Vec<(String, String)>,
-    /// The body as received (after gzip or deflate are undone, within the limit).
+    /// The body as received (after its compression is undone, within the limit).
     pub body: Vec<u8>,
     /// Bytes read from the wire.
     pub bytes_in: u64,
     pub cut: bool,
-    /// `gzip` or `deflate` when the body was decompressed.
+    /// `gzip`, `deflate`, `br` or `zstd` when the body was decompressed.
     pub decoded: Option<String>,
     pub connect_ms: u64,
     pub tls_ms: Option<u64>,
@@ -147,8 +177,14 @@ pub async fn exchange(
     url: &Url,
     request: Request<SendBody>,
     deadline: Duration,
+    wire: Wire<'_>,
 ) -> Result<Exchange, ToolError> {
     let started = Instant::now();
+    let version = match wire.ntlm {
+        // It signs in a connection, which HTTP/2 shares.
+        Some(_) => Some(ApiHttpVersion::Http1),
+        None => wire.version,
+    };
     let work = async {
         let uri: hyper::Uri = url
             .as_str()
@@ -163,8 +199,15 @@ pub async fn exchange(
             connect_ms: ms(started),
             ..Exchange::default()
         };
+        // Without TLS nothing asks the API: HTTP/2 only when it was chosen.
+        let mut http2 = version == Some(ApiHttpVersion::Http2);
         let stream: Box<dyn Stream> = match (url.scheme(), tls) {
-            ("https", Some(config)) => {
+            ("https", Some(mut config)) => {
+                Arc::make_mut(&mut config).alpn_protocols = match version {
+                    Some(ApiHttpVersion::Http1) => vec![b"http/1.1".to_vec()],
+                    Some(ApiHttpVersion::Http2) => vec![b"h2".to_vec()],
+                    None => vec![b"h2".to_vec(), b"http/1.1".to_vec()],
+                };
                 let at = Instant::now();
                 let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
                 let name = ServerName::try_from(host.to_owned())
@@ -181,6 +224,14 @@ pub async fn exchange(
                     })?;
                 out.tls_ms = Some(ms(at));
                 let (_, session) = stream.get_ref();
+                let picked = session.alpn_protocol() == Some(b"h2");
+                if http2 && !picked {
+                    return Err(connect_error(format!(
+                        "{} does not offer HTTP/2: choose Automatic or 1.1 in the request's settings",
+                        where_(url)
+                    )));
+                }
+                http2 = picked;
                 let certs = session.peer_certificates().unwrap_or_default();
                 out.tls = Some(TlsFacts {
                     version: session
@@ -209,29 +260,46 @@ pub async fn exchange(
             ("https", None) => return Err(connect_error("https needs TLS options")),
             _ => Box::new(tcp),
         };
-        let (mut sender, conn) = hyper::client::conn::http1::Builder::new()
-            .max_buf_size(MAX_HEADERS_BYTES)
-            .handshake(TokioIo::new(stream))
-            .await
-            .map_err(|e| connect_error(format!("{}: {e}", where_(url))))?;
-        tokio::spawn(async move {
-            let _ = conn.await;
-        });
-        let response = sender.send_request(request).await.map_err(|e| {
-            if e.is_parse_too_large() {
-                ToolError::new(
-                    ToolErrorKind::Remote,
-                    TOOL,
-                    format!(
-                        "{} answered headers over {} KiB",
-                        where_(url),
-                        MAX_HEADERS_BYTES / 1024
-                    ),
-                )
-            } else {
-                connect_error(format!("{} did not answer: {e}", where_(url)))
+        let io = TokioIo::new(stream);
+        let failed = |e: hyper::Error| connect_error(format!("{}: {e}", where_(url)));
+        let response = if http2 {
+            let (mut sender, conn) = hyper::client::conn::http2::Builder::new(TokioExecutor::new())
+                .max_header_list_size(MAX_HEADERS_BYTES as u32)
+                .handshake(io)
+                .await
+                .map_err(failed)?;
+            tokio::spawn(async move {
+                let _ = conn.await;
+            });
+            sender
+                .send_request(for_http2(request, url)?)
+                .await
+                .map_err(|e| no_answer(url, &e))?
+        } else {
+            let (mut sender, conn) = hyper::client::conn::http1::Builder::new()
+                .max_buf_size(MAX_HEADERS_BYTES)
+                .handshake(io)
+                .await
+                .map_err(failed)?;
+            tokio::spawn(async move {
+                let _ = conn.await;
+            });
+            match wire.ntlm {
+                Some(who) => {
+                    let (response, signed) = sign_in(&mut sender, who, request, url).await?;
+                    out.signed = signed;
+                    response
+                }
+                None => sender
+                    .send_request(request)
+                    .await
+                    .map_err(|e| no_answer(url, &e))?,
             }
-        })?;
+        };
+        out.version = match response.version() {
+            Version::HTTP_2 => "HTTP/2".to_owned(),
+            other => format!("{other:?}"),
+        };
         out.first_byte_ms = ms(started);
         out.status = response.status().as_u16();
         out.reason = response
@@ -271,7 +339,8 @@ pub async fn exchange(
         }
         out.bytes_in = raw.len() as u64;
         (out.body, out.decoded) = match encoding.as_deref() {
-            Some(e @ ("gzip" | "deflate")) if !out.cut => match decompress(e, &raw) {
+            Some(e @ ("gzip" | "deflate" | "br" | "zstd")) if !out.cut => match decompress(e, &raw)
+            {
                 Some((body, cut)) => {
                     out.cut = cut;
                     (body, Some(e.to_owned()))
@@ -292,6 +361,110 @@ pub async fn exchange(
     })?
 }
 
+fn no_answer(url: &Url, e: &hyper::Error) -> ToolError {
+    if e.is_parse_too_large() {
+        return ToolError::new(
+            ToolErrorKind::Remote,
+            TOOL,
+            format!(
+                "{} answered headers over {} KiB",
+                where_(url),
+                MAX_HEADERS_BYTES / 1024
+            ),
+        );
+    }
+    // HTTP/2's own words are in the source: which side ended the stream, and why.
+    let why = std::error::Error::source(e).map_or(String::new(), |s| format!(": {s}"));
+    connect_error(format!("{} did not answer: {e}{why}", where_(url)))
+}
+
+/// `request` as HTTP/2 takes it: the whole address, and no `Host`, which the address says.
+fn for_http2(mut request: Request<SendBody>, url: &Url) -> Result<Request<SendBody>, ToolError> {
+    let bad = |e: hyper::http::Error| connect_error(format!("{}: {e}", where_(url)));
+    let host = request.headers_mut().remove(HOST);
+    let path = request.uri().path_and_query().map_or("/", |p| p.as_str());
+    let uri = hyper::Uri::builder()
+        .scheme(url.scheme())
+        .authority(host.as_ref().map_or(&b""[..], HeaderValue::as_bytes))
+        .path_and_query(path)
+        .build()
+        .map_err(bad)?;
+    *request.uri_mut() = uri;
+    *request.version_mut() = Version::HTTP_2;
+    Ok(request)
+}
+
+/// Signs in the connection of `sender` with NTLM and sends `request` on it: the answer, and the
+/// `Authorization` that signed in. A body is held back until the API's challenge is here.
+async fn sign_in(
+    sender: &mut hyper::client::conn::http1::SendRequest<SendBody>,
+    who: &Ntlm,
+    request: Request<SendBody>,
+    url: &Url,
+) -> Result<(Response<Incoming>, Option<String>), ToolError> {
+    let lost = |_| {
+        connect_error(format!(
+            "NTLM signs in one connection, and the connection to {} was closed before the last \
+             message: the API or a proxy between must keep it open",
+            where_(url)
+        ))
+    };
+    let secret = |text: &str| {
+        let mut value = HeaderValue::from_str(text).expect("base64");
+        value.set_sensitive(true);
+        value
+    };
+    let (mut head, whole) = request.into_parts();
+    let mut first = head.clone();
+    first.headers.remove(CONTENT_LENGTH);
+    first
+        .headers
+        .insert(AUTHORIZATION, secret(&super::ntlm::negotiate()));
+    let response = sender
+        .send_request(Request::from_parts(first, body(Vec::new())))
+        .await
+        .map_err(|e| no_answer(url, &e))?;
+    let signed = if response.status() == 401 {
+        let offers = response.headers().get_all(WWW_AUTHENTICATE).iter();
+        let answer = who
+            .authorization(offers.filter_map(|v| v.to_str().ok()))
+            .map_err(|e| ToolError::new(ToolErrorKind::Remote, TOOL, e))?;
+        match answer {
+            Some(answer) => Some(answer),
+            // Another method is wanted: the 401 says which.
+            None => return Ok((response, None)),
+        }
+    } else if whole.is_end_stream() {
+        return Ok((response, None));
+    } else {
+        // It asks nobody to sign in, but has not seen the body yet.
+        None
+    };
+    let mut rest = response.into_body();
+    let mut read = 0;
+    while let Some(frame) = rest.frame().await {
+        read += frame.map_err(lost)?.data_ref().map_or(0, Bytes::len);
+        if read > MAX_CHALLENGE_BODY {
+            return Err(connect_error(format!(
+                "{} answered NTLM's first message with over 1 MiB",
+                where_(url)
+            )));
+        }
+    }
+    if let Some(answer) = &signed {
+        head.headers.insert(AUTHORIZATION, secret(answer));
+    }
+    sender.ready().await.map_err(lost)?;
+    let response = sender
+        .send_request(Request::from_parts(head, whole))
+        .await
+        .map_err(|e| match e.is_parse_too_large() {
+            true => no_answer(url, &e),
+            false => lost(e),
+        })?;
+    Ok((response, signed))
+}
+
 /// `raw` decompressed within [`MAX_BODY_BYTES`]: the body and whether it was cut; `None` when it
 /// does not decompress (it is shown as received).
 fn decompress(encoding: &str, raw: &[u8]) -> Option<(Vec<u8>, bool)> {
@@ -302,6 +475,14 @@ fn decompress(encoding: &str, raw: &[u8]) -> Option<(Vec<u8>, bool)> {
         "gzip" => flate2::read::GzDecoder::new(raw)
             .take(limit)
             .read_to_end(&mut out),
+        "br" => brotli_decompressor::Decompressor::new(raw, 4096)
+            .take(limit)
+            .read_to_end(&mut out),
+        "zstd" => {
+            let mut decoder = zstd::stream::read::Decoder::new(raw).ok()?;
+            decoder.window_log_max(ZSTD_WINDOW_LOG).ok()?;
+            decoder.take(limit).read_to_end(&mut out)
+        }
         // `deflate` is zlib-wrapped by the standard, raw deflate by some servers.
         _ => flate2::read::ZlibDecoder::new(raw)
             .take(limit)
@@ -353,5 +534,35 @@ mod tests {
             Some((b"raw".to_vec(), false))
         );
         assert_eq!(decompress("gzip", b"not gzip"), None);
+    }
+
+    #[test]
+    fn brotli_and_zstd_are_undone_within_the_limits() {
+        use base64::Engine as _;
+        let br = |text: &str| {
+            let raw = base64::engine::general_purpose::STANDARD.decode(text);
+            decompress("br", &raw.unwrap())
+        };
+        assert_eq!(
+            br("iwaAeyJzbWFsbCI6dHJ1ZX0D"),
+            Some((br#"{"small":true}"#.to_vec(), false))
+        );
+        let zstd = |data: &[u8], window: u32| {
+            let mut to = zstd::stream::write::Encoder::new(Vec::new(), 3).unwrap();
+            to.window_log(window).unwrap();
+            to.write_all(data).unwrap();
+            decompress("zstd", &to.finish().unwrap())
+        };
+        assert_eq!(zstd(b"hello", 20), Some((b"hello".to_vec(), false)));
+        // 40 MiB of zeros in a few bytes: cut at the limit.
+        let zeros = vec![0; 40 << 20];
+        let bomb = "y///P/gnAOKxQCD3/o///3/wTwDEYRGA7v0f////4J8AiMMCAN37P/7//8E/ARCHBQC693/5//+HfwIgDgsAdO//AA==";
+        for out in [br(bomb), zstd(&zeros, 23)] {
+            let (body, cut) = out.unwrap();
+            assert_eq!((body.len(), cut), (MAX_BODY_BYTES, true));
+        }
+        assert_eq!(zstd(&zeros, 24), None, "a window above 8 MiB");
+        assert_eq!(decompress("br", b"not brotli"), None);
+        assert_eq!(decompress("zstd", b"not zstd"), None);
     }
 }

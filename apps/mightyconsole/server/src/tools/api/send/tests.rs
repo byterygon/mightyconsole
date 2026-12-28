@@ -692,7 +692,7 @@ fn a_secret_in_a_typed_path_or_a_query_as_typed_is_masked() {
     assert_eq!(built.url.path_query, "/v1/x/a%20b%2F%C3%A7?q=a%20b/%C3%A7");
     assert_eq!(built.endpoint, "/x/{{s}}", "the audit keeps the name");
     assert_eq!(
-        Shown::of("GET", &built).line,
+        Shown::of("GET", &built, "HTTP/1.1").line,
         "GET /v1/x/•••?q=••• HTTP/1.1"
     );
     d.settings.as_mut().unwrap().max_redirects = Some(21);

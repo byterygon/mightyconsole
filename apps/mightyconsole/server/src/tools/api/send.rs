@@ -54,6 +54,8 @@ pub const HELD_FOR: Duration = Duration::from_secs(5 * 60);
 const HELD_BYTES: usize = 128 * 1024 * 1024;
 /// A typed path in the audit entry, at most (§3.9.4).
 pub(super) const AUDIT_PATH_BYTES: usize = 256;
+/// The name of a method in the audit: a spec may write anything there.
+const AUDIT_AUTH_BYTES: usize = 40;
 /// What replaces a secret in what the timeline shows.
 const MASK: &str = "•••";
 
@@ -117,7 +119,7 @@ pub struct ApiResponseBody {
     pub bytes: u64,
     /// The read stopped at the limit (§3.8.5).
     pub cut: bool,
-    /// `gzip` or `deflate` when the server decompressed it.
+    /// `gzip`, `deflate`, `br` or `zstd` when the server decompressed it.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub decoded: Option<String>,
@@ -191,7 +193,7 @@ pub struct ApiTimeline {
     pub request_line: String,
     pub request_headers: Vec<ApiHeaderValue>,
     pub bytes_out: u64,
-    /// `HTTP/1.1 200 OK`
+    /// `HTTP/1.1 200 OK`, `HTTP/2 200 OK`
     pub response_line: String,
     pub timings: ApiTimings,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -199,6 +201,8 @@ pub struct ApiTimeline {
     pub tls: Option<ApiTls>,
     /// The redirects followed before this exchange, in order.
     pub redirects: Vec<ApiFollowed>,
+    /// NTLM's three messages before the answer, masked; none with another method.
+    pub handshake: Vec<String>,
     /// The hops of the Reached from line, `ssh bastion`; none when Direct.
     pub hops: Vec<String>,
     pub dynamic: Vec<ApiDynamicValue>,
@@ -675,6 +679,10 @@ struct Built {
     login: Option<Login>,
     /// HTTP Digest: the user and password, answered after the API's 401 challenge.
     digest: Option<(String, String)>,
+    /// NTLM: who signs in the connection.
+    ntlm: Option<super::ntlm::Ntlm>,
+    /// The method of the credential, for the audit: `basic`, `awsSigV4`.
+    auth: Option<String>,
 }
 
 fn base_of(env: &super::ApiEnvironmentTarget) -> Result<Url, Refused> {
@@ -919,9 +927,24 @@ fn build_request(
     vars.all_found()?;
 
     // The credential, added by the server after the rest (§3.8.4).
-    let (mut also, mut sign, mut login, mut digest) = (Vec::new(), None, None, None);
+    let (mut also, mut sign, mut login, mut digest, mut ntlm) =
+        (Vec::new(), None, None, None, None);
     let chosen = auth::chosen(&draft.auth, &inherited.auth, root, op.as_ref());
     let extra = chosen.as_deref().and_then(|name| mine.scheme(name, root));
+    let method = chosen.as_deref().map(|name| match &extra {
+        Some((scheme, _)) => scheme.kind(),
+        None => auth::scheme(root, name).map_or_else(
+            |_| String::new(),
+            |s| {
+                let kind = if s["type"] == "http" {
+                    "scheme"
+                } else {
+                    "type"
+                };
+                clip(s[kind].as_str().unwrap_or_default(), AUDIT_AUTH_BYTES)
+            },
+        ),
+    });
     let asked = match &chosen {
         Some(name) => token_login(name, mine, env)?,
         None => None,
@@ -943,11 +966,12 @@ fn build_request(
             };
             let now = time::OffsetDateTime::now_utc();
             let prepared = super::schemes::prepare(&scheme, my, theirs, now)?;
-            (also, sign, login, digest) = (
+            (also, sign, login, digest, ntlm) = (
                 prepared.also,
                 prepared.sign,
                 prepared.login,
                 prepared.digest,
+                prepared.ntlm,
             );
             prepared.applied
         }
@@ -1016,7 +1040,7 @@ fn build_request(
         }
         None => {}
     }
-    if digest.is_some() {
+    if digest.is_some() || ntlm.is_some() {
         let before = headers.len();
         headers.retain(|(h, _)| !h.eq_ignore_ascii_case("authorization"));
         if headers.len() != before {
@@ -1074,6 +1098,14 @@ fn build_request(
             concat!("Mightyconsole/", env!("CARGO_PKG_VERSION")).into(),
         ));
     }
+    let settings = draft.settings.as_ref();
+    if settings.and_then(|s| s.accept_compressed) == Some(true)
+        && !headers
+            .iter()
+            .any(|(h, _)| h.eq_ignore_ascii_case("accept-encoding"))
+    {
+        headers.push(("Accept-Encoding".into(), super::http::ACCEPTED.into()));
+    }
     let mut secrets = vars.secrets_used.clone();
     secrets.extend(applied.secret.clone());
     secrets.extend(also);
@@ -1094,6 +1126,8 @@ fn build_request(
         sign,
         login,
         digest,
+        ntlm,
+        auth: method,
         url,
         headers,
         body: body_pieces,
@@ -1226,7 +1260,12 @@ struct Shown {
 }
 
 impl Shown {
-    fn of(method: &str, built: &Built) -> Shown {
+    /// `version`: `HTTP/2`, what the API answered with.
+    fn of(method: &str, built: &Built, version: &str) -> Shown {
+        let version = match version {
+            "HTTP/2" => version,
+            _ => "HTTP/1.1",
+        };
         let header = |name: &str, value: String| ApiHeaderValue {
             name: name.to_owned(),
             value,
@@ -1242,7 +1281,7 @@ impl Shown {
         Shown {
             url: mask(&built.url.as_string(), &built.secrets),
             line: format!(
-                "{method} {} HTTP/1.1",
+                "{method} {} {version}",
                 mask(&built.url.path_query, &built.secrets)
             ),
             headers,
@@ -1382,14 +1421,21 @@ impl Asked<'_> {
             .body(super::http::body(vec![Piece::Bytes(body)]))
             .map_err(|e| failed(e.to_string(), "request"))?;
         let connector = super::client::connector(self.profile, self.via.clone());
-        super::http::exchange(connector, tls, &url, request, left)
-            .await
-            .map_err(|e| {
-                failed(
-                    format!("the token endpoint: {}", e.message),
-                    super::tokens::UNREACHABLE,
-                )
-            })
+        super::http::exchange(
+            connector,
+            tls,
+            &url,
+            request,
+            left,
+            super::http::Wire::HTTP1,
+        )
+        .await
+        .map_err(|e| {
+            failed(
+                format!("the token endpoint: {}", e.message),
+                super::tokens::UNREACHABLE,
+            )
+        })
     }
 
     /// One request for a token. Each is audited as `api.send.login` (DOC-30 §3.17.1), one that is
@@ -1765,7 +1811,7 @@ fn added_headers(
     let secret = Some(MASK.to_owned());
     let mut out = Vec::new();
     let mut credential: Vec<String> = Vec::new();
-    if built.digest.is_some() {
+    if built.digest.is_some() || built.ntlm.is_some() {
         credential.push("Authorization".into());
     }
     match built.login.as_ref().map(|l| &l.place) {
@@ -1806,6 +1852,7 @@ fn added_headers(
             "cookie" => continue,
             _ if own(name) || credential.iter().any(|c| same(c, name)) => continue,
             "user-agent" if value.starts_with("Mightyconsole/") => ApiHeaderFrom::Server,
+            "accept-encoding" if value == super::http::ACCEPTED => ApiHeaderFrom::Server,
             _ => ApiHeaderFrom::Folder,
         };
         out.push(row(name, Some(mask(value, &built.secrets)), from));
@@ -2065,6 +2112,7 @@ pub(super) async fn send_noted(
     notes.push(("endpoint", built.endpoint.clone()));
     confirm(built.url.path())?;
     notes.push(("credential", built.applied.whose.as_str().to_owned()));
+    notes.extend(built.auth.take().map(|method| ("auth", method)));
     let _flight = match flight {
         None if run.is_none() => Some(Flight::start(&user, &profile_id)?),
         flight => flight,
@@ -2137,6 +2185,7 @@ pub(super) async fn send_noted(
         (Vec::<ApiFollowed>::new(), Vec::new(), Vec::new());
     let (mut first, mut sent_at, mut bytes_sent) = (None, 0, 0);
     let mut login_used = None;
+    let mut handshake = Vec::new();
     let mut in_query: Vec<String>;
     let (answer, redirect, bytes_out) = loop {
         built.headers = plain.clone();
@@ -2230,9 +2279,28 @@ pub(super) async fn send_noted(
             }
             bytes_sent += bytes_out;
             let connector = super::client::connector(&profile, via.clone());
-            let got =
-                super::http::exchange(connector, tls.clone(), &built.url.url(), request, left())
-                    .await?;
+            let wire = super::http::Wire {
+                version: settings.http_version,
+                ntlm: built.ntlm.as_ref(),
+            };
+            let url = built.url.url();
+            let mut got =
+                super::http::exchange(connector, tls.clone(), &url, request, left(), wire).await?;
+            handshake.clear();
+            if let Some(signed) = got.signed.take() {
+                handshake.extend([
+                    format!("Authorization: NTLM {MASK}"),
+                    format!("401 WWW-Authenticate: NTLM {MASK}"),
+                    format!("Authorization: NTLM {MASK}"),
+                ]);
+                built.headers.push(("Authorization".into(), signed.clone()));
+                // An API may echo it, with or without its scheme's name.
+                built
+                    .secrets
+                    .extend(signed.strip_prefix("NTLM ").map(str::to_owned));
+                built.secrets.push(signed);
+                built.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
+            }
             // A 401 to a token from a login: log in once more and send again once (§3.17.1).
             let resend = !again && built.login.is_some() && got.status == 401;
             // A 401 with a Digest challenge: answer it and send again once (§3.16).
@@ -2319,7 +2387,7 @@ pub(super) async fn send_noted(
             .map(|(_, v)| v.into_owned())
             .filter(|v| !v.is_empty())
             .collect();
-        let shown = Shown::of(&method, &built);
+        let shown = Shown::of(&method, &built, &answer.version);
         if first.is_none() {
             first = Some(shown.clone());
         }
@@ -2381,7 +2449,7 @@ pub(super) async fn send_noted(
     let body = Arc::new(answer.body);
     let response_id =
         (total > INLINE_BYTES && run.is_none()).then(|| value.responses.keep(Arc::clone(&body)));
-    let shown = Shown::of(&method, &built);
+    let shown = Shown::of(&method, &built, &answer.version);
     let first = first.unwrap_or_else(|| shown.clone());
     let mut out = ApiSendOutput {
         status: answer.status,
@@ -2424,8 +2492,9 @@ pub(super) async fn send_noted(
             request_line: shown.line,
             request_headers: shown.headers,
             redirects: followed,
+            handshake,
             bytes_out,
-            response_line: format!("HTTP/1.1 {} {}", answer.status, answer.reason)
+            response_line: format!("{} {} {}", answer.version, answer.status, answer.reason)
                 .trim_end()
                 .to_owned(),
             timings: ApiTimings {

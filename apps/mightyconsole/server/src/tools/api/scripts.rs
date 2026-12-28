@@ -1585,9 +1585,16 @@ impl<'a> Host<'a> {
             fields,
         });
         let connector = super::client::connector(profile, self.scene.via.clone());
-        super::http::exchange(connector, tls, &url, request, SCRIPT_SEND_TIME)
-            .await
-            .map_err(|e| e.message)
+        super::http::exchange(
+            connector,
+            tls,
+            &url,
+            request,
+            SCRIPT_SEND_TIME,
+            super::http::Wire::HTTP1,
+        )
+        .await
+        .map_err(|e| e.message)
     }
 
     /// How many scripts ran so far.

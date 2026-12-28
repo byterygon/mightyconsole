@@ -210,6 +210,17 @@ pub enum ApiExtraScheme {
     /// HTTP Digest (RFC 7616) with the parts `username` and `password`, answered after the API's
     /// 401 challenge ([`super::digest`]).
     Digest { name: String },
+    /// NTLM version 2 (DOC-40 §3.3) with the parts `username` (`user`, `DOMAIN\user` or
+    /// `user@domain`) and `password`: signs in one HTTP/1.1 connection ([`super::ntlm`]).
+    Ntlm {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        domain: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional = nullable)]
+        workstation: Option<String>,
+    },
 }
 
 /// How a Basic credential's characters become bytes.
@@ -342,6 +353,7 @@ impl ApiExtraScheme {
             | ApiExtraScheme::Hawk { name, .. }
             | ApiExtraScheme::Wsse { name }
             | ApiExtraScheme::EdgeGrid { name, .. }
+            | ApiExtraScheme::Ntlm { name, .. }
             | ApiExtraScheme::Digest { name } => name,
             ApiExtraScheme::Oauth2ClientCredentials(o)
             | ApiExtraScheme::Oauth2Password(o)
@@ -368,6 +380,7 @@ impl ApiExtraScheme {
             | ApiExtraScheme::EdgeGrid { .. } => "clientSecret",
             ApiExtraScheme::Oauth2Password(_)
             | ApiExtraScheme::Digest { .. }
+            | ApiExtraScheme::Ntlm { .. }
             | ApiExtraScheme::Wsse { .. } => "password",
         }
     }
@@ -376,6 +389,12 @@ impl ApiExtraScheme {
     /// such a scheme (DOC-40 §1, question 1).
     pub fn calls_elsewhere(&self) -> bool {
         self.oauth2().is_some()
+    }
+
+    /// Its method, as the audit names it: the `type`.
+    pub fn kind(&self) -> String {
+        let value = serde_json::to_value(self).unwrap_or_default();
+        value["type"].as_str().unwrap_or_default().to_owned()
     }
 
     pub fn oauth2(&self) -> Option<&OAuth2> {
@@ -540,6 +559,14 @@ pub fn check_one(scheme: &ApiExtraScheme, filled: bool) -> Result<(), (&'static 
         ApiExtraScheme::Basic { .. } | ApiExtraScheme::Wsse { .. } => {}
         // Its settings are the API's challenge.
         ApiExtraScheme::Digest { .. } => {}
+        ApiExtraScheme::Ntlm {
+            domain,
+            workstation,
+            ..
+        } => {
+            optional("domain", domain)?;
+            optional("workstation", workstation)?;
+        }
         ApiExtraScheme::Bearer { prefix: p, .. } => prefix(p)?,
         ApiExtraScheme::ApiKey { key, place, .. } => named("key", key, *place)?,
         ApiExtraScheme::JwtBearer {
@@ -824,6 +851,8 @@ pub struct Prepared {
     pub login: Option<Login>,
     /// Digest: the user and password, answered after the API's 401 ([`super::digest`]).
     pub digest: Option<(String, String)>,
+    /// NTLM: who signs in the connection.
+    pub ntlm: Option<super::ntlm::Ntlm>,
 }
 
 impl Prepared {
@@ -834,6 +863,7 @@ impl Prepared {
             sign: None,
             login: None,
             digest: None,
+            ntlm: None,
         }
     }
 }
@@ -1188,6 +1218,24 @@ pub fn prepare(
             Ok(Prepared {
                 also: vec![username.clone()],
                 digest: Some((username, main.clone())),
+                ..Prepared::new(applied(None))
+            })
+        }
+        ApiExtraScheme::Ntlm {
+            domain,
+            workstation,
+            ..
+        } => {
+            let username = needs("username")?;
+            let who = super::ntlm::Ntlm::new(
+                &username,
+                &main,
+                domain.as_deref(),
+                workstation.as_deref().unwrap_or_default(),
+            );
+            Ok(Prepared {
+                also: vec![username],
+                ntlm: Some(who),
                 ..Prepared::new(applied(None))
             })
         }

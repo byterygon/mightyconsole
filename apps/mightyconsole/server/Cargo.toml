@@ -83,7 +83,7 @@ getrandom = "0.4.3"
 net-route = { path = "../../../crates/net-route" }
 message-codecs = { path = "../../../crates/message-codecs", features = ["codegen"] }
 http-body-util = "0.1.5"
-hyper = { version = "1.12.0", default-features = false, features = ["client", "http1"] }
+hyper = { version = "1.12.0", default-features = false, features = ["client", "http1", "http2"] }
 # The API client's response check (TSK-266): the version message-codecs pins, no HTTP or file
 # retriever.
 jsonschema = { version = "=0.61.2", default-features = false }
@@ -92,6 +92,8 @@ hyper-util = { version = "0.1.21", default-features = false, features = ["client
 # The record batches' codecs, ours so each is stopped at a size (tools/kafka/records.rs): the
 # versions kafka-protocol already pulls in (anyhow is its decompressor's error).
 anyhow = "1.0.104"
+# The API client's answers in brotli: the decoder alone (TSK-413).
+brotli-decompressor = "6.3.1"
 flate2 = "1.1.10"
 lz4 = "1.28.1"
 snap = "1.1.2"
@@ -176,7 +178,7 @@ futures-util = { version = "0.3.34", default-features = false, features = ["sink
 # The stand-in sshd of tests/docker.rs (the SSH client itself is net-route's since TSK-115).
 russh = { version = "0.65.2", default-features = false, features = ["ring", "rsa"] }
 # The stand-in Docker Engine of tests/docker.rs.
-hyper = { version = "1.12.0", default-features = false, features = ["http1", "server"] }
+hyper = { version = "1.12.0", default-features = false, features = ["http1", "http2", "server"] }
 # An RSA key made for the tests of tools/api/schemes and signing.
 rsa = "0.10.0"
 tempfile = "3.27.0"
