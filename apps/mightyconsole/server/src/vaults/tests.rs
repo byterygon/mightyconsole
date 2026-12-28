@@ -348,3 +348,88 @@ fn a_login_is_kept_for_its_address_and_goes_with_its_person() {
     write.commit().unwrap();
     assert!(store.secret_entries(Some(&person)).unwrap().is_empty());
 }
+
+/// Against a real server, by hand (TSK-417: OpenBao 2.7.4). `VAULT_TEST_DIR` holds `vault-ca.pem`,
+/// `role` and `sid`; the server has `password` at `secret/data/team` (version 2) and at `kv/old`
+/// (version 1), and the role may read these and `kv/none`.
+#[tokio::test]
+#[ignore = "needs a Vault or OpenBao: VAULT_TEST_ADDR, VAULT_TEST_TOKEN, VAULT_TEST_DIR"]
+async fn a_real_server_answers_as_the_stand_in_does() {
+    let var = |name: &str| std::env::var(name).unwrap();
+    let file = |name: &str| {
+        let text = std::fs::read_to_string(format!("{}/{name}", var("VAULT_TEST_DIR"))).unwrap();
+        text.trim().to_owned()
+    };
+    let settings = VaultSettings {
+        name: "corp".into(),
+        address: Url::parse(&var("VAULT_TEST_ADDR")).unwrap(),
+        ca_pem: Some(file("vault-ca.pem")),
+        namespace: None,
+    };
+    let root = token(&var("VAULT_TEST_TOKEN"));
+    let role = Login::AppRole {
+        role_id: file("role"),
+        secret_id: file("sid"),
+    };
+    let vaults = Vaults::new(vec![settings.clone()]);
+    let ann = Reader::Person("ann".into());
+    let read = async |login: &Login, path: &str| {
+        let got = vaults.read(&ann, login, &at(path)).await;
+        got.map(|(value, _)| value.to_string())
+    };
+    for login in [&root, &role] {
+        assert_eq!(
+            read(login, "secret/data/team#password").await,
+            Ok("two".into())
+        );
+        assert_eq!(read(login, "kv/old#password").await, Ok("one".into()));
+        assert_eq!(read(login, "kv/old#none").await, Err(VaultError::NoKey));
+        assert_eq!(read(login, "kv/none#k").await, Err(VaultError::NoPath));
+    }
+    let other = "secret/data/other#k";
+    assert_eq!(read(&role, other).await, Err(VaultError::Refused));
+    assert_eq!(
+        read(&token("nope"), "kv/old#password").await,
+        Err(VaultError::Refused)
+    );
+    let wrong = Login::AppRole {
+        role_id: "x".into(),
+        secret_id: "y".into(),
+    };
+    assert_eq!(
+        read(&wrong, "kv/old#password").await,
+        Err(VaultError::Login)
+    );
+
+    // The role's token is revoked at the server: the next read signs in again.
+    let held = vaults
+        .memory()
+        .sessions
+        .values()
+        .next()
+        .unwrap()
+        .token
+        .clone();
+    let revoke = call(
+        &settings,
+        Method::POST,
+        "auth/token/revoke-self",
+        Some(&held),
+        None,
+    );
+    assert_eq!(revoke.await.unwrap().status, 204);
+    vaults.memory().kept.clear();
+    assert_eq!(read(&role, "kv/old#password").await, Ok("one".into()));
+
+    // Sealed last: the server stays so.
+    let Login::Token { token: root_token } = &root else {
+        unreachable!()
+    };
+    let seal = call(&settings, Method::POST, "sys/seal", Some(root_token), None);
+    assert_eq!(seal.await.unwrap().status, 204);
+    vaults.memory().kept.clear();
+    assert_eq!(
+        read(&root, "kv/old#password").await,
+        Err(VaultError::Sealed)
+    );
+}
