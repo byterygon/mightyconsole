@@ -384,7 +384,7 @@ async fn a_chosen_way_that_cannot_be_reached_gives_its_place_to_the_next() {
     let target = echo_target("chosen").await;
     let hosts: std::collections::HashMap<_, _> = [("echo.internal".to_owned(), target)].into();
     let (proxy, _) = HttpProxy {
-        hosts: hosts.into(),
+        hosts,
         ..Default::default()
     }
     .start()

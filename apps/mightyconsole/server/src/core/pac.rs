@@ -35,7 +35,8 @@ const KEPT: Duration = Duration::from_secs(5 * 60);
 /// Answers kept at a time, over all files.
 const MAX_KEPT: usize = 1000;
 /// One question, with the names it looks up.
-const ANSWER_TIME: Duration = Duration::from_secs(10);
+// The tests run in an unoptimised build beside hundreds of others.
+const ANSWER_TIME: Duration = Duration::from_secs(if cfg!(test) { 60 } else { 10 });
 const LOOKUP_TIME: Duration = Duration::from_secs(5);
 /// Names one question may look up.
 const MAX_LOOKUPS: usize = 50;

@@ -1691,6 +1691,13 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "lines.fetchPac",
+            Mutation,
+            "profiles.personal",
+            Risk::Write,
+            defaults,
+        ),
+        (
             "lines.impact",
             Query,
             "profiles.personal",
@@ -1702,6 +1709,13 @@ fn the_procedures_of_the_spec() {
             Mutation,
             "profiles.personal",
             Risk::Write,
+            defaults,
+        ),
+        (
+            "lines.pac",
+            Query,
+            "profiles.personal",
+            Risk::Read,
             defaults,
         ),
         (
