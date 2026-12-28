@@ -8,13 +8,11 @@ import { Input } from "@/components/ui/input";
 import { KeyValueEditor } from "@/components/ui/key-value-editor";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BoxMultiple } from "@/lib/icons";
-import { useFromWord } from "./from-word";
 import type { Environment } from "./profile";
 import { type Values, chainOf, fromRows, typeOf, valueFrom, valueRows, valueText } from "./variables";
 
 export function SharedVariables({ env, envs, onChange, disabled }: { env: Environment; envs: readonly Environment[]; onChange(variables: Values): void; disabled: boolean }) {
   const { t } = useTranslation("api");
-  const from = useFromWord();
   const title = useId();
   const own = env.variables ?? {};
   const taken = new Map<string, { value: Values[string]; of: string }>();
@@ -44,7 +42,7 @@ export function SharedVariables({ env, envs, onChange, disabled }: { env: Enviro
             <TableBody>
               {[...taken].map(([name, { value, of }]) => {
                 const mine = own[name] !== undefined;
-                const place = mine ? env.name : from({ from: "base", of });
+                const place = mine ? env.name : of;
                 return (
                   <TableRow key={name} data-taken={name}>
                     <TableCell className="font-mono" title={name}>

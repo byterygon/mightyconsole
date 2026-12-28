@@ -358,7 +358,7 @@ describe("Builds on", () => {
     await settle(3);
     const env = () => (now["environments"] as { variables: Record<string, unknown> }[])[0]!.variables;
     const taken = () => document.querySelector("[data-taken=retries]")!;
-    expect(taken().textContent).toContain("Shared, from dev");
+    expect(taken().textContent).toBe("retriesdev");
     expect(document.querySelector("[data-taken=region]")).not.toBeNull();
     await type(taken().querySelector("input")!, "5");
     expect(env()["retries"]).toBe(5);

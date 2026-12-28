@@ -157,6 +157,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
             <TabsTrigger value="console">{t(($) => $.console.title)}</TabsTrigger>
             <TabsTrigger value="history">{t(($) => $.history.tab)}</TabsTrigger>
           </TabsList>
+          {shown.kind === "error" ? <span className="shrink-0 text-body-1-strong text-danger-fg">{t(($) => $.response.notSent)}</span> : null}
           {shown.kind === "none" ? null : <span className="text-body-1 text-fg-muted">{envNameOf(shown.kind === "done" ? shown.out.environment : shown.env)}</span>}
           {toggle}
         </div>
@@ -181,7 +182,6 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
             </div>
           ) : (
             <div className="flex flex-col gap-stack-md p-inset-lg" data-testid="send-error">
-              <span className="text-body-1-strong text-danger-fg">{t(($) => $.response.notSent)}</span>
               {refusal(shown.error)}
             </div>
           )}

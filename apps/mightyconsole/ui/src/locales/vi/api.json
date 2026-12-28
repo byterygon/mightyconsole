@@ -421,7 +421,7 @@
     "baseGone": "Môi trường mà nó dựa trên không còn. Hãy chọn môi trường khác.",
     "baseHint": "Lấy biến, không lấy địa chỉ, đăng nhập hay secret.",
     "baseLong": "Tối đa bốn môi trường nối tiếp: {{names}}.",
-    "baseNone": "Không môi trường nào",
+    "baseNone": "Không có",
     "baseUrl": "URL gốc của {{name}}",
     "caPem": "Chứng chỉ CA (PEM)",
     "clientCert": "Chứng chỉ client (PEM)",

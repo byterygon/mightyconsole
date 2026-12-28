@@ -827,7 +827,7 @@ export default interface Resources {
       "baseGone": "The environment it builds on is gone. Choose another.",
       "baseHint": "Takes its variables, never its address, sign-in or secrets.",
       "baseLong": "At most four environments in a row: {{names}}.",
-      "baseNone": "No other environment",
+      "baseNone": "None",
       "baseUrl": "Base URL of {{name}}",
       "caPem": "CA certificate (PEM)",
       "clientCert": "Client certificate (PEM)",

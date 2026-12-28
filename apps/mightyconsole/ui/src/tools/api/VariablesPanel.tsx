@@ -349,7 +349,7 @@ export function VariablesPanel({ client, connId, env, profile, folder = NONE, fo
             <SearchInput className="min-w-field flex-1" aria-label={t(($) => $.vars.search)} placeholder={t(($) => $.vars.search)} value={query} onValueChange={setQuery} />
             <Select
               aria-label={t(($) => $.vars.from)}
-              className="w-panel-xs"
+              className="w-auto max-w-panel-xs"
               items={[{ value: "all", label: t(($) => $.vars.fromAll) }, ...scopes.map((s) => ({ value: s, label: t(($) => $.vars.fromOnly, { from: scopeWord(s) }) }))]}
               value={shownFrom}
               onValueChange={(v) => setOnly(v as Scope | "all")}
@@ -372,10 +372,10 @@ export function VariablesPanel({ client, connId, env, profile, folder = NONE, fo
             <Table aria-label={t(($) => $.vars.valuesFor, { env: env.name })} size="small" tableClassName="table-fixed" resizable={false}>
               <colgroup>
                 <col className="w-1/5" />
-                <col className="w-1/3" />
-                <col className="w-1/6" />
+                <col className="w-3/10" />
+                <col className="w-3/20" />
                 <col />
-                <col className="w-1/12" />
+                <col className="w-1/16" />
               </colgroup>
               <TableHeader>
                 <TableRow>
