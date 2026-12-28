@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:171b3749823d9dd6d78019d21fb9be935497b2727f9b9410871cbdd11d7abbd0";
+export const SCHEMA_HASH = "sha256:8d00a066fa27c0ac6689fdd82f965e3a94a6f1537ed569aa2fbc9ebded17de28";
 
 // ---- Types
 
@@ -1049,6 +1049,23 @@ key?: string,
 was?: string, };
 
 export type ApiMatchState = "attached" | "moved" | "notInSpec";
+
+/**
+ * One of my certificates; its key is never answered.
+ */
+export type ApiMineCertificate = { environment: string, 
+/**
+ * What removes it: `api.mine.secrets.remove`.
+ */
+field: string, certificate: CertificateInfo, 
+/**
+ * Unix ms.
+ */
+setAt: number, };
+
+export type ApiMineCertificateSetInput = { connId: string, environment: string, files: CertificateFiles, };
+
+export type ApiMineCertificatesOutput = { certificates: Array<ApiMineCertificate>, };
 
 export type ApiMineFieldInput = { connId: string, field: string, };
 
@@ -2747,6 +2764,48 @@ export type CataloguePermission = { perm: string,
  * `any`, `tenant` or `profile`: what a role's scope must cover for it to count.
  */
 targetKind: string, };
+
+/**
+ * The files as given: PEM texts or a PFX file, and what opens them.
+ */
+export type CertificateFiles = { 
+/**
+ * The certificate and its chain, PEM. Not with `pfx`.
+ */
+certPem?: string | null, 
+/**
+ * Its private key, PEM, in the clear or under `passphrase`. Never answered.
+ */
+keyPem?: string | null, 
+/**
+ * A PFX (PKCS #12) file, base64. Never answered.
+ */
+pfx?: string | null, 
+/**
+ * Never kept or answered.
+ */
+passphrase?: string | null, };
+
+/**
+ * Whom a certificate names and until when: what a person sees of it.
+ */
+export type CertificateInfo = { subject: string, issuer: string, 
+/**
+ * Unix ms.
+ */
+notBefore: number, 
+/**
+ * Unix ms.
+ */
+notAfter: number, 
+/**
+ * `RSA 2048`, `EC 256`.
+ */
+key: string, 
+/**
+ * Certificates given with it, its own included.
+ */
+chain: number, };
 
 /**
  * Input of `app.account.changePassword`.
@@ -10784,6 +10843,8 @@ export interface Procedures {
   readonly "api.history.delete": ProcedureDef<"mutation", ApiHistoryDeleteInput, ApiHistoryDeleted, ToolError>;
   readonly "api.history.get": ProcedureDef<"query", ApiHistoryGetInput, ApiHistoryDetail, ToolError>;
   readonly "api.history.list": ProcedureDef<"query", ApiConnIdInput, ApiHistoryList, ToolError>;
+  readonly "api.mine.certificate.set": ProcedureDef<"mutation", ApiMineCertificateSetInput, ApiMineCertificate, ToolError>;
+  readonly "api.mine.certificate.status": ProcedureDef<"query", ApiConnIdInput, ApiMineCertificatesOutput, ToolError>;
   readonly "api.mine.secrets.remove": ProcedureDef<"mutation", ApiMineFieldInput, ApiMineRemoveOutput, ToolError>;
   readonly "api.mine.secrets.set": ProcedureDef<"mutation", ApiMineSecretSetInput, ApiMineSecret, ToolError>;
   readonly "api.mine.secrets.status": ProcedureDef<"query", ApiConnIdInput, ApiMineSecretsOutput, ToolError>;
@@ -11118,6 +11179,7 @@ export interface Procedures {
   readonly "nats.services.ping": ProcedureDef<"query", NatsServicesInput, Array<NatsServicePing>, ToolError>;
   readonly "nats.services.stats": ProcedureDef<"query", NatsServicesInput, Array<NatsServiceStats>, ToolError>;
   readonly "nats.test": ProcedureDef<"mutation", ToolTestInput, Empty, ToolError>;
+  readonly "profiles.certificate": ProcedureDef<"mutation", CertificateFiles, CertificateInfo, ToolError>;
   readonly "profiles.create": ProcedureDef<"mutation", ProfileCreateInput, ProfileView, ToolError>;
   readonly "profiles.delete": ProcedureDef<"mutation", ProfileDeleteInput, Empty, ToolError>;
   readonly "profiles.duplicate": ProcedureDef<"mutation", ProfileDuplicateInput, ProfileDuplicateOutput, ToolError>;
@@ -11291,6 +11353,10 @@ export interface Api {
       readonly list: Procedures["api.history.list"];
     };
     readonly mine: {
+      readonly certificate: {
+        readonly set: Procedures["api.mine.certificate.set"];
+        readonly status: Procedures["api.mine.certificate.status"];
+      };
       readonly secrets: {
         readonly remove: Procedures["api.mine.secrets.remove"];
         readonly set: Procedures["api.mine.secrets.set"];
@@ -11800,6 +11866,7 @@ export interface Api {
     readonly test: Procedures["nats.test"];
   };
   readonly profiles: {
+    readonly certificate: Procedures["profiles.certificate"];
     readonly create: Procedures["profiles.create"];
     readonly delete: Procedures["profiles.delete"];
     readonly duplicate: Procedures["profiles.duplicate"];
@@ -12383,6 +12450,28 @@ export const procedures: Api = {
       },
     },
     mine: {
+      certificate: {
+        set: {
+          name: "api.mine.certificate.set",
+          kind: "mutation",
+          perm: "api.read",
+          risk: "Write",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+        status: {
+          name: "api.mine.certificate.status",
+          kind: "query",
+          perm: "api.read",
+          risk: "Read",
+          agent: "hidden",
+          deprecated: false,
+          timeoutDefaultMs: 30000,
+          timeoutMaxMs: 300000,
+        },
+      },
       secrets: {
         remove: {
           name: "api.mine.secrets.remove",
@@ -15898,6 +15987,16 @@ export const procedures: Api = {
     },
   },
   profiles: {
+    certificate: {
+      name: "profiles.certificate",
+      kind: "mutation",
+      perm: "profiles.personal",
+      risk: "Read",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
     create: {
       name: "profiles.create",
       kind: "mutation",

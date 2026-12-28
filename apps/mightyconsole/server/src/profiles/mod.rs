@@ -29,6 +29,7 @@
 
 pub mod api;
 pub mod api_tool;
+mod certificates;
 pub mod connect;
 pub mod docker;
 pub mod forget;
@@ -803,7 +804,7 @@ impl ProfileService {
         version: Option<u32>,
         owner: Ownership,
         draft: Draft,
-        secrets: BTreeMap<String, String>,
+        mut secrets: BTreeMap<String, String>,
         import: Option<&str>,
         host: Option<ssh_hosts::PendingHost>,
         now_ms: u64,
@@ -819,6 +820,9 @@ impl ProfileService {
         let extras = draft
             .extras
             .unwrap_or_else(|| Value::Object(Default::default()));
+        if tool == api_tool::TOOL {
+            certificates::open(&mut fields, &mut secrets)?;
+        }
         check_record(spec, &fields, &extras)?;
         if tool == api_tool::TOOL {
             api_tool::check_fields(&mut fields)?;
@@ -932,7 +936,7 @@ impl ProfileService {
         id: &str,
         etag: u64,
         draft: Draft,
-        secrets: BTreeMap<String, String>,
+        mut secrets: BTreeMap<String, String>,
         now_ms: u64,
     ) -> Result<(StoredProfile, Vec<String>, u32), ProfileError> {
         let (current, access) = self.get(p, id)?;
@@ -957,6 +961,9 @@ impl ProfileService {
             next.extras = extras;
         }
         let line = draft.line;
+        if next.tool == api_tool::TOOL {
+            certificates::open(&mut next.fields, &mut secrets)?;
+        }
         check_record(spec, &next.fields, &next.extras)?;
         if next.tool == api_tool::TOOL {
             api_tool::check_fields(&mut next.fields)?;

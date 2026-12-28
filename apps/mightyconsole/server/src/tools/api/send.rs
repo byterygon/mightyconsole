@@ -381,6 +381,8 @@ pub(super) struct Mine {
     prefs: super::prefs::Prefs,
     /// My credentials for the environment, by scheme.
     schemes: BTreeMap<String, String>,
+    /// My client certificate and its key for the environment, as PEM.
+    certificate: Option<String>,
     /// The secrets of my own methods, keyed as `schemes`.
     own_schemes: BTreeMap<String, String>,
     /// My variables, the secret ones for the environment too.
@@ -417,12 +419,14 @@ fn read_mine(
     let secret_error = |e: SecretError| ToolError::new(ToolErrorKind::Remote, TOOL, e.to_string());
     let (mut schemes, mut own_schemes, mut variables) =
         (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+    let mut certificate = BTreeMap::new();
     let prefix = format!("environments.{env}.");
     for status in vault.status(store, &owner).map_err(secret_error)? {
         let Some(rest) = status.field.strip_prefix(&prefix) else {
             continue;
         };
         let into = match rest.split_once('.') {
+            None if rest == "certificate" => (&mut certificate, rest.to_owned()),
             Some(("schemes", name)) => (&mut schemes, name.to_owned()),
             Some(("mySchemes", name)) => (&mut own_schemes, name.to_owned()),
             Some(("variables", name)) => (&mut variables, name.to_owned()),
@@ -449,6 +453,7 @@ fn read_mine(
         items,
         prefs,
         schemes,
+        certificate: certificate.into_values().next(),
         own_schemes,
         variables,
         around: Around::default(),
@@ -1345,9 +1350,24 @@ pub(super) struct Asked<'a> {
 }
 
 impl Asked<'_> {
-    /// Another base URL is another place: its token is not reused (OQ 35).
+    /// Another base URL is another place: its token is not reused (OQ 35), nor when the TLS
+    /// settings of its host or of the token's changed (DOC-40 §6.1).
     pub fn fingerprint(&self, login: &Login) -> String {
-        format!("{}:{}", login.fingerprint, self.env.base_url.trim())
+        use sha2::Digest as _;
+        let base = self.env.base_url.trim();
+        let mut tls = sha2::Sha256::new();
+        let refresh = Grant::Refresh(String::new());
+        for url in [base, login.url(&Grant::Login), login.url(&refresh)] {
+            let Some(host) = super::hosts::https_host(url) else {
+                continue;
+            };
+            let (at, o) = self.profile.tls_of(&host);
+            for part in [Some(at), o.ca_pem, o.server_name, o.client_cert_pem] {
+                tls.update(format!("{part:?};"));
+            }
+        }
+        let tls = super::signing::hex(&tls.finalize());
+        format!("{}:{base}:{tls}", login.fingerprint)
     }
 
     /// Posts `form` to the provider's address `url`, reached as the API is, within `left`.
@@ -1386,7 +1406,8 @@ impl Asked<'_> {
             .map_err(|_| failed("the token URL is not an address".into(), "request"))?;
         let tls = match url.scheme() {
             "https" => Some(Arc::new(
-                super::client::tls_config(self.profile).map_err(|e| failed(e.message, "tls"))?,
+                super::client::tls_config(self.profile, &url, None)
+                    .map_err(|e| failed(e.message, "tls"))?,
             )),
             _ => None,
         };
@@ -2141,7 +2162,14 @@ pub(super) async fn send_noted(
     let started = Instant::now();
     let left = || deadline.saturating_sub(started.elapsed());
     let tls = match built.url.scheme() {
-        "https" => Some(Arc::new(super::client::tls_config(&profile)?)),
+        "https" => {
+            let own = mine.certificate.as_deref();
+            let url = built.url.url();
+            if own.is_some() {
+                notes.push(("certificate", auth::Whose::Mine.as_str().to_owned()));
+            }
+            Some(Arc::new(super::client::tls_config(&profile, &url, own)?))
+        }
         _ => None,
     };
     let hops = via

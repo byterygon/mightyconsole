@@ -1558,7 +1558,7 @@ impl<'a> Host<'a> {
             .map_err(|e| e.to_string())?;
         let tls = match url.scheme() {
             "https" => Some(Arc::new(
-                super::client::tls_config(profile).map_err(|e| e.message)?,
+                super::client::tls_config(profile, &url, None).map_err(|e| e.message)?,
             )),
             _ => None,
         };

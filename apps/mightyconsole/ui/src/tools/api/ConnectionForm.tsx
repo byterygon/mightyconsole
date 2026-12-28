@@ -29,7 +29,7 @@ import { Add, Delete } from "@/lib/icons";
 import type { ConnectionFormProps } from "../types";
 import { ExtraSchemesFold } from "./ExtraSchemesFold";
 import { SetupFold } from "./SetupFold";
-import { ENV_COLORS, ENV_TEXT, type Environment, PARTS, type SpecCredential, environmentId, environmentsOf, envColor, extraSchemesOf, partSecret, schemeSecret, specOf, storedSchemes } from "./profile";
+import { ENV_COLORS, ENV_TEXT, type Environment, PARTS, type SpecCredential, environmentId, environmentsOf, envColor, extraSchemesOf, partSecret, schemeSecret, specOf, storedSchemes, withTls } from "./profile";
 import { fromRows, valueRows } from "./variables";
 
 const PEM_CERTIFICATE = "-----BEGIN CERTIFICATE-----";
@@ -71,9 +71,8 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
   const setEnvs = (next: Environment[]) => onFields({ environments: next });
   const setEnv = (n: number, patch: Partial<Environment>) => setEnvs(envs.map((e, i) => (i === n ? { ...e, ...patch } : e)));
   const addEnv = (name: string, baseUrl = "") => setEnvs([...envs, { id: environmentId(name, envs.map((e) => e.id)), name, baseUrl }]);
-  const setTls = (patch: Record<string, unknown>) => {
-    const next = Object.fromEntries(Object.entries({ ...tls, ...patch }).filter(([, v]) => typeof v === "string" && v !== ""));
-    onFields({ tls: Object.keys(next).length > 0 ? next : null });
+  const setTls = (patch: Record<string, string>) => {
+    onFields({ tls: withTls(tls, patch) });
   };
 
   // The servers a Test found become the environments of a new API (proposed, then the editors' own).

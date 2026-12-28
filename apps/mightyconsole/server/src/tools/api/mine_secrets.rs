@@ -85,9 +85,13 @@ pub fn owner(profile: &str, user: &str) -> Owner {
 
 /// The environment a field of mine names: `environments.<id>.schemes.<scheme>` for a scheme of the
 /// API's, `environments.<id>.mySchemes.<name>.<part>` for one of my own
-/// ([`super::mine_schemes`]) or `environments.<id>.variables.<name>`.
+/// ([`super::mine_schemes`]), `environments.<id>.variables.<name>` or
+/// `environments.<id>.certificate` ([`super::mine_certificate`]).
 pub fn environment_of(field: &str) -> Option<&str> {
     let (id, rest) = field.strip_prefix("environments.")?.split_once('.')?;
+    if rest == "certificate" {
+        return is_id(id).then_some(id);
+    }
     let ok = match rest.split_once('.')? {
         ("schemes", scheme) => {
             !scheme.is_empty()
@@ -210,6 +214,10 @@ impl ApiMineSecretsApi {
             .profile_id
             .clone();
         let env = check_field(&input.field)?.to_owned();
+        if input.field == super::mine_certificate::field(&env) {
+            let why = "a certificate is given with its key: api.mine.certificate.set";
+            return Err(ToolError::invalid(TOOL, "field", why).into());
+        }
         let store = store_of(&self.0)?;
         let user = ctx.principal().id.clone();
         let field = input.field.clone();
@@ -263,10 +271,13 @@ mod tests {
             environment_of("environments.dev.mySchemes.hawk.key"),
             Some("dev")
         );
+        assert_eq!(environment_of("environments.dev.certificate"), Some("dev"));
         for bad in [
             "environments.dev.mySchemes.hawk",
             "environments.dev.mySchemes.a.b.c",
             "environments.dev.token",
+            "environments.dev.certificate.a",
+            "environments.d.v.certificate",
             "environments.dev.variables.1a",
             "environments.d.v.schemes.x",
             "environments..schemes.x",

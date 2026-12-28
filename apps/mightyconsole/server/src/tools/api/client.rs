@@ -24,10 +24,10 @@ use hyper_util::rt::TokioExecutor;
 use url::{Origin, Url};
 
 use super::discover::{ACCEPT as SPEC_ACCEPT, Answer, Fetch, FetchError, MAX_REDIRECTS, max_bytes};
-use super::{ApiCredential, ConnectApiProfile, TOOL};
+use super::{ApiCredential, ConnectApiProfile, TOOL, hosts};
 use crate::core::outbound::Connector;
 use crate::core::route::Via;
-use crate::core::tls::{client_config, plain_config};
+use crate::core::tls::{TlsOptions, client_config, plain_config};
 use crate::core::{ToolError, ToolErrorKind};
 
 /// Time to open a connection (§3.8.3).
@@ -48,6 +48,8 @@ struct Credential {
 
 pub struct SpecClient {
     http: Http,
+    /// The clients of the hosts with TLS settings of their own, by their pattern.
+    hosts: Vec<(String, Http)>,
     credential: Option<Credential>,
 }
 
@@ -69,37 +71,38 @@ fn sensitive(text: &str, field: &str) -> Result<HeaderValue, ToolError> {
     Ok(value)
 }
 
-/// The TLS of `profile`: always verified, against its pinned CA or the system's roots. The
-/// system's trust store is needed only for https: a plain HTTP API on a machine without one
-/// still works.
-pub fn tls_config(profile: &ConnectApiProfile) -> Result<rustls::ClientConfig, ToolError> {
-    // A token endpoint is reached as the API is: its pinned CA, expected name and client
-    // certificate hold there too (DOC-30 OQ 66).
-    let token_urls = profile
-        .extra_schemes
-        .iter()
-        .filter_map(|s| s.oauth2())
-        .flat_map(|o| {
-            [
-                Some(&o.token_url),
-                o.refresh_url.as_ref(),
-                o.device_url.as_ref(),
-            ]
-            .into_iter()
-            .flatten()
-            .map(String::as_str)
-        });
-    let https = profile
-        .spec
-        .iter()
-        .map(|s| s.link.as_str())
+/// The TLS `url`'s host is reached with: always verified, by the settings of its entry in the
+/// API's list of hosts, else the general ones, against the pinned CA or the system's roots.
+/// `mine`: my own certificate and key as PEM, in place of the API's.
+pub fn tls_config(
+    profile: &ConnectApiProfile,
+    url: &Url,
+    mine: Option<&str>,
+) -> Result<rustls::ClientConfig, ToolError> {
+    let (at, mut options) = profile.tls_of(url.host_str().unwrap_or_default());
+    if let Some(pem) = mine {
+        options.client_cert_pem = Some(pem.to_owned());
+        options.client_key_pem = Some(pem.to_owned());
+    }
+    config_of(&at, &options)
+}
+
+fn config_of(at: &str, options: &TlsOptions) -> Result<rustls::ClientConfig, ToolError> {
+    client_config(options).map_err(|e| invalid(&e.field.replacen("tls", at, 1), e.message))
+}
+
+/// The general settings of `profile`. The system's trust store is needed only for https: an API
+/// that needs none of them on a machine without one still works.
+fn general_config(profile: &ConnectApiProfile) -> Result<rustls::ClientConfig, ToolError> {
+    let link = profile.spec.iter().map(|s| s.link.as_str());
+    let used = link
         .chain(profile.environments.iter().map(|e| e.base_url.as_str()))
-        .chain(token_urls)
-        .any(|u| u.trim_start().starts_with("https:"));
-    if !https {
+        .filter_map(hosts::https_host)
+        .any(|host| profile.tls_of(&host).0 == "tls");
+    if !used {
         return Ok(plain_config());
     }
-    client_config(&profile.tls.clone().unwrap_or_default()).map_err(|e| invalid(e.field, e.message))
+    config_of("tls", &profile.tls.clone().unwrap_or_default())
 }
 
 /// The TCP side of `profile`'s connections: through `via` and the outbound policy, the server's
@@ -142,13 +145,25 @@ impl SpecClient {
             }
             None => None,
         };
-        let connector = hyper_rustls::HttpsConnectorBuilder::new()
-            .with_tls_config(tls_config(profile)?)
-            .https_or_http()
-            .enable_http1()
-            .wrap_connector(connector(profile, via));
+        let client = |tls: rustls::ClientConfig| -> Http {
+            let connector = hyper_rustls::HttpsConnectorBuilder::new()
+                .with_tls_config(tls)
+                .https_or_http()
+                .enable_http1()
+                .wrap_connector(connector(profile, via.clone()));
+            Client::builder(TokioExecutor::new()).build(connector)
+        };
+        let hosts = profile
+            .tls_hosts
+            .iter()
+            .map(|e| {
+                let at = format!("tls.hosts.{}", e.host);
+                Ok((e.host.clone(), client(config_of(&at, &e.tls)?)))
+            })
+            .collect::<Result<_, ToolError>>()?;
         Ok(SpecClient {
-            http: Client::builder(TokioExecutor::new()).build(connector),
+            http: client(general_config(profile)?),
+            hosts,
             credential,
         })
     }
@@ -194,8 +209,10 @@ impl SpecClient {
             .body(Empty::new())
             .map_err(|e| FetchError::Unreachable(format!("{}: {e}", where_(url))))?;
         let fetch = async {
-            let response = self
-                .http
+            let host = url.host_str().unwrap_or_default();
+            let own = self.hosts.iter().find(|(p, _)| hosts::matches(p, host));
+            let response = own
+                .map_or(&self.http, |(_, http)| http)
                 .request(request)
                 .await
                 .map_err(|e| FetchError::Unreachable(transport_error(url, &e)))?;
@@ -274,6 +291,7 @@ impl SpecClient {
         // The spec link's credential is not an environment's: never sent to a base URL.
         let bare = SpecClient {
             http: self.http.clone(),
+            hosts: self.hosts.clone(),
             credential: None,
         };
         match bare.once(base, "*/*", None, |_| PROBE_BYTES).await {

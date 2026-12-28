@@ -4384,6 +4384,67 @@
         }
       ]
     },
+    "ApiMineCertificate": {
+      "description": "One of my certificates; its key is never answered.",
+      "properties": {
+        "certificate": {
+          "$ref": "#/$defs/CertificateInfo"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "field": {
+          "description": "What removes it: `api.mine.secrets.remove`.",
+          "type": "string"
+        },
+        "setAt": {
+          "description": "Unix ms.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "environment",
+        "field",
+        "certificate",
+        "setAt"
+      ],
+      "type": "object"
+    },
+    "ApiMineCertificateSetInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "environment": {
+          "type": "string"
+        },
+        "files": {
+          "$ref": "#/$defs/CertificateFiles"
+        }
+      },
+      "required": [
+        "connId",
+        "environment",
+        "files"
+      ],
+      "type": "object"
+    },
+    "ApiMineCertificatesOutput": {
+      "properties": {
+        "certificates": {
+          "items": {
+            "$ref": "#/$defs/ApiMineCertificate"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "certificates"
+      ],
+      "type": "object"
+    },
     "ApiMineFieldInput": {
       "properties": {
         "connId": {
@@ -9817,6 +9878,84 @@
       "required": [
         "perm",
         "targetKind"
+      ],
+      "type": "object"
+    },
+    "CertificateFiles": {
+      "description": "The files as given: PEM texts or a PFX file, and what opens them.",
+      "properties": {
+        "certPem": {
+          "default": null,
+          "description": "The certificate and its chain, PEM. Not with `pfx`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "keyPem": {
+          "default": null,
+          "description": "Its private key, PEM, in the clear or under `passphrase`. Never answered.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "passphrase": {
+          "default": null,
+          "description": "Never kept or answered.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pfx": {
+          "default": null,
+          "description": "A PFX (PKCS #12) file, base64. Never answered.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "CertificateInfo": {
+      "description": "Whom a certificate names and until when: what a person sees of it.",
+      "properties": {
+        "chain": {
+          "description": "Certificates given with it, its own included.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "issuer": {
+          "type": "string"
+        },
+        "key": {
+          "description": "`RSA 2048`, `EC 256`.",
+          "type": "string"
+        },
+        "notAfter": {
+          "description": "Unix ms.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "notBefore": {
+          "description": "Unix ms.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "subject": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "subject",
+        "issuer",
+        "notBefore",
+        "notAfter",
+        "key",
+        "chain"
       ],
       "type": "object"
     },
@@ -38361,6 +38500,52 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiMineCertificateSetInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.mine.certificate.set",
+      "output": {
+        "$ref": "#/$defs/ApiMineCertificate"
+      },
+      "perm": "api.read",
+      "redact": [
+        "files.keyPem",
+        "files.pfx",
+        "files.passphrase"
+      ],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiConnIdInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.mine.certificate.status",
+      "output": {
+        "$ref": "#/$defs/ApiMineCertificatesOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiMineFieldInput"
       },
       "kind": "mutation",
@@ -45629,6 +45814,31 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/CertificateFiles"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "profiles.certificate",
+      "output": {
+        "$ref": "#/$defs/CertificateInfo"
+      },
+      "perm": "profiles.personal",
+      "redact": [
+        "keyPem",
+        "pfx",
+        "passphrase"
+      ],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ProfileCreateInput"
       },
       "kind": "mutation",
@@ -47827,5 +48037,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:171b3749823d9dd6d78019d21fb9be935497b2727f9b9410871cbdd11d7abbd0"
+  "schema_hash": "sha256:8d00a066fa27c0ac6689fdd82f965e3a94a6f1537ed569aa2fbc9ebded17de28"
 }

@@ -156,6 +156,17 @@ fn api(v: &View<'_>) -> Value {
             })
         })
         .collect();
+    let tls_hosts: Vec<Value> = crate::tools::api::hosts::entries(v.fields)
+        .map(|(host, e)| {
+            json!({
+                "host": host,
+                "caPem": non_empty(&e["caPem"]),
+                "serverName": non_empty(&e["serverName"]),
+                "clientCertPem": non_empty(&e["clientCertPem"]),
+                "clientKeyPem": v.secret(&crate::tools::api::hosts::key_field(host)),
+            })
+        })
+        .collect();
     json!({
         "name": v.name,
         "spec": spec,
@@ -167,6 +178,7 @@ fn api(v: &View<'_>) -> Value {
             "clientCertPem": non_empty(v.field("tls.clientCertPem")),
             "clientKeyPem": v.secret("tls.clientKeyPem"),
         },
+        "tlsHosts": tls_hosts,
         "onServerHost": v.field(super::api_tool::HOST_FIELD) == &Value::Bool(true),
         "after": if v.field("after").is_array() { v.field("after").clone() } else { json!([]) },
         "scripts": v.field("scripts"),
@@ -873,6 +885,9 @@ impl ProfileService {
         let mut draft = draft;
         let line = draft.line.clone();
         let extras = draft.extras.unwrap_or_else(|| json!({}));
+        if tool == super::api_tool::TOOL {
+            super::certificates::open(&mut draft.fields, &mut draft.secrets)?;
+        }
         check_record(spec, &draft.fields, &extras)?;
         if tool == super::api_tool::TOOL {
             super::api_tool::check_draft(&mut draft.fields)?;
@@ -1189,7 +1204,7 @@ impl StoredProfiles for ProfileService {
             .open_secrets(profile_id)
             .map_err(|e| tool_error("api", e))?
             .into_iter()
-            .filter(|(field, _)| field == "spec.secret" || field == "tls.clientKeyPem")
+            .filter(|(field, _)| field == "spec.secret" || field.starts_with("tls."))
             .collect();
         let view = View {
             id: Some(&profile.id),

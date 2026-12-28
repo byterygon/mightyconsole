@@ -142,6 +142,11 @@ jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust
 md-5 = "0.11.0"
 # OAuth 1, Hawk and WSSE name SHA-1, and OAuth 1 signs with RSA too (tools/api/signing.rs, DOC-40
 # §3.1): already in the tree, rsa through jsonwebtoken.
+# Client certificates as files (TSK-414, DOC-40 §6.1): PFX, and a PEM key under a passphrase.
+p12-keystore = "0.4.4"
+pkcs8 = { version = "0.11.0", default-features = false, features = ["3des", "encryption", "sha1-insecure", "std"] }
+sec1 = { version = "0.8.1", default-features = false, features = ["alloc", "der"] }
+x509-parser = "0.18.1"
 rsa = { version = "0.10.0", default-features = false, features = ["encoding", "std"] }
 sha1 = "0.11.0"
 sha2 = "0.11"

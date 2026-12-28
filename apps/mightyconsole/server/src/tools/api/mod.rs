@@ -24,9 +24,11 @@ pub mod drift;
 pub mod dynamic;
 pub mod env_file;
 pub mod history;
+pub mod hosts;
 pub mod http;
 pub mod login;
 pub mod marks;
+pub mod mine_certificate;
 pub mod mine_schemes;
 pub mod mine_secrets;
 pub mod ntlm;
@@ -165,6 +167,9 @@ pub struct ConnectApiProfile {
     pub variables: variables::Values,
     #[serde(default)]
     pub tls: Option<TlsOptions>,
+    /// The hosts with TLS settings of their own (DOC-40 §6.1), the first match first.
+    #[serde(default)]
+    pub tls_hosts: Vec<hosts::ApiTlsHost>,
     /// "On this server's machine": loopback may be reached (DOC-30 OQ 2).
     #[serde(default)]
     pub on_server_host: bool,
