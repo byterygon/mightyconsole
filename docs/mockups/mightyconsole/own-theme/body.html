@@ -1,0 +1,40 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Bản vẽ Mightyconsole · TSK-379 · DOC-37, mục 4.7, 6 và 9 · đang chờ duyệt</p>
+    <h1>Theme của riêng mỗi người trong Mightyconsole</h1>
+    <p class="lead">Một người thêm tệp theme làm từ Theme Studio, dùng thử, rồi giữ lại hoặc quay về. Các khung dưới đây được vẽ như màn hình thật và <b>bấm được</b>. Chưa có gì được xây cho tới khi bạn duyệt.</p>
+    <p class="lead"><b>Xem nhanh 3 khung:</b> <a href="#f-list">danh sách theme</a>, <a href="#f-add-file">thêm một theme</a>, <a href="#f-keep">câu hỏi “Giữ theme này?”</a>.</p>
+  </header>
+
+  <section class="ask" id="ask" aria-labelledby="h-ask">
+    <h2 class="s" id="h-ask">Cần bạn xem</h2>
+    <p>Spec chưa nói rõ 3 điểm. Các khung đang vẽ theo đề xuất. Nếu đồng ý hết, chỉ cần trả lời “duyệt”.</p>
+    <ol>
+      <li><b>Đổi tên, tải xuống và gỡ theme nằm ở đâu?</b><br>Đề xuất: một dòng “My themes” ngay dưới “Theme”, mở ra là thấy từng theme với nút ⋯. <a href="#f-manage">Xem khung</a><br><span class="no">Cách khác: đặt nút ⋯ ngay trong danh sách chọn. Ít hơn một dòng, nhưng dễ bấm nhầm và khó dùng bằng bàn phím.</span></li>
+      <li><b>Sửa xong một theme thì đưa tệp mới vào thế nào?</b><br>Đề xuất: thêm mục “Replace file…” trong nút ⋯, theme giữ nguyên tên. <a href="#f-fix-list">Xem khung</a><br><span class="no">Cách khác: không có mục này. Người dùng phải gỡ theme cũ rồi thêm lại.</span></li>
+      <li><b>Có ghi địa chỉ dự phòng <code>?look=default</code> trên màn hình không?</b><br>Đề xuất: có, một dòng nhỏ cuối “My themes”. Không ghi thì khó ai biết địa chỉ này. <a href="#f-manage">Xem khung</a><br><span class="no">Cách khác: chỉ ghi trong tài liệu.</span></li>
+    </ol>
+  </section>
+
+  <div class="controls" role="group" aria-label="Cách xem các khung">
+    <div class="ctl"><span>Ngôn ngữ</span><div class="seg" data-ctl="lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <div class="ctl"><span>Màu</span><div class="seg" data-ctl="theme"><button type="button" data-v="light">Sáng</button><button type="button" data-v="dark">Tối</button></div></div>
+    <div class="ctl"><span>Mật độ</span><div class="seg" data-ctl="density"><button type="button" data-v="comfortable">Thoải mái</button><button type="button" data-v="compact">Gọn</button></div></div>
+    <div class="ctl"><span>Cửa sổ</span><div class="seg" data-ctl="size"><button type="button" data-v="1280">1280 × 720</button><button type="button" data-v="1920">1920 × 1080</button></div></div>
+    <nav class="toc" id="toc" aria-label="Các phần"></nav>
+  </div>
+
+  <div id="parts" style="display: contents"></div>
+
+  <section class="part" id="notes" aria-labelledby="h-notes">
+    <div class="part-head"><h2 class="s" id="h-notes">8. Ghi chú cho người xây</h2></div>
+    <div class="map-wrap"><table class="map"><thead><tr><th>Phần</th><th>Mẫu trong guidelines</th><th>Thành phần</th></tr></thead><tbody>
+      <tr><td>Theme, My themes</td><td>Settings page §4.1</td><td><code>SettingsCard</code> với <code>Select</code> (hai nhóm); <code>SettingsExpander</code>, <code>Badge</code>, <code>DropdownMenu</code></td></tr>
+      <tr><td>Thêm theme, thay tệp</td><td>Form sheet §4.2</td><td><code>Sheet</code>, <code>FileInput</code>, <code>Input</code>, <code>Alert</code>, <code>Collapsible</code></td></tr>
+      <tr><td>Giữ theme này?</td><td>Dialog §4.8</td><td><code>AlertDialog</code>, <code>Progress</code>. Nền sau hộp thoại không bị làm tối, để thấy đúng màu của theme mới. Hộp thoại lấy token của giao diện có sẵn, theo chế độ sáng hoặc tối đang dùng.</td></tr>
+      <tr><td>Đổi tên, gỡ</td><td>Dialog §4.8</td><td><code>Dialog</code>, <code>AlertDialog</code>. Con trỏ bàn phím bắt đầu ở Cancel khi gỡ.</td></tr>
+      <tr><td>Thông báo lúc mở</td><td>Banner §4.9</td><td><code>Alert layout="banner"</code>, trên cùng cửa sổ</td></tr>
+    </tbody></table></div>
+    <p class="lead">Màu của theme thêm vào do chính bộ máy token của sản phẩm tính ra. Tên các phần bị bỏ qua chỉ là ví dụ: danh sách thật được chốt ở bước xây 1. Tệp, kết nối và tên người đều là dữ liệu giả.</p>
+  </section>
+</div>
