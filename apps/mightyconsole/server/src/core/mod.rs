@@ -19,6 +19,7 @@
 //! token, which ends its streams with `Cancelled`, and drops the core's reference to the
 //! tool's client.
 
+pub mod client_cert;
 pub mod error;
 pub mod jq;
 pub mod messaging;

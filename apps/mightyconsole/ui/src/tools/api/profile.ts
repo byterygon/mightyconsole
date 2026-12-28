@@ -69,6 +69,12 @@ export function specOf(fields: Record<string, unknown>): SpecSource | null {
   };
 }
 
+/** The general TLS settings with `patch`, without empty texts; the hosts with settings of their own (DOC-40 §6.1), which the form does not show, are kept. Null when nothing is left. */
+export const withTls = (tls: Record<string, unknown>, patch: Record<string, string>): Record<string, unknown> | null => {
+  const next = Object.entries({ ...tls, ...patch }).filter(([, v]) => (Array.isArray(v) ? v.length > 0 : typeof v === "string" && v !== ""));
+  return next.length > 0 ? Object.fromEntries(next) : null;
+};
+
 export function environmentsOf(fields: Record<string, unknown>): Environment[] {
   const all = Array.isArray(fields["environments"]) ? (fields["environments"] as unknown[]) : [];
   return all.map((e) => {

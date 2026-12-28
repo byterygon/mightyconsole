@@ -21,6 +21,7 @@ use super::lines::{LineInput, LineView};
 use super::table::{Ownership, StoredProfile};
 use super::tree::Thing;
 use super::{Access, Draft, ProfileError, ProfileService};
+use crate::core::client_cert::{CertificateFiles, CertificateInfo};
 use crate::core::{Empty, HostKeyFingerprint, ToolError, ToolErrorKind, ToolResult};
 use crate::secrets::SecretStatus;
 use crate::tools::docker::DockerAuth;
@@ -638,6 +639,13 @@ impl ProfilesApi {
         .await?;
         self.note(&ctx, &out.owner);
         Ok(out)
+    }
+
+    /// Whom a client certificate names and until when, for a form before its save: opens the files
+    /// given, keeps nothing and never answers a key.
+    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Read, redact = ["keyPem", "pfx", "passphrase"])]
+    async fn certificate(&self, _ctx: Ctx, input: CertificateFiles) -> ToolResult<CertificateInfo> {
+        Ok(blocking(move || input.read().map_err(|(at, why)| super::invalid(at, why))).await?)
     }
 
     /// Changes the parts given, at `etag`. A changed target field removes the secrets of its

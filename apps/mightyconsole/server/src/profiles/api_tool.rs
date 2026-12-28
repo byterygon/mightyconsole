@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 use url::Url;
 
 use super::{ProfileError, invalid, spec};
+use crate::core::client_cert;
+use crate::tools::api::hosts;
 use crate::tools::api::variables::{self, MAX_CHAIN, Values};
 
 pub const TOOL: &str = "api";
@@ -40,7 +42,6 @@ struct Fields {
     #[serde(default)]
     variables: Values,
     #[serde(default)]
-    #[allow(dead_code, reason = "only its shape is checked here")]
     tls: Option<Tls>,
     #[serde(default)]
     #[allow(dead_code, reason = "only its shape is checked here")]
@@ -137,12 +138,59 @@ struct Environment {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[allow(dead_code, reason = "checked when it is used; here only its shape")]
 struct Tls {
+    /// The settings of single hosts, in place of these (DOC-40 §6.1).
+    #[serde(default)]
+    hosts: Vec<TlsHost>,
     #[serde(default)]
     ca_pem: Option<String>,
     #[serde(default)]
     server_name: Option<String>,
     #[serde(default)]
     client_cert_pem: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TlsHost {
+    host: String,
+    #[serde(default)]
+    ca_pem: Option<String>,
+    #[serde(default)]
+    server_name: Option<String>,
+    #[serde(default)]
+    client_cert_pem: Option<String>,
+}
+
+/// The list of hosts: each once, with texts TLS can use.
+fn check_hosts(all: &[TlsHost]) -> Result<(), ProfileError> {
+    if all.len() > hosts::MAX_HOSTS {
+        let why = format!("at most {} hosts", hosts::MAX_HOSTS);
+        return Err(invalid("fields.tls.hosts", why));
+    }
+    let mut seen = BTreeSet::new();
+    for (n, entry) in all.iter().enumerate() {
+        let bad = |field: &str, why: String| invalid(&format!("fields.tls.hosts.{n}.{field}"), why);
+        hosts::check_host(&entry.host).map_err(|e| bad("host", e))?;
+        if !seen.insert(&entry.host) {
+            return Err(bad("host", "another entry has this host".into()));
+        }
+        if let Some(pem) = &entry.ca_pem {
+            client_cert::certificates(pem).map_err(|e| bad("caPem", e))?;
+        }
+        if let Some(pem) = &entry.client_cert_pem {
+            if pem.contains("PRIVATE KEY") {
+                let why = "holds a private key: give the key by itself, it is kept encrypted";
+                return Err(bad("clientCertPem", why.into()));
+            }
+            client_cert::describe(pem).map_err(|e| bad("clientCertPem", e))?;
+        }
+        if let Some(name) = &entry.server_name
+            && rustls::pki_types::ServerName::try_from(name.trim()).is_err()
+        {
+            return Err(bad("serverName", "not a host name or address".into()));
+        }
+    }
+    Ok(())
 }
 
 fn parse(fields: &Value) -> Result<Fields, ProfileError> {
@@ -205,7 +253,12 @@ fn normalise(fields: &mut Value) {
         record.remove(HOST_FIELD);
     }
     if let Some(tls) = record.get_mut("tls").and_then(Value::as_object_mut) {
-        tls.retain(|_, v| !(v.is_null() || v.as_str().is_some_and(|t| t.trim().is_empty())));
+        let empty = |v: &Value| v.is_null() || v.as_str().is_some_and(|t| t.trim().is_empty());
+        let hosts = tls.get_mut("hosts").and_then(Value::as_array_mut);
+        for host in hosts.into_iter().flatten().filter_map(Value::as_object_mut) {
+            host.retain(|_, v| !empty(v));
+        }
+        tls.retain(|_, v| !(empty(v) || v.as_array().is_some_and(Vec::is_empty)));
         if tls.is_empty() {
             record.remove("tls");
         }
@@ -319,6 +372,7 @@ fn check(fields: &mut Value, least: usize) -> Result<(), ProfileError> {
     if let Err((field, message)) = crate::tools::api::schemes::check(&fields.extra_schemes) {
         return Err(invalid(&format!("fields.{field}"), message));
     }
+    check_hosts(fields.tls.as_ref().map_or(&[], |t| &t.hosts))?;
     check_setup(&fields.setup)?;
     variables::check(&fields.variables).map_err(|e| invalid("fields.variables", e))?;
     check_bases(&fields.environments)?;
@@ -379,13 +433,27 @@ fn scheme_of(field: &str) -> Option<(&str, &str)> {
     .then_some((id, scheme))
 }
 
-/// Whether `field` names a secret of an environment.
-pub fn is_secret(field: &str) -> bool {
-    scheme_of(field).is_some()
+/// The host of `tls.hosts.<host>.clientKeyPem`.
+fn key_host(field: &str) -> Option<&str> {
+    let host = field
+        .strip_prefix("tls.hosts.")?
+        .strip_suffix(".clientKeyPem")?;
+    hosts::check_host(host).is_ok().then_some(host)
 }
 
-/// Refuses a secret of an environment the API does not have.
+/// Whether `field` names a secret of an environment or of a host.
+pub fn is_secret(field: &str) -> bool {
+    scheme_of(field).is_some() || key_host(field).is_some()
+}
+
+/// Refuses a secret of an environment or a host the API does not have.
 pub fn check_secret(fields: &Value, field: &str) -> Result<(), ProfileError> {
+    if let Some(host) = key_host(field)
+        && !hosts::entries(fields).any(|(h, _)| h == host)
+    {
+        let why = format!("this API has no TLS settings for {host}");
+        return Err(invalid(&format!("secrets.{field}"), why));
+    }
     let Some((id, _)) = scheme_of(field) else {
         return Ok(());
     };
@@ -445,6 +513,9 @@ pub enum Unbound {
         schemes: BTreeSet<String>,
         /// The environment and scheme of a login request that changed or is gone.
         logins: BTreeSet<(String, String)>,
+        /// The key of a host whose TLS settings changed or are gone, and the spec link's
+        /// credential when it goes to such a host.
+        fields: BTreeSet<String>,
     },
 }
 
@@ -460,28 +531,54 @@ impl Unbound {
             return Unbound::All;
         }
         let now = base_urls(after);
+        // Whether `url`'s host is reached with other TLS settings of its own (DOC-40 §6.1).
+        let other_tls = |url: &Value| {
+            let host = url.as_str().and_then(hosts::https_host);
+            host.is_some_and(|host| {
+                let of = |fields| hosts::entries(fields).find(|(p, _)| hosts::matches(p, &host));
+                of(before) != of(after)
+            })
+        };
+        let mut schemes =
+            crate::tools::api::schemes::changed(&before["extraSchemes"], &after["extraSchemes"]);
+        for scheme in before["extraSchemes"].as_array().into_iter().flatten() {
+            let provider = ["tokenUrl", "refreshUrl", "deviceUrl"];
+            if provider.iter().any(|at| other_tls(&scheme[at])) {
+                schemes.extend(scheme["name"].as_str().map(str::to_owned));
+            }
+        }
+        let mut fields: BTreeSet<String> = hosts::entries(before)
+            .filter(|was| !hosts::entries(after).any(|now| now == *was))
+            .map(|(host, _)| hosts::key_field(host))
+            .collect();
+        if other_tls(spec::at(before, "spec.link")) {
+            fields.insert("spec.secret".into());
+        }
         Unbound::Some {
             environments: base_urls(before)
                 .into_iter()
-                .filter(|(id, url)| now.get(id) != Some(url))
+                .filter(|(id, url)| now.get(id) != Some(url) || other_tls(url))
                 .map(|(id, _)| id.to_owned())
                 .collect(),
-            schemes: crate::tools::api::schemes::changed(
-                &before["extraSchemes"],
-                &after["extraSchemes"],
-            ),
+            schemes,
             logins: changed_logins(before, after),
+            fields,
         }
     }
 
     pub fn is_nothing(&self) -> bool {
-        matches!(self, Unbound::Some { environments, schemes, logins }
-            if environments.is_empty() && schemes.is_empty() && logins.is_empty())
+        matches!(self, Unbound::Some { environments, schemes, logins, fields }
+            if environments.is_empty() && schemes.is_empty() && logins.is_empty() && fields.is_empty())
     }
 
     /// Whether the secret `field` goes: `environments.<id>.…`, the API's scheme secrets and a
-    /// person's scheme secrets and variables alike.
+    /// person's scheme secrets, variables and certificates alike, and the keys of hosts.
     pub fn covers(&self, field: &str) -> bool {
+        match self {
+            Unbound::All if key_host(field).is_some() => return true,
+            Unbound::Some { fields, .. } if fields.contains(field) => return true,
+            _ => {}
+        }
         let Some((id, rest)) = field
             .strip_prefix("environments.")
             .and_then(|rest| rest.split_once('.'))
@@ -494,6 +591,7 @@ impl Unbound {
                 environments,
                 schemes,
                 logins,
+                ..
             } => {
                 environments.contains(id)
                     || rest.strip_prefix("schemes.").is_some_and(|scheme| {
@@ -824,6 +922,81 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn a_changed_host_takes_its_key_and_what_goes_to_it() {
+        let ca = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----";
+        let mut before = fields();
+        before["spec"]["link"] = json!("https://a.example/docs");
+        before["extraSchemes"] = json!([
+            { "type": "oauth2ClientCredentials", "name": "idp", "clientId": "c", "tokenUrl": "https://idp.example/t" },
+        ]);
+        before["tls"]["hosts"] = json!([
+            { "host": "a.example", "caPem": ca, "serverName": "" },
+            { "host": "idp.example" },
+            { "host": "*.example" },
+        ]);
+        check_fields(&mut before).unwrap();
+        assert!(before["tls"]["hosts"][0].get("serverName").is_none());
+        let all = [
+            "tls.hosts.a.example.clientKeyPem",
+            "tls.hosts.idp.example.clientKeyPem",
+            "tls.hosts.*.example.clientKeyPem",
+            "spec.secret",
+            "environments.dev.schemes.k",
+            "environments.prod.schemes.k",
+            "environments.prod.certificate",
+            "environments.dev.schemes.idp.clientSecret",
+        ];
+        let gone = |change: &dyn Fn(&mut Vec<Value>)| -> Vec<usize> {
+            let mut after = before.clone();
+            change(after["tls"]["hosts"].as_array_mut().unwrap());
+            let unbound = Unbound::of(&before, &after, false);
+            (0..all.len()).filter(|n| unbound.covers(all[*n])).collect()
+        };
+        assert_eq!(gone(&|_| {}), [0usize; 0]);
+        assert_eq!(gone(&|h| h[0]["caPem"] = json!("x")), [0, 3, 5, 6]);
+        assert_eq!(gone(&|h| h[1]["serverName"] = json!("x")), [1, 7]);
+        // The first match counts: `*.example` in front of them now is their entry.
+        assert_eq!(gone(&|h| h.rotate_right(1)), [3, 5, 6, 7]);
+        assert_eq!(gone(&|h| h[2]["caPem"] = json!("x")), [2, 4, 7]);
+        assert_eq!(gone(&|h| h.clear()), [0, 1, 2, 3, 4, 5, 6, 7]);
+        assert!(
+            all.iter()
+                .filter(|f| **f != "spec.secret")
+                .all(|f| Unbound::All.covers(f))
+        );
+
+        for (field, value) in [
+            ("host", json!("A.example")),
+            ("host", json!("idp.example")),
+            ("caPem", json!("no PEM")),
+            ("clientCertPem", json!("-----BEGIN PRIVATE KEY-----")),
+            ("serverName", json!("a b")),
+        ] {
+            let mut bad = before.clone();
+            bad["tls"]["hosts"][0][field] = value.clone();
+            match check_fields(&mut bad) {
+                Err(ProfileError::Invalid { field: got, .. }) => {
+                    assert!(
+                        got.starts_with("fields.tls.hosts.") && got.ends_with(field),
+                        "{got}"
+                    )
+                }
+                other => panic!("{field} {value}: {other:?}"),
+            }
+        }
+        let mut key = before.clone();
+        key["tls"]["hosts"][0]["clientKeyPem"] = json!("k");
+        assert!(check_fields(&mut key).is_err(), "a key is a secret");
+        let mut many = before.clone();
+        many["tls"]["hosts"] = (0..21)
+            .map(|n| json!({ "host": format!("h{n}") }))
+            .collect();
+        assert!(check_fields(&mut many).is_err());
+        check_secret(&before, all[2]).unwrap();
+        assert!(check_secret(&before, "tls.hosts.b.example.clientKeyPem").is_err());
     }
 
     #[test]

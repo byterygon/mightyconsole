@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { environmentsOf, extraSchemesOf, withExtraSchemes } from "./profile";
+import { environmentsOf, extraSchemesOf, withExtraSchemes, withTls } from "./profile";
 
 test("what the form does not show is kept when it saves", () => {
   const logins = { own: { path: "/login" } };
@@ -18,4 +18,10 @@ test("what the form does not show is kept when it saves", () => {
   ]);
   expect(withExtraSchemes(fields, [])).toHaveLength(1);
   expect(withExtraSchemes({}, [])).toBeNull();
+});
+
+test("the hosts with TLS settings of their own outlive a change of the general ones", () => {
+  const hosts = [{ host: "a.example", caPem: "x" }];
+  expect(withTls({ hosts, caPem: "y" }, { caPem: "" })).toEqual({ hosts });
+  expect(withTls({ hosts: [], caPem: "y" }, { caPem: "" })).toBeNull();
 });

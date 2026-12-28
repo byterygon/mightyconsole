@@ -44,6 +44,7 @@ fn env() -> ApiEnvironmentTarget {
 
 fn mine() -> Mine {
     Mine {
+        certificate: None,
         spec: Some(Arc::new(spec())),
         items: BTreeMap::new(),
         prefs: super::super::prefs::Prefs::default(),

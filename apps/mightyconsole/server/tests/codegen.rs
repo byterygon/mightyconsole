@@ -311,6 +311,20 @@ fn the_procedures_of_the_spec() {
         // My requests, settings and credentials (TSK-265): Write calls on my own rows and
         // secrets, with api.read.
         (
+            "api.mine.certificate.set",
+            Mutation,
+            "api.read",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "api.mine.certificate.status",
+            Query,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
             "api.mine.secrets.remove",
             Mutation,
             "api.read",
@@ -2216,6 +2230,13 @@ fn the_procedures_of_the_spec() {
         ("nats.test", Mutation, "nats.read", Risk::Read, defaults),
         // Profiles on the server and their write-only secrets (DOC-25 §3.4.7, TSK-139).
         (
+            "profiles.certificate",
+            Mutation,
+            "profiles.personal",
+            Risk::Read,
+            defaults,
+        ),
+        (
             "profiles.create",
             Mutation,
             "profiles.personal",
@@ -2963,6 +2984,14 @@ fn the_procedures_of_the_spec() {
     assert_eq!(redact("app.account.totp.remove"), ["current"]);
     // My credentials for an API (DOC-30 §3.11).
     assert_eq!(redact("api.mine.secrets.set"), ["value"]);
+    assert_eq!(
+        redact("api.mine.certificate.set"),
+        ["files.keyPem", "files.pfx", "files.passphrase"]
+    );
+    assert_eq!(
+        redact("profiles.certificate"),
+        ["keyPem", "pfx", "passphrase"]
+    );
     // A send's header values, cookie values and body; method, environment, path and query stay
     // (DOC-30 §3.9.4, OQ 5).
     for send in ["api.send.read", "api.send.write"] {

@@ -18,6 +18,7 @@ mod support;
 
 mod accounts;
 mod admin;
+mod api_certificates;
 mod api_discovery;
 mod api_http;
 mod api_lab;
