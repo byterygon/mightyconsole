@@ -336,7 +336,7 @@ impl Drop for Flight {
 }
 
 pub(super) fn refused(e: Refused) -> ToolError {
-    ToolError::invalid(TOOL, &e.field, e.message)
+    ToolError::invalid(TOOL, &e.field, e.message).about(e.names)
 }
 
 /// `text` with every secret replaced by •••.
@@ -601,6 +601,7 @@ pub(super) fn token_login(
     let refused = |message: String| Refused {
         field: "request.auth.scheme".into(),
         message,
+        names: Vec::new(),
     };
     let root = mine.spec.as_deref();
     let extra = match mine.scheme(name, root) {
@@ -719,6 +720,7 @@ fn base_of(env: &super::ApiEnvironmentTarget) -> Result<Url, Refused> {
     Url::parse(env.base_url.trim()).map_err(|_| Refused {
         field: "environment".into(),
         message: format!("{} has no usable base URL", env.name),
+        names: Vec::new(),
     })
 }
 
@@ -797,7 +799,11 @@ fn build_request(
             .and_then(|()| requests::check_settings(draft.settings.as_ref()))
             .and_then(|()| super::scripts::check(draft.scripts.as_ref()))
     {
-        return Err(Refused { field, message });
+        return Err(Refused {
+            field,
+            message,
+            names: Vec::new(),
+        });
     }
     let base = base_of(env)?;
     let item = item_of(draft, mine);
@@ -856,6 +862,7 @@ fn build_request(
                     return Err(Refused {
                         field: at,
                         message: "a cookie's name has no ; = or space".into(),
+                        names: Vec::new(),
                     });
                 }
                 cookies.push((p.name.clone(), value));
@@ -891,6 +898,7 @@ fn build_request(
                     "{} is no longer on the server: choose it again",
                     f.file_name
                 ),
+                names: Vec::new(),
             })
     };
     let body: Option<(Vec<Piece>, String)> = match &draft.body {
@@ -906,6 +914,7 @@ fn build_request(
                     .ok_or_else(|| Refused {
                         field: "request.body.graphql.variables".into(),
                         message: "a JSON object".into(),
+                        names: Vec::new(),
                     })?;
             }
             Some((
@@ -1019,6 +1028,7 @@ fn build_request(
                         "{name} reads as a part of the scheme {}: rename that one",
                         extra.name()
                     ),
+                    names: Vec::new(),
                 });
             }
             let scheme = auth::scheme(root, &name)?;
@@ -1110,6 +1120,7 @@ fn build_request(
             return Err(Refused {
                 field: "request.body".into(),
                 message: format!("at most {} KiB", build::MAX_BODY / 1024),
+                names: Vec::new(),
             });
         }
         if !media.trim().is_empty() && !leaves_out("Content-Type") {

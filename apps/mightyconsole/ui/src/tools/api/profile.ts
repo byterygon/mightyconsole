@@ -26,7 +26,7 @@ export interface Environment {
   color?: string;
   protected?: boolean;
   variables?: Values;
-  /** The environment it builds on: the form does not show it, and keeps it. */
+  /** The environment it builds on, by id: its variables only (DOC-40 §4.1). */
   base?: string;
   /** The login requests: the form does not show them, and keeps them. */
   logins?: unknown;
@@ -92,6 +92,9 @@ export function environmentsOf(fields: Record<string, unknown>): Environment[] {
   });
 }
 
+/** The API's shared variables, for every environment (DOC-40 §4.1). */
+export const sharedOf = (fields: Record<string, unknown>): Values => object(fields["variables"]) as Values;
+
 /** The API's after-response rules, which run before every folder's and request's (DOC-30 §3.16). */
 export const afterOf = (fields: Record<string, unknown>): ApiAfterRule[] => (Array.isArray(fields["after"]) ? (fields["after"] as ApiAfterRule[]) : []);
 
@@ -105,6 +108,9 @@ export function environmentId(name: string, taken: readonly string[]): string {
 
 /** The secret key of the API's credential for `scheme` in environment `env`. */
 export const schemeSecret = (env: string, scheme: string) => `environments.${env}.schemes.${scheme}`;
+
+/** The secret key of a part of my own method `name` in environment `env` (DOC-40 §3.2). */
+export const mySchemeSecret = (env: string, name: string, part: string) => `environments.${env}.mySchemes.${name}.${part}`;
 
 // --- Extra schemes (DOC-30 §3.16, OQ 66) ---------------------------------------------------------
 // The auth types a spec cannot declare, kept on the profile by the API's editors. Their settings
@@ -181,6 +187,21 @@ const isHttpUrl = (text: string) => {
 /** Whether an API sends in clear text: one of its base URLs is http:// (§3.8.2, OQ 4). */
 export const unencrypted = (record: Pick<ProfileRecord, "fields">) => environmentsOf(record.fields).some((e) => e.baseUrl.trim().toLowerCase().startsWith("http://"));
 
+/** Why the environment `env` cannot build on its base, or null (the server's `check_bases`). */
+function baseProblem(envs: readonly Environment[], env: Environment): string | null {
+  const chain = [env];
+  for (let base = env.base; base !== undefined; base = chain.at(-1)!.base) {
+    const next = envs.find((e) => e.id === base);
+    if (!next) return i18n.t(($) => $.form.baseGone, { ns: "api" });
+    const circle = chain.includes(next);
+    chain.push(next);
+    const names = chain.map((e) => e.name).join(", ");
+    if (circle) return i18n.t(($) => $.form.baseCircle, { ns: "api", names });
+    if (chain.length > 4) return i18n.t(($) => $.form.baseLong, { ns: "api", names });
+  }
+  return null;
+}
+
 export const profile: ProfileSchema = {
   version: 1,
   defaults: () => ({ fields: { spec: { link: "", credential: "none" }, environments: [], onServerHost: false }, secrets: {}, extras: {} }),
@@ -198,6 +219,8 @@ export const profile: ProfileSchema = {
       if (e.name.trim() === "") errors[`environments.${n}.name`] = i18n.t(($) => $.form.required, { ns: "api" });
       else if (names.has(e.name.trim())) errors[`environments.${n}.name`] = i18n.t(($) => $.form.nameTaken, { ns: "api" });
       names.add(e.name.trim());
+      const base = baseProblem(envs, e);
+      if (base) errors[`environments.${n}.base`] = base;
       if (!isHttpUrl(e.baseUrl)) errors[`environments.${n}.baseUrl`] = i18n.t(($) => $.form.httpAddress, { ns: "api" });
       else if (/[?#]/.test(e.baseUrl)) errors[`environments.${n}.baseUrl`] = i18n.t(($) => $.form.noQuery, { ns: "api" });
     });

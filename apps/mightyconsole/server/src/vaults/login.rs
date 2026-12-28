@@ -10,7 +10,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::{Login, Reader, Reference, StoredLogin, VaultSettings, Vaults, is_vault_name};
+use super::{
+    Login, Reader, Reference, StoredLogin, VaultError, VaultSettings, Vaults, is_vault_name,
+};
 use crate::core::{Empty, Hub, ToolError, ToolErrorKind, ToolResult};
 use crate::secrets::{Owner, OwnerKind, Secret, SecretError};
 use crate::store::Store;
@@ -155,6 +157,12 @@ pub fn remove_moved(store: &Store, vaults: &Vaults) -> Result<usize, SecretError
 /// The login `reader` has for the vault of `at`, or why there is none to read with.
 pub async fn login_for(hub: &Hub, reader: &Reader, at: &Reference) -> Result<Login, ToolError> {
     let refused = |why: String| ToolError::invalid(TOOL, "vaults", why);
+    // Who can set it: the person, or the API's editors.
+    let field = match reader {
+        Reader::Person(_) => "vaults.noLogin",
+        Reader::Api(_) => "vaults.noApiLogin",
+    };
+    let no_login = |why: String| ToolError::invalid(TOOL, field, why).about(vec![at.vault.clone()]);
     let vault = hub.vaults().get(&at.vault).cloned().ok_or_else(|| {
         refused(format!(
             "this server has no vault {:?}, named by {at}",
@@ -164,7 +172,7 @@ pub async fn login_for(hub: &Hub, reader: &Reader, at: &Reference) -> Result<Log
     let (store, who) = (store_of(hub)?, reader.clone());
     let login = crate::tools::api::blocking(move || stored(&store, &vault, &who)).await?;
     login.ok_or_else(|| {
-        refused(match reader {
+        no_login(match reader {
             Reader::Person(_) => {
                 format!(
                     "{at} is read with your own login to {}: you have none yet",
@@ -194,7 +202,7 @@ pub async fn read(
     reader: &Reader,
     login: &Login,
     at: &Reference,
-) -> Result<zeroize::Zeroizing<String>, String> {
+) -> Result<zeroize::Zeroizing<String>, VaultError> {
     let got = call.hub.vaults().read(reader, login, at).await;
     let error = got.as_ref().err().map(|e| e.code().to_owned());
     if !matches!(got, Ok((_, false))) {
@@ -216,7 +224,7 @@ pub async fn read(
             error,
         });
     }
-    got.map(|(value, _)| value).map_err(|e| e.message(at))
+    got.map(|(value, _)| value)
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -236,6 +244,10 @@ pub struct VaultCheckOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub problem: Option<String>,
+    /// `unreachable`, `sealed`, `login`, `refused`, `noPath`, `noKey` or `unexpected`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub why: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, TS, JsonSchema)]
@@ -342,7 +354,8 @@ impl VaultsApi {
         let problem = read(&call, &me, &login, &at).await.err();
         Ok(VaultCheckOutput {
             exists: problem.is_none(),
-            problem,
+            why: problem.as_ref().map(|e| e.code().to_owned()),
+            problem: problem.map(|e| e.message(&at)),
         })
     }
 
@@ -386,7 +399,7 @@ impl VaultLoginApi {
         .await?)
     }
 
-    /// Stores my login to a vault, in place of the one before.
+    /// Stores my login to a vault, in place of the one before, once the vault has taken it.
     #[rpc::mutation(perm = "app.self", risk = Risk::Write, redact = ["token", "roleId", "secretId"])]
     async fn set(&self, ctx: Ctx, input: VaultLoginSetInput) -> ToolResult<VaultLogin> {
         let (store, vaults) = (store_of(&self.0)?, self.0.vaults());
@@ -410,6 +423,14 @@ impl VaultLoginApi {
             .map_err(|why| ToolError::invalid(TOOL, "token", why))?;
         let kind = kind_of(&login).to_owned();
         let me = Reader::Person(user.clone());
+        self.0
+            .spend_send(&user)
+            .map_err(|e| ToolError::new(ToolErrorKind::Conflict, TOOL, e))?;
+        vaults.forget(&me);
+        vaults.try_login(&me, &vault, &login).await.map_err(|e| {
+            let field = format!("vaults.{}", e.code());
+            ToolError::invalid(TOOL, &field, e.of_login(&vault.name))
+        })?;
         let kept = crate::tools::api::blocking(move || {
             let text = sealed(&vault, login);
             let now = security_types::unix_now_ms();
@@ -427,7 +448,6 @@ impl VaultLoginApi {
                 .map_err(remote)
         })
         .await?;
-        vaults.forget(&me);
         Ok(VaultLogin {
             vault: kept.field,
             kind,

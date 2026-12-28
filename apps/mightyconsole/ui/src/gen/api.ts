@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:7f4066317a67d2b6b161f54b94e8be4ad6d33910363cde877c5efe325b713de3";
+export const SCHEMA_HASH = "sha256:ba12ea4b9260200c1b7ff668a70000d27ae99e1944a52f69180ac19e30633392";
 
 // ---- Types
 
@@ -916,7 +916,11 @@ export type ApiInherited = { auth: ApiAuthChoice,
 /**
  * The folder `auth` comes from.
  */
-authFrom?: string, headers: Array<ApiHeaderValue>, variables: { [key in string]: JsonValue }, };
+authFrom?: string, headers: Array<ApiHeaderValue>, variables: { [key in string]: JsonValue }, 
+/**
+ * The folder each of `variables` comes from.
+ */
+variablesFrom: { [key in string]: string }, };
 
 /**
  * A request or folder as kept.
@@ -10191,6 +10195,11 @@ resource?: string,
  */
 field?: string, 
 /**
+ * For `Invalid`: what it is about, one by one (the questions not answered, the variables of a
+ * circle).
+ */
+names?: Array<string>, 
+/**
  * For `Invalid`: where in the field's text, when known.
  */
 position?: ErrorPosition, 
@@ -10447,7 +10456,11 @@ export type VaultCheckOutput = { exists: boolean,
 /**
  * Why it cannot be read; never the value.
  */
-problem?: string, };
+problem?: string, 
+/**
+ * `unreachable`, `sealed`, `login`, `refused`, `noPath`, `noKey` or `unexpected`.
+ */
+why?: string, };
 
 /**
  * My login to one vault: everything but its value.

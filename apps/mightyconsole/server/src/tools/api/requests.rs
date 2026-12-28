@@ -385,6 +385,8 @@ pub struct ApiInherited {
     pub auth_from: Option<String>,
     pub headers: Vec<ApiHeaderValue>,
     pub variables: Values,
+    /// The folder each of `variables` comes from.
+    pub variables_from: BTreeMap<String, String>,
 }
 
 /// One of my requests or folders in a list: no values.
@@ -578,7 +580,10 @@ pub fn inherited(all: &BTreeMap<String, ApiItem>, item: &ApiItem) -> ApiInherite
                 out.headers.push(header.clone());
             }
         }
-        out.variables.extend(folder.variables.clone());
+        for (name, value) in &folder.variables {
+            out.variables.insert(name.clone(), value.clone());
+            out.variables_from.insert(name.clone(), folder.id.clone());
+        }
     }
     out.headers.retain(|h| {
         !item
@@ -1264,6 +1269,13 @@ pub(super) mod tests {
         assert_eq!(
             got.variables,
             BTreeMap::from([("a".into(), "1".into()), ("b".into(), "2".into())])
+        );
+        assert_eq!(
+            got.variables_from,
+            BTreeMap::from([
+                ("a".into(), outer.id.clone()),
+                ("b".into(), inner.id.clone())
+            ])
         );
         // A header that is off leaves out the folder's of its name, on the request and on a folder.
         let mut without = req.clone();

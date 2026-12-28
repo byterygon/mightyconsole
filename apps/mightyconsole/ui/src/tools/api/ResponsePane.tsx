@@ -76,7 +76,7 @@ function ScriptStopped({ failure, notSent, owner, onScript, onWithoutScripts }: 
   );
 }
 
-export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, onClear, scriptOwner, onScript, onWithoutScripts, onAddTest, tab, history }: {
+export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, refusal, onClear, scriptOwner, onScript, onWithoutScripts, onAddTest, tab, history }: {
   /** Beside the request; else below it. */
   beside: boolean;
   onBeside(beside: boolean): void;
@@ -89,6 +89,8 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
   onCancel(): void;
   /** Sends a GET to the path a redirect may be followed to. */
   onFollow(path: string): void;
+  /** A send that failed or was refused, with the way out of it. */
+  refusal(error: DescribedError): ReactNode;
   onClear(): void;
   /** The folder or the API a script is on; null for the request itself. */
   scriptOwner(script: ApiScriptRef): string | null;
@@ -155,6 +157,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
             <TabsTrigger value="console">{t(($) => $.console.title)}</TabsTrigger>
             <TabsTrigger value="history">{t(($) => $.history.tab)}</TabsTrigger>
           </TabsList>
+          {shown.kind === "error" ? <span className="shrink-0 text-body-1-strong text-danger-fg">{t(($) => $.response.notSent)}</span> : null}
           {shown.kind === "none" ? null : <span className="text-body-1 text-fg-muted">{envNameOf(shown.kind === "done" ? shown.out.environment : shown.env)}</span>}
           {toggle}
         </div>
@@ -179,11 +182,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
             </div>
           ) : (
             <div className="flex flex-col gap-stack-md p-inset-lg" data-testid="send-error">
-              <span className="text-body-1-strong text-danger-fg">{t(($) => $.response.notSent)}</span>
-              <Alert intent="danger">
-                <AlertTitle>{shown.error.title}</AlertTitle>
-                {shown.error.description ? <AlertDescription>{shown.error.description}</AlertDescription> : null}
-              </Alert>
+              {refusal(shown.error)}
             </div>
           )}
         </TabsContent>

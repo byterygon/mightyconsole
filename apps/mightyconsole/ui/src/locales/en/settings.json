@@ -80,7 +80,8 @@
     "databases": "Databases",
     "live": "Live views",
     "networkMap": "Network",
-    "profiles": "Profiles"
+    "profiles": "Profiles",
+    "vaults": "Vaults"
   },
   "sections": "Settings sections",
   "theme": {

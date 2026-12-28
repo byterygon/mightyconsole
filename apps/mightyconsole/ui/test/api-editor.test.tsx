@@ -72,14 +72,15 @@ describe("what the spec gives", () => {
   });
 });
 
-const GIVEN = variablesOf({ env: { id: "staging", name: "staging", baseUrl: "https://x.example", variables: { accountId: "acc_shared", currency: "EUR" } }, mine: { staging: { accountId: "acc_31F9" } }, folder: {}, mineSecrets: [], storedSecrets: [] });
+const GIVEN = variablesOf({ envs: [{ id: "staging", name: "staging", baseUrl: "https://x.example", variables: { accountId: "acc_shared", currency: "EUR" } }], env: "staging", mine: { staging: { accountId: "acc_31F9" } }, folder: {}, mineSecrets: [], storedSecrets: [] });
 
 describe("completion of {{", () => {
   const complete = (text: string) => variableCompletion(GIVEN, (g) => g.value ?? g.from).provide({ text, offset: text.length, line: 1, column: text.length + 1, word: { text: "", start: text.length, end: text.length }, reason: "trigger" }) as { label: string; replace?: { start: number; end: number } }[];
   test("dynamic values after {{$, my variables after {{", () => {
     expect(complete('{"id": "{{$u').map((i) => i.label)).toEqual(["{{$uuid}}"]);
+    expect(complete('{"id": "{{$randomFu').map((i) => i.label)).toEqual(["{{$randomFullName}}"]);
     expect(complete('{"id": "{{a').map((i) => i.label)).toEqual(["{{accountId}}"]);
-    expect(complete('{"id": "{{')).toHaveLength(9);
+    expect(complete('{"id": "{{')).toHaveLength(123);
     expect(complete('{"id": "x')).toEqual([]);
     expect(complete('{"id": "{{$u')[0]!.replace).toEqual({ start: 8, end: 12 });
   });

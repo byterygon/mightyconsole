@@ -83,14 +83,15 @@ const save = async () => {
 
 describe("variables", () => {
   test("a secret first and never its value, then mine over the folder's over the shared", () => {
-    const got = variablesOf({ env: STAGING, mine: { staging: { a: "1" }, "*": { a: "0", b: "2" }, prod: { z: "9" } }, folder: { b: "x", accountId: "f" }, mineSecrets: [{ field: "environments.staging.variables.a" }, { field: "environments.prod.variables.no" }], storedSecrets: ["environments.staging.schemes.bearer"] });
-    expect(got.filter((g) => g.from !== "dynamic")).toEqual([
+    const got = variablesOf({ envs: [STAGING], env: "staging", mine: { staging: { a: "1" }, "*": { a: "0", b: "2" }, prod: { z: "9" } }, folder: { b: "x", accountId: "f" }, mineSecrets: [{ field: "environments.staging.variables.a" }, { field: "environments.prod.variables.no" }], storedSecrets: ["environments.staging.schemes.bearer"] });
+    expect(got.filter((g) => g.from !== "dynamic").map(({ places: _places, ...g }) => g)).toEqual([
       { name: "a", from: "secret" },
       { name: "accountId", value: "f", from: "folder" },
-      { name: "b", value: "2", from: "mine" },
+      { name: "b", value: "2", from: "every" },
       { name: "currency", value: "EUR", from: "shared" },
     ]);
-    expect(matching(got, "c").map((g) => g.name)).toEqual(["currency", "accountId"]);
+    expect(got.find((g) => g.name === "a")!.places.map((p) => p.from)).toEqual(["secret", "mine", "every"]);
+    expect(matching(got.filter((g) => g.from !== "dynamic"), "c").map((g) => g.name)).toEqual(["currency", "accountId"]);
   });
 
   test("one is open only between {{ and the caret", () => {
@@ -105,10 +106,10 @@ describe("variables", () => {
     await type(url(), "/accounts/{{acc");
     await settle(3);
     const options = () => all("[role=option]").map((o) => o.textContent);
-    expect(options()).toEqual(["accessKeysecret", "accountIdacc_31F9mine"]);
+    expect(options()).toEqual(["accessKeyMy secret", "accountIdacc_31F9Mine"]);
     await type(url(), "/accounts/{{acce");
     await settle(3);
-    expect(options()).toEqual(["accessKeysecret"]);
+    expect(options()).toEqual(["accessKeyMy secret"]);
     expect(url().getAttribute("aria-activedescendant")).toBe(all("[role=option]")[0]!.id);
     await key("Enter", {}, url());
     await settle(3);

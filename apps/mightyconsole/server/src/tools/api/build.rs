@@ -43,12 +43,15 @@ pub const READ_METHODS: [&str; 3] = ["GET", "HEAD", "OPTIONS"];
 pub struct Refused {
     pub field: String,
     pub message: String,
+    /// What it is about, one by one, for a screen that offers a way out.
+    pub names: Vec<String>,
 }
 
 fn refused(field: &str, message: impl Into<String>) -> Refused {
     Refused {
         field: field.to_owned(),
         message: message.into(),
+        names: Vec::new(),
     }
 }
 

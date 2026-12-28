@@ -29,7 +29,8 @@ import { Add, Delete } from "@/lib/icons";
 import type { ConnectionFormProps } from "../types";
 import { ExtraSchemesFold } from "./ExtraSchemesFold";
 import { SetupFold } from "./SetupFold";
-import { ENV_COLORS, ENV_TEXT, type Environment, PARTS, type SpecCredential, environmentId, environmentsOf, envColor, extraSchemesOf, partSecret, schemeSecret, specOf, storedSchemes, withTls } from "./profile";
+import { SharedVariables } from "./SharedVariables";
+import { ENV_COLORS, ENV_TEXT, type Environment, PARTS, type SpecCredential, environmentId, environmentsOf, envColor, extraSchemesOf, partSecret, schemeSecret, sharedOf, specOf, storedSchemes, withTls } from "./profile";
 import { fromRows, valueRows } from "./variables";
 
 const PEM_CERTIFICATE = "-----BEGIN CERTIFICATE-----";
@@ -111,6 +112,7 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
   }, [targetChanged, client, profileId, people]);
 
   const extra = extraSchemesOf(fields);
+  const everyShared = sharedOf(fields);
   const extraNames = new Set(extra.map((x) => x.name));
   const allSchemes = useMemo(() => [...new Set([...(found?.schemes.map((s) => s.name) ?? []), ...storedSchemes(storedSecrets)])], [found, storedSecrets]);
   const schemes = allSchemes.filter((s) => !extraNames.has(s));
@@ -196,17 +198,34 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
                 {check ? (
                   <span className={check.error ? "text-caption-1 text-danger-fg" : "text-caption-1 text-fg-muted"}>{check.error ? t(($) => $.form.envFailed, { error: check.error }) : t(($) => $.form.envAnswered, { status: check.status ?? 0 })}</span>
                 ) : null}
+                {envs.length > 1 || e.base ? (
+                  <Field invalid={errors[`environments.${n}.base`] !== undefined}>
+                    <HintLabel hint={t(($) => $.form.baseHint)}>{t(($) => $.form.base)}</HintLabel>
+                    <Select
+                      className="w-field"
+                      items={[{ value: "", label: t(($) => $.form.baseNone) }, ...envs.filter((o) => o.id !== e.id).map((o) => ({ value: o.id, label: o.name }))]}
+                      value={e.base ?? ""}
+                      onValueChange={(v) => {
+                        const { base: _base, ...rest } = e;
+                        setEnvs(envs.map((o, i) => (i === n ? (v ? { ...rest, base: String(v) } : rest) : o)));
+                      }}
+                      disabled={disabled}
+                    >
+                      <SelectItem value="">{t(($) => $.form.baseNone)}</SelectItem>
+                      {envs
+                        .filter((o) => o.id !== e.id)
+                        .map((o) => (
+                          <SelectItem key={o.id} value={o.id}>
+                            {o.name}
+                          </SelectItem>
+                        ))}
+                    </Select>
+                    {errors[`environments.${n}.base`] ? <FieldError match>{errors[`environments.${n}.base`]}</FieldError> : null}
+                  </Field>
+                ) : null}
                 <Fold title={t(($) => $.form.shared)} value={t(($) => $.form.sharedCount, { count: Object.keys(e.variables ?? {}).length })}>
                   <p className="text-caption-1 text-fg-muted">{t(($) => $.form.sharedLine)}</p>
-                  <KeyValueEditor
-                    size="small"
-                    keyLabel={t(($) => $.form.variable)}
-                    valueLabel={t(($) => $.form.value)}
-                    addLabel={t(($) => $.form.addVariable)}
-                    value={valueRows(e.variables ?? {})}
-                    onChange={(rows) => setEnv(n, { variables: fromRows(e.variables ?? {}, rows) })}
-                    readOnly={disabled}
-                  />
+                  <SharedVariables env={e} envs={envs} onChange={(variables) => setEnv(n, { variables })} disabled={disabled === true} />
                 </Fold>
               </li>
             );
@@ -240,6 +259,11 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
           <AlertDescription>{typeof people === "number" ? t(($) => $.form.removedPeople, { count: people }) : t(($) => $.form.removedRule)}</AlertDescription>
         </Alert>
       ) : null}
+
+      <FormSection title={t(($) => $.form.everyShared)} changed={Object.keys(everyShared).length > 0} summary={Object.keys(everyShared).join(", ")} invalid={errors["variables"] !== undefined}>
+        <p className="text-caption-1 text-fg-muted">{t(($) => $.form.everySharedLine)}</p>
+        <KeyValueEditor aria-label={t(($) => $.form.everyShared)} size="small" keyLabel={t(($) => $.form.variable)} valueLabel={t(($) => $.form.value)} addLabel={t(($) => $.form.addVariable)} value={valueRows(everyShared)} onChange={(rows) => onFields({ variables: fromRows(everyShared, rows) })} readOnly={disabled} />
+      </FormSection>
 
       <ExtraSchemesFold fields={fields} errors={errors} onFields={onFields} disabled={disabled} />
       <SetupFold fields={fields} errors={errors} onFields={onFields} disabled={disabled} />

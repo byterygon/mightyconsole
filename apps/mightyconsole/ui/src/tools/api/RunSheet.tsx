@@ -26,7 +26,9 @@ import type { ProfileRecord } from "@/profiles/record";
 import { EnvName } from "./page-parts";
 import { environmentsOf } from "./profile";
 import { type RunPreset, heldBack, runOrder, startRun } from "./runs";
+import { NotSent, useRunStops } from "./SendStops";
 import { useApiState } from "./state";
+import type { DescribedError } from "../types";
 import { Method } from "./method";
 
 const MAX_FILE = 5 * 1024 * 1024;
@@ -55,6 +57,7 @@ export function RunSheet({ client, connId, profile, name, folder, among, preset,
   const envs = environmentsOf(profile.fields);
   const [envId, setEnvId] = useState(preset?.environment && envs.some((e) => e.id === preset.environment) ? preset.environment : (prefs?.activeEnvironment ?? envs[0]?.id ?? ""));
   const env = envs.find((e) => e.id === envId);
+  const stops = useRunStops(connId, profile, envId);
   const [order, setOrder] = useState<string[]>(() => {
     const all = runOrder(items, among).map((i) => i.id);
     const first = preset?.requests?.filter((id) => all.includes(id)) ?? [];
@@ -72,7 +75,7 @@ export function RunSheet({ client, connId, profile, name, folder, among, preset,
   const [variables, setVariables] = useState(preset?.keepVariables ?? false);
   const [startsOpen] = useState({ repeats: (repeats ?? 1) !== 1 || delay !== null, results: stop || bodies || variables });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DescribedError | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const marks = useFormMarks(form);
   const dragged = useRef<string | null>(null);
@@ -146,11 +149,13 @@ export function RunSheet({ client, connId, profile, name, folder, among, preset,
     setError(null);
     try {
       const input = { environment: envId, name, folder: folder ?? null, requests: chosen, iterations: repeats, data, delayMs: delay, stopOnFailure: stop, keepBodies: bodies, keepVariables: variables };
-      onStarted(await startRun(client, connId, input, { items, fields: profile.fields, mayWrite: writeRefused === null }));
+      const run = await stops.through((said) => startRun(client, connId, { ...input, ...said }, { items, fields: profile.fields, mayWrite: writeRefused === null }));
+      if (run === null) return setBusy(false);
+      onStarted(run);
       onClose();
     } catch (err) {
       const d = describeError(err);
-      setError(d.code === "Conflict" ? t(($) => $.run.busy) : d.title);
+      setError(d.code === "Conflict" ? { ...d, title: t(($) => $.run.busy) } : d);
       setBusy(false);
     }
   };
@@ -308,9 +313,7 @@ export function RunSheet({ client, connId, profile, name, folder, among, preset,
               {tick(t(($) => $.run.keepVariables), variables, setVariables)}
             </Fold>
             {error ? (
-              <p role="alert" className="text-body-1 text-danger-fg">
-                {error}
-              </p>
+              <NotSent error={error} client={client} variables={stops.variables} />
             ) : null}
           </SheetBody>
           <SheetFooter>
@@ -325,6 +328,7 @@ export function RunSheet({ client, connId, profile, name, folder, among, preset,
             </Button>
           </SheetFooter>
         </form>
+        {stops.dialog}
       </SheetContent>
     </Sheet>
   );

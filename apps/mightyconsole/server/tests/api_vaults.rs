@@ -63,6 +63,9 @@ async fn vault() -> (VaultSettings, Seen) {
                     let data = json!({ "data": data, "metadata": { "version": 1 } });
                     (200, json!({ "data": data }))
                 }
+                ("tok-ann" | "tok-low", "/v1/auth/token/lookup-self") => {
+                    (200, json!({ "data": {} }))
+                }
                 ("tok-ann" | "tok-api" | "tok-new", _) => (404, json!({ "errors": [] })),
                 _ => (403, json!({ "errors": ["permission denied"] })),
             };
@@ -164,6 +167,22 @@ async fn a_send_reads_a_vault_with_the_right_login_and_shows_no_value() {
     );
     assert_eq!(seen.lock().unwrap()[0].0, "tok-api");
 
+    // An API without a login says that it is the API's that is missing, not mine.
+    let secrets = json!({ "environments.dev.schemes.team.username": "svc",
+        "environments.dev.schemes.team.password": part });
+    let mut other = api(secrets);
+    other["name"] = json!("y");
+    tab.call(41, "profiles.create", other).await;
+    let other = tab.result(41).await["id"].clone();
+    tab.call(42, "api.connect", json!({ "profileId": other }))
+        .await;
+    let other = tab.result(42).await["connId"].clone();
+    let basic = json!({ "kind": "scheme", "scheme": "team" });
+    tab.call(43, "api.send.read", sending(&other, &request("x", basic)))
+        .await;
+    let e = tab.error(43, Code::InvalidArgument).await;
+    assert_eq!(e.details.as_ref().unwrap()["field"], "vaults.noApiLogin");
+
     // My request needs mine: refused before anything is asked or sent.
     let mine = request(&part, none.clone());
     tab.call(7, "api.send.read", sending(&conn, &mine)).await;
@@ -172,7 +191,14 @@ async fn a_send_reads_a_vault_with_the_right_login_and_shows_no_value() {
     assert_eq!(seen.lock().unwrap().len(), 1);
 
     let login = |token: &str| json!({ "vault": "corp", "token": token });
-    tab.call(8, "vaults.login.set", login("tok-bad")).await;
+    // One the vault does not take is not kept.
+    tab.call(31, "vaults.login.set", login("tok-bad")).await;
+    let e = tab.error(31, Code::InvalidArgument).await;
+    assert_eq!(e.details.as_ref().unwrap()["field"], "vaults.login");
+    assert!(why(&e).contains("refused the login") && !why(&e).contains("tok-bad"));
+    tab.call(32, "vaults.login.status", json!({})).await;
+    assert_eq!(tab.result(32).await["logins"], json!([]));
+    tab.call(8, "vaults.login.set", login("tok-low")).await;
     assert_eq!(tab.result(8).await["kind"], "token");
     tab.call(9, "api.send.read", sending(&conn, &mine)).await;
     let e = why(&tab.error(9, Code::InvalidArgument).await);
@@ -213,7 +239,7 @@ async fn a_send_reads_a_vault_with_the_right_login_and_shows_no_value() {
     tab.call(17, "api.send.read", sending(&conn, &shared)).await;
     let e = tab.error(17, Code::InvalidArgument).await;
     assert_eq!(e.details.as_ref().unwrap()["field"], "acceptedReferences");
-    assert!(why(&e).contains(PASSWORD));
+    assert_eq!(e.details.as_ref().unwrap()["names"], json!([PASSWORD]));
     let mut accepted = sending(&conn, &shared);
     accepted["acceptedReferences"] = json!([PASSWORD]);
     for (n, input) in [(18, accepted), (19, sending(&conn, &shared))] {
@@ -242,6 +268,10 @@ async fn a_send_reads_a_vault_with_the_right_login_and_shows_no_value() {
         tab.call(21, "vaults.check", input).await;
         let out = tab.result(21).await;
         assert_eq!(out["exists"], exists);
+        assert_eq!(
+            out["why"],
+            if exists { json!(null) } else { json!("noKey") }
+        );
         assert!(!out.to_string().contains("pw+tok"));
     }
 
@@ -311,7 +341,7 @@ async fn a_send_reads_a_vault_with_the_right_login_and_shows_no_value() {
     assert!(reads.iter().all(|e| e.contains("corp")));
     assert!(reads.iter().any(|e| e.contains("noPath")));
     let all = format!("{events:?}");
-    for secret in ["pw+tok", "tok-ann", "tok-api", "tok-bad"] {
+    for secret in ["pw+tok", "tok-ann", "tok-api", "tok-bad", "tok-low"] {
         assert!(!all.contains(secret), "{secret}");
     }
 }
@@ -338,6 +368,8 @@ async fn a_sample_and_a_run_ask_before_a_vault_is_read() {
     let login = json!({ "vault": "corp", "token": "tok-ann" });
     tab.call(3, "vaults.login.set", login).await;
     tab.result(3).await;
+    // The check of the login itself.
+    seen.lock().unwrap().clear();
 
     let part = format!("{{{{{PASSWORD}}}}}");
     let mine = request(&part, json!({ "kind": "none" }));

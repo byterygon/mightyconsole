@@ -156,6 +156,7 @@ pub fn check_answers(answers: &Answers) -> Result<(), Refused> {
         return Err(Refused {
             field: "answers".into(),
             message: format!("at most {MAX_ANSWERS} answers, each at most 64 KiB"),
+            names: Vec::new(),
         });
     }
     Ok(())
@@ -168,6 +169,7 @@ pub fn none_open(open: &[String]) -> Result<(), Refused> {
         open => Err(Refused {
             field: "answers".into(),
             message: format!("not answered: {}", open.join(", ")),
+            names: open.to_vec(),
         }),
     }
 }
@@ -269,7 +271,7 @@ pub struct Variables {
     /// Questions without an answer: the send is refused and lists them.
     pub asks: Vec<String>,
     /// The first value that may not be filled in, and why.
-    wrong: Option<String>,
+    wrong: Option<Refused>,
     /// The names being filled in, the outer one first.
     inside: Vec<String>,
     /// The shared variable being filled in.
@@ -312,10 +314,11 @@ impl Variables {
             Err(Refused {
                 field: field.into(),
                 message,
+                names: Vec::new(),
             })
         };
         if let Some(why) = &self.wrong {
-            return refused("variables", why.clone());
+            return Err(why.clone());
         }
         none_open(&self.asks)?;
         if let Some(name) = self.wanted.keys().next() {
@@ -337,8 +340,14 @@ impl Variables {
         }
     }
 
-    fn refuse(&mut self, why: String) {
-        self.wrong.get_or_insert(why);
+    /// `names`: what it is about, for the screen.
+    fn refuse(&mut self, field: &str, names: Vec<String>, message: String) {
+        let field = field.to_owned();
+        self.wrong.get_or_insert(Refused {
+            field,
+            message,
+            names,
+        });
     }
 
     /// The first place that has `name`.
@@ -385,7 +394,11 @@ impl Variables {
     fn lookup(&mut self, name: &str) -> Option<String> {
         self.filled += NAME_COST;
         if self.filled > MAX_FILLED {
-            self.refuse("the variables make the request too large".into());
+            self.refuse(
+                "variables",
+                Vec::new(),
+                "the variables make the request too large".into(),
+            );
         }
         if self.wrong.is_some() {
             return None;
@@ -405,7 +418,7 @@ impl Variables {
         }
         if name.starts_with(VAULT) {
             if crate::vaults::Reference::parse(name).is_none() {
-                self.refuse(not_a_reference(name));
+                self.refuse("variables", Vec::new(), not_a_reference(name));
                 return None;
             }
             let Some(value) = self.vaults.get(name).cloned() else {
@@ -422,7 +435,7 @@ impl Variables {
         }
         let Some((source, value, variable)) = self.read(name) else {
             if let Some(theirs) = name.strip_prefix("process.env.") {
-                self.refuse(format!(
+                self.refuse("variables", Vec::new(), format!(
                     "{{{{{name}}}}}: the server's own environment is not read; import a .env file \
                      and use {{{{{theirs}}}}}"
                 ));
@@ -436,7 +449,8 @@ impl Variables {
         let out = match source {
             Source::Secret => {
                 if let Some(shared) = &self.shared {
-                    self.refuse(format!(
+                    let names = vec![shared.clone(), variable.clone()];
+                    self.refuse("variables.shared", names, format!(
                         "the shared variable {shared} names {{{{{variable}}}}}, a secret variable of \
                          yours: it is not sent"
                     ));
@@ -450,14 +464,24 @@ impl Variables {
             Source::Plain | Source::Shared => {
                 if let Some(at) = self.inside.iter().position(|n| n == name) {
                     let circle = self.inside[at..].join(" → ");
-                    self.refuse(format!("variables name each other: {circle} → {name}"));
+                    let mut names = self.inside[at..].to_vec();
+                    names.push(name.to_owned());
+                    self.refuse(
+                        "variables.circle",
+                        names,
+                        format!("variables name each other: {circle} → {name}"),
+                    );
                     return None;
                 }
                 if self.inside.len() > MAX_NAMED {
-                    self.refuse(format!(
-                        "variables name each other more than {MAX_NAMED} deep: {}",
-                        self.inside.join(" → ")
-                    ));
+                    self.refuse(
+                        "variables",
+                        Vec::new(),
+                        format!(
+                            "variables name each other more than {MAX_NAMED} deep: {}",
+                            self.inside.join(" → ")
+                        ),
+                    );
                     return None;
                 }
                 let outer = self.shared.clone();

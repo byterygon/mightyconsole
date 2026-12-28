@@ -99,6 +99,7 @@ pub fn scheme<'a>(root: Option<&'a Value>, name: &str) -> Result<&'a Value, Refu
         .ok_or_else(|| Refused {
             field: "request.auth.scheme".into(),
             message: format!("the spec has no security scheme {name:?}"),
+            names: Vec::new(),
         })
 }
 
@@ -111,6 +112,7 @@ pub fn apply(
     let unsupported = |what: &str| Refused {
         field: "request.auth.scheme".into(),
         message: format!("{name} is {what}, which this server does not send"),
+        names: Vec::new(),
     };
     let kind = scheme["type"].as_str().unwrap_or_default();
     // mutualTLS: the API's client certificate, set in its TLS options, is the credential.
@@ -136,6 +138,7 @@ pub fn apply(
                         return Err(Refused {
                             field: "request.auth.scheme".into(),
                             message: format!("{name} is Digest: store it as username:password"),
+                            names: Vec::new(),
                         });
                     }
                     return Ok(Applied {

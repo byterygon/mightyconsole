@@ -158,12 +158,22 @@ impl VaultError {
         }
     }
 
-    pub fn message(&self, at: &Reference) -> String {
-        let Reference { vault, path, key } = at;
+    /// Why a login was not taken, with no path to name.
+    pub fn of_login(&self, vault: &str) -> String {
         match self {
             VaultError::Unreachable(why) => format!("the vault {vault} did not answer: {why}"),
             VaultError::Sealed => format!("the vault {vault} is sealed or in standby"),
-            VaultError::Login => format!("the vault {vault} refused the login"),
+            VaultError::Unexpected(why) => format!("the vault {vault} answered with {why}"),
+            _ => format!("the vault {vault} refused the login"),
+        }
+    }
+
+    pub fn message(&self, at: &Reference) -> String {
+        let Reference { vault, path, key } = at;
+        match self {
+            VaultError::Unreachable(_) | VaultError::Sealed | VaultError::Login => {
+                self.of_login(vault)
+            }
             VaultError::Refused => format!("the vault {vault} refuses {path} to this login"),
             VaultError::NoPath => format!("the vault {vault} has nothing at {path}"),
             VaultError::NoKey => format!("{path} in the vault {vault} has no key {key}"),
@@ -188,6 +198,11 @@ struct Session {
 
 /// The reader, the vault and a hash of the login: another login shares nothing with the one before.
 type Slot = (Reader, String, [u8; 32]);
+
+fn slot_of(reader: &Reader, vault: &str, login: &Login) -> Slot {
+    let hash = Sha256::digest(serde_json::to_vec(login).unwrap_or_default());
+    (reader.clone(), vault.to_owned(), hash.into())
+}
 
 #[derive(Default)]
 struct Memory {
@@ -258,8 +273,7 @@ impl Vaults {
         let settings = self
             .get(&at.vault)
             .ok_or_else(|| VaultError::Unexpected("no such vault in the configuration".into()))?;
-        let hash = Sha256::digest(serde_json::to_vec(login).unwrap_or_default());
-        let slot: Slot = (reader.clone(), at.vault.clone(), hash.into());
+        let slot = slot_of(reader, &at.vault, login);
         let place = (slot.clone(), at.path.clone());
         let of = |keys: &Keys| keys.get(&at.key).cloned().ok_or(VaultError::NoKey);
         {
@@ -289,6 +303,35 @@ impl Vaults {
         };
         memory.kept.insert(place, kept);
         value.map(|v| (v, true))
+    }
+
+    /// Whether `vault` takes `login`. The token of an AppRole stays in memory: its secret id may
+    /// be good for one login only.
+    pub async fn try_login(
+        &self,
+        reader: &Reader,
+        vault: &VaultSettings,
+        login: &Login,
+    ) -> Result<(), VaultError> {
+        let slot = slot_of(reader, &vault.name, login);
+        let work = async {
+            let (token, _) = self.session(vault, &slot, login).await?;
+            if matches!(login, Login::AppRole { .. }) {
+                return Ok(());
+            }
+            let path = "auth/token/lookup-self";
+            match call(vault, Method::GET, path, Some(&token), None)
+                .await?
+                .status
+            {
+                200 => Ok(()),
+                401 | 403 => Err(VaultError::Login),
+                other => Err(failed(other)),
+            }
+        };
+        tokio::time::timeout(READ_TIMEOUT, work)
+            .await
+            .map_err(|_| VaultError::Unreachable("no answer within 10 s".into()))?
     }
 
     async fn fetch(

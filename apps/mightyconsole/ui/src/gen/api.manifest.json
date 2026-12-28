@@ -3670,12 +3670,20 @@
         "variables": {
           "additionalProperties": true,
           "type": "object"
+        },
+        "variablesFrom": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The folder each of `variables` comes from.",
+          "type": "object"
         }
       },
       "required": [
         "auth",
         "headers",
-        "variables"
+        "variables",
+        "variablesFrom"
       ],
       "type": "object"
     },
@@ -35549,6 +35557,13 @@
         "message": {
           "type": "string"
         },
+        "names": {
+          "description": "For `Invalid`: what it is about, one by one (the questions not answered, the variables of a\ncircle).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "position": {
           "anyOf": [
             {
@@ -36319,6 +36334,13 @@
         },
         "problem": {
           "description": "Why it cannot be read; never the value.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "why": {
+          "description": "`unreachable`, `sealed`, `login`, `refused`, `noPath`, `noKey` or `unexpected`.",
           "type": [
             "string",
             "null"
@@ -48367,5 +48389,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:7f4066317a67d2b6b161f54b94e8be4ad6d33910363cde877c5efe325b713de3"
+  "schema_hash": "sha256:ba12ea4b9260200c1b7ff668a70000d27ae99e1944a52f69180ac19e30633392"
 }

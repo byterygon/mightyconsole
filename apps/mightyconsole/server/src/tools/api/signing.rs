@@ -25,6 +25,7 @@ fn refused(message: impl Into<String>) -> Refused {
     Refused {
         field: "request.auth.scheme".into(),
         message: message.into(),
+        names: Vec::new(),
     }
 }
 
@@ -93,6 +94,7 @@ pub async fn hash_body(
     .map_err(|e| Refused {
         field: "request.body".into(),
         message: format!("a file could not be read: {e}"),
+        names: Vec::new(),
     })
 }
 

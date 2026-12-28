@@ -78,7 +78,8 @@
     "databases": "Cơ sở dữ liệu",
     "live": "Xem trực tiếp",
     "networkMap": "Mạng",
-    "profiles": "Hồ sơ"
+    "profiles": "Hồ sơ",
+    "vaults": "Vault"
   },
   "sections": "Các mục cài đặt",
   "theme": {
