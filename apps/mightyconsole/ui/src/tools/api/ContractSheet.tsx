@@ -23,6 +23,7 @@ import { Method } from "./method";
 import { EnvName } from "./page-parts";
 import { environmentsOf } from "./profile";
 import { needsOf, reads, startContract } from "./runs";
+import { NotSent, useRunStops } from "./SendStops";
 import { useApiState } from "./state";
 
 export interface ContractSheetProps {
@@ -42,11 +43,12 @@ export function ContractSheet({ client, connId, profile, preset, onClose, onStar
   const envs = environmentsOf(profile.fields);
   const [envId, setEnvId] = useState(preset && envs.some((e) => e.id === preset.environment) ? preset.environment : (prefs?.activeEnvironment ?? envs[0]?.id ?? ""));
   const env = envs.find((e) => e.id === envId);
+  const stops = useRunStops(connId, profile, envId);
   const [plan, setPlan] = useState<ApiContractPlan | null>(null);
   const [unread, setUnread] = useState<DescribedError | null>(null);
   const [on, setOn] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<DescribedError | null>(null);
   const form = useRef<HTMLFormElement>(null);
   const marks = useFormMarks(form);
   const load = async () => {
@@ -76,11 +78,13 @@ export function ContractSheet({ client, connId, profile, preset, onClose, onStar
     setBusy(true);
     setError(null);
     try {
-      onStarted(await startContract(client, connId, { environment: envId, name: profile.name, endpoints: chosen, keepBodies: prefs?.historyBodies === true }));
+      const run = await stops.through((said) => startContract(client, connId, { environment: envId, name: profile.name, endpoints: chosen, keepBodies: prefs?.historyBodies === true, ...said }));
+      if (run === null) return setBusy(false);
+      onStarted(run);
       onClose();
     } catch (err) {
       const d = describeError(err);
-      setError(d.code === "Conflict" ? t(($) => $.run.busy) : d.title);
+      setError(d.code === "Conflict" ? { ...d, title: t(($) => $.run.busy) } : d);
       setBusy(false);
     }
   };
@@ -149,9 +153,7 @@ export function ContractSheet({ client, connId, profile, preset, onClose, onStar
               </Select>
             </Field>
             {error ? (
-              <p role="alert" className="text-body-1 text-danger-fg">
-                {error}
-              </p>
+              <NotSent error={error} client={client} variables={stops.variables} />
             ) : null}
           </SheetBody>
           <SheetFooter>
@@ -163,6 +165,7 @@ export function ContractSheet({ client, connId, profile, preset, onClose, onStar
             </Button>
           </SheetFooter>
         </form>
+        {stops.dialog}
       </SheetContent>
     </Sheet>
   );

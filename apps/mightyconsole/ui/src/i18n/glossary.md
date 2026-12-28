@@ -83,6 +83,11 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | sample (API client) | request mẫu |
 | user name (to log in) | tên đăng nhập |
 | variable (API client) | biến |
+| shared (variable, value) | chung |
+| login (to a vault) | đăng nhập |
+| vault | vault |
+| reference (to a vault's value) | tham chiếu |
+| sealed (vault) | bị niêm phong |
 | write-only (a secret) | chỉ ghi |
 | query | truy vấn |
 | refresh | làm mới |

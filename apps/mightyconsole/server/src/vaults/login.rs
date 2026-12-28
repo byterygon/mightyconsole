@@ -157,8 +157,12 @@ pub fn remove_moved(store: &Store, vaults: &Vaults) -> Result<usize, SecretError
 /// The login `reader` has for the vault of `at`, or why there is none to read with.
 pub async fn login_for(hub: &Hub, reader: &Reader, at: &Reference) -> Result<Login, ToolError> {
     let refused = |why: String| ToolError::invalid(TOOL, "vaults", why);
-    let no_login =
-        |why: String| ToolError::invalid(TOOL, "vaults.noLogin", why).about(vec![at.vault.clone()]);
+    // Who can set it: the person, or the API's editors.
+    let field = match reader {
+        Reader::Person(_) => "vaults.noLogin",
+        Reader::Api(_) => "vaults.noApiLogin",
+    };
+    let no_login = |why: String| ToolError::invalid(TOOL, field, why).about(vec![at.vault.clone()]);
     let vault = hub.vaults().get(&at.vault).cloned().ok_or_else(|| {
         refused(format!(
             "this server has no vault {:?}, named by {at}",

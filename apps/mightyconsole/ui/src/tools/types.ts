@@ -216,6 +216,9 @@ export interface DescribedError {
   kind?: string;
   /** For `NotFound`: what is missing (`stream`, `bucket`, …; `connection` when the handle is closed). */
   resource?: string;
+  /** For `InvalidInput`: what is wrong, and the names it is about, one by one. */
+  field?: string;
+  names?: string[];
   remoteCode?: string;
   /** For `HostKey`: the key the host presented (spec §10.2), for the trust dialog. */
   hostKey?: HostKeyDetails;

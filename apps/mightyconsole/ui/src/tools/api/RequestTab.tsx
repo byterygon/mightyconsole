@@ -37,7 +37,7 @@ import { EndpointDocs } from "./EndpointDocs";
 import { HeadersPanel } from "./HeadersPanel";
 import { linesOf, record } from "./console";
 import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
-import { ENV_TEXT, type Environment, afterOf, envColor, environmentsOf, setupOf } from "./profile";
+import { ENV_TEXT, type Environment, afterOf, envColor, environmentsOf, setupOf, sharedOf } from "./profile";
 import { progressOf } from "./SetupList";
 import { SpecBanner } from "./SpecBanner";
 import { NotesPanel } from "./NotesPanel";
@@ -58,10 +58,12 @@ import { shapeOf } from "./snippets";
 import { moveToSecret, placeLabel, whereOf } from "./secrets";
 import { fileNameOf, procedureOf, readBody, redirectOf } from "./send";
 import { placeOf } from "./page-parts";
-import { chooseEnvironment, reloadItems, reloadSamples, toggleFavourite, touchRecent, useApiState, useReread } from "./state";
+import { chooseEnvironment, reloadItems, reloadSamples, setVariables, toggleFavourite, touchRecent, useApiState, useReread } from "./state";
 import { Method, openFolder } from "./tree";
+import { NotSent, hostOf, useSendStops } from "./SendStops";
 import { VariableSuggest } from "./VariableSuggest";
 import { variablesOf } from "./variables";
+import { VaultPickDialog } from "./VaultDialogs";
 import { VariablesPanel } from "./VariablesPanel";
 
 type Draft = ApiItemDraft & { etag?: string };
@@ -96,7 +98,8 @@ function typedOver(sent: Draft, now: Draft, next: Draft): Draft {
 
 /** What a folder gives the requests in it: its own auth, headers and variables over those of the folders above. */
 function givenBy({ request: folder, inherited: up }: { request: ApiItem; inherited: ApiInherited }): ApiInherited {
-  return { ...up, ...(folder.auth.kind === "inherit" ? {} : { auth: folder.auth }), headers: [...folder.headers, ...up.headers], variables: { ...up.variables, ...folder.variables } };
+  const own = Object.fromEntries(Object.keys(folder.variables).map((name) => [name, folder.id]));
+  return { ...up, ...(folder.auth.kind === "inherit" ? {} : { auth: folder.auth }), headers: [...folder.headers, ...up.headers], variables: { ...up.variables, ...folder.variables }, variablesFrom: { ...up.variablesFrom, ...own } };
 }
 
 const WIDE = "(min-width: 1600px)";
@@ -305,11 +308,27 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     // eslint-disable-next-line react-hooks/exhaustive-deps -- t only names a new request
   }, [client, connId, params.request, params.endpoint, params.new, params.history, reloadKey]);
 
+  const draftVariables = draft?.variables;
+  // The names of the server's vaults, for `{{vault:`; without one it is not offered.
+  const [vaults, setVaults] = useState<string[]>([]);
+  const [picking, setPicking] = useState<{ give(reference: string): void } | null>(null);
+  useEffect(() => {
+    let gone = false;
+    Promise.resolve()
+      .then(() => client.vaults.list({}))
+      .then(({ names }) => !gone && setVaults(names))
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [client]);
+  const folderOf = useMemo(() => Object.fromEntries(Object.entries(inherited?.variablesFrom ?? {}).map(([name, id]) => [name, state.items.find((i) => i.id === id)?.name ?? ""])), [inherited?.variablesFrom, state.items]);
   // What `{{` offers in every field of the request (§3.7).
   const variables = useMemo(
-    () => variablesOf({ env: environmentsOf(profile.fields).find((e) => e.id === activeId), mine: state.prefs?.variables ?? {}, folder: inherited?.variables ?? {}, mineSecrets, storedSecrets: profile.storedSecrets ?? [] }),
-    [profile, activeId, state.prefs?.variables, inherited?.variables, mineSecrets],
+    () => variablesOf({ envs: environmentsOf(profile.fields), env: activeId, mine: state.prefs?.variables ?? {}, request: draftVariables ?? {}, folder: inherited?.variables ?? {}, folderOf, api: sharedOf(profile.fields), allApis: state.allApis, mineSecrets, storedSecrets: profile.storedSecrets ?? [] }),
+    [profile, activeId, state.prefs?.variables, state.allApis, draftVariables, inherited?.variables, folderOf, mineSecrets],
   );
+  const stops = useSendStops({ variables, host: hostOf(environmentsOf(profile.fields).find((e) => e.id === activeId)?.baseUrl) });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   if (error) return <ErrorState error={note(error)} />;
@@ -394,6 +413,22 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       .catch((e: unknown) => note(e));
   };
   const write = procedureOf(method) === "write";
+  // What the last send refused, at its variable's row.
+  const refused = shown.kind === "error" ? shown.error : null;
+  const [first, second] = refused?.names ?? [];
+  const problem =
+    refused?.field === "variables.circle" && first ? { name: first, message: second === first ? t(($) => $.stop.rowItself) : t(($) => $.stop.rowCircle, { name: second ?? "" }) } : refused?.field === "variables.shared" && first ? { name: first, message: t(($) => $.stop.rowSecret, { name: second ?? "" }) } : undefined;
+  /** A shared value kept as mine for this environment: only values of my own may name my secrets. */
+  const makeMine = (name: string) => {
+    const value = variables.find((g) => g.name === name)?.places[0]?.value;
+    if (!active || value === undefined) return;
+    const mine = state.prefs?.variables ?? {};
+    setPart("variables");
+    void setVariables(client, connId, { ...mine, [active.id]: { ...mine[active.id], [name]: value } }).then(
+      () => setShown({ kind: "none" }),
+      (e: unknown) => setShown({ kind: "error", error: note(e), env: active.id }),
+    );
+  };
   const sendOff = !active || shown.kind === "sending" || (write && writeGate !== null);
   /** Sends `what` (the draft, or a redirect's GET) to the active environment; a write to a protected one asks first (§3.17.2). */
   const send = async (what: Draft = draft, confirmed = false): Promise<boolean> => {
@@ -409,12 +444,15 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
     sending.current = controller;
     const env = active.id;
     const sentFrom = { tab: tab.id, name: what.name };
-    setShown({ kind: "sending", since: Date.now(), env });
+    const before = shown;
+    const go = () => setShown({ kind: "sending", since: Date.now(), env });
+    go();
     const { etag: _etag, ...request } = withoutBlank(what);
     try {
       const input = { connId, environment: env, request, timeoutMs: null, protectedConfirmed: confirmed ? true : null };
       // The server's own limit is 300 s; the call waits a little longer for its answer.
-      const out = await client.api.send[procedure](input, { signal: controller.signal, timeoutMs: 310_000 });
+      const out = await stops.through((said) => client.api.send[procedure]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 }), (asking) => (asking ? setShown(before) : go()));
+      if (out === null) return false;
       setShown({ kind: "done", out, rules: { api: afterOf(profile.fields), request: what.after ?? [] } });
       record(connId, sentFrom, linesOf(out, what.method ?? "GET"));
       if (toFile.current && !out.scripts?.notSent) await saveBody(out, controller.signal);
@@ -604,7 +642,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               </Combobox>
             )}
             <EnvironmentPicker envs={envs} active={active} onChoose={(id) => void chooseEnvironment(client, connId, id).catch((e: unknown) => note(e))} />
-            <VariableSuggest variables={variables}>
+            <VariableSuggest variables={variables} onVault={vaults.length > 0 ? (give) => setPicking({ give }) : undefined}>
             <Input
               size="small"
               aria-label={t(($) => $.request.path)}
@@ -744,7 +782,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                 ) : null}
               </TabsTrigger>
             </TabsList>
-            <VariableSuggest variables={variables}>
+            <VariableSuggest variables={variables} onVault={vaults.length > 0 ? (give) => setPicking({ give }) : undefined}>
             <TabsContent value="params" className="flex flex-col gap-stack-sm pt-stack-md">
               {known ? (
                 <>
@@ -816,7 +854,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               <AuthPanel client={client} connId={connId} profile={profile} env={active} auth={draft.auth} inherited={inherited?.auth} operation={operation?.operation} onChange={(auth) => setDraft({ ...draft, auth })} onSecrets={setMineSecrets} />
             </TabsContent>
             <TabsContent value="body" className="pt-stack-md">
-              <BodyPanel client={client} connId={connId} detail={operation} variables={variables} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} onChange={(body) => setDraft({ ...draft, body })} />
+              <BodyPanel client={client} connId={connId} detail={operation} variables={variables} vaults={vaults} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} onChange={(body) => setDraft({ ...draft, body })} />
             </TabsContent>
             </VariableSuggest>
             <TabsContent value="scripts" className="pt-stack-md">
@@ -837,7 +875,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               <SettingsPanel draft={draft} onChange={setDraft} envName={active?.name} />
             </TabsContent>
             <TabsContent value="variables" className="pt-stack-md">
-              <VariablesPanel client={client} connId={connId} env={active} profile={profile} folder={inherited?.variables ?? {}} onSecrets={setMineSecrets} />
+              <VariablesPanel client={client} connId={connId} env={active} profile={profile} folder={inherited?.variables ?? {}} folderOf={folderOf} request={draft.variables} onRequest={(next) => setDraft({ ...draft, variables: next })} updateProfile={updateProfile} onSecrets={setMineSecrets} problem={problem} />
             </TabsContent>
           </Tabs>
           </ResizablePanel>
@@ -845,6 +883,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
           <ResizablePanel defaultSize={50} minSize={25} className="flex min-h-0 min-w-0 flex-col" id="api-response">
             <section aria-label={t(($) => $.response.region)} className="flex min-h-0 flex-1 flex-col">
               <ResponsePane beside={beside} onBeside={setBeside} shown={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", ...redirectOf(path), body: null })} onClear={() => setShown({ kind: "none" })}
+                refusal={(e) => <NotSent error={e} client={client} variables={variables} onShow={() => setPart("variables")} onMakeMine={makeMine} onAgain={() => void send()} />}
                 scriptOwner={(script) => (script.on === "api" ? profile.name : script.on === "folder" ? (state.items.find((i) => i.id === script.folder)?.name ?? "") : null)}
                 onScript={({ script, line }) => {
                   if (script.on === "api") return openTab(placeOf("api.scripts"));
@@ -865,6 +904,8 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
           </Resizable>
         </div>
       </div>
+      {stops.dialog}
+      {picking ? <VaultPickDialog client={client} connId={connId} onClose={() => setPicking(null)} onPick={picking.give} /> : null}
       <SnippetsDialog open={coding} onOpenChange={setCoding} shape={shapeOf(draft, active?.baseUrl ?? "", inherited?.headers ?? [])} />
       <SaveAsDialog
         open={savingAs}

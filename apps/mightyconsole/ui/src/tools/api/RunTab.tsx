@@ -34,6 +34,8 @@ import { ContractSheet } from "./ContractSheet";
 import { RunDetail } from "./RunDetail";
 import { RunSheet } from "./RunSheet";
 import { type Again, type RunPreset, again, clock, failedAgain, openRun, readExport, reads, startContract, startRun, titleOfRun, useRun, wordOf } from "./runs";
+import { NotSent, useRunStops } from "./SendStops";
+import { vaultWhy } from "./VaultDialogs";
 import { toneOf } from "./send";
 import { useApiState } from "./state";
 import { Method, openFolder } from "./tree";
@@ -59,6 +61,7 @@ export function RunTab(props: TabProps) {
   const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState<"again" | "failed" | "stop" | "delete" | null>(null);
   const [failure, setFailure] = useState<DescribedError | null>(null);
+  const stops = useRunStops(connId, profile, run?.settings.environment);
   const going = run?.state === "running";
   const now = useActiveClock(active, going);
   useEffect(() => {
@@ -131,13 +134,15 @@ export function RunTab(props: TabProps) {
     const chosen = endpoints.filter((e) => settings.requests.includes(e.key) && e.needs.length === 0);
     // The spec or my requests changed, or I may send less now: the person looks at it first.
     if (chosen.length < settings.requests.length || (writeRefused !== null && !chosen.every(reads))) return setAskingContract(true);
-    started(await startContract(client, connId, { environment: settings.environment, name, endpoints: chosen, keepBodies: settings.keepBodies }));
+    const id = await stops.through((said) => startContract(client, connId, { environment: settings.environment, name, endpoints: chosen, keepBodies: settings.keepBodies, ...said }));
+    if (id !== null) started(id);
   };
   const repeat = async ({ preset, ask }: Again) => {
     if (ask) return setAsking(preset);
     const { fileAgain: _, ...rest } = preset;
     const input = { environment: settings.environment, name, folder: settings.folder ?? null, stopOnFailure: false, keepBodies: false, keepVariables: false, ...rest };
-    started(await startRun(client, connId, input, { items, fields: profile.fields, mayWrite: writeRefused === null }));
+    const id = await stops.through((said) => startRun(client, connId, { ...input, ...said }, { items, fields: profile.fields, mayWrite: writeRefused === null }));
+    if (id !== null) started(id);
   };
   const save = (format: ApiRunFormat) =>
     act("again", async () => {
@@ -304,7 +309,7 @@ export function RunTab(props: TabProps) {
         }
       />
       <div className="flex shrink-0 flex-col gap-stack-md px-inset-lg pt-stack-md">
-        {failure ? <ErrorState error={failure} /> : null}
+        {failure ? vaultWhy(failure.field) || failure.field?.startsWith("variables.") ? <NotSent error={failure} client={client} variables={stops.variables} /> : <ErrorState error={failure} /> : null}
         {error ? <ErrorState error={error} /> : null}
         {going ? <Progress value={done} max={Math.max(total, done)} label={[settings.iterations > 1 ? t(($) => $.run.repeatOf, { n: Math.min((rows.at(-1)?.iteration ?? 0) + 1, settings.iterations), m: settings.iterations }) : t(($) => $.run.requestOf, { n: done, m: total }), minutesLeft ? t(($) => $.run.minutesLeft, { count: minutesLeft }) : null].filter(Boolean).join(" · ")} /> : null}
         {reason() !== null || run.state === "stoppedAtFailure" ? (
@@ -353,6 +358,7 @@ export function RunTab(props: TabProps) {
       {run.detailsDropped > 0 ? <PageFooter>{t(($) => $.run.detailsDropped, { count: run.detailsDropped, n: fmt.count(run.detailsDropped) })}</PageFooter> : null}
       {asking ? <RunSheet client={client} connId={connId} profile={profile} name={name} folder={settings.folder} among={settings.requests} preset={asking} onClose={() => setAsking(null)} onStarted={started} /> : null}
       {askingContract ? <ContractSheet client={client} connId={connId} profile={profile} preset={settings} onClose={() => setAskingContract(false)} onStarted={started} /> : null}
+      {stops.dialog}
       <DeleteRun open={deleting} busy={busy === "delete"} run={run} onClose={() => setDeleting(false)} onDelete={() => void act("delete", async () => (await client.api.runs.delete({ connId, runId }), toRuns())).then(() => setDeleting(false))} />
     </Page>
   );

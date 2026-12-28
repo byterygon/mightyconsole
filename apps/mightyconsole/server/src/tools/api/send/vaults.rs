@@ -63,7 +63,11 @@ impl Reading<'_> {
         for (name, at, login) in wanted {
             let value = read(&call, reader, &login, &at).await.map_err(|e| {
                 let names = vec![at.vault.clone(), at.path.clone(), at.key.clone()];
-                invalid(&format!("vaults.{}", e.code()), e.message(&at)).about(names)
+                let code = match (reader, e.code()) {
+                    (Reader::Api(_), "login") => "apiLogin",
+                    (_, code) => code,
+                };
+                invalid(&format!("vaults.{code}"), e.message(&at)).about(names)
             })?;
             out.insert(name, value.to_string());
         }

@@ -66,7 +66,7 @@ export const reads = (e: Pick<ApiContractEndpoint, "method">) => procedureOf(e.m
 export const needsOf = (needs: readonly string[]) => i18n.t(($) => $.contract.needs, { ns: "api", names: needs.join(", ") });
 
 /** Starts a contract run (DOC-39 §6): each endpoint once, with no script and no rule. */
-export async function startContract(client: MightyClient, connId: string, { endpoints, ...input }: { environment: string; name: string; endpoints: readonly ApiContractEndpoint[]; keepBodies: boolean }): Promise<string> {
+export async function startContract(client: MightyClient, connId: string, { endpoints, ...input }: { environment: string; name: string; endpoints: readonly ApiContractEndpoint[]; keepBodies: boolean } & Pick<ApiRunInput, "answers" | "acceptedReferences">): Promise<string> {
   const start = endpoints.every(reads) ? client.api.runs.startRead : client.api.runs.startWrite;
   const { runId } = await start({ connId, ...input, contract: true, requests: endpoints.map((e) => e.key), stopOnFailure: false, keepVariables: false });
   return runId;

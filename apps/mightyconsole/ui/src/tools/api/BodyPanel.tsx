@@ -21,7 +21,8 @@ import type { ApiBody, ApiEndpointDetail, ApiFileRef, ApiFormField, ApiMark } fr
 import { Add, Checkmark, ChevronDown, Delete, Document, Flash, Warning } from "@/lib/icons";
 import { Rows } from "./Rows";
 import { SchemaForm, fieldKind } from "./SchemaForm";
-import { useFromWord } from "./VariableSuggest";
+import { useFromWord } from "./from-word";
+import { useVariableHover } from "./variable-hover";
 import { type Given, typedVariable } from "./variables";
 import { bodySchema, exampleFromSchema, examplesOf, schemaRoot, textOf } from "./spec";
 
@@ -62,13 +63,16 @@ export function bodyOfKind(kind: BodyKind, specTypes: readonly string[]): ApiBod
 }
 
 /** `{{` and `{{$` complete to my variables and to the values made at send time; `about` says what one holds. */
-export function variableCompletion(variables: readonly Given[], about: (g: Given) => string): CodeCompletion {
+export function variableCompletion(variables: readonly Given[], about: (g: Given) => string, vaults: readonly string[] = []): CodeCompletion {
   return {
     triggerCharacters: ["{", "$"],
     provide: ({ text, offset }) => {
       const open = typedVariable(text, offset);
       if (!open) return [];
-      return variables.filter((g) => g.name.startsWith(open.typed)).map((g) => ({ label: `{{${g.name}}}`, kind: g.from === "dynamic" ? "function" : "variable", detail: about(g), insertText: `{{${g.name}}}`, replace: { start: open.start, end: offset } }));
+      return [
+        ...vaults.filter(() => open.typed !== "" && "vault:".startsWith(open.typed)).map((v) => ({ label: `{{vault:${v}/…}}`, kind: "function" as const, detail: v, insertText: `{{vault:${v}/\${1:secret/data/path}#\${2:key}\\}\\}`, snippet: true, replace: { start: open.start, end: offset } })),
+        ...variables.filter((g) => g.name.startsWith(open.typed)).map((g) => ({ label: `{{${g.name}}}`, kind: g.from === "dynamic" ? ("function" as const) : ("variable" as const), detail: about(g), insertText: `{{${g.name}}}`, replace: { start: open.start, end: offset } })),
+      ];
     },
   };
 }
@@ -204,7 +208,7 @@ function FilePick({ client, connId, files, onFiles, label, multiple = false }: {
   );
 }
 
-export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [], detail = null, variables = [], onProblems }: { client: MightyClient; connId: string; body: ApiBody | null | undefined; onChange: (body: ApiBody | null) => void; specTypes: readonly string[]; marks?: readonly ApiMark[]; detail?: Pick<ApiEndpointDetail, "operation" | "refs"> | null; variables?: readonly Given[]; onProblems?: (problems: number) => void }) {
+export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [], detail = null, variables = [], vaults, onProblems }: { client: MightyClient; connId: string; body: ApiBody | null | undefined; onChange: (body: ApiBody | null) => void; specTypes: readonly string[]; marks?: readonly ApiMark[]; detail?: Pick<ApiEndpointDetail, "operation" | "refs"> | null; variables?: readonly Given[]; /** The vaults of the server, by name. */ vaults?: readonly string[] | undefined; onProblems?: (problems: number) => void }) {
   const { t } = useTranslation("api");
   const kind = kindOf(body);
   const [view, setView] = useState<"text" | "form">("text");
@@ -214,7 +218,10 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
   const word = useFromWord();
   const about = useRef(word);
   about.current = word;
-  const completion = useMemo(() => variableCompletion(variables, (g) => [g.value, about.current(g.from)].filter(Boolean).join(" · ")), [variables]);
+  const completion = useMemo(() => variableCompletion(variables, (g) => [g.value, about.current(g)].filter(Boolean).join(" · "), vaults), [variables, vaults]);
+  // One holds one editor: the text and the query are never on screen together, the query and its variables are.
+  const hover = useVariableHover(variables);
+  const hoverMore = useVariableHover(variables);
   const examples = detail && body ? examplesOf(detail, body.mediaType) : [];
   const fill = (value: unknown) => body && onChange({ ...body, text: textOf(value) });
   const parsed = (() => {
@@ -316,6 +323,7 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
           onValueChange={(text) => onChange({ ...body, text })}
           className="min-h-panel-xs"
           completion={completion}
+          onEditorReady={hover}
           {...(root ? { jsonSchema: root } : {})}
           onDiagnosticsChange={(d) => (setProblems(d), onProblems?.(d.length))}
         />
@@ -386,8 +394,8 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
       {body && kind === "binary" ? <FilePick client={client} connId={connId} files={body.file ? [body.file] : []} onFiles={([file]) => onChange({ ...body, file: file ?? null })} label={t(($) => $.body.chooseFile)} /> : null}
       {body && kind === "graphql" && body.graphql ? (
         <>
-          <CodeEditor aria-label={t(($) => $.body.query)} language="graphql" value={body.graphql.query} onValueChange={(query) => onChange({ ...body, graphql: { ...body.graphql!, query } })} className="min-h-panel-xs" completion={completion} />
-          <CodeEditor aria-label={t(($) => $.body.variables)} language="json" value={body.graphql.variables} onValueChange={(variables) => onChange({ ...body, graphql: { ...body.graphql!, variables } })} completion={completion} />
+          <CodeEditor aria-label={t(($) => $.body.query)} language="graphql" value={body.graphql.query} onValueChange={(query) => onChange({ ...body, graphql: { ...body.graphql!, query } })} className="min-h-panel-xs" completion={completion} onEditorReady={hover} />
+          <CodeEditor aria-label={t(($) => $.body.variables)} language="json" value={body.graphql.variables} onValueChange={(variables) => onChange({ ...body, graphql: { ...body.graphql!, variables } })} completion={completion} onEditorReady={hoverMore} />
         </>
       ) : null}
       {kind === "multipart" || kind === "binary" ? (

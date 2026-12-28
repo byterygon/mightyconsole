@@ -5,7 +5,7 @@
 import { forget } from "./console";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { MightyClient } from "@/app/client";
-import type { ApiChanges, ApiDriftOutput, ApiEndpoint, ApiIndexPage, ApiItemSummary, ApiPrefsOutput, ApiSampleSummary, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
+import type { ApiChanges, ApiDriftOutput, ApiEndpoint, ApiIndexPage, ApiItemSummary, ApiMyVariables, ApiPrefsOutput, ApiSampleSummary, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
 import type { SidebarData } from "../types";
 import { specOf } from "./profile";
 import { forgetFile } from "./runs";
@@ -16,6 +16,8 @@ export interface ApiState {
   /** The current version's index, every page joined; null before the first copy or while loading. */
   index: (Omit<ApiIndexPage, "page" | "pages"> & { endpoints: ApiEndpoint[] }) | null;
   prefs: ApiPrefsOutput | null;
+  /** My variables for all my APIs (DOC-40 §4.1); empty until they are read. */
+  allApis: Values;
   /** My requests and folders (§3.5, §3.16), each with how it fits the current spec. */
   items: ApiItemSummary[];
   /** What changed since the version I last looked at (§3.4); null when nothing did. */
@@ -34,7 +36,7 @@ export interface ApiState {
   error: unknown;
 }
 
-const EMPTY: ApiState = { versions: null, index: null, prefs: null, items: [], changes: null, samples: [], drift: null, found: null, loading: true, syncing: false, synced: null, error: null };
+const EMPTY: ApiState = { versions: null, index: null, prefs: null, allApis: {}, items: [], changes: null, samples: [], drift: null, found: null, loading: true, syncing: false, synced: null, error: null };
 const states = new Map<string, ApiState>();
 const listeners = new Set<() => void>();
 let generation = 0;
@@ -72,6 +74,10 @@ export async function reload(client: MightyClient, connId: string, quiet = false
     const { samples } = await Promise.resolve()
       .then(() => client.api.samples.list({ connId }))
       .catch(() => ({ samples: [] as ApiSampleSummary[] }));
+    // Without them the API stays usable: a send reads them on the server.
+    const { variables: allApis } = await Promise.resolve()
+      .then(() => client.api.variables.mine.get({ connId }))
+      .catch(() => ({ variables: {} as Values }));
     // The first time I open an API there is nothing to compare with: today's version is the one I have seen.
     let seen = prefs.seenVersion;
     if (seen === undefined && versions.current !== undefined) {
@@ -82,7 +88,7 @@ export async function reload(client: MightyClient, connId: string, quiet = false
         .catch(() => undefined);
     }
     const changes = seen !== undefined && versions.current !== undefined && seen < versions.current ? await client.api.spec.changes({ connId, from: seen, to: versions.current }).catch(() => null) : null;
-    set(connId, { versions, prefs: seen === undefined || seen === prefs.seenVersion ? prefs : { ...prefs, seenVersion: seen }, items: inOrder(items), samples, index, changes, loading: false, error: null });
+    set(connId, { versions, prefs: seen === undefined || seen === prefs.seenVersion ? prefs : { ...prefs, seenVersion: seen }, allApis, items: inOrder(items), samples, index, changes, loading: false, error: null });
   } catch (e) {
     set(connId, { loading: false, error: e });
   }
@@ -122,6 +128,13 @@ export async function markSeen(client: MightyClient, connId: string): Promise<vo
 export async function setVariables(client: MightyClient, connId: string, variables: Record<string, Values>, asIs?: Record<string, string[]>): Promise<void> {
   const prefs = await client.api.prefs.set({ connId, variables, ...(asIs ? { asIs } : {}) });
   set(connId, { prefs });
+}
+
+/** My variables for all my APIs, every one at once: the other open APIs show them too. */
+export async function setAllApis(client: MightyClient, connId: string, variables: Values): Promise<ApiMyVariables> {
+  const out = await client.api.variables.mine.set({ connId, variables });
+  for (const open of states.keys()) set(open, { allApis: out.variables });
+  return out;
 }
 
 /** Whether my sends keep their response bodies (OQ 23): off unless I turn it on. */

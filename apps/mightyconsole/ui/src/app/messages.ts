@@ -12,6 +12,8 @@ export function describeError(error: unknown): DescribedError {
     if (error.correlation_id) out.correlationId = error.correlation_id;
     if (details?.kind) out.kind = details.kind;
     if (details?.resource) out.resource = details.resource;
+    if (details?.field) out.field = details.field;
+    if (details?.names) out.names = details.names;
     if (details?.remote?.code) out.remoteCode = details.remote.code;
     if (details?.hostKey) out.hostKey = details.hostKey;
     if (details?.hop) out.hop = details.hop;

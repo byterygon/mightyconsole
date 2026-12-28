@@ -62,6 +62,14 @@ async function open(over?: Parameters<typeof fakeClient>[0], profile: ProfileRec
 const row = (name: string) => document.querySelector(`[data-variable='${name}']`)!;
 const button = (name: string | RegExp, root: ParentNode = document) => [...root.querySelectorAll("button")].find((b) => (typeof name === "string" ? b.textContent?.trim() === name : name.test(b.textContent?.trim() ?? ""))) ?? null;
 
+/** Takes `item` of a row's ⋯ menu. */
+const choose = async (name: string, item: string) => {
+  await click(document.querySelector(`[aria-label='Actions for ${name}']`));
+  await settle(3);
+  await click([...document.querySelectorAll("[role=menuitem]")].find((m) => m.textContent?.trim() === item) ?? null);
+  await settle(6);
+};
+
 describe("what is done", () => {
   test("a variable by any of its places, a secret by mine, a credential by mine or the API's", () => {
     const items = setupOf(p.fields);
@@ -80,10 +88,10 @@ describe("the variables of an environment", () => {
     expect(row("currency").getAttribute("data-source")).toBe("shared");
     expect(row("tenant").getAttribute("data-source")).toBe("over");
     expect(row("accountId").getAttribute("data-source")).toBe("mine");
-    expect(row("paymentId").getAttribute("data-source")).toBe("mine");
+    expect(row("paymentId").getAttribute("data-source")).toBe("every");
     expect(row("cardToken").getAttribute("data-source")).toBe("secret");
     expect(row("cardToken").textContent).toContain("•••");
-    expect(row("tenant").textContent).toContain("mine, over shared");
+    expect(row("tenant").textContent).toContain("Mine, over shared");
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
@@ -103,28 +111,26 @@ describe("the variables of an environment", () => {
     const { calls } = await open();
     await type(document.querySelector("input[aria-label='Value of currency']") as HTMLInputElement, "USD");
     expect(calls["vars"]!.at(-1)).toMatchObject({ staging: { currency: "USD" } });
-    await click(button("Reset to shared", row("tenant")));
-    await settle();
+    await choose("tenant", "Reset to Shared");
     expect((calls["vars"]!.at(-1) as Record<string, Record<string, string>>)["staging"]!["tenant"]).toBeUndefined();
   });
 
   test("a variable and a secret variable are added; a secret is write-only and can be removed", async () => {
     const { calls } = await open();
-    await click(button("Add a variable"));
-    await type(document.querySelector("input[aria-label='Secret variable name']") as HTMLInputElement, "region");
+    await click(button("Add"));
+    await type(document.querySelector("input[aria-label='Name of the new variable']") as HTMLInputElement, "region");
     await type(document.querySelector("input[aria-label='Value of the new variable']") as HTMLInputElement, "eu");
-    await click(button("Set", document.querySelector("[data-testid=adding-variable]")!));
+    await click(button("Add", document.querySelector("[data-testid=adding-buttons]")!));
     await settle(6);
     expect(calls["vars"]!.at(-1)).toMatchObject({ staging: { region: "eu" } });
-    await click(button("Add a variable"));
-    await type(document.querySelector("input[aria-label='Secret variable name']") as HTMLInputElement, "apiKey");
-    await click(document.querySelector("[aria-label='Secret']"));
-    await type(document.querySelector("input[aria-label='Secret variable value']") as HTMLInputElement, "s3cret");
-    await click(button("Set", document.querySelector("[data-testid=adding-variable]")!));
+    await click(button("Add"));
+    // A name that looks like a secret is kept with my secrets unless I say otherwise.
+    await type(document.querySelector("input[aria-label='Name of the new variable']") as HTMLInputElement, "apiKey");
+    await type(document.querySelector("input[aria-label='Value of the new variable']") as HTMLInputElement, "s3cret");
+    await click(button("Add", document.querySelector("[data-testid=adding-buttons]")!));
     await settle(6);
     expect(calls["secrets"]!).toEqual([{ connId: "c1", field: "environments.staging.variables.apiKey", value: "s3cret" }]);
-    await click(document.querySelector("[aria-label='Remove cardToken']"));
-    await settle();
+    await choose("cardToken", "Remove");
     expect(calls["removed"]!).toEqual([{ connId: "c1", field: "environments.staging.variables.cardToken" }]);
   });
 });

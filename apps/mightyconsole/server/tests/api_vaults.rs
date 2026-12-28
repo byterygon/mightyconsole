@@ -167,6 +167,20 @@ async fn a_send_reads_a_vault_with_the_right_login_and_shows_no_value() {
     );
     assert_eq!(seen.lock().unwrap()[0].0, "tok-api");
 
+    // An API without a login says that it is the API's that is missing, not mine.
+    let secrets = json!({ "environments.dev.schemes.team.username": "svc",
+        "environments.dev.schemes.team.password": part });
+    tab.call(41, "profiles.create", api(secrets)).await;
+    let other = tab.result(41).await["id"].clone();
+    tab.call(42, "api.connect", json!({ "profileId": other }))
+        .await;
+    let other = tab.result(42).await["connId"].clone();
+    let basic = json!({ "kind": "scheme", "scheme": "team" });
+    tab.call(43, "api.send.read", sending(&other, &request("x", basic)))
+        .await;
+    let e = tab.error(43, Code::InvalidArgument).await;
+    assert_eq!(e.details.as_ref().unwrap()["field"], "vaults.noApiLogin");
+
     // My request needs mine: refused before anything is asked or sent.
     let mine = request(&part, none.clone());
     tab.call(7, "api.send.read", sending(&conn, &mine)).await;
