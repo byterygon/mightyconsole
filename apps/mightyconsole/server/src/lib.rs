@@ -46,6 +46,7 @@ pub mod static_ui;
 pub mod store;
 pub mod tls;
 pub mod tools;
+pub mod vaults;
 pub mod workspaces_api;
 
 use std::io;
@@ -256,6 +257,8 @@ pub struct ServeConfig {
     pub outbound: core::outbound::Policy,
     /// `[nats.monitor]` (DOC-28 §3.4): what one NATS Monitor keeps.
     pub nats_monitor: tools::nats::monitor::Limits,
+    /// `[[vaults]]` (DOC-40 §5): the vaults secrets may be read from.
+    pub vaults: Vec<vaults::VaultSettings>,
 }
 
 impl ServeConfig {
