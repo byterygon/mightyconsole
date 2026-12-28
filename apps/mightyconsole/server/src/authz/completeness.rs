@@ -77,7 +77,7 @@ pub const EXCEPTIONS: [(&str, &str); 32] = [
 ];
 
 /// The permissions the procedures of a namespace that is not a tool may carry.
-pub const NAMESPACES: [(&str, &[&str]); 14] = [
+pub const NAMESPACES: [(&str, &[&str]); 15] = [
     ("app", &["app.read", catalogue::APP_SELF]),
     ("term", &[catalogue::TERM_WRITE]),
     ("messaging", &["messaging.read"]),
@@ -137,6 +137,8 @@ pub const NAMESPACES: [(&str, &[&str]); 14] = [
         &[catalogue::PROFILES_PERSONAL, "profiles.manage"],
     ),
     ("app.account", &[catalogue::APP_SELF]),
+    // The vaults of the configuration (DOC-40 §9.1): their names, and each person's own logins.
+    ("vaults", &[catalogue::APP_SELF, "api.read"]),
     // Workspace administration (DOC-27 §3.5): `workspaces.manage` on the workspace, `app.read`
     // for the reads an assigned person makes (their handlers answer only their own workspaces).
     ("workspaces", &[catalogue::WORKSPACES_MANAGE, "app.read"]),

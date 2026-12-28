@@ -56,6 +56,8 @@ fn mine() -> Mine {
             ..Around::default()
         },
         answers: Arc::default(),
+        vaults: Arc::default(),
+        hidden: Vec::new(),
         spec_version: 1,
         files: BTreeMap::new(),
         extra: Vec::new(),
@@ -96,6 +98,7 @@ fn draft() -> ApiItemDraft {
         scripts: None,
         notes: None,
         tags: None,
+        from_sample: None,
     }
 }
 
@@ -514,6 +517,7 @@ fn a_moved_endpoint_is_sent_to_its_new_path() {
         scripts: None,
         notes: None,
         tags: Vec::new(),
+        from_sample: None,
         position: None,
         basis: None,
         etag: String::new(),
@@ -633,6 +637,7 @@ fn the_headers_a_send_adds_are_told_masked_and_with_where_they_come_from() {
         scripts: None,
         notes: None,
         tags: Vec::new(),
+        from_sample: None,
         position: None,
         basis: None,
         etag: String::new(),
@@ -759,7 +764,7 @@ fn a_question_is_found_wherever_a_send_would_ask_it() {
         off: true,
     });
     let mut mine = mine();
-    let mut asked = questions(&d, &mine);
+    let mut asked = used(&d, &mine).asks;
     asked.sort();
     assert_eq!(asked, ["Which one", "Who"]);
     let e = all_answered([&d], &mine).unwrap_err();

@@ -296,6 +296,7 @@ pub fn copy_draft(sample: &ApiSample) -> ApiItemDraft {
             .map(super::scripts::ApiScripts::switched_off),
         notes: None,
         tags: None,
+        from_sample: Some(true),
     }
 }
 
@@ -586,6 +587,7 @@ mod tests {
             scripts: None,
             notes: Some("mine".into()),
             tags: vec!["mine".into()],
+            from_sample: None,
             position: Some(3),
             basis: None,
             etag: "e".into(),

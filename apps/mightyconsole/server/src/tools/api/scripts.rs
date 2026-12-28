@@ -771,6 +771,8 @@ pub struct Scene<'a> {
     pub write: bool,
     pub around: Around,
     pub answers: Arc<Answers>,
+    /// What was read from the vaults for this send: the person's own scripts only.
+    pub vaults: Arc<BTreeMap<String, String>>,
     /// The names of the API, the folders and the request.
     pub location: Vec<String>,
     /// The run the send is of (DOC-39 §5).
@@ -966,6 +968,9 @@ impl<'a> Host<'a> {
         if placed.theirs() {
             let secret = state.mine.secret.iter();
             environment.extend(secret.map(|(k, v)| (k.clone(), Value::String(v.clone()))));
+            // What the request reads from a vault, by its reference.
+            let vaults = self.scene.vaults.iter();
+            environment.extend(vaults.map(|(k, v)| (k.clone(), Value::String(v.clone()))));
         }
         let cookies: Vec<Value> = cookies
             .iter()
@@ -1208,8 +1213,13 @@ impl<'a> Host<'a> {
         if !theirs {
             mine.secret.clear();
         }
+        let vaults = match theirs {
+            true => Arc::clone(&self.scene.vaults),
+            false => Arc::default(),
+        };
         variables::ordered(given, &mine, &self.scene.around)
             .answered(Arc::clone(&self.scene.answers))
+            .with_vaults(vaults)
     }
 
     /// The variable `name`, as a request resolves it.

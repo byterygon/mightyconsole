@@ -180,6 +180,8 @@ pub struct Hub {
     store: OnceLock<Arc<crate::store::Store>>,
     /// The data directory, for the files an operator puts there (basemaps); set at start.
     data_dir: OnceLock<std::path::PathBuf>,
+    /// The vaults of the configuration (DOC-40 §5); set at start, none before.
+    vaults: OnceLock<Arc<crate::vaults::Vaults>>,
 }
 
 /// A live handle as a tool sees it.
@@ -356,6 +358,7 @@ impl Hub {
             sends: OnceLock::new(),
             store: OnceLock::new(),
             data_dir: OnceLock::new(),
+            vaults: OnceLock::new(),
         }
     }
 
@@ -367,6 +370,15 @@ impl Hub {
     /// The server's store; `None` in the codegen router.
     pub fn store(&self) -> Option<Arc<crate::store::Store>> {
         self.store.get().cloned()
+    }
+
+    /// Sets the vaults of the configuration (once, at start).
+    pub fn set_vaults(&self, vaults: Arc<crate::vaults::Vaults>) {
+        let _ = self.vaults.set(vaults);
+    }
+
+    pub fn vaults(&self) -> Arc<crate::vaults::Vaults> {
+        Arc::clone(self.vaults.get_or_init(Arc::default))
     }
 
     /// Sets the data directory (once, at start).

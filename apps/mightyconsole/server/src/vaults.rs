@@ -3,6 +3,8 @@
 //! login or one API's, so Vault's own policies decide what each may read. The server only reads:
 //! one `GET` per path. What it read and Vault's own tokens are in memory only.
 
+pub mod login;
+
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};

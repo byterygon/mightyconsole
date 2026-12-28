@@ -86,6 +86,9 @@ pub enum OwnerKind {
     Line,
     /// A person's own credentials for an API (DOC-30 §3.1), by `<profile>/<user>`.
     ApiPerson,
+    /// A person's login to a vault of the configuration (DOC-40 §5), by principal id; the field is
+    /// the vault's name.
+    VaultPerson,
 }
 
 impl OwnerKind {
@@ -99,6 +102,7 @@ impl OwnerKind {
             OwnerKind::Link => "link",
             OwnerKind::Line => "line",
             OwnerKind::ApiPerson => "apiPerson",
+            OwnerKind::VaultPerson => "vaultPerson",
         }
     }
 
@@ -112,6 +116,7 @@ impl OwnerKind {
             "link" => Some(OwnerKind::Link),
             "line" => Some(OwnerKind::Line),
             "apiPerson" => Some(OwnerKind::ApiPerson),
+            "vaultPerson" => Some(OwnerKind::VaultPerson),
             _ => None,
         }
     }

@@ -100,6 +100,8 @@ pub fn mount(
 ) -> Result<(), RegistryError> {
     router.mount(echo::EchoApi(Arc::clone(hub)))?;
     router.mount(echo::EchoMessagesApi(Arc::clone(hub)))?;
+    router.mount(crate::vaults::login::VaultsApi(Arc::clone(hub)))?;
+    router.mount(crate::vaults::login::VaultLoginApi(Arc::clone(hub)))?;
     nats::mount(router, hub)?;
     kafka::mount(router, hub)?;
     rabbitmq::mount(router, hub)?;

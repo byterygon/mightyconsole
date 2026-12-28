@@ -111,6 +111,12 @@ pub struct ApiRunInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub answers: Option<Answers>,
+    /// The vault references of a shared variable or a sample that the person confirms to read with
+    /// their login (DOC-40 §5): one without is refused the first time, field
+    /// `acceptedReferences`, and says which.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub accepted_references: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
@@ -826,6 +832,7 @@ impl Engine {
             timeout_ms: None,
             protected_confirmed: None,
             answers: Some((*self.answers).clone()),
+            accepted_references: None,
         };
         let mut notes = vec![
             ("run", self.live.id.clone()),
@@ -1310,7 +1317,18 @@ impl ApiRunsApi {
         super::variables::check_answers(&answers).map_err(super::send::refused)?;
         let answers = Arc::new(answers);
         let known = Arc::clone(&answers);
-        super::send::prepared(&self.hub, &ctx, &conn, &input.environment, &requests, known).await?;
+        let accepted = input.accepted_references.unwrap_or_default();
+        let environment = &input.environment;
+        super::send::prepared(
+            &self.hub,
+            &ctx,
+            &conn,
+            environment,
+            &requests,
+            known,
+            &accepted,
+        )
+        .await?;
         let settings = ApiRunSettings {
             environment: input.environment,
             name: input.name,

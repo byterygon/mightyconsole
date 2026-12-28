@@ -693,6 +693,22 @@ impl Server {
                 ));
             }
         }
+        // A login to a vault belongs to the address it was stored for (DOC-40 §5).
+        let vaults = Arc::new(vaults::Vaults::new(config.vaults.clone()));
+        {
+            let (store, vaults) = (Arc::clone(&store), Arc::clone(&vaults));
+            let removed =
+                tokio::task::spawn_blocking(move || vaults::login::remove_moved(&store, &vaults))
+                    .await
+                    .map_err(|e| StartError::Store(format!("checking vault logins panicked: {e}")))?
+                    .map_err(|e| StartError::Store(format!("checking vault logins: {e}")))?;
+            if removed > 0 {
+                log.line(&format!(
+                    "mightyconsole-server: removed {removed} vault login(s): the address of their \
+                     vault changed"
+                ));
+            }
+        }
         // The audit log: a server that cannot record does not start (DOC-25 §3.6.2).
         let tenant = audit_tenant(&config);
         let mut retention_sink: Option<Arc<audit_jsonl::SegmentedSink>> = None;
@@ -908,6 +924,7 @@ impl Server {
         let hub = Arc::new(Hub::new(options.clock, options.idle_timeout));
         // A terminal's start is an event of its own (DOC-21 Open question 80).
         hub.set_audit_events(events.clone());
+        hub.set_vaults(vaults);
         // Profiles on the server (DOC-25 §3.4.2).
         let notes = hub.audit_notes().clone();
         let management = Arc::new(

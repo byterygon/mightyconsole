@@ -272,3 +272,79 @@ async fn what_a_vault_refuses_is_named_without_a_value() {
     assert_eq!(e, "the vault corp refuses kv/old to this login");
     assert_eq!(format!("{:?}", token("good")), "Token");
 }
+
+#[test]
+fn a_login_is_kept_for_its_address_and_goes_with_its_person() {
+    use crate::secrets::{Owner, OwnerKind, Secret};
+    use crate::store::Store;
+
+    let settings = |address: &str| VaultSettings {
+        name: "corp".into(),
+        address: Url::parse(address).unwrap(),
+        ca_pem: None,
+        namespace: None,
+    };
+    let here = Vaults::new(vec![settings("https://one.example:8200")]);
+    let given = |pairs: &[(&str, &str)]| -> BTreeMap<String, String> {
+        let pairs = pairs.iter();
+        pairs
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect()
+    };
+    let mut secrets = given(&[("vaults.corp.roleId", "r"), ("vaults.corp.secretId", "s")]);
+    login::open(&here, &mut secrets).unwrap();
+    assert_eq!(secrets.keys().collect::<Vec<_>>(), ["vaults.corp"]);
+    let kept = secrets["vaults.corp"].clone();
+    for wrong in [
+        given(&[("vaults.corp.roleId", "r")]),
+        given(&[
+            ("vaults.corp.token", "t"),
+            ("vaults.corp.roleId", "r"),
+            ("vaults.corp.secretId", "s"),
+        ]),
+        given(&[("vaults.other.token", "t")]),
+        given(&[("vaults.corp.token", "a\nb")]),
+    ] {
+        assert!(login::open(&here, &mut wrong.clone()).is_err(), "{wrong:?}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open_for_tests(dir.path());
+    let user = "human:account:ann";
+    let (person, api) = (
+        Owner::new(OwnerKind::VaultPerson, user),
+        Owner::profile("p"),
+    );
+    let set = |owner: &Owner, field: &str| {
+        let secret = Secret::new(kept.clone().into_bytes());
+        let vault = store.vault().map_err(|e| e.0).unwrap();
+        vault.set(&store, owner, field, &secret, user, 1).unwrap();
+    };
+    let role = Login::AppRole {
+        role_id: "r".into(),
+        secret_id: "s".into(),
+    };
+    set(&person, "corp");
+    set(&person, "gone");
+    set(&api, "vaults.corp");
+    let one = &settings("https://one.example:8200");
+    for reader in [Reader::Person(user.into()), Reader::Api("p".into())] {
+        assert!(login::stored(&store, one, &reader).unwrap() == Some(role.clone()));
+        let two = &settings("https://two.example:8200");
+        assert!(login::stored(&store, two, &reader).unwrap().is_none());
+    }
+    assert_eq!(login::remove_moved(&store, &here).unwrap(), 0);
+    let moved = Vaults::new(vec![settings("https://two.example:8200")]);
+    assert_eq!(login::remove_moved(&store, &moved).unwrap(), 2);
+    // One of a vault that is not configured any more stays.
+    let left = store.secret_entries(Some(&person)).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].field, "gone");
+
+    let write = store.db().begin_write().unwrap();
+    crate::profiles::forget::forget_person_in(&write, user, 2)
+        .map_err(|_| "not removed")
+        .unwrap();
+    write.commit().unwrap();
+    assert!(store.secret_entries(Some(&person)).unwrap().is_empty());
+}

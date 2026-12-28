@@ -14,6 +14,7 @@ use super::{ProfileError, invalid, spec};
 use crate::core::client_cert;
 use crate::tools::api::hosts;
 use crate::tools::api::variables::{self, MAX_CHAIN, Values};
+use crate::vaults::login::vault_of;
 
 pub const TOOL: &str = "api";
 /// "On this server's machine": a base URL or spec link may reach loopback (DOC-30 OQ 2).
@@ -25,6 +26,8 @@ const MAX_NAME: usize = 128;
 /// Items on the set-up list (DOC-30 OQ 81).
 const MAX_SETUP: usize = 50;
 const MAX_NOTE: usize = 200;
+/// Where a scheme of an identity provider sends its credential.
+const PROVIDER_URLS: [&str; 3] = ["tokenUrl", "refreshUrl", "deviceUrl"];
 /// Login requests of one environment.
 const MAX_LOGINS: usize = crate::tools::api::schemes::MAX_SCHEMES;
 
@@ -441,9 +444,18 @@ fn key_host(field: &str) -> Option<&str> {
     hosts::check_host(host).is_ok().then_some(host)
 }
 
-/// Whether `field` names a secret of an environment or of a host.
+/// Whether `field` names a secret of an environment, of a host or the login to a vault.
 pub fn is_secret(field: &str) -> bool {
-    scheme_of(field).is_some() || key_host(field).is_some()
+    scheme_of(field).is_some() || key_host(field).is_some() || vault_of(field).is_some()
+}
+
+/// Every address the API's own credentials may be sent to: the base URLs and the identity
+/// providers'.
+fn destinations(fields: &Value) -> BTreeSet<&str> {
+    let schemes = fields["extraSchemes"].as_array().into_iter().flatten();
+    let providers = schemes.flat_map(|s| PROVIDER_URLS.map(|at| &s[at]));
+    let bases = base_urls(fields).into_values();
+    bases.chain(providers).filter_map(Value::as_str).collect()
 }
 
 /// Refuses a secret of an environment or a host the API does not have.
@@ -516,6 +528,9 @@ pub enum Unbound {
         /// The key of a host whose TLS settings changed or are gone, and the spec link's
         /// credential when it goes to such a host.
         fields: BTreeSet<String>,
+        /// The API's logins to vaults: it sends to a new address, or to one with other TLS
+        /// settings, where whoever changed it could have a secret of the vault sent.
+        vaults: bool,
     },
 }
 
@@ -542,8 +557,7 @@ impl Unbound {
         let mut schemes =
             crate::tools::api::schemes::changed(&before["extraSchemes"], &after["extraSchemes"]);
         for scheme in before["extraSchemes"].as_array().into_iter().flatten() {
-            let provider = ["tokenUrl", "refreshUrl", "deviceUrl"];
-            if provider.iter().any(|at| other_tls(&scheme[at])) {
+            if PROVIDER_URLS.iter().any(|at| other_tls(&scheme[at])) {
                 schemes.extend(scheme["name"].as_str().map(str::to_owned));
             }
         }
@@ -554,7 +568,11 @@ impl Unbound {
         if other_tls(spec::at(before, "spec.link")) {
             fields.insert("spec.secret".into());
         }
+        let (was, sends) = (destinations(before), destinations(after));
+        let other = |url: &&str| other_tls(&Value::from(*url));
+        let vaults = !sends.is_subset(&was) || was.iter().any(other);
         Unbound::Some {
+            vaults,
             environments: base_urls(before)
                 .into_iter()
                 .filter(|(id, url)| now.get(id) != Some(url) || other_tls(url))
@@ -567,7 +585,7 @@ impl Unbound {
     }
 
     pub fn is_nothing(&self) -> bool {
-        matches!(self, Unbound::Some { environments, schemes, logins, fields }
+        matches!(self, Unbound::Some { environments, schemes, logins, fields, vaults: false }
             if environments.is_empty() && schemes.is_empty() && logins.is_empty() && fields.is_empty())
     }
 
@@ -575,7 +593,8 @@ impl Unbound {
     /// person's scheme secrets, variables and certificates alike, and the keys of hosts.
     pub fn covers(&self, field: &str) -> bool {
         match self {
-            Unbound::All if key_host(field).is_some() => return true,
+            Unbound::All if key_host(field).is_some() || vault_of(field).is_some() => return true,
+            Unbound::Some { vaults, .. } if vault_of(field).is_some() => return *vaults,
             Unbound::Some { fields, .. } if fields.contains(field) => return true,
             _ => {}
         }
