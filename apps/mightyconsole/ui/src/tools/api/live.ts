@@ -70,6 +70,9 @@ type Line =
 
 type NoN<T> = T extends unknown ? Omit<T, "n"> : never;
 
+/** What a message takes: a stream may give each one an id or a type as long as a message. */
+const sizeOf = (m: LiveMessage) => m.bytes + (m.id?.length ?? 0) + (m.kind?.length ?? 0);
+
 /** The messages of one connection, whatever its protocol. */
 export class LiveFeed {
   private rows: LiveRow[] = [];
@@ -102,7 +105,7 @@ export class LiveFeed {
       if (row.dir === "note") continue;
       this.count++;
       this.kept++;
-      this.bytes += row.bytes;
+      this.bytes += sizeOf(row);
       if (row.kind !== undefined && this.kinds.length < MAX_KINDS && !this.kinds.includes(row.kind)) this.kinds = [...this.kinds, row.kind];
     }
     let cut = 0;
@@ -112,7 +115,7 @@ export class LiveFeed {
       if (row.dir === "note") continue;
       this.kept--;
       this.left++;
-      this.bytes -= row.bytes;
+      this.bytes -= sizeOf(row);
     }
     if (cut > 0) this.rows.splice(0, cut);
     this.later();
@@ -193,6 +196,9 @@ const subscribeOpen = (l: () => void) => {
 };
 /** The connections open in this browser window, of every tab and API, oldest first. */
 export const useOpenConnections = (): readonly Followed[] => useSyncExternalStore(subscribeOpen, () => open);
+
+/** How many are open in this window now. */
+export const openCount = () => open.length;
 
 /** Takes the connection `offer` at once: the server gives it up after 30 seconds. */
 export function follow({ client, connId, liveId, offer, name, environment, note, toFile, onOver }: {

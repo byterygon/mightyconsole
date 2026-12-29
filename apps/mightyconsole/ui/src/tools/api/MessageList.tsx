@@ -1,6 +1,6 @@
 // The messages of an open connection (DOC-41 §4; mockup api-protocols l-*): one list for event
 // streams and answers of one JSON a line, and for the protocols that send too. Newest first; a row
-// opens under itself in the viewer of bodies. Scrolling away, opening a row or Stop following holds
+// opens under itself in the viewer of bodies. Scrolling away, being on a row or Stop following holds
 // the list as it is, and a button says how many came since. Only the rows in view are drawn.
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -80,7 +80,8 @@ export function useEndWords() {
       unclaimed: t(($) => $.live.end.unclaimed),
       limit: t(($) => $.live.end.limit),
     }[ended];
-    return why ? `${words}: ${why}` : words;
+    // For the others `why` says the same again.
+    return why && (ended === "lost" || ended === "reconnect" || ended === "unreadable") ? `${words}: ${why}` : words;
   };
 }
 
@@ -145,8 +146,8 @@ export function MessageList({ feed, client, connId, query, from, sends = false, 
     measure();
     const top = scroller.current?.scrollTop ?? 0;
     if (top > 0 && !held) hold(false);
-    // Back at the newest with nothing open: it follows again, unless the person stopped it.
-    else if (top === 0 && held && !held.asked && opened === null) setHeld(null);
+    // Back at the newest with nothing open: it follows again, unless the person stopped it or is on a row with the keyboard.
+    else if (top === 0 && held && !held.asked && opened === null && !scroller.current?.querySelector("button[data-place]:focus-visible")) setHeld(null);
   };
 
   // Newest first: the row at place `i` is the i-th from the end.
@@ -172,7 +173,11 @@ export function MessageList({ feed, client, connId, query, from, sends = false, 
     setOpened(null);
     const el = scroller.current;
     if (el && moved.current && Math.abs(el.scrollTop - moved.current.to) < 2) el.scrollTop = moved.current.from;
-    if (held && !held.asked && (scroller.current?.scrollTop ?? 0) === 0) setHeld(null);
+    if (held && !held.asked && (el?.scrollTop ?? 0) === 0) {
+      setHeld(null);
+      // The row goes with those that come: the arrows go on from the list.
+      el?.focus({ preventScroll: true });
+    }
   };
   // An opened row is brought into view with its message; closing it puts the list back.
   const moved = useRef<{ from: number; to: number } | null>(null);
@@ -190,9 +195,10 @@ export function MessageList({ feed, client, connId, query, from, sends = false, 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
     const button = (e.target as HTMLElement).closest<HTMLElement>("button[data-place]");
-    if (!button) return;
+    if (!button && e.target !== scroller.current) return;
     e.preventDefault();
     const next = scroller.current?.querySelectorAll<HTMLElement>("button[data-place]") ?? [];
+    if (!button) return next[0]?.focus();
     [...next][[...next].indexOf(button) + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
   };
 
@@ -207,6 +213,9 @@ export function MessageList({ feed, client, connId, query, from, sends = false, 
   const typesLabel = filter.kinds.length === 0 ? t(($) => $.live.types) : filter.kinds.map((k) => k || t(($) => $.live.noType)).join(", ");
   const following = held === null;
   const followLabel = following ? t(($) => $.live.pause) : t(($) => $.live.resume);
+  // A held list does not get the rows that say what became of the connection: they show below it.
+  const last = held?.rows.at(-1)?.n ?? 0;
+  const news = !held || view.state === "open" || view.state === "connecting" ? [] : view.rows.slice(view.state === "over" ? -1 : -2).filter((r): r is LiveNote => r.dir === "note" && r.n > last);
   const empty =
     rows.length > 0 && (messages > 0 || !filtered) ? null : filtered && inList > 0 ? (
       <EmptyState className="flex-1">
@@ -256,6 +265,19 @@ export function MessageList({ feed, client, connId, query, from, sends = false, 
           </DropdownMenu>
         ) : null}
         <SearchInput size="small" aria-label={t(($) => $.live.search)} placeholder={t(($) => $.live.search)} value={filter.text} onValueChange={(text) => setFilter({ ...filter, text })} className="min-w-field flex-1" />
+        {fresh > 0 ? (
+          <Button
+            size="small"
+            appearance="secondary"
+            onClick={() => {
+              followAgain();
+              // The button goes with the click.
+              scroller.current?.focus({ preventScroll: true });
+            }}
+          >
+            {t(($) => $.live.new, { count: fresh, n: fmt.count(fresh) })}
+          </Button>
+        ) : null}
         <span className="flex shrink-0 items-center">
           <IconButton size="small" appearance="subtle" aria-label={followLabel} title={followLabel} onClick={() => (following ? hold(true) : followAgain())}>
             <Icon icon={following ? Pause : Play} />
@@ -279,14 +301,9 @@ export function MessageList({ feed, client, connId, query, from, sends = false, 
           </IconButton>
         </span>
       </div>
-      <div className="relative -mx-inset-lg flex min-h-0 flex-1 flex-col">
-        {fresh > 0 ? (
-          <Button size="small" appearance="secondary" className="absolute inset-x-0 top-stack-xs z-10 mx-auto w-fit bg-surface shadow-raised" onClick={followAgain}>
-            {t(($) => $.live.new, { count: fresh, n: fmt.count(fresh) })}
-          </Button>
-        ) : null}
+      <div className="-mx-inset-lg flex min-h-0 flex-1 flex-col">
         {empty}
-        <div ref={scroller} role="log" aria-live="off" aria-label={t(($) => $.live.messages)} hidden={empty !== null} onScroll={onScroll} onKeyDown={onKeyDown} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto" style={{ overflowAnchor: "none" }}>
+        <div ref={scroller} tabIndex={-1} role="log" aria-live="off" aria-label={t(($) => $.live.messages)} hidden={empty !== null} onScroll={onScroll} onKeyDown={onKeyDown} onFocus={(e) => e.target.matches("button[data-place]") && hold(false)} className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto", focusRing, "-outline-offset-2")} style={{ overflowAnchor: "none" }}>
           <div className="relative" style={{ height: topOf(rows.length) }}>
             {drawn.map((i) => {
               const r = at(i);
@@ -295,7 +312,6 @@ export function MessageList({ feed, client, connId, query, from, sends = false, 
                   {r.dir === "note" ? <Note row={r} height={size.row} /> : <Message row={r} height={size.row} open={r.n === opened} onToggle={() => toggle(r.n)} />}
                   {r.dir !== "note" && r.n === opened ? (
                     <div className="flex flex-col gap-stack-xs overflow-auto border-b border-border-subtle bg-layer-alt px-inset-lg py-stack-sm" style={{ height: size.detail }} data-testid="message-open">
-                      {r.id ? <span className="truncate text-caption-1 text-fg-muted" title={r.id}>{t(($) => $.live.eventId, { id: r.id })}</span> : null}
                       <Opened row={r} client={client} connId={connId} query={query} from={from} />
                     </div>
                   ) : null}
@@ -305,6 +321,13 @@ export function MessageList({ feed, client, connId, query, from, sends = false, 
           </div>
         </div>
       </div>
+      {news.length > 0 ? (
+        <div className="-mx-inset-lg shrink-0 border-t border-border-subtle" data-testid="live-news">
+          {news.toReversed().map((r) => (
+            <Note key={r.n} row={r} height={size.row} />
+          ))}
+        </div>
+      ) : null}
       {(filtered || left > 0) && inList > 0 ? (
         <p className="shrink-0 text-caption-1 text-fg-muted" data-testid="list-line">
           {t(($) => $.live.showing, { shown: fmt.count(messages), all: fmt.count(inList) })}
@@ -366,6 +389,8 @@ function Note({ row, height }: { row: LiveNote; height: number }) {
 
 /** BodyView reads its source again whenever the object changes, so it is made once for each message. */
 function Opened({ row, from, ...rest }: { row: LiveMessage; from: { url: string; environment: string }; client: MightyClient; connId: string; query: ValueQuery }) {
+  const { t } = useTranslation("api");
   const [out] = useState(() => messageSource(row, from));
-  return <BodyView out={out} {...rest} />;
+  const id = row.id ? t(($) => $.live.eventId, { id: row.id }) : null;
+  return <BodyView out={out} about={id ? <span title={id}>{id}</span> : null} {...rest} />;
 }

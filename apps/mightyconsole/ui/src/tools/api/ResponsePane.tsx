@@ -29,7 +29,7 @@ import { toneOf } from "./send";
 import { type SentRules, TestsPanel, scriptRows, testsOf } from "./TestsPanel";
 
 /** What the pane shows; `env` is the environment it went to, which stays when the active one changes. */
-export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string } | { kind: "done"; out: ApiSendOutput; rules: SentRules; /** The connection its answer goes on as. */ live?: Followed; toFile?: boolean } | { kind: "kept"; detail: ApiHistoryDetail };
+export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string } | { kind: "done"; out: ApiSendOutput; rules: SentRules; /** The connection its answer goes on as. */ live?: Followed; toFile?: boolean; /** Refused for my number of connections: how many of them this window did not have. */ elsewhere?: number } | { kind: "kept"; detail: ApiHistoryDetail };
 
 /** What a send in history kept, as the pane shows a response; `body` is null when none was kept. */
 const keptOut = ({ entry, responseHeaders, bodyBase64 }: ApiHistoryDetail) => ({
@@ -250,13 +250,15 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
             <TabsTrigger value="history">{t(($) => $.history.tab)}</TabsTrigger>
           </TabsList>
           <span className="flex min-w-0 shrink-0 items-center gap-inline-md whitespace-nowrap">
-            {offer ? (
-              live ? <LiveFacts feed={live.feed} active={active} status={`${status} ${reason}`} /> : <span className="text-body-1-strong text-danger-fg">{t(($) => $.live.refusedTitle)}</span>
-            ) : (
-              <>
+            {offer && tone === "success" ? null : (
             <span className={`max-w-panel-xs truncate text-body-1-strong ${TONE_TEXT[tone]}`} title={`${status} ${reason}`} data-testid="response-status">
               {status} {reason}
             </span>
+            )}
+            {offer ? (
+              live ? <LiveFacts feed={live.feed} active={active} failed={tone !== "success"} /> : <span className="text-body-1-strong text-danger-fg">{t(($) => $.live.refusedTitle)}</span>
+            ) : (
+              <>
             <span className="font-mono text-body-1 text-fg-muted">{ms(totalMs)}</span>
             <span className="font-mono text-body-1 text-fg-muted">{size(bytes)}</span>
               </>

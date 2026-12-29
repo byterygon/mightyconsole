@@ -45,7 +45,7 @@ function lasted(fmt: Format, ms: number): string {
 }
 
 /** How the connection stands, in place of the status, time and size of an answer. */
-export function LiveFacts({ feed, active, status }: { feed: LiveFeed; active: boolean; /** The answer's own status. */ status: string }) {
+export function LiveFacts({ feed, active, failed }: { feed: LiveFeed; active: boolean; /** The answer has a status of failure: being open is no good news. */ failed: boolean }) {
   const { t } = useTranslation("api");
   const fmt = useFormat();
   const view = useLiveView(feed, active);
@@ -57,10 +57,10 @@ export function LiveFacts({ feed, active, status }: { feed: LiveFeed; active: bo
     reconnecting: t(($) => $.live.state.reconnecting),
     over: kind === "error" ? t(($) => $.live.state.error) : kind === "cut" ? t(($) => $.live.state.cut) : t(($) => $.live.state.ended),
   }[view.state];
-  const tone = view.state === "open" ? "text-success-fg" : view.state === "reconnecting" ? "text-warning-fg" : kind === "error" || kind === "cut" ? "text-danger-fg" : "text-fg-muted";
+  const tone = view.state === "open" ? (failed ? "text-fg-muted" : "text-success-fg") : view.state === "reconnecting" ? "text-warning-fg" : kind === "error" || kind === "cut" ? "text-danger-fg" : "text-fg-muted";
   return (
     <>
-      <span role="status" className={`text-body-1-strong ${tone}`} title={status} data-testid="live-state">
+      <span role="status" className={`text-body-1-strong ${tone}`} data-testid="live-state">
         {word}
       </span>
       <span className="text-body-1 text-fg-muted">{lasted(fmt, Math.max(0, (view.until ?? now) - view.since))}</span>
@@ -149,14 +149,12 @@ export function useWent() {
   return (live: LiveClosed) => `${words(live)} · ${t(($) => $.live.count, { count: live.messagesIn, n: fmt.count(live.messagesIn) })}`;
 }
 
-/** The connections open in this window, each with a way to end it; `full` when a send was just refused for their number. */
-export function OpenConnections({ full, onClose }: { full: { mine: boolean; most: number } | undefined; onClose(): void }) {
+/** The connections open in this window, each with a way to end it; `elsewhere` is how many more there were when a send was refused for their number. */
+export function OpenConnections({ elsewhere = 0, onClose }: { elsewhere?: number | undefined; onClose(): void }) {
   const { t } = useTranslation("api");
   const fmt = useFormat();
   const open = useOpenConnections();
   const now = useActiveClock(true, open.length > 0);
-  // Only at the refusal is it known how many the person had in all.
-  const [elsewhere] = useState(() => (full?.mine ? Math.max(0, full.most - open.length) : 0));
   return (
     <Dialog open size="lg" onOpenChange={(o) => !o && onClose()}>
       <DialogContent>

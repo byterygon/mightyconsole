@@ -36,7 +36,7 @@ import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
 import { EndpointDocs } from "./EndpointDocs";
 import { HeadersPanel } from "./HeadersPanel";
 import { linesOf, record } from "./console";
-import { type Followed, follow, useLiveState } from "./live";
+import { type Followed, follow, openCount, useLiveState } from "./live";
 import { Following, OpenConnections } from "./LiveParts";
 import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
 import { ENV_TEXT, type Environment, afterOf, envColor, environmentsOf, setupOf, sharedOf } from "./profile";
@@ -255,13 +255,15 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   const fieldId = useId();
   // The request the first save made: the tab moves to it, and has it already.
   const justSaved = useRef<string | null>(null);
-  // A step to another request leaves the connection of this one.
+  // A step to another request leaves the connection of this one, and the send that may become one.
   const place = JSON.stringify([params.request, params.endpoint, params.new, params.history]);
   const wasAt = useRef(place);
   useEffect(() => {
     if (wasAt.current === place) return;
     wasAt.current = place;
-    if (params.request === undefined || params.request !== justSaved.current) setShown((now) => (now.kind === "done" && now.live ? { kind: "none" } : now));
+    if (params.request !== undefined && params.request === justSaved.current) return;
+    sending.current?.abort();
+    setShown((now) => (now.kind === "done" && now.live ? { kind: "none" } : now));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- before the load below forgets justSaved
   }, [place]);
 
@@ -471,16 +473,17 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       // The server's own limit is 300 s; the call waits a little longer for its answer.
       const out = await stops.through((said) => client.api.send[procedure]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 }), (asking) => (asking ? setShown(before) : go()));
       if (out === null) return false;
+      controller.signal.throwIfAborted();
       const rules = { api: afterOf(profile.fields), request: what.after ?? [] };
       const { live: offer } = out;
-      const wanted = offer?.liveId !== undefined && !controller.signal.aborted;
+      const wanted = offer?.liveId !== undefined;
       const saved = toFile.current;
       const onOver = (it: Followed) => {
         const all = saved ? it.whole() : null;
         if (all !== null) download([all], fileNameOf(out.url, out.headers), header(out.headers, "content-type") || "text/plain");
       };
       const followed = wanted ? follow({ client, connId, liveId: offer.liveId!, offer, name: what.name, environment: active.name, note, toFile: saved, onOver }) : undefined;
-      setShown({ kind: "done", out, rules, ...(followed ? { live: followed, toFile: saved } : {}) });
+      setShown({ kind: "done", out, rules, ...(followed ? { live: followed, toFile: saved } : {}), ...(offer?.full?.mine ? { elsewhere: Math.max(0, offer.full.most - openCount()) } : {}) });
       record(connId, sentFrom, linesOf(out, what.method ?? "GET"));
       // A connection is open until it ends: a repeat stops at it, and nothing is saved yet.
       if (offer) return false;
@@ -944,7 +947,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       </div>
       {live ? <Following key={live.liveId} live={live} useTabActions={useTabActions} onLive={onLive} /> : null}
       {stops.dialog}
-      {listing ? <OpenConnections full={shown.kind === "done" ? shown.out.live?.full : undefined} onClose={() => setListing(false)} /> : null}
+      {listing ? <OpenConnections elsewhere={shown.kind === "done" ? shown.elsewhere : undefined} onClose={() => setListing(false)} /> : null}
       {picking ? <VaultPickDialog client={client} connId={connId} onClose={() => setPicking(null)} onPick={picking.give} /> : null}
       <SnippetsDialog open={coding} onOpenChange={setCoding} shape={shapeOf(draft, active?.baseUrl ?? "", inherited?.headers ?? [])} />
       <SaveAsDialog

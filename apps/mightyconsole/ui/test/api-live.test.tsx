@@ -179,6 +179,20 @@ describe("what the list keeps", () => {
     expect(feed.get().rows.map((r) => r.n)).toEqual([4]);
     expect(feed.get().left).toBe(3);
   });
+
+  test("an id and a type count too: an event stream may give each message a long one", () => {
+    const feed = new LiveFeed();
+    const id = "i".repeat(3 << 20);
+    const kind = "k".repeat(1 << 20);
+    feed.add(Array.from({ length: 20 }, (_, i) => message(i + 1, { id, kind })));
+    feed.publish({});
+    expect(feed.get().kept).toBe(7);
+    // What left is taken off as it was counted.
+    feed.add(Array.from({ length: 7 }, (_, i) => message(i + 21)));
+    feed.add([message(28, { id, kind })]);
+    feed.publish({});
+    expect(feed.get().kept).toBe(14);
+  });
 });
 
 function list(feed: LiveFeed, more: Partial<Parameters<typeof MessageList>[0]> = {}) {
@@ -204,6 +218,55 @@ const add = async (feed: LiveFeed, ...m: Parameters<LiveFeed["add"]>[0]) => {
 };
 
 describe("the list", () => {
+  test("a row with the focus stays while others come; closed at the top it follows again, and the arrows go on", async () => {
+    const feed = new LiveFeed();
+    feed.add(Array.from({ length: 5 }, (_, i) => message(i + 1)));
+    feed.publish({ state: "open" });
+    list(feed);
+    const row = rows()[1]!;
+    await act(async () => row.focus());
+    await add(feed, ...Array.from({ length: 300 }, (_, i) => message(i + 6)));
+    // The press that gave the focus ends on the same row.
+    expect(rows()[1]).toBe(row);
+    expect(document.activeElement).toBe(row);
+    await click(row);
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    await click(row);
+    expect(texts()[0]).toBe("message 305");
+    expect(document.activeElement).toBe(log());
+    await act(async () => void log().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+    expect(document.activeElement).toBe(rows()[0]);
+    await add(feed, message(306));
+    await click(named("1 new"));
+    expect(texts()[0]).toBe("message 306");
+    expect(document.activeElement).toBe(log());
+  });
+
+  test("a held list still says why the connection broke, that it connects again and how it ended", async () => {
+    const feed = new LiveFeed();
+    feed.add([message(1)]);
+    feed.publish({ state: "open" });
+    list(feed);
+    const news = () => [...document.querySelectorAll("[data-testid=live-news] [data-testid=live-note]")].map((n) => n.textContent!.slice(12));
+    await click(rows()[0]!);
+    await act(async () => {
+      feed.add([{ dir: "note", at: AT, what: { kind: "broke", why: "reset" } }, { dir: "note", at: AT, what: { kind: "reconnecting", attempt: 1, after: undefined } }]);
+      feed.publish({ state: "reconnecting" });
+    });
+    expect(news()).toEqual(["Connecting again, attempt 1 of 10", "The connection broke: reset"]);
+    await act(async () => feed.publish({ state: "open" }));
+    expect(news()).toEqual([]);
+    await act(async () => {
+      feed.add([{ dir: "note", at: AT, what: { kind: "closed", closed: closed("idle") } }]);
+      feed.publish({ state: "over", closed: closed("idle") });
+    });
+    expect(news()).toEqual(["Nothing was sent for 30 minutes"]);
+    // Following again it is in the list, once.
+    await click(rows()[0]!);
+    expect(news()).toEqual([]);
+    expect(document.querySelectorAll("[data-testid=live-note]")).toHaveLength(3);
+  });
+
   test("newest first: direction, time, type, text and size, and only the rows in view", async () => {
     const feed = new LiveFeed();
     feed.publish({ state: "open" });
@@ -309,7 +372,7 @@ describe("the list", () => {
     await click(rows()[1]!);
     await settle(4);
     const open = document.querySelector<HTMLElement>("[data-testid=message-open]")!;
-    expect(open.textContent).toContain("Event id evt_1");
+    expect(open.querySelector("[role=combobox]")!.parentElement!.textContent).toContain("Event id evt_1");
     expect(open.textContent).toContain("Raw text");
     expect(rows()[1]!.getAttribute("aria-expanded")).toBe("true");
     await add(feed, message(3));
@@ -365,20 +428,20 @@ describe("the list", () => {
       page: "The page that read it was closed",
       lost: "The connection to the API was cut: reset by peer",
       tooLarge: "The API sent a message larger than 4 MiB",
-      unreadable: "The answer could not be read",
+      unreadable: "The answer could not be read: reset by peer",
       idle: "Nothing was sent for 30 minutes",
       length: "It was open for 12 hours, the longest time allowed",
       access: "Your access to this API changed",
       changed: "The settings of this API changed",
       disconnected: "The API was disconnected or deleted in Mightyconsole",
-      reconnect: "Reconnecting did not work",
+      reconnect: "Reconnecting did not work: reset by peer",
       stopping: "Mightyconsole is restarting",
       unclaimed: "The page did not take the answer in time",
       limit: "Too many connections were open",
     };
     for (const [ended, words] of Object.entries(say) as [LiveEnd, string][]) {
       const feed = new LiveFeed();
-      feed.add([{ dir: "note", at: AT, what: { kind: "closed", closed: closed(ended, ended === "lost" ? { why: "reset by peer" } : {}) } }]);
+      feed.add([{ dir: "note", at: AT, what: { kind: "closed", closed: closed(ended, { why: "reset by peer" }) } }]);
       feed.publish({ state: "over" });
       list(feed);
       expect(document.querySelector("[data-testid=live-note]")!.textContent).toBe(`09:42:00.005${words}`);
@@ -557,6 +620,10 @@ describe("a request whose answer goes on", () => {
     other.s.end(closed("closed"));
     await rest();
     expect(dialog.textContent).toContain("No connection is open in this window.");
+    // Opened again, it does not take the one that ended here for one of another window.
+    await press("Close");
+    await press("Show open connections");
+    expect(document.querySelector("[role=dialog]")!.textContent).toContain("4 more are open in other tabs or windows");
     cleanup();
     release("c1");
     const server = page({ offer: { refused: "x", full: { mine: false, most: 50 } } });
@@ -584,6 +651,51 @@ describe("a request whose answer goes on", () => {
     await settle(6);
     expect(q.s.cancelled()).toBe(1);
     expect(document.querySelector("[data-testid=message-list]")).toBeNull();
+  });
+
+  test("a step to another request while the send waits: its answer opens nothing there", async () => {
+    const p = page();
+    let answer = () => {};
+    let signal: AbortSignal | undefined;
+    const read = p.client.api.send.read;
+    p.client.api.send.read = (async (input: Record<string, unknown>, options: { signal: AbortSignal }) => {
+      signal = options.signal;
+      await new Promise<void>((r) => (answer = r));
+      return read(input);
+    }) as never;
+    const at = await shown(p);
+    await press("Send");
+    await at.step({ endpoint: "GET /other" });
+    expect(signal!.aborted).toBe(true);
+    // Even an answer that was on its way already.
+    answer();
+    await rest();
+    expect(p.names()).not.toContain("openRead");
+    expect(document.querySelector("[data-testid=message-list]")).toBeNull();
+    expect(named("Send")).not.toBeNull();
+  });
+
+  test("an answer that failed shows its status beside the connection; one that did not shows only the connection", async () => {
+    const p = page({ contentType: "application/x-ndjson" });
+    const read = p.client.api.send.read;
+    p.client.api.send.read = async (input) => ({ ...(await read(input)), status: 500, reason: "Internal Server Error" });
+    await shown(p);
+    await press("Send");
+    p.s.push(OPENED);
+    await rest();
+    const status = () => document.querySelector("[data-testid=response-status]");
+    expect(status()!.textContent).toBe("500 Internal Server Error");
+    expect(status()!.className).toContain("text-danger-fg");
+    expect(document.querySelector("[data-testid=live-state]")!.className).not.toContain("text-success-fg");
+    p.s.end(closed("ended"));
+    await rest();
+    expect(status()!.textContent).toBe("500 Internal Server Error");
+    cleanup();
+    release("c1");
+    const q = page();
+    await shown(q);
+    await press("Send");
+    expect(status()).toBeNull();
   });
 
   test("another part of the response and back: the filter is as it was", async () => {
