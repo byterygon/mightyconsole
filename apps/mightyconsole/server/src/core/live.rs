@@ -433,6 +433,23 @@ impl Drop for Finish {
     }
 }
 
+/// Why a connection was not kept.
+#[derive(Debug)]
+pub struct NotKept {
+    pub why: String,
+    pub full: Option<LiveFull>,
+}
+
+/// The limit of open connections that was reached.
+#[derive(Debug, Clone, Copy, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveFull {
+    /// The person's own limit, else the server's.
+    pub mine: bool,
+    /// How many may be open.
+    pub most: u32,
+}
+
 /// Keeps the open connection `offer` for the page to take ([`run`]): its id, or why it was closed
 /// instead. `T` is what the handle `conn_id` of `session` holds; releasing the handle closes it.
 pub fn park<T: Send + Sync + 'static>(
@@ -441,9 +458,9 @@ pub fn park<T: Send + Sync + 'static>(
     principal: &Principal,
     conn_id: &str,
     offer: Offer,
-) -> Result<String, String> {
+) -> Result<String, NotKept> {
     let limits = hub.live().limits();
-    let refuse = |closed: OnClosed, why: String| {
+    let refuse = |closed: OnClosed, why: String, full: Option<LiveFull>| {
         let ended = LiveClosed {
             ended: LiveEnd::Limit,
             why: Some(why.clone()),
@@ -457,11 +474,11 @@ pub fn park<T: Send + Sync + 'static>(
         hub.finishing().spawn(async move {
             let _ = tokio::task::spawn_blocking(move || closed(ended)).await;
         });
-        Err(why)
+        Err(NotKept { why, full })
     };
     let (handle, busy) = match hub.busy::<T>(session, offer.guard.tool, conn_id) {
         Ok(found) => found,
-        Err(e) => return refuse(offer.closed, e.message),
+        Err(e) => return refuse(offer.closed, e.message, None),
     };
     let shared = Arc::new(Shared {
         principal: principal.clone(),
@@ -492,21 +509,24 @@ pub fn park<T: Send + Sync + 'static>(
         let who = &shared.principal.id;
         let mine = open.values().filter(|e| e.shared.principal.id == *who);
         let full = if mine.count() >= limits.per_person {
-            Some(format!(
+            let why = format!(
                 "you have {} connections open: close one and send again",
                 limits.per_person
-            ))
+            );
+            Some((why, true, limits.per_person))
         } else if open.len() >= limits.server {
-            Some(format!(
+            let why = format!(
                 "the server has {} connections open, its most: try again later",
                 limits.server
-            ))
+            );
+            Some((why, false, limits.server))
         } else {
             None
         };
-        if let Some(why) = full {
+        if let Some((why, mine, most)) = full {
             drop(open);
-            return refuse(offer.closed, why);
+            let most = u32::try_from(most).unwrap_or(u32::MAX);
+            return refuse(offer.closed, why, Some(LiveFull { mine, most }));
         }
         let parked = Parked {
             incoming: offer.incoming,
@@ -688,11 +708,14 @@ async fn pump(
                 None => break None,
             }
         };
+        // As above: a page that takes a long message slowly is not a silent API.
+        let waiting = Instant::now();
         for chunk in lines.chunks(sink.max_chunk_bytes().clamp(1, CHUNK_BYTES)) {
             if sink.send(chunk).await.is_err() {
                 return PAGE;
             }
         }
+        quiet_since += waiting.elapsed();
         if let Some(end) = end {
             return end;
         }

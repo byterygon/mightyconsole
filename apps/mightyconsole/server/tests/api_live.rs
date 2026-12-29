@@ -529,6 +529,7 @@ async fn five_are_open_for_a_person_and_fifty_on_the_server() {
     assert_eq!(out["live"]["liveId"], Value::Null);
     let why = out["live"]["refused"].as_str().unwrap();
     assert!(why.contains("5 connections open"), "{why}");
+    assert_eq!(out["live"]["full"], json!({ "mine": true, "most": 5 }));
     assert_eq!(out["status"], 200);
     sixth.closed().await;
     eve.call(21, "api.live.close", at(&conn, &open[0].0)).await;
@@ -564,6 +565,7 @@ async fn five_are_open_for_a_person_and_fifty_on_the_server() {
     .await;
     let why = out["live"]["refused"].as_str().unwrap();
     assert!(why.contains("server has 6 connections"), "{why}");
+    assert_eq!(out["live"]["full"], json!({ "mine": false, "most": 6 }));
     until("history", || b.done("api.send.read").len() == 9).await;
     let refused = b.done("api.send.read");
     let refused = refused.iter().filter(|d| d["ended"] == "limit").count();
@@ -758,6 +760,41 @@ async fn a_slow_page_stops_the_reading_and_loses_nothing() {
     eve.call(22, "api.live.close", at(&conn, id)).await;
     eve.result(22).await;
     b.ended("api.live.openRead", "closed").await;
+}
+
+#[tokio::test]
+async fn the_time_a_page_takes_for_a_long_message_is_not_the_apis_silence() {
+    let mut b = Bench::start(Limits {
+        idle: Duration::from_secs(3),
+        ..limits()
+    })
+    .await;
+    let (mut eve, conn) = b.person(2, "eve", "viewer").await;
+    let (out, mut api) = opened(
+        &mut b.site,
+        &mut eve,
+        10,
+        asks(&conn, "GET", json!({})),
+        SSE,
+    )
+    .await;
+    let id = &out["live"]["liveId"];
+    let mut lines = Lines::open(&mut eve, 11, "api.live.openRead", at(&conn, id)).await;
+    // Three of the page's four credits go to short messages: the long one begins and has to wait.
+    for _ in 0..3 {
+        api.say("data: short\n\n").await;
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    api.say(&format!("data: {}\n\n", "x".repeat(4_000_000)))
+        .await;
+    // Longer than the idle time.
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    for n in 1..=4 {
+        assert_eq!(lines.next(&mut eve).await["number"], n);
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    api.say("data: 5\n\n").await;
+    assert_eq!(lines.next(&mut eve).await["number"], 5);
 }
 
 #[tokio::test]
