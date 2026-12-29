@@ -7,13 +7,12 @@
 //! The page's stream is JSON lines, `{"event": "opened" | "message" | "reconnecting", …}`; a line
 //! may go on in the next chunk. It ends with [`LiveClosed`].
 
-use std::collections::VecDeque;
 use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ambidex::{BinarySink, Ctx, rpc};
-use bytes::Bytes;
+use bytes::{Buf as _, Bytes};
 use http_body_util::BodyExt as _;
 use hyper::body::Incoming;
 use schemars::JsonSchema;
@@ -128,7 +127,7 @@ pub(super) fn offer(
         not_run: streamed.not_run,
         refused: None,
     };
-    let source = Source::new(streamed.rest);
+    let source = Source::new(streamed.rest, String::new());
     let (guard, at, files) = (streamed.guard.clone(), Arc::clone(hub), Arc::clone(uploads));
     let incoming = move |ctx: Ctx| {
         let again = again.map(|input| Again {
@@ -199,7 +198,8 @@ fn answer(out: &ApiSendOutput, secrets: &[String]) -> Value {
 // Reading ----------------------------------------------------------------------------------------
 
 /// The lines of an answer as messages: WHATWG's event streams, or one JSON text a line. Any line
-/// may come in pieces. Not `eventsource-stream`: it panics on a byte order mark, has no limit on
+/// may come in pieces. It stops at each message, so what waits is bytes, never a list of
+/// messages: a small chunk may hold thousands, each with an id of megabytes. Not `eventsource-stream`: it panics on a byte order mark, has no limit on
 /// a message, and gives neither a `retry` nor an `id` that comes without data, which Reconnect needs.
 struct Parser {
     protocol: ApiLiveProtocol,
@@ -211,15 +211,16 @@ struct Parser {
     size: usize,
     data: String,
     kind: String,
-    id: String,
-    /// The last event id: `id` as of the last block that ended.
-    last_id: Option<String>,
+    /// The id of the block being read, if it has one.
+    id: Option<String>,
+    /// The last event id, as of the last block that ended.
+    last_id: String,
     retry: Option<Duration>,
-    out: VecDeque<live::Message>,
 }
 
 impl Parser {
-    fn new(protocol: ApiLiveProtocol) -> Parser {
+    /// `last_id`: the last event id of the stream this one goes on from, empty for the first.
+    fn new(protocol: ApiLiveProtocol, last_id: String) -> Parser {
         Parser {
             protocol,
             line: Vec::new(),
@@ -228,23 +229,26 @@ impl Parser {
             size: 0,
             data: String::new(),
             kind: String::new(),
-            id: String::new(),
-            last_id: None,
+            id: None,
+            last_id,
             retry: None,
-            out: VecDeque::new(),
         }
     }
 
-    fn feed(&mut self, bytes: &[u8]) -> Result<(), End> {
+    /// Reads up to the end of the next message: how many bytes that took, and the message, or
+    /// all of them and none.
+    fn feed(&mut self, bytes: &[u8]) -> Result<(usize, Option<live::Message>), End> {
         let sse = self.protocol == ApiLiveProtocol::Sse;
-        for &b in bytes {
+        for (at, &b) in bytes.iter().enumerate() {
             let completes = std::mem::take(&mut self.after_cr) && b == b'\n';
             if completes {
                 continue;
             }
             if b == b'\n' || (sse && b == b'\r') {
                 self.after_cr = b == b'\r';
-                self.end_line();
+                if let Some(message) = self.end_line() {
+                    return Ok((at + 1, Some(message)));
+                }
                 continue;
             }
             self.line.push(b);
@@ -254,10 +258,10 @@ impl Parser {
                 return Err((LiveEnd::TooLarge, Some(why)));
             }
         }
-        Ok(())
+        Ok((bytes.len(), None))
     }
 
-    fn end_line(&mut self) {
+    fn end_line(&mut self) -> Option<live::Message> {
         let line = std::mem::take(&mut self.line);
         let line = String::from_utf8_lossy(&line);
         let line = match std::mem::replace(&mut self.started, true) {
@@ -267,13 +271,10 @@ impl Parser {
         if self.protocol == ApiLiveProtocol::Ndjson {
             self.size = 0;
             let text = line.trim();
-            if !text.is_empty() {
-                self.out.push_back(live::Message {
-                    text: text.to_owned(),
-                    ..live::Message::default()
-                });
-            }
-            return;
+            return (!text.is_empty()).then(|| live::Message {
+                text: text.to_owned(),
+                ..live::Message::default()
+            });
         }
         if line.is_empty() {
             return self.end_block();
@@ -284,10 +285,10 @@ impl Parser {
             "data" => {
                 self.data.push_str(value);
                 self.data.push('\n');
-                return;
+                return None;
             }
             "event" => value.clone_into(&mut self.kind),
-            "id" if !value.contains('\0') => value.clone_into(&mut self.id),
+            "id" if !value.contains('\0') => self.id = Some(value.to_owned()),
             "retry" if !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()) => {
                 self.retry = Some(Duration::from_millis(value.parse().unwrap_or(u64::MAX)));
             }
@@ -295,32 +296,34 @@ impl Parser {
         }
         // Only data adds up: an API may send comments for hours to keep the connection.
         self.size = self.data.len();
+        None
     }
 
-    fn end_block(&mut self) {
+    fn end_block(&mut self) -> Option<live::Message> {
         self.size = 0;
-        self.last_id = Some(self.id.clone());
+        if let Some(id) = self.id.take() {
+            self.last_id = id;
+        }
         let (mut text, kind) = (
             std::mem::take(&mut self.data),
             std::mem::take(&mut self.kind),
         );
-        if text.pop().is_none() {
-            return;
-        }
-        self.out.push_back(live::Message {
+        text.pop()?;
+        Some(live::Message {
             kind: Some(match kind.is_empty() {
                 true => "message".to_owned(),
                 false => kind,
             }),
-            id: (!self.id.is_empty()).then(|| self.id.clone()),
+            id: (!self.last_id.is_empty()).then(|| self.last_id.clone()),
             text,
-        });
+        })
     }
 
     /// The body ended: a last line of NDJSON may have no newline, an unfinished event is dropped.
-    fn end(&mut self) {
-        if self.protocol == ApiLiveProtocol::Ndjson {
-            self.end_line();
+    fn end(&mut self) -> Option<live::Message> {
+        match self.protocol {
+            ApiLiveProtocol::Ndjson => self.end_line(),
+            ApiLiveProtocol::Sse => None,
         }
     }
 }
@@ -418,57 +421,73 @@ struct Source {
     inflate: Option<Inflate>,
     /// Received, still compressed.
     left: Bytes,
+    /// To read: received or undone, at most one frame or what one [`PIECE`] became.
+    plain: Bytes,
     parser: Parser,
     end: Option<End>,
 }
 
 impl Source {
-    fn new(rest: Rest) -> Source {
+    fn new(rest: Rest, last_id: String) -> Source {
         Source {
             inflate: rest.encoding.as_deref().and_then(Inflate::of),
             body: rest.body,
             left: Bytes::new(),
-            parser: Parser::new(rest.protocol),
+            plain: Bytes::new(),
+            parser: Parser::new(rest.protocol, last_id),
             end: None,
         }
     }
 
     async fn next(&mut self) -> Result<live::Message, End> {
         loop {
-            if let Some(message) = self.parser.out.pop_front() {
-                return Ok(message);
-            }
             if let Some(end) = &self.end {
                 return Err(end.clone());
             }
-            if self.left.is_empty() {
+            if !self.plain.is_empty() {
+                match self.parser.feed(&self.plain) {
+                    Ok((used, message)) => {
+                        self.plain.advance(used);
+                        if let Some(message) = message {
+                            return Ok(message);
+                        }
+                    }
+                    Err(end) => self.end = Some(end),
+                }
+                // Bytes without a message may go on for long: closing it has its turn.
+                tokio::task::yield_now().await;
+            } else if self.left.is_empty() {
                 match self.body.frame().await {
                     None => {
-                        self.parser.end();
                         self.end = Some((LiveEnd::Ended, None));
+                        if let Some(message) = self.parser.end() {
+                            return Ok(message);
+                        }
                     }
                     Some(Err(e)) => self.end = Some((LiveEnd::Lost, Some(e.to_string()))),
-                    Some(Ok(frame)) => self.left = frame.into_data().unwrap_or_default(),
-                }
-                continue;
-            }
-            let read = match &mut self.inflate {
-                None => self.parser.feed(&std::mem::take(&mut self.left)),
-                Some(inflate) => {
-                    let piece = self.left.split_to(self.left.len().min(PIECE));
-                    match inflate.push(&piece) {
-                        Ok(plain) => self.parser.feed(&plain),
-                        Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
-                            Err((LiveEnd::TooLarge, None))
-                        }
-                        Err(_) => {
-                            let why = "its compression could not be undone";
-                            Err((LiveEnd::Unreadable, Some(why.to_owned())))
+                    Some(Ok(frame)) => {
+                        let data = frame.into_data().unwrap_or_default();
+                        match self.inflate {
+                            None => self.plain = data,
+                            Some(_) => self.left = data,
                         }
                     }
                 }
-            };
-            self.end = read.err();
+            } else if let Some(inflate) = &mut self.inflate {
+                let piece = self.left.split_to(self.left.len().min(PIECE));
+                match inflate.push(&piece) {
+                    Ok(plain) => self.plain = plain.into(),
+                    Err(e) if e.kind() == std::io::ErrorKind::FileTooLarge => {
+                        self.end = Some((LiveEnd::TooLarge, None));
+                    }
+                    Err(_) => {
+                        let why = "its compression could not be undone";
+                        self.end = Some((LiveEnd::Unreadable, Some(why.to_owned())));
+                    }
+                }
+                // A piece may become nothing.
+                tokio::task::yield_now().await;
+            }
         }
     }
 }
@@ -544,7 +563,7 @@ impl Again {
                     answer: answer(&out, &s.secrets),
                     secrets: s.secrets,
                 };
-                Ok((step, Source::new(s.rest)))
+                Ok((step, Source::new(s.rest, last_id.to_owned())))
             }
             _ => {
                 let why = match out.status {
@@ -581,9 +600,7 @@ impl Reader {
             if self.again.is_none() || !matches!(end, LiveEnd::Ended | LiveEnd::Lost) {
                 return Step::End((end, why));
             }
-            if let Some(id) = source.parser.last_id.take() {
-                self.last_id = id;
-            }
+            self.last_id = std::mem::take(&mut source.parser.last_id);
             if let Some(retry) = source.parser.retry {
                 self.retry = retry.clamp(MIN_RETRY, MAX_RETRY);
             }

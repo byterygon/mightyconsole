@@ -926,29 +926,37 @@ async fn a_dropped_stream_opens_again_after_its_last_event() {
     assert_eq!(entries[0].parent_correlation_id.as_ref(), Some(open));
     api.say(SSE).await;
     assert_eq!(lines.next(&mut eve).await["event"], "opened");
-    api.say("data: two\n\n").await;
+    api.say(": ping\n\ndata: two\n\n").await;
     let two = lines.next(&mut eve).await;
     assert_eq!((&two["number"], &two["text"]), (&json!(2), &json!("two")));
     drop(api);
     assert_eq!(lines.next(&mut eve).await["event"], "reconnecting");
-    b.site
-        .next()
-        .await
-        .say("HTTP/1.1 204 No Content\r\n\r\n")
-        .await;
+    // Neither named an id: the last one stays, until the API clears it.
+    let mut api = b.site.next().await;
+    assert_eq!(api.header("last-event-id"), Some("a-1"));
+    api.say(SSE).await;
+    assert_eq!(lines.next(&mut eve).await["event"], "opened");
+    api.say("id:\ndata: three\n\n").await;
+    assert_eq!(lines.next(&mut eve).await["text"], "three");
+    drop(api);
+    assert_eq!(lines.next(&mut eve).await["event"], "reconnecting");
+    let mut api = b.site.next().await;
+    assert_eq!(api.header("last-event-id"), None);
+    api.say("HTTP/1.1 204 No Content\r\n\r\n").await;
     let end = lines.end(&mut eve).await;
     assert_eq!(end["ended"], "reconnect", "{end}");
     assert!(end["why"].as_str().unwrap().contains("204"));
     assert_eq!(
         (&end["reconnects"], &end["messagesIn"]),
-        (&json!(2), &json!(2))
+        (&json!(3), &json!(3))
     );
-    eventually("both reconnects", || {
-        b.done("api.live.reconnect").len() == 2
+    eventually("the reconnects", || {
+        b.done("api.live.reconnect").len() == 3
     })
     .await;
-    assert_eq!(b.done("api.live.reconnect")[0]["status"], "200");
-    assert_eq!(b.done("api.live.reconnect")[1]["status"], "204");
+    let done = b.done("api.live.reconnect");
+    let statuses: Vec<_> = done.iter().map(|d| d["status"].as_str()).collect();
+    assert_eq!(statuses, [Some("200"), Some("200"), Some("204")]);
     // One row in history, of the send.
     eve.call(12, "api.history.list", json!({ "connId": conn }))
         .await;

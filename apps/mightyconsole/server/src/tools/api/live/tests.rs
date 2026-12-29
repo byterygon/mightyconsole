@@ -4,13 +4,25 @@ use futures_util::StreamExt as _;
 
 use super::*;
 
-fn parsed(protocol: ApiLiveProtocol, pieces: &[&[u8]]) -> (Vec<live::Message>, Parser) {
-    let mut parser = Parser::new(protocol);
-    for piece in pieces {
-        parser.feed(piece).unwrap();
+/// Every message of `bytes`.
+fn fed(parser: &mut Parser, mut bytes: &[u8]) -> Result<Vec<live::Message>, End> {
+    let mut out = Vec::new();
+    while !bytes.is_empty() {
+        let (used, message) = parser.feed(bytes)?;
+        out.extend(message);
+        bytes = &bytes[used..];
     }
-    parser.end();
-    (parser.out.drain(..).collect(), parser)
+    Ok(out)
+}
+
+fn parsed(protocol: ApiLiveProtocol, pieces: &[&[u8]]) -> (Vec<live::Message>, Parser) {
+    let mut parser = Parser::new(protocol, String::new());
+    let mut out = Vec::new();
+    for piece in pieces {
+        out.extend(fed(&mut parser, piece).unwrap());
+    }
+    out.extend(parser.end());
+    (out, parser)
 }
 
 fn event(kind: &str, id: Option<&str>, text: &str) -> live::Message {
@@ -127,13 +139,23 @@ fn a_retry_and_an_id_count_without_data() {
     let (out, parser) = parsed(ApiLiveProtocol::Sse, &[b"retry: 1500\nid: 9\n\n"]);
     assert!(out.is_empty());
     assert_eq!(parser.retry, Some(Duration::from_millis(1500)));
-    assert_eq!(parser.last_id.as_deref(), Some("9"));
+    assert_eq!(parser.last_id, "9");
     // An id of a block that never ended is not the last one.
     let (_, parser) = parsed(
         ApiLiveProtocol::Sse,
         &[b"id: 1\ndata: x\n\nid: 2\ndata: y\n"],
     );
-    assert_eq!(parser.last_id.as_deref(), Some("1"));
+    assert_eq!(parser.last_id, "1");
+    // A stream that goes on from another keeps its id until it names one, an empty one too.
+    for (text, id) in [
+        (": ping\n\ndata: x\n\nretry: 5\n\n", "9"),
+        ("id: 10\n\n", "10"),
+        ("id:\n\n", ""),
+    ] {
+        let mut parser = Parser::new(ApiLiveProtocol::Sse, "9".to_owned());
+        fed(&mut parser, text.as_bytes()).unwrap();
+        assert_eq!(parser.last_id, id, "{text:?}");
+    }
     // Broken text is shown, not an end.
     let (out, _) = parsed(ApiLiveProtocol::Sse, &[b"data: \xff\n\n"]);
     assert_eq!(out[0].text, "\u{fffd}");
@@ -158,13 +180,14 @@ fn one_message_has_a_limit_and_a_stream_has_none() {
         (ApiLiveProtocol::Ndjson, b"", b"\n"),
     ] {
         // 6 MiB of messages, and comments without an end.
-        let mut parser = Parser::new(protocol);
+        let mut parser = Parser::new(protocol, String::new());
+        let mut count = 0;
         for _ in 0..6 {
             for part in [before, &mib, after] {
-                parser.feed(part).unwrap();
+                count += fed(&mut parser, part).unwrap().len();
             }
         }
-        assert_eq!(parser.out.len(), 6);
+        assert_eq!(count, 6);
         if protocol == ApiLiveProtocol::Sse {
             for _ in 0..6 {
                 for part in [&b": "[..], &mib, b"\n"] {
@@ -178,7 +201,7 @@ fn one_message_has_a_limit_and_a_stream_has_none() {
             parser.feed(&mib)?;
             match protocol {
                 ApiLiveProtocol::Sse => parser.feed(b"\n"),
-                ApiLiveProtocol::Ndjson => Ok(()),
+                ApiLiveProtocol::Ndjson => Ok((0, None)),
             }
         });
         let ends: Vec<_> = feeds.filter_map(Result::err).collect();
@@ -241,4 +264,94 @@ fn a_compressed_stream_is_read_as_it_comes() {
         .unwrap();
     let e = Inflate::of("br").unwrap().push(&bomb).unwrap_err();
     assert_eq!(e.kind(), std::io::ErrorKind::FileTooLarge);
+}
+
+/// A source whose whole answer is in one frame.
+async fn source(protocol: ApiLiveProtocol, encoding: Option<&str>, frame: Vec<u8>) -> Source {
+    use hyper::service::service_fn;
+    use hyper_util::rt::TokioIo;
+    let (near, far) = tokio::io::duplex(1 << 20);
+    let frame = Bytes::from(frame);
+    let answers = service_fn(move |_| {
+        let body = http_body_util::Full::new(frame.clone());
+        async move { Ok::<_, std::convert::Infallible>(hyper::Response::new(body)) }
+    });
+    tokio::spawn(async move {
+        let http = hyper::server::conn::http1::Builder::new();
+        http.serve_connection(TokioIo::new(far), answers).await
+    });
+    let made = hyper::client::conn::http1::handshake(TokioIo::new(near)).await;
+    let (mut ask, connection) = made.unwrap();
+    tokio::spawn(connection);
+    let empty = http_body_util::Empty::<Bytes>::new();
+    let answer = ask.send_request(hyper::Request::new(empty)).await.unwrap();
+    let rest = Rest {
+        protocol,
+        body: answer.into_body(),
+        encoding: encoding.map(str::to_owned),
+    };
+    Source::new(rest, String::new())
+}
+
+/// Many small messages in one piece, each with an id of 3 MiB: one is made at a time, and what
+/// waits is the bytes that came. Kept as messages they would be terabytes.
+#[tokio::test]
+async fn what_waits_is_bytes_not_messages() {
+    const COUNT: usize = 1_000_000;
+    let events = "data:\n\n".repeat(COUNT);
+    let text = format!("id: {}\n{events}", "i".repeat(3 << 20));
+    let mut parser = Parser::new(ApiLiveProtocol::Sse, String::new());
+    let mut left = text.as_bytes();
+    for n in 0..20 {
+        let before = left.len();
+        let (used, message) = parser.feed(left).unwrap();
+        assert_eq!(message.unwrap().id.unwrap().len(), 3 << 20);
+        left = &left[used..];
+        // One event taken, the others still bytes.
+        assert_eq!(before - left.len(), if n == 0 { (3 << 20) + 12 } else { 7 });
+    }
+
+    // The same compressed: what a piece became waits, no more is undone meanwhile.
+    let small = "data:\n\n".repeat(COUNT);
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    gzip.write_all(small.as_bytes()).unwrap();
+    let packed = gzip.finish().unwrap();
+    assert!(packed.len() < 32 * 1024, "{}", packed.len());
+    let mut source = source(ApiLiveProtocol::Sse, Some("gzip"), packed).await;
+    let mut count = 0;
+    while let Ok(message) = source.next().await {
+        assert_eq!(message.text, "");
+        assert!(source.plain.len() <= MAX_RECEIVED);
+        count += 1;
+        if count == 1 {
+            assert!(!source.left.is_empty(), "the rest is still compressed");
+        }
+    }
+    assert_eq!(count, COUNT);
+    assert_eq!(source.end, Some((LiveEnd::Ended, None)));
+}
+
+/// Much that holds no message gives way to the others after each piece.
+#[tokio::test]
+async fn bytes_without_a_message_give_way() {
+    let comments = ":\n".repeat(8 << 20);
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    gzip.write_all(comments.as_bytes()).unwrap();
+    let packed = gzip.finish().unwrap();
+    let mut source = source(ApiLiveProtocol::Sse, Some("gzip"), packed).await;
+    let turns = std::cell::Cell::new(0);
+    let others = async {
+        loop {
+            turns.set(turns.get() + 1);
+            tokio::task::yield_now().await;
+        }
+    };
+    let end = tokio::select! {
+        biased;
+        () = others => unreachable!(),
+        end = source.next() => end,
+    };
+    assert_eq!(end, Err((LiveEnd::Ended, None)));
+    // 16 MiB in pieces that become 1 MiB each at most.
+    assert!(turns.get() > 16, "{}", turns.get());
 }
