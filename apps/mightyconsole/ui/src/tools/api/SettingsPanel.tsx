@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import type { ApiItemDraft } from "@/gen/api";
 import { DEFAULTS, MAX_REDIRECTS, MAX_TIMEOUT_S, withSettings, withTimeout } from "./settings";
 
-export function SettingsPanel({ draft, onChange, envName }: { draft: ApiItemDraft; onChange: (draft: ApiItemDraft) => void; envName: string | undefined }) {
+export function SettingsPanel({ draft, onChange, envName, mayReconnect }: { draft: ApiItemDraft; onChange: (draft: ApiItemDraft) => void; envName: string | undefined; /** A GET without scripts, to an environment that is not protected. */ mayReconnect: boolean }) {
   const { t } = useTranslation("api");
   const id = useId();
   const set = draft.settings ?? {};
@@ -28,6 +28,7 @@ export function SettingsPanel({ draft, onChange, envName }: { draft: ApiItemDraf
       {row("most", t(($) => $.settings.most), <NumberInput size="small" className="w-field" aria-label={t(($) => $.settings.most)} min={1} max={MAX_REDIRECTS} disabled={!follow} value={set.maxRedirects ?? DEFAULTS.maxRedirects} onValueChange={(n) => onChange(withSettings(draft, { maxRedirects: n ?? DEFAULTS.maxRedirects }))} />)}
       {row("encode", t(($) => $.settings.encode), <Switch aria-labelledby={`${id}-encode`} checked={set.encodeUrl ?? true} onCheckedChange={(encodeUrl) => onChange(withSettings(draft, { encodeUrl }))} />, t(($) => $.settings.encodeLine))}
       {row("cookies", t(($) => $.settings.cookies), <Switch aria-labelledby={`${id}-cookies`} checked={set.cookies ?? true} onCheckedChange={(cookies) => onChange(withSettings(draft, { cookies }))} />, envName ? t(($) => $.settings.cookiesLine, { env: envName }) : undefined)}
+      {row("reconnect", t(($) => $.settings.reconnect), <Switch aria-labelledby={`${id}-reconnect`} checked={set.reconnect === true} onCheckedChange={(reconnect) => onChange(withSettings(draft, { reconnect }))} />, set.reconnect && !mayReconnect ? t(($) => $.settings.reconnectNot) : t(($) => $.settings.reconnectLine))}
     </div>
   );
 }

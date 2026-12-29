@@ -26,7 +26,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiAuthChoice, ApiMineSecret, ApiEndpointDetail, ApiFinding, ApiFit, ApiHistoryEntry, ApiInherited, ApiItem, ApiItemDraft, ApiMark, ApiParamValue, ApiSendOutput } from "@/gen/api";
 import { usePlaceLinks } from "@/app/place-link";
-import { BoxMultiple, Code, Link, LockClosed, MoreHorizontal, Save, Send, Shield, Star, Warning } from "@/lib/icons";
+import { BoxMultiple, Code, Dismiss, Link, LockClosed, MoreHorizontal, PlugConnected, Save, Send, Shield, Star, Warning } from "@/lib/icons";
 import { useValueQuery } from "@/messaging/query";
 import { download } from "../db/download";
 import type { DescribedError, TabProps } from "../types";
@@ -36,6 +36,8 @@ import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
 import { EndpointDocs } from "./EndpointDocs";
 import { HeadersPanel } from "./HeadersPanel";
 import { linesOf, record } from "./console";
+import { type Followed, follow, useLiveState } from "./live";
+import { Following, OpenConnections } from "./LiveParts";
 import { bodyTypesOf, paramsOf, summaryOf, type SpecParam } from "./operation";
 import { ENV_TEXT, type Environment, afterOf, envColor, environmentsOf, setupOf, sharedOf } from "./profile";
 import { progressOf } from "./SetupList";
@@ -56,7 +58,7 @@ import { hasSettings } from "./settings";
 import { SnippetsDialog } from "./SnippetsDialog";
 import { shapeOf } from "./snippets";
 import { moveToSecret, placeLabel, whereOf } from "./secrets";
-import { fileNameOf, procedureOf, readBody, redirectOf } from "./send";
+import { fileNameOf, header, procedureOf, readBody, redirectOf } from "./send";
 import { placeOf } from "./page-parts";
 import { chooseEnvironment, reloadItems, reloadSamples, setVariables, toggleFavourite, touchRecent, useApiState, useReread } from "./state";
 import { Method, openFolder } from "./tree";
@@ -160,7 +162,7 @@ function EnvironmentPicker({ envs, active, onChoose }: { envs: readonly Environm
   );
 }
 
-export function RequestTab({ profile, connId, client, tab, note, navigate, openTab, updateProfile }: TabProps) {
+export function RequestTab({ profile, connId, client, tab, active: tabShown, note, navigate, openTab, updateProfile, useTabActions, onLive }: TabProps) {
   const { t } = useTranslation("api");
   const state = useApiState(connId);
   // `new`: a request outside the spec, in the folder it names ("" for none).
@@ -221,6 +223,12 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const [paramsText, setParamsText] = useState(false);
   const jq = useValueQuery({ client, profile, updateProfile });
   useEffect(() => () => sending.current?.abort(), []);
+  const [listing, setListing] = useState(false);
+  const live = shown.kind === "done" ? shown.live : undefined;
+  const liveState = useLiveState(live?.feed);
+  const connected = liveState !== null && liveState !== "over";
+  // The page goes, or shows another answer: nobody reads the connection any more.
+  useEffect(() => () => live?.leave(), [live]);
   // Send again from History: once, when the request and my environment are known.
   const sendNow = useRef<() => Promise<boolean>>(async () => false);
   const { plan, setPlan, count: sentCount } = usePlan(sendNow);
@@ -247,6 +255,15 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   const fieldId = useId();
   // The request the first save made: the tab moves to it, and has it already.
   const justSaved = useRef<string | null>(null);
+  // A step to another request leaves the connection of this one.
+  const place = JSON.stringify([params.request, params.endpoint, params.new, params.history]);
+  const wasAt = useRef(place);
+  useEffect(() => {
+    if (wasAt.current === place) return;
+    wasAt.current = place;
+    if (params.request === undefined || params.request !== justSaved.current) setShown((now) => (now.kind === "done" && now.live ? { kind: "none" } : now));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- before the load below forgets justSaved
+  }, [place]);
 
   useEffect(() => {
     if (connId === null) return;
@@ -414,6 +431,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
   };
   const write = procedureOf(method) === "write";
   // What the last send refused, at its variable's row.
+  const around = running(draft, state.items, profile.fields);
   const refused = shown.kind === "error" ? shown.error : null;
   const [first, second] = refused?.names ?? [];
   const problem =
@@ -429,10 +447,10 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       (e: unknown) => setShown({ kind: "error", error: note(e), env: active.id }),
     );
   };
-  const sendOff = !active || shown.kind === "sending" || (write && writeGate !== null);
+  const sendOff = !active || connected || shown.kind === "sending" || (write && writeGate !== null);
   /** Sends `what` (the draft, or a redirect's GET) to the active environment; a write to a protected one asks first (§3.17.2). */
   const send = async (what: Draft = draft, confirmed = false): Promise<boolean> => {
-    if (!active || shown.kind === "sending") return false;
+    if (!active || connected || shown.kind === "sending") return false;
     setTried(true);
     const procedure = procedureFor(what);
     if (procedure === "write" && active.protected && !confirmed) {
@@ -453,8 +471,19 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
       // The server's own limit is 300 s; the call waits a little longer for its answer.
       const out = await stops.through((said) => client.api.send[procedure]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 }), (asking) => (asking ? setShown(before) : go()));
       if (out === null) return false;
-      setShown({ kind: "done", out, rules: { api: afterOf(profile.fields), request: what.after ?? [] } });
+      const rules = { api: afterOf(profile.fields), request: what.after ?? [] };
+      const { live: offer } = out;
+      const wanted = offer?.liveId !== undefined && !controller.signal.aborted;
+      const saved = toFile.current;
+      const onOver = (it: Followed) => {
+        const all = saved ? it.whole() : null;
+        if (all !== null) download([all], fileNameOf(out.url, out.headers), header(out.headers, "content-type") || "text/plain");
+      };
+      const followed = wanted ? follow({ client, connId, liveId: offer.liveId!, offer, name: what.name, environment: active.name, note, toFile: saved, onOver }) : undefined;
+      setShown({ kind: "done", out, rules, ...(followed ? { live: followed, toFile: saved } : {}) });
       record(connId, sentFrom, linesOf(out, what.method ?? "GET"));
+      // A connection is open until it ends: a repeat stops at it, and nothing is saved yet.
+      if (offer) return false;
       if (toFile.current && !out.scripts?.notSent) await saveBody(out, controller.signal);
       // A script that stops the send ends a repeat too.
       return out.scripts?.notSent !== "scriptFailed";
@@ -605,6 +634,9 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuSeparator />
+              <DropdownMenuItem onClick={() => setListing(true)}>
+                <Icon icon={PlugConnected} /> {t(($) => $.live.showOpen)}
+              </DropdownMenuItem>
               {links && draft.endpoint ? (
                 <DropdownMenuItem onClick={() => links.copy({ kind: "api.request", params: { endpoint: draft.endpoint!, name: `${method} ${path}` }, title: `${method} ${path}` })}>
                   <Icon icon={Link} /> {t(($) => $.share.copyEndpoint)}
@@ -669,6 +701,10 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                 <Icon icon={Send} /> {t(($) => $.send.send)}
               </Button>
             </Gated>
+          ) : connected ? (
+            <Button appearance="secondary" onClick={() => live?.disconnect()}>
+              <Icon icon={Dismiss} /> {t(($) => $.live.disconnect)}
+            </Button>
           ) : (
             <SendButton
               off={sendOff}
@@ -872,7 +908,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               )}
             </TabsContent>
             <TabsContent value="settings" className="pt-stack-md">
-              <SettingsPanel draft={draft} onChange={setDraft} envName={active?.name} />
+              <SettingsPanel draft={draft} onChange={setDraft} envName={active?.name} mayReconnect={method === "GET" && !active?.protected && !around.own && !around.above} />
             </TabsContent>
             <TabsContent value="variables" className="pt-stack-md">
               <VariablesPanel client={client} connId={connId} env={active} profile={profile} folder={inherited?.variables ?? {}} folderOf={folderOf} request={draft.variables} onRequest={(next) => setDraft({ ...draft, variables: next })} updateProfile={updateProfile} onSecrets={setMineSecrets} problem={problem} />
@@ -898,13 +934,17 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
                   setSpot({ event });
                 }}
                 tab={tab.id}
-                history={<RequestHistory client={client} connId={connId} draft={draft} sent={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} onOpen={openPast} note={note} />} />
+                active={tabShown}
+                onOpenConnections={() => setListing(true)}
+                history={<RequestHistory client={client} connId={connId} draft={draft} sent={shown} live={live?.feed} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} onOpen={openPast} note={note} />} />
             </section>
           </ResizablePanel>
           </Resizable>
         </div>
       </div>
+      {live ? <Following key={live.liveId} live={live} useTabActions={useTabActions} onLive={onLive} /> : null}
       {stops.dialog}
+      {listing ? <OpenConnections full={shown.kind === "done" ? shown.out.live?.full : undefined} onClose={() => setListing(false)} /> : null}
       {picking ? <VaultPickDialog client={client} connId={connId} onClose={() => setPicking(null)} onPick={picking.give} /> : null}
       <SnippetsDialog open={coding} onOpenChange={setCoding} shape={shapeOf(draft, active?.baseUrl ?? "", inherited?.headers ?? [])} />
       <SaveAsDialog

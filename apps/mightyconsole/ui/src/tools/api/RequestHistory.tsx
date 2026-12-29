@@ -13,8 +13,11 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ApiHistoryDetail, ApiHistoryEntry, ApiItemDraft } from "@/gen/api";
+import { useFormat } from "@/i18n/format";
 import { ArrowLeft, Open } from "@/lib/icons";
 import type { DescribedError } from "../types";
+import { type LiveFeed, useLiveState } from "./live";
+import { useWent } from "./LiveParts";
 import { formatOf, languageOf, textAs } from "./formats";
 import { bytesOf, toneOf } from "./send";
 import { setHistoryBodies, useApiState } from "./state";
@@ -30,22 +33,33 @@ export function isSendOf(e: ApiHistoryEntry, draft: Pick<ApiItemDraft, "id" | "e
   return e.method === draft.method && path.endsWith(draft.path || "/");
 }
 
-export function RequestHistory({ client, connId, draft, sent, envNameOf, onOpen, note }: {
+export function RequestHistory({ client, connId, draft, sent, live, envNameOf, onOpen, note }: {
   client: MightyClient;
   connId: string;
   draft: ApiItemDraft;
   /** Changes when something was sent: the list is read again. */
   sent: unknown;
+  /** The connection it opened: how it went is in the list soon after it is over. */
+  live?: LiveFeed | undefined;
   envNameOf(id: string): string;
   onOpen(entry: ApiHistoryEntry): void;
   note(e: unknown): DescribedError;
 }) {
   const { t } = useTranslation("api");
+  const went = useWent();
+  const fmt = useFormat();
   const prefs = useApiState(connId).prefs;
   const [entries, setEntries] = useState<ApiHistoryEntry[] | null>(null);
   const [error, setError] = useState<DescribedError | null>(null);
   const [picked, setPicked] = useState<string[]>([]);
   const [comparing, setComparing] = useState<[ApiHistoryDetail, ApiHistoryDetail] | null>(null);
+  const over = useLiveState(live) === "over";
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    if (!over) return;
+    const timer = setTimeout(() => setAgain((n) => n + 1), 1000);
+    return () => clearTimeout(timer);
+  }, [over]);
   useEffect(() => {
     let gone = false;
     client.api.history
@@ -56,7 +70,7 @@ export function RequestHistory({ client, connId, draft, sent, envNameOf, onOpen,
       gone = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- note only words an error
-  }, [client, connId, sent]);
+  }, [client, connId, sent, again]);
 
   if (comparing) return <Compare older={comparing[0]} newer={comparing[1]} onBack={() => setComparing(null)} />;
   const shown = (entries ?? []).filter((e) => isSendOf(e, draft));
@@ -123,8 +137,8 @@ export function RequestHistory({ client, connId, draft, sent, envNameOf, onOpen,
                   </TableCell>
                   <TableCell className={TONE_TEXT[toneOf(e.status)]}>{what}</TableCell>
                   <TableCell>{envNameOf(e.environment)}</TableCell>
-                  <TableCell className="text-end font-mono whitespace-nowrap">{Math.round(e.totalMs)} ms</TableCell>
-                  <TableCell className="text-fg-muted">{e.hasResponse ? t(($) => $.history.kept) : t(($) => $.history.notKept)}</TableCell>
+                  <TableCell className="text-end font-mono whitespace-nowrap">{e.live ? fmt.duration(e.live.durationMs) : `${Math.round(e.totalMs)} ms`}</TableCell>
+                  <TableCell className="text-fg-muted">{e.live ? went(e.live) : e.hasResponse ? t(($) => $.history.kept) : t(($) => $.history.notKept)}</TableCell>
                   <TableCell className="text-end">
                     <IconButton size="small" appearance="subtle" aria-label={t(($) => $.history.open, { what })} onClick={() => onOpen(e)}>
                       <Icon icon={Open} />
