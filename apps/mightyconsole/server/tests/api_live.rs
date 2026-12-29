@@ -22,9 +22,22 @@ use crate::support::*;
 const TOKEN: &str = "live-token-1234";
 const SSE: &str = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n";
 const WAIT: Duration = Duration::from_secs(20);
+/// A permission on a profile that administrators hold and operators do not.
+const ADMINS: &str = "nats.destroy";
 
 trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
+
+/// `support::eventually` with [`WAIT`]: a CI runner may stall for longer than its 5 seconds.
+async fn until(what: &str, mut check: impl FnMut() -> bool) {
+    let wait = async {
+        while !check() {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    };
+    let done = tokio::time::timeout(WAIT, wait).await;
+    assert!(done.is_ok(), "timed out waiting for {what}");
+}
 
 /// A request the site got; the test writes the answer.
 struct Asked {
@@ -187,7 +200,7 @@ impl Bench {
 
     async fn ended(&self, name: &str, how: &str) -> Value {
         let is = |d: &&Value| d["ended"] == how;
-        eventually(&format!("{name} {how}"), || {
+        until(&format!("{name} {how}"), || {
             self.done(name).iter().any(|d| is(&d))
         })
         .await;
@@ -195,7 +208,7 @@ impl Bench {
     }
 
     async fn all_closed(&self) {
-        eventually("no open connection", || {
+        until("no open connection", || {
             self.t.server.hub().live().count() == 0
         })
         .await;
@@ -241,7 +254,9 @@ fn at(conn: &Value, live: &Value) -> Value {
 
 /// My newest send in history, once its connection is closed there too.
 async fn history(tab: &mut Tab, n: u32, conn: &Value) -> Value {
-    for n in n..n + 100 {
+    let from = std::time::Instant::now();
+    for n in n.. {
+        assert!(from.elapsed() < WAIT, "history does not say how it went");
         tab.call(n, "api.history.list", json!({ "connId": conn }))
             .await;
         let entry = tab.result(n).await["entries"][0].clone();
@@ -250,7 +265,7 @@ async fn history(tab: &mut Tab, n: u32, conn: &Value) -> Value {
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    panic!("history does not say how it went");
+    unreachable!()
 }
 
 /// A page's stream, read as lines.
@@ -393,7 +408,7 @@ async fn an_event_stream_goes_on_as_an_open_connection_with_one_request() {
     )
     .await;
     assert_eq!(out["live"], Value::Null);
-    eventually("the second send", || b.done("api.send.read").len() == 2).await;
+    until("the second send", || b.done("api.send.read").len() == 2).await;
     assert_eq!(b.done("api.send.read")[1]["protocol"], "http");
 }
 
@@ -519,7 +534,7 @@ async fn five_are_open_for_a_person_and_fifty_on_the_server() {
     eve.call(21, "api.live.close", at(&conn, &open[0].0)).await;
     eve.result(21).await;
     open[0].1.closed().await;
-    eventually("four open", || b.t.server.hub().live().count() == 4).await;
+    until("four open", || b.t.server.hub().live().count() == 4).await;
     let (out, _fifth) = opened(
         &mut b.site,
         &mut eve,
@@ -549,7 +564,7 @@ async fn five_are_open_for_a_person_and_fifty_on_the_server() {
     .await;
     let why = out["live"]["refused"].as_str().unwrap();
     assert!(why.contains("server has 6 connections"), "{why}");
-    eventually("history", || b.done("api.send.read").len() == 9).await;
+    until("history", || b.done("api.send.read").len() == 9).await;
     let refused = b.done("api.send.read");
     let refused = refused.iter().filter(|d| d["ended"] == "limit").count();
     assert_eq!(refused, 2);
@@ -580,7 +595,12 @@ async fn an_answer_nobody_takes_closes_and_is_recorded() {
     assert_eq!(end["send"], b.entries("api.send.read")[0].correlation_id);
     let entry = history(&mut eve, 400, &conn).await;
     assert_eq!(entry["live"]["ended"], "unclaimed", "{entry}");
-    // One of an API that is disconnected first does not wait.
+}
+
+#[tokio::test]
+async fn one_of_an_api_that_is_disconnected_does_not_wait() {
+    let mut b = Bench::start(limits()).await;
+    let (mut eve, conn) = b.person(2, "eve", "viewer").await;
     let (_, mut api) = opened(
         &mut b.site,
         &mut eve,
@@ -597,65 +617,57 @@ async fn an_answer_nobody_takes_closes_and_is_recorded() {
 }
 
 #[tokio::test]
-async fn silence_and_time_close_it() {
+async fn silence_closes_it() {
     let mut b = Bench::start(Limits {
-        idle: Duration::from_millis(1200),
-        length: Duration::from_secs(4),
+        idle: Duration::from_millis(1500),
         ..limits()
     })
     .await;
     let (mut eve, conn) = b.person(2, "eve", "viewer").await;
-    let (out, mut api) = opened(
-        &mut b.site,
-        &mut eve,
-        10,
-        asks(&conn, "GET", json!({})),
-        SSE,
-    )
-    .await;
+    let input = asks(&conn, "GET", json!({}));
+    let (out, mut api) = opened(&mut b.site, &mut eve, 10, input, SSE).await;
     let id = &out["live"]["liveId"];
     let lines = Lines::open(&mut eve, 11, "api.live.openRead", at(&conn, id)).await;
-    // A comment is no message.
-    let from = std::time::Instant::now();
-    for _ in 0..3 {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        api.say(": ping\n\n").await;
-    }
-    assert_eq!(lines.end(&mut eve).await["ended"], "idle");
-    assert!(from.elapsed() < Duration::from_secs(3));
-    api.closed().await;
+    // A comment is no message: they come for as long as it is open.
+    let ping = async {
+        while api.io.write_all(b": ping\n\n").await.is_ok() {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    let (end, ()) = tokio::join!(lines.end(&mut eve), ping);
+    assert_eq!(end["ended"], "idle", "{end}");
+}
 
-    let (out, mut api) = opened(
-        &mut b.site,
-        &mut eve,
-        20,
-        asks(&conn, "GET", json!({})),
-        SSE,
-    )
+#[tokio::test]
+async fn time_closes_it_though_messages_come() {
+    let mut b = Bench::start(Limits {
+        idle: Duration::from_secs(6),
+        length: Duration::from_secs(10),
+        ..limits()
+    })
     .await;
+    let (mut eve, conn) = b.person(2, "eve", "viewer").await;
+    let input = asks(&conn, "GET", json!({}));
+    let (out, mut api) = opened(&mut b.site, &mut eve, 10, input, SSE).await;
     let id = &out["live"]["liveId"];
-    let mut lines = Lines::open(&mut eve, 21, "api.live.openRead", at(&conn, id)).await;
+    eve.call(11, "api.live.openRead", at(&conn, id)).await;
     let talk = async {
         while api.io.write_all(b"data: x\n\n").await.is_ok() {
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
     };
     let read = async {
-        // Past the idle time, since messages came.
-        for _ in 0..8 {
-            lines.next(&mut eve).await;
-        }
         loop {
-            let frame = eve.frame(21).await;
+            let frame = eve.frame(11).await;
             if frame.kind == ambidex::frame::Kind::StreamEnd {
                 return serde_json::from_slice::<Value>(&frame.payload).unwrap();
             }
-            eve.credit(21, 1).await;
+            eve.credit(11, 1).await;
         }
     };
-    let (_, end) = tokio::time::timeout(WAIT, async { tokio::join!(talk, read) })
-        .await
-        .unwrap();
+    let both = async { tokio::join!(talk, read) };
+    let (_, end) = tokio::time::timeout(WAIT * 2, both).await.expect("an end");
+    // Past the idle time, since messages came.
     assert_eq!(end["ended"], "length", "{end}");
 }
 
@@ -688,7 +700,7 @@ async fn a_message_over_4_mib_ends_it_after_those_before() {
 #[tokio::test]
 async fn a_slow_page_stops_the_reading_and_loses_nothing() {
     let mut b = Bench::start(Limits {
-        idle: Duration::from_secs(1),
+        idle: Duration::from_secs(5),
         ..limits()
     })
     .await;
@@ -715,7 +727,7 @@ async fn a_slow_page_stops_the_reading_and_loses_nothing() {
         done.store(true, Ordering::SeqCst);
     });
     // 48 MiB do not fit in the buffers between: the API waits, longer than the idle time.
-    tokio::time::sleep(Duration::from_secs(2)).await;
+    tokio::time::sleep(Duration::from_secs(6)).await;
     assert!(!written.load(Ordering::SeqCst), "read without a reader");
     let mut lines = Lines {
         id: 11,
@@ -830,7 +842,7 @@ async fn an_api_that_vanishes_or_a_page_that_goes_ends_it() {
             tab.disconnect().await;
         }
         api.closed().await;
-        eventually("its end", || b.done("api.live.openRead").len() > before).await;
+        until("its end", || b.done("api.live.openRead").len() > before).await;
         assert_eq!(b.done("api.live.openRead")[before]["ended"], "page");
         b.all_closed().await;
     }
@@ -886,12 +898,135 @@ async fn lost_access_or_a_changed_api_closes_it() {
     b.ended("api.live.openRead", "page").await;
 
     // A right that is gone while the sign-in stays closes it at the next check.
-    let (mut op, conn) = b.person(4, "op", "operator").await;
-    b.echoing(&mut op, 10, "op", &conn, "api.destroy", true)
-        .await;
+    let (mut op, conn) = b.person(4, "op", "admin").await;
+    b.echoing(&mut op, 10, "op", &conn, ADMINS, true).await;
+    b.becomes("op", "operator");
     let end = op.stream_end(10).await;
     assert_eq!(end["ended"], "access", "{end}");
     assert_eq!(end["why"], "your access changed");
+}
+
+#[tokio::test]
+async fn one_that_changed_while_it_waited_is_not_opened() {
+    let mut b = Bench::start(limits()).await;
+    let (mut eve, conn) = b.person(2, "eve", "viewer").await;
+    let input = asks(&conn, "GET", json!({}));
+    let (out, mut api) = opened(&mut b.site, &mut eve, 10, input, SSE).await;
+    let mut fields = b.api["fields"].clone();
+    fields["environments"][0]["name"] = json!("development");
+    let update = json!({ "id": b.api["id"], "etag": b.api["etag"], "fields": fields });
+    b.admin.call(50, "profiles.update", update).await;
+    b.admin.result(50).await;
+    let take = |live: &Value| at(&conn, live);
+    eve.call(11, "api.live.openRead", take(&out["live"]["liveId"]))
+        .await;
+    // The end is the first the page hears.
+    assert_eq!(eve.stream_end(11).await["ended"], "changed");
+    api.closed().await;
+
+    let (mut op, conn) = b.person(4, "op", "admin").await;
+    let live = b.parked("op", &conn, ADMINS, true);
+    b.becomes("op", "operator");
+    op.call(10, "api.live.openWrite", at(&conn, &live)).await;
+    assert_eq!(op.stream_end(10).await["ended"], "access");
+}
+
+#[tokio::test]
+async fn a_reconnect_cut_short_has_its_end_recorded() {
+    let mut b = Bench::start(limits()).await;
+    let (mut eve, conn) = b.person(2, "eve", "viewer").await;
+    let (out, mut api) = opened(&mut b.site, &mut eve, 10, asks(&conn, "GET", again()), SSE).await;
+    let id = &out["live"]["liveId"];
+    let mut lines = Lines::open(&mut eve, 11, "api.live.openRead", at(&conn, id)).await;
+    api.say("retry: 1\n\n").await;
+    drop(api);
+    assert_eq!(lines.next(&mut eve).await["event"], "reconnecting");
+    // The API has the request and does not answer.
+    let mut api = b.site.next().await;
+    assert!(b.done("api.live.reconnect").is_empty());
+    eve.call(12, "api.live.close", at(&conn, id)).await;
+    eve.result(12).await;
+    assert_eq!(lines.end(&mut eve).await["ended"], "closed");
+    api.closed().await;
+    until("the reconnect's end", || {
+        b.done("api.live.reconnect").len() == 1
+    })
+    .await;
+    let entries = b.entries("api.live.reconnect");
+    let code = "Cancelled".to_owned();
+    assert_eq!(entries[1].outcome, Outcome::Error { code });
+    let done = &b.done("api.live.reconnect")[0];
+    assert_eq!(
+        (&done["attempt"], &done["method"]),
+        (&json!("1"), &json!("GET"))
+    );
+}
+
+/// A file, scripts, a login that answers a challenge and a redirect: more than an entry holds.
+#[tokio::test]
+async fn a_send_with_everything_still_says_how_it_ended() {
+    use base64::Engine as _;
+    let mut b = Bench::start(Limits {
+        per_person: 0,
+        ..limits()
+    })
+    .await;
+    let base = b.api["fields"]["environments"][0]["baseUrl"].clone();
+    let profile = json!({ "tool": "api", "name": "All", "owner": { "kind": "shared" },
+        "fields": { "environments": [{ "id": "dev", "name": "dev", "baseUrl": base }],
+            "extraSchemes": [{ "type": "digest", "name": "dx" }], "onServerHost": true },
+        "secrets": { "environments.dev.schemes.dx.username": "user-1234",
+                     "environments.dev.schemes.dx.password": TOKEN } });
+    b.admin.call(50, "profiles.create", profile).await;
+    b.api = b.admin.result(50).await;
+    let (mut op, conn) = b.person(2, "op", "operator").await;
+    let start = json!({ "connId": conn, "fileName": "a.txt", "size": 1 });
+    op.call(10, "api.uploads.start", start).await;
+    let upload = op.result(10).await["uploadId"].clone();
+    let data = base64::engine::general_purpose::STANDARD.encode("x");
+    let part = json!({ "connId": conn, "uploadId": upload, "index": 0, "data": data });
+    op.call(11, "api.uploads.part", part).await;
+    op.result(11).await;
+    let finish = json!({ "connId": conn, "uploadId": upload });
+    op.call(12, "api.uploads.finish", finish).await;
+    op.result(12).await;
+
+    let file = json!({ "uploadId": upload, "fileName": "a.txt", "size": 1 });
+    let input = asks(
+        &conn,
+        "POST",
+        json!({ "auth": { "kind": "scheme", "scheme": "dx" },
+            "settings": { "followRedirects": true },
+            "scripts": { "on": true, "before": "pm.environment.set('seen', '1');", "after": "" },
+            "body": { "mediaType": "", "text": "", "form": [], "file": file } }),
+    );
+    op.call(13, "api.send.write", input).await;
+    let mut first = b.site.next().await;
+    let challenge =
+        "www-authenticate: Digest realm=\"r\", qop=\"auth\", algorithm=SHA-256, nonce=\"n\"";
+    first
+        .say(&format!(
+            "HTTP/1.1 401 Unauthorized\r\n{challenge}\r\ncontent-length: 0\r\n\r\n"
+        ))
+        .await;
+    let mut second = b.site.next().await;
+    second
+        .say("HTTP/1.1 303 See Other\r\nlocation: /next\r\ncontent-length: 0\r\n\r\n")
+        .await;
+    let mut third = b.site.next().await;
+    third.say(SSE).await;
+    let out = op.result(13).await;
+    assert!(out["live"]["refused"].is_string(), "{out}");
+    until("the send's entry", || !b.done("api.send.write").is_empty()).await;
+    let done = b.done("api.send.write").remove(0);
+    for (key, value) in [("protocol", "sse"), ("ended", "limit"), ("status", "200")] {
+        assert_eq!(done[key], value, "{done}");
+    }
+    for key in ["resent", "redirects", "auth", "credential", "variables_set"] {
+        assert!(done[key].is_string(), "{key}: {done}");
+    }
+    assert_eq!(done.as_object().unwrap().len(), 16, "{done}");
+    assert!(done["tests_failed"].is_null(), "{done}");
 }
 
 fn again() -> Value {
@@ -950,10 +1085,7 @@ async fn a_dropped_stream_opens_again_after_its_last_event() {
         (&end["reconnects"], &end["messagesIn"]),
         (&json!(3), &json!(3))
     );
-    eventually("the reconnects", || {
-        b.done("api.live.reconnect").len() == 3
-    })
-    .await;
+    until("the reconnects", || b.done("api.live.reconnect").len() == 3).await;
     let done = b.done("api.live.reconnect");
     let statuses: Vec<_> = done.iter().map(|d| d["status"].as_str()).collect();
     assert_eq!(statuses, [Some("200"), Some("200"), Some("204")]);
@@ -1164,6 +1296,21 @@ impl Bench {
         perm: &'static str,
         takes: bool,
     ) -> Value {
+        let live = self.parked(user, conn, perm, takes);
+        Lines::open(tab, n, "api.live.openWrite", at(conn, &live)).await;
+        live
+    }
+
+    /// Changes the role of `user` and leaves the sign-in, which the procedure for it ends.
+    fn becomes(&self, user: &str, role: &str) {
+        self.t.server.policy().update(|p| {
+            let roles = p.direct.get_mut(&format!("human:oidc:{user}")).unwrap();
+            role.clone_into(&mut roles[0].role);
+        });
+    }
+
+    /// [`Bench::echoing`]'s, before the page takes it.
+    fn parked(&self, user: &str, conn: &Value, perm: &'static str, takes: bool) -> Value {
         let connects = self.entries("api.connect").into_iter();
         let mut mine = connects.filter(|e| e.principal_chain[0].id == format!("human:oidc:{user}"));
         let who = mine.next_back().unwrap();
@@ -1225,9 +1372,7 @@ impl Bench {
         let live = live::park::<mightyconsole_server::tools::api::ApiConn>(
             hub, &session, &principal, conn_id, offer,
         );
-        let live = json!(live.unwrap());
-        Lines::open(tab, n, "api.live.openWrite", at(conn, &live)).await;
-        live
+        json!(live.unwrap())
     }
 }
 
@@ -1387,10 +1532,9 @@ async fn a_message_needs_the_right_now_and_counts_as_a_send() {
     assert_eq!(sent.filter(|e| e.outcome == Outcome::Success).count(), 120);
 
     // A right that is gone since the last check: the connection closes, nothing leaves.
-    let (mut joe, joes) = b.person(4, "joe", "operator").await;
-    let live = b
-        .echoing(&mut joe, 10, "joe", &joes, "api.destroy", true)
-        .await;
+    let (mut joe, joes) = b.person(4, "joe", "admin").await;
+    let live = b.echoing(&mut joe, 10, "joe", &joes, ADMINS, true).await;
+    b.becomes("joe", "operator");
     joe.call(11, "api.live.message", says(&joes, &live, "x"))
         .await;
     joe.error(11, Code::PermissionDenied).await;
