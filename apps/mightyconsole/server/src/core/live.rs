@@ -7,7 +7,7 @@
 //!   Both count in the limits.
 //! - A connection is found by its session, `connId` and id together: any other is `NotFound`.
 //! - A slow page is waited for: nothing is read from the target until it can take more.
-//! - The permission, the profile and its line are checked every [`Limits::check_every`] and before
+//! - The permission, the profile and its line are checked when the page takes it, every [`Limits::check_every`] and before
 //!   each message sent; a change closes the connection and says why.
 //! - The page's call is audited when it starts and when it ends, with counts only. Each message
 //!   sent has an entry of its own, written before it leaves.
@@ -579,6 +579,10 @@ pub async fn run(
     };
     let shared = Arc::clone(&finish.shared);
     let limits = hub.live().limits();
+    // It may have waited for the page while the access or the API changed.
+    if let Err(end) = shared.guard.check(hub, ctx).await {
+        return Ok(finish.end(end));
+    }
     let end = tokio::select! {
         biased;
         end = watch(hub, ctx, &shared, &limits) => end,

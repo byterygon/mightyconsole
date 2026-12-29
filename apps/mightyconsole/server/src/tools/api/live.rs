@@ -509,14 +509,25 @@ enum Reopen {
     Stop(End),
 }
 
+/// Records the end of a reconnect however it stops, also when its connection closes meanwhile.
+struct Recorded<'a> {
+    again: &'a Again,
+    notes: Vec<Note>,
+    outcome: Outcome,
+}
+
+impl Drop for Recorded<'_> {
+    fn drop(&mut self) {
+        let (outcome, notes) = (self.outcome.clone(), std::mem::take(&mut self.notes));
+        self.again
+            .hub
+            .audit_event(&self.again.event(outcome, notes));
+    }
+}
+
 impl Again {
-    /// Sends the request once more, as a send of its own: built, checked and recorded as any.
-    async fn send(&self, attempt: u32, last_id: &str) -> Result<(Step, Source), Reopen> {
-        let checked = self.guard.check(&self.hub, &self.ctx).await;
-        checked.map_err(Reopen::Stop)?;
-        let user = &self.ctx.principal().id;
-        self.hub.spend_send(user).map_err(Reopen::Retry)?;
-        let event = |outcome, fields| Event::ApiLive {
+    fn event(&self, outcome: Outcome, fields: Vec<Note>) -> Event {
+        Event::ApiLive {
             name: "api.live.reconnect",
             principal: self.ctx.principal().clone(),
             target: Some(self.guard.target.clone()),
@@ -524,14 +535,29 @@ impl Again {
             risk: AuditRisk::Read,
             outcome,
             fields,
-        };
-        let mut notes: Vec<Note> = vec![
+        }
+    }
+
+    /// Sends the request once more, as a send of its own: built, checked and recorded as any.
+    async fn send(&self, attempt: u32, last_id: &str) -> Result<(Step, Source), Reopen> {
+        let checked = self.guard.check(&self.hub, &self.ctx).await;
+        checked.map_err(Reopen::Stop)?;
+        let user = &self.ctx.principal().id;
+        self.hub.spend_send(user).map_err(Reopen::Retry)?;
+        let notes = vec![
             ("environment", self.input.environment.clone()),
             ("attempt", attempt.to_string()),
+            ("profile", self.guard.profile_id.clone()),
         ];
-        let mut before = notes.clone();
-        before.push(("profile", self.guard.profile_id.clone()));
-        if !self.hub.audit_write(&event(Outcome::Started, before)).await {
+        let started = self.event(Outcome::Started, notes.clone());
+        let mut recorded = Recorded {
+            again: self,
+            notes,
+            outcome: Outcome::Error {
+                code: "Cancelled".to_owned(),
+            },
+        };
+        if !self.hub.audit_write(&started).await {
             let why = "the audit log could not be written".to_owned();
             return Err(Reopen::Stop((LiveEnd::Reconnect, Some(why))));
         }
@@ -546,16 +572,16 @@ impl Again {
             false,
             None,
             Some(last_id),
-            &mut notes,
+            &mut recorded.notes,
         ))
         .await;
-        let outcome = match &sent {
+        recorded.outcome = match &sent {
             Ok(_) => Outcome::Success,
             Err(e) => Outcome::Error {
                 code: format!("{:?}", e.code),
             },
         };
-        self.hub.audit_event(&event(outcome, notes));
+        drop(recorded);
         let (out, streamed) = sent.map_err(|e| Reopen::Retry(e.message))?;
         match streamed {
             Some(s) if out.status == 200 && s.rest.protocol == ApiLiveProtocol::Sse => {
