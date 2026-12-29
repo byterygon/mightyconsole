@@ -134,12 +134,13 @@ type Open = { kind: "answers" | "references"; names: string[]; done(said: Said |
 
 /**
  * `through(call)` calls, asks what a refusal needs and calls again; null when the person cancels, and
- * any other refusal is thrown. `waiting` is told while a dialog is open. Put `dialog` on the screen.
+ * any other refusal is thrown. `waiting` is told while a dialog is open, and with false nothing is
+ * asked. `cancel` ends an open question unanswered. Put `dialog` on the screen.
  */
-export function useSendStops({ variables, host, run = false }: { variables: readonly Given[]; /** Where the request goes. */ host: string; run?: boolean }): { through<T>(call: (said: Said) => Promise<T>, waiting?: (open: boolean) => void): Promise<T | null>; dialog: ReactNode } {
+export function useSendStops({ variables, host, run = false }: { variables: readonly Given[]; /** Where the request goes. */ host: string; run?: boolean }): { through<T>(call: (said: Said) => Promise<T>, waiting?: (open: boolean) => boolean): Promise<T | null>; cancel(): void; dialog: ReactNode } {
   const [open, setOpen] = useState<Open | null>(null);
   const asking = useRef(0);
-  const through = async <T,>(call: (said: Said) => Promise<T>, waiting?: (open: boolean) => void): Promise<T | null> => {
+  const through = async <T,>(call: (said: Said) => Promise<T>, waiting?: (open: boolean) => boolean): Promise<T | null> => {
     const said: Said = {};
     for (;;) {
       try {
@@ -150,7 +151,7 @@ export function useSendStops({ variables, host, run = false }: { variables: read
         const known = kind === "answers" ? Object.keys(said.answers ?? {}) : (said.acceptedReferences ?? []);
         // Asked already and still refused: asking again would not end.
         if (kind === null || names.length === 0 || names.every((n) => known.includes(n))) throw e;
-        waiting?.(true);
+        if (waiting?.(true) === false) return null;
         asking.current++;
         const more = await new Promise<Said | null>((done) => setOpen({ kind, names, done }));
         setOpen(null);
@@ -167,7 +168,7 @@ export function useSendStops({ variables, host, run = false }: { variables: read
     ) : (
       <ReferencesDialog key={asking.current} references={open.names} variables={variables} host={host} run={run} onAnswer={(yes) => open.done(yes ? { acceptedReferences: open.names } : null)} />
     );
-  return { through, dialog };
+  return { through, cancel: () => open?.done(null), dialog };
 }
 
 /** A refusal in words, with what gets out of it. */

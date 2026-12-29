@@ -3,9 +3,10 @@
 // connection ends, what a hidden or a closed tab does, and a finite answer of lines as a document.
 import { RpcError, type StreamCall } from "@byterygon/ambidex";
 import { act } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { ApiLiveOffer, LiveClosed, LiveEnd } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
+import { forget, useConsole } from "@/tools/api/console";
 import { type Followed, LiveFeed, MAX_MESSAGES, follow } from "@/tools/api/live";
 import { MessageList } from "@/tools/api/MessageList";
 import { RequestTab } from "@/tools/api/RequestTab";
@@ -267,6 +268,16 @@ describe("the list", () => {
     expect(document.querySelectorAll("[data-testid=live-note]")).toHaveLength(3);
   });
 
+  test("a type as long as a message is cut in its row and is not offered in the filter", async () => {
+    const feed = new LiveFeed();
+    feed.add([message(1, { kind: "k".repeat(200) }), message(2, { kind: "k".repeat(4000) })]);
+    feed.publish({ state: "open" });
+    expect(feed.get().kinds).toEqual(["k".repeat(200)]);
+    list(feed);
+    const badge = rows()[0]!.querySelector<HTMLElement>("span[title^=k]")!;
+    expect([badge.title.length, badge.textContent!.length]).toEqual([500, 500]);
+  });
+
   test("newest first: direction, time, type, text and size, and only the rows in view", async () => {
     const feed = new LiveFeed();
     feed.publish({ state: "open" });
@@ -477,7 +488,11 @@ function page({ offer, contentType = "text/event-stream", active = "staging", hi
         endpoint: async ({ key }: { key: string }) => ({ version: 1, key, method, path: "/events", pathParameters: [], operation: {}, refs: {}, leftOut: [], external: [] }),
       },
       prefs: { get: async () => ({ activeEnvironment: active, environmentChosen: true, variables: {}, favourites: [], recent: [], historyBodies: false }) },
-      requests: { list: async () => ({ items: [] }) },
+      requests: {
+        list: async () => ({ items: [] }),
+        save: async (input: { request: object }) => (calls.push(["save", input]), { ...input.request, id: "r9", etag: "e9", createdAt: 1, updatedAt: 1, findings: [] }),
+        get: async () => ({ inherited: { auth: { kind: "none" }, headers: [], variables: {} }, fit: { match: { state: "attached" }, marks: [] } }),
+      },
       mine: { secrets: { status: async () => ({ secrets: [] }) } },
       history: { list: async () => (calls.push(["history", {}]), { entries: history }) },
       send: { read: send("read"), write: send("write") },
@@ -492,9 +507,9 @@ async function shown(p: ReturnType<typeof page>, params: Record<string, unknown>
   await settle(8);
   const live: (string | undefined)[] = [];
   const actions: { stop?: () => void } = {};
-  const props = { profile: PROFILE, connId: "c1", client: p.client, active: true, note, navigate: () => undefined, openTab: () => undefined, useTabActions: (h: object) => void Object.assign(actions, h), onLive: (l: { status: string } | null) => live.push(l?.status) };
-  const element = (at: Record<string, unknown>) => <RequestTab {...({ ...props, tab: { id: "t1", params: at } } as unknown as Parameters<typeof RequestTab>[0])} />;
+  const props = { profile: PROFILE, connId: "c1", client: p.client, active: true, note, navigate: (to: { params: Record<string, unknown> }) => step(to.params), openTab: () => undefined, useTabActions: (h: object) => void Object.assign(actions, h), onLive: (l: { status: string } | null) => live.push(l?.status) };
   let step!: (at: Record<string, unknown>) => void;
+  const element = (at: Record<string, unknown>) => <RequestTab {...({ ...props, tab: { id: "t1", params: at } } as unknown as Parameters<typeof RequestTab>[0])} />;
   const { useState } = await import("react");
   function Tab() {
     const [at, setAt] = useState(params);
@@ -653,26 +668,167 @@ describe("a request whose answer goes on", () => {
     expect(document.querySelector("[data-testid=message-list]")).toBeNull();
   });
 
-  test("a step to another request while the send waits: its answer opens nothing there", async () => {
-    const p = page();
-    let answer = () => {};
-    let signal: AbortSignal | undefined;
-    const read = p.client.api.send.read;
-    p.client.api.send.read = (async (input: Record<string, unknown>, options: { signal: AbortSignal }) => {
-      signal = options.signal;
-      await new Promise<void>((r) => (answer = r));
-      return read(input);
-    }) as never;
-    const at = await shown(p);
-    await press("Send");
-    await at.step({ endpoint: "GET /other" });
-    expect(signal!.aborted).toBe(true);
-    // Even an answer that was on its way already.
-    answer();
-    await rest();
-    expect(p.names()).not.toContain("openRead");
-    expect(document.querySelector("[data-testid=message-list]")).toBeNull();
-    expect(named("Send")).not.toBeNull();
+  describe("a step to another request while a send waits", () => {
+    /** Sends that answer when the test says so. */
+    function held(p: ReturnType<typeof page>) {
+      const sends: { answer(more?: object): void; fail(e: unknown): void; signal: AbortSignal; input: Record<string, unknown> }[] = [];
+      const wait = (go: (input: Record<string, unknown>) => Promise<unknown>) =>
+        ((input: Record<string, unknown>, { signal }: { signal: AbortSignal }) =>
+          new Promise((resolve, reject) => {
+            signal.addEventListener("abort", () => reject(new RpcError("Cancelled", "cancelled", { local: true })));
+            sends.push({ answer: (more) => void go(input).then((out) => resolve({ ...(out as object), ...more })), fail: reject, signal, input });
+          })) as never;
+      p.client.api.send.read = wait(p.client.api.send.read);
+      p.client.api.send.write = wait(p.client.api.send.write);
+      return sends;
+    }
+    const ORDINARY = { live: undefined };
+    const status = () => document.querySelector("[data-testid=response-status]")?.textContent;
+    const lines = () => document.querySelector("[data-testid=lines]")!.textContent;
+    function Lines() {
+      return <pre data-testid="lines">{useConsole("c1").map((l) => `${l.kind} ${l.text}`).join("\n")}</pre>;
+    }
+    beforeEach(() => forget("c1"));
+
+    test("a write goes on: its answer shows nowhere but in the console, and a stream it opened is closed", async () => {
+      const p = page({ method: "POST", offer: { write: true } });
+      const sends = held(p);
+      render(<Lines />);
+      const at = await shown(p, { endpoint: "POST /events" });
+      await press("Send");
+      await at.step({ endpoint: "POST /other" });
+      await settle(8);
+      expect(sends[0]!.signal.aborted).toBe(false);
+      expect(named("Send")).not.toBeNull();
+      sends[0]!.answer();
+      await rest();
+      expect(p.calls.filter(([n]) => n === "close").map(([, i]) => i)).toEqual([{ connId: "c1", liveId: "L1" }]);
+      expect(p.names()).not.toContain("openWrite");
+      expect(document.querySelector("[data-testid=message-list]")).toBeNull();
+      expect(lines()).toContain("sent POST https://pay.example/v1/events · 200 OK");
+    });
+
+    test("an old send never writes over the newer one of the new page, whether it answers or fails", async () => {
+      const p = page({ method: "POST" });
+      const sends = held(p);
+      render(<Lines />);
+      const at = await shown(p, { endpoint: "POST /events" });
+      await press("Send");
+      await at.step({ endpoint: "POST /second" });
+      await settle(8);
+      await press("Send");
+      await at.step({ endpoint: "POST /third" });
+      await settle(8);
+      await press("Send");
+      expect(sends).toHaveLength(3);
+      sends[0]!.answer({ ...ORDINARY, status: 201, reason: "Old" });
+      sends[1]!.fail(new RpcError("Unavailable", "the old one failed"));
+      await rest();
+      // Still waiting for its own.
+      expect(status()).toBeUndefined();
+      expect(named("Send")!.disabled).toBe(true);
+      expect(document.body.textContent).not.toContain("Not sent");
+      expect(lines()).toContain("201 Old");
+      expect(lines()).toContain("the old one failed");
+      sends[2]!.answer({ ...ORDINARY, status: 202, reason: "New" });
+      await rest();
+      expect(status()).toBe("202 New");
+    });
+
+    test("closing the tab still aborts it", async () => {
+      const p = page();
+      const sends = held(p);
+      const tab = await shown(p);
+      await press("Send");
+      tab.unmount();
+      expect(sends[0]!.signal.aborted).toBe(true);
+    });
+
+    test("the first save of the request is no step: the answer shows", async () => {
+      const p = page({ method: "POST", offer: { write: true } });
+      const sends = held(p);
+      await shown(p, { endpoint: "POST /events" });
+      await press("Send");
+      await press("Save");
+      await settle(8);
+      expect(p.names()).toContain("save");
+      sends[0]!.answer();
+      await rest();
+      expect(p.names()).toContain("openWrite");
+      expect(p.names()).not.toContain("close");
+      expect(state()).toBe("Connecting");
+    });
+
+    test("a question that is open goes with the step, and one that comes later is not asked", async () => {
+      const asks = () => new RpcError("InvalidArgument", "refused", { details: { kind: "Invalid", field: "answers", names: ["Order number"] } });
+      const p = page({ method: "POST" });
+      const sends = held(p);
+      const at = await shown(p, { endpoint: "POST /events" });
+      await press("Send");
+      sends[0]!.fail(asks());
+      await settle(5);
+      expect(document.querySelector("[role=dialog]")!.textContent).toContain("Order number");
+      await at.step({ endpoint: "POST /other" });
+      await settle(8);
+      expect(document.querySelector("[role=dialog]")).toBeNull();
+      await press("Send");
+      await at.step({ endpoint: "POST /events" });
+      await settle(8);
+      sends[1]!.fail(asks());
+      await settle(5);
+      expect(document.querySelector("[role=dialog]")).toBeNull();
+      expect(sends).toHaveLength(2);
+    });
+
+    test("the confirmation of a write to a protected environment goes with the step", async () => {
+      const p = page({ method: "POST", active: "prod" });
+      const sends = held(p);
+      const at = await shown(p, { endpoint: "POST /events" });
+      await press("Send");
+      expect(document.querySelector("[role=alertdialog]")!.textContent).toContain("production");
+      await at.step({ endpoint: "POST /other" });
+      await settle(8);
+      expect(document.querySelector("[role=alertdialog]")).toBeNull();
+      expect(sends).toHaveLength(0);
+    });
+
+    test("a send that waits for its delay is not made of the other request", async () => {
+      const p = page({ method: "POST" });
+      const at = await shown(p, { endpoint: "POST /events" });
+      await click(button("More ways to send"));
+      await settle(4);
+      await click([...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent?.includes("after a delay")) ?? null);
+      await settle(4);
+      await press("Start");
+      expect(document.querySelector("[data-testid=send-plan]")).not.toBeNull();
+      await at.step({ endpoint: "POST /other" });
+      await settle(4);
+      expect(document.querySelector("[data-testid=send-plan]")).toBeNull();
+    });
+
+    test("a body that could not be saved to its file says so in the console, not on the other page", async () => {
+      const p = page();
+      const sends = held(p);
+      // The save reads first; then the response, which stays as it is.
+      const reads: ((e: unknown) => void)[] = [];
+      Object.assign(p.client.api, { response: { read: () => new Promise((_, reject) => reads.push(reject)) } });
+      render(<Lines />);
+      const at = await shown(p);
+      await click(button("More ways to send"));
+      await settle(4);
+      await click([...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent?.includes("to a file")) ?? null);
+      await settle(4);
+      sends[0]!.answer({ ...ORDINARY, body: { base64: "", bytes: 9, cut: false, responseId: "R1" } });
+      await rest();
+      await at.step({ endpoint: "GET /other" });
+      await settle(8);
+      reads[0]!(new Error("the answer is gone"));
+      await rest();
+      const other = document.body.textContent!.replace(lines()!, "");
+      expect(other).not.toContain("the answer is gone");
+      expect(lines()).toContain("error events.txt · the answer is gone");
+      expect(saved).toEqual([]);
+    });
   });
 
   test("an answer that failed shows its status beside the connection; one that did not shows only the connection", async () => {

@@ -15,8 +15,9 @@ import { textAs } from "./formats";
 /** What the list keeps (DOC-41 §3.2). */
 export const MAX_MESSAGES = 2000;
 export const MAX_BYTES = 32 << 20;
-/** The most types offered in the filter. */
+/** The most types offered in the filter, and the longest: they stay when their messages have left. */
 const MAX_KINDS = 200;
+const MAX_KIND = 200;
 const EVERY_MS = 100;
 
 /** A message as the list shows it; `n` counts all rows of the connection. */
@@ -106,7 +107,7 @@ export class LiveFeed {
       this.count++;
       this.kept++;
       this.bytes += sizeOf(row);
-      if (row.kind !== undefined && this.kinds.length < MAX_KINDS && !this.kinds.includes(row.kind)) this.kinds = [...this.kinds, row.kind];
+      if (row.kind !== undefined && row.kind.length <= MAX_KIND && this.kinds.length < MAX_KINDS && !this.kinds.includes(row.kind)) this.kinds = [...this.kinds, row.kind];
     }
     let cut = 0;
     // The newest message stays, whatever its size.

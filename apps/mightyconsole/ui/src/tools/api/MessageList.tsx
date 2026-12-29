@@ -344,13 +344,14 @@ function Message({ row, height, open, onToggle }: { row: LiveMessage; height: nu
   const { t } = useTranslation("api");
   const fmt = useFormat();
   const start = row.text.slice(0, START);
+  const kind = row.kind?.slice(0, START);
   return (
     <button type="button" data-place aria-expanded={open} style={{ height }} className={cn(ROW, focusRing, "-outline-offset-2", open ? "bg-selected" : "hover:bg-hover")} onClick={onToggle}>
       <Icon icon={row.dir === "in" ? ArrowDownload : ArrowUpload} size="sm" tone={row.dir === "in" ? "inherit" : "accent"} label={row.dir === "in" ? t(($) => $.live.received) : t(($) => $.live.sent)} />
       <span className="shrink-0 font-mono text-caption-1 text-fg-muted">{clock(row.at)}</span>
-      {row.kind ? (
-        <span className="max-w-panel-xs shrink-0 truncate" title={row.kind}>
-          <Badge variant="neutral">{row.kind}</Badge>
+      {kind ? (
+        <span className="max-w-panel-xs shrink-0 truncate" title={kind}>
+          <Badge variant="neutral">{kind}</Badge>
         </span>
       ) : null}
       <span className="min-w-0 flex-1 truncate font-mono text-caption-1" title={start}>

@@ -255,15 +255,20 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   const fieldId = useId();
   // The request the first save made: the tab moves to it, and has it already.
   const justSaved = useRef<string | null>(null);
-  // A step to another request leaves the connection of this one, and the send that may become one.
+  // A step to another request leaves the connection of this one. A send under way goes on, since a
+  // write may have reached the API, but its answer is not shown there; what still waits or asks ends.
   const place = JSON.stringify([params.request, params.endpoint, params.new, params.history]);
   const wasAt = useRef(place);
   useEffect(() => {
     if (wasAt.current === place) return;
     wasAt.current = place;
     if (params.request !== undefined && params.request === justSaved.current) return;
-    sending.current?.abort();
-    setShown((now) => (now.kind === "done" && now.live ? { kind: "none" } : now));
+    sending.current = null;
+    toFile.current = false;
+    stops.cancel();
+    setConfirming(null);
+    setPlan(null);
+    setShown((now) => (now.kind === "sending" || (now.kind === "done" && now.live) ? { kind: "none" } : now));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- before the load below forgets justSaved
   }, [place]);
 
@@ -462,6 +467,8 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     setConfirming(null);
     const controller = new AbortController();
     sending.current = controller;
+    // Not after a step to another request: the page is that one's.
+    const current = () => sending.current === controller;
     const env = active.id;
     const sentFrom = { tab: tab.id, name: what.name };
     const before = shown;
@@ -471,9 +478,18 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     try {
       const input = { connId, environment: env, request, timeoutMs: null, protectedConfirmed: confirmed ? true : null };
       // The server's own limit is 300 s; the call waits a little longer for its answer.
-      const out = await stops.through((said) => client.api.send[procedure]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 }), (asking) => (asking ? setShown(before) : go()));
+      const out = await stops.through((said) => client.api.send[procedure]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 }), (asking) => {
+        if (current()) asking ? setShown(before) : go();
+        return current();
+      });
       if (out === null) return false;
-      controller.signal.throwIfAborted();
+      if (!current() || controller.signal.aborted) {
+        // Nobody will read what it opened.
+        if (out.live?.liveId) void client.api.live.close({ connId, liveId: out.live.liveId }).catch(() => undefined);
+        record(connId, sentFrom, linesOf(out, what.method ?? "GET"));
+        if (current()) setShown({ kind: "none" });
+        return false;
+      }
       const rules = { api: afterOf(profile.fields), request: what.after ?? [] };
       const { live: offer } = out;
       const wanted = offer?.liveId !== undefined;
@@ -487,27 +503,29 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       record(connId, sentFrom, linesOf(out, what.method ?? "GET"));
       // A connection is open until it ends: a repeat stops at it, and nothing is saved yet.
       if (offer) return false;
-      if (toFile.current && !out.scripts?.notSent) await saveBody(out, controller.signal);
+      if (toFile.current && !out.scripts?.notSent) await saveBody(out, controller.signal, (e) => (current() ? setSaveError(e) : record(connId, sentFrom, [{ kind: "error", text: `${fileNameOf(out.url, out.headers)} · ${e.title}` }])));
       // A script that stops the send ends a repeat too.
       return out.scripts?.notSent !== "scriptFailed";
     } catch (e) {
       const error = controller.signal.aborted ? null : note(e);
-      setShown(error ? { kind: "error", error, env } : { kind: "none" });
+      if (current()) setShown(error ? { kind: "error", error, env } : { kind: "none" });
       if (error) record(connId, sentFrom, [{ kind: "error", text: `${what.method ?? "GET"} ${what.path ?? ""} · ${error.title}` }]);
     } finally {
-      toFile.current = false;
-      if (sending.current === controller) sending.current = null;
+      if (current()) {
+        toFile.current = false;
+        sending.current = null;
+      }
     }
     return false;
   };
   /** The whole body as a download: a cut or an expired one says so and saves nothing. */
-  const saveBody = async (out: ApiSendOutput, signal: AbortSignal) => {
+  const saveBody = async (out: ApiSendOutput, signal: AbortSignal, failed: (error: DescribedError) => void) => {
     try {
       const bytes = await readBody(client, connId, out.body, signal);
       const type = out.headers.find((h) => h.name.toLowerCase() === "content-type")?.value;
       download([bytes as BlobPart], fileNameOf(out.url, out.headers), type || "application/octet-stream");
     } catch (e) {
-      setSaveError(note(e));
+      failed(note(e));
     }
   };
   sendNow.current = () => send();
