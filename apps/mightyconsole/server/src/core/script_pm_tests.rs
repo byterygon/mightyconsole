@@ -53,6 +53,8 @@ async fn server(ask: Ask) -> Result<Value, String> {
 
 async fn run(event: &str, source: &str) -> (Result<Value, ScriptError>, Running) {
     let mut worker = start().await;
+    // What a script does, not how fast: an unoptimised build beside others that compute.
+    worker.1.compute = SEND_TIME;
     let mut input = input(event);
     if event == "prerequest" {
         input.as_object_mut().unwrap().remove("response");

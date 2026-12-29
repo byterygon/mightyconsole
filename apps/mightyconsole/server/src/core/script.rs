@@ -967,7 +967,7 @@ mod tests {
     }
 
     /// A worker with what its scripts said.
-    pub(super) struct Running(ScriptWorker, Tally);
+    pub(super) struct Running(ScriptWorker, pub(super) Tally);
 
     impl Running {
         pub(super) async fn run<F>(
