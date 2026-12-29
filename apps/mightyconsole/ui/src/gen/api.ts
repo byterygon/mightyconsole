@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:f6ef707f54ae8cb94f3cdf1bbe01b493ed0b199d0d1e10e7494dd35dabbfcca8";
+export const SCHEMA_HASH = "sha256:0ab022673762214d83e5bfee915061de53591830de9ea8f3eeaf1c40e7fedce5";
 
 // ---- Types
 
@@ -764,7 +764,11 @@ request?: string, status: number, reason: string, totalMs: number, bytesOut: num
 /**
  * Whether its response is kept.
  */
-hasResponse: boolean, };
+hasResponse: boolean, 
+/**
+ * How it went, when its answer was an open connection that closed (DOC-41 §3.4).
+ */
+live?: LiveClosed, };
 
 export type ApiHistoryGetInput = { connId: string, id: string, };
 
@@ -1007,6 +1011,47 @@ scripts?: boolean, updatedAt: number,
 fit: ApiFit, };
 
 export type ApiKeyIn = "header" | "query" | "cookie";
+
+/**
+ * An open connection of the caller's on `connId`.
+ */
+export type ApiLiveInput = { connId: string, liveId: string, };
+
+export type ApiLiveMessageInput = { connId: string, liveId: string, 
+/**
+ * At most 1 MiB.
+ */
+text: string, };
+
+/**
+ * The answer of a send goes on as an open connection.
+ */
+export type ApiLiveOffer = { 
+/**
+ * What `api.live.*` takes, within 30 seconds; none when it was closed at once.
+ */
+liveId?: string, protocol: ApiLiveProtocol, 
+/**
+ * Taken with `api.live.openWrite`, else with `openRead`.
+ */
+write: boolean, 
+/**
+ * It reconnects by itself when it drops.
+ */
+reconnects: boolean, 
+/**
+ * Rules or scripts after the response were set, and do not run on an open connection.
+ */
+notRun: boolean, 
+/**
+ * Why it was closed at once: the request was sent, and too many connections are open.
+ */
+refused?: string, };
+
+/**
+ * The formats of an answer that goes on.
+ */
+export type ApiLiveProtocol = "sse" | "ndjson";
 
 export type ApiLogLevel = "debug" | "log" | "info" | "warn" | "error";
 
@@ -1507,7 +1552,12 @@ httpVersion?: ApiHttpVersion | null,
 /**
  * Ask for a compressed answer (`Accept-Encoding`); off by default.
  */
-acceptCompressed?: boolean | null, };
+acceptCompressed?: boolean | null, 
+/**
+ * Open an event stream again when it drops (DOC-41 §4): a `GET` without scripts, to an
+ * environment that is not protected; off by default.
+ */
+reconnect?: boolean | null, };
 
 export type ApiRequestsListOutput = { items: Array<ApiItemSummary>, };
 
@@ -2092,7 +2142,11 @@ rules: Array<ApiRuleResult>,
 /**
  * What the scripts did; none when none ran (DOC-39 §9.1).
  */
-scripts?: ApiScriptsRun, timeline: ApiTimeline, };
+scripts?: ApiScriptsRun, 
+/**
+ * The answer goes on: the page takes it with `api.live.*`, and `body` is empty (DOC-41 §4).
+ */
+live?: ApiLiveOffer, timeline: ApiTimeline, };
 
 export type ApiSendPreview = { 
 /**
@@ -5817,6 +5871,25 @@ continue?: string, };
  * What a list or a watch carries: the Table's cells (the default), or the map's projection.
  */
 export type ListView = "map";
+
+/**
+ * How a connection went: what the page's stream ends with, and what history keeps.
+ */
+export type LiveClosed = { ended: LiveEnd, 
+/**
+ * More about it, in words.
+ */
+why?: string, durationMs: number, messagesIn: number, bytesIn: number, messagesOut: number, bytesOut: number, reconnects: number, };
+
+/**
+ * Why a connection closed.
+ */
+export type LiveEnd = "ended" | "closed" | "page" | "lost" | "tooLarge" | "unreadable" | "idle" | "length" | "access" | "changed" | "disconnected" | "reconnect" | "stopping" | "unclaimed" | "limit";
+
+/**
+ * A message sent: its number on the connection, from 1.
+ */
+export type LiveSent = { number: number, };
 
 /**
  * A local group and its record (DOC-27 §3.1).
@@ -10991,6 +11064,11 @@ export interface Procedures {
   readonly "api.history.delete": ProcedureDef<"mutation", ApiHistoryDeleteInput, ApiHistoryDeleted, ToolError>;
   readonly "api.history.get": ProcedureDef<"query", ApiHistoryGetInput, ApiHistoryDetail, ToolError>;
   readonly "api.history.list": ProcedureDef<"query", ApiConnIdInput, ApiHistoryList, ToolError>;
+  readonly "api.live.close": ProcedureDef<"mutation", ApiLiveInput, Empty, ToolError>;
+  readonly "api.live.endSending": ProcedureDef<"mutation", ApiLiveInput, Empty, ToolError>;
+  readonly "api.live.message": ProcedureDef<"mutation", ApiLiveMessageInput, LiveSent, ToolError>;
+  readonly "api.live.openRead": ProcedureDef<"stream", ApiLiveInput, LiveClosed, ToolError>;
+  readonly "api.live.openWrite": ProcedureDef<"stream", ApiLiveInput, LiveClosed, ToolError>;
   readonly "api.mine.certificate.set": ProcedureDef<"mutation", ApiMineCertificateSetInput, ApiMineCertificate, ToolError>;
   readonly "api.mine.certificate.status": ProcedureDef<"query", ApiConnIdInput, ApiMineCertificatesOutput, ToolError>;
   readonly "api.mine.secrets.remove": ProcedureDef<"mutation", ApiMineFieldInput, ApiMineRemoveOutput, ToolError>;
@@ -11507,6 +11585,13 @@ export interface Api {
       readonly delete: Procedures["api.history.delete"];
       readonly get: Procedures["api.history.get"];
       readonly list: Procedures["api.history.list"];
+    };
+    readonly live: {
+      readonly close: Procedures["api.live.close"];
+      readonly endSending: Procedures["api.live.endSending"];
+      readonly message: Procedures["api.live.message"];
+      readonly openRead: Procedures["api.live.openRead"];
+      readonly openWrite: Procedures["api.live.openWrite"];
     };
     readonly mine: {
       readonly certificate: {
@@ -12615,6 +12700,58 @@ export const procedures: Api = {
         deprecated: false,
         timeoutDefaultMs: 30000,
         timeoutMaxMs: 300000,
+      },
+    },
+    live: {
+      close: {
+        name: "api.live.close",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      endSending: {
+        name: "api.live.endSending",
+        kind: "mutation",
+        perm: "api.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      message: {
+        name: "api.live.message",
+        kind: "mutation",
+        perm: "api.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      openRead: {
+        name: "api.live.openRead",
+        kind: "stream",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 43200000,
+        timeoutMaxMs: 43200000,
+      },
+      openWrite: {
+        name: "api.live.openWrite",
+        kind: "stream",
+        perm: "api.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 43200000,
+        timeoutMaxMs: 43200000,
       },
     },
     mine: {
