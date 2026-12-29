@@ -179,18 +179,11 @@ pub fn ended(
     id: &str,
     closed: crate::core::live::LiveClosed,
 ) {
-    let rows = store.api_history(profile, user, now()).unwrap_or_default();
-    let row = rows.into_iter().find(|(i, _, _)| i == id);
-    let Some(mut detail) = row.and_then(|(_, row, _)| decode(&row).ok()) else {
-        return;
-    };
-    detail.entry.live = Some(closed);
-    let Ok(row) = serde_json::to_vec(&detail) else {
-        return;
-    };
-    if store.delete_api_history(profile, user, Some(id)).is_ok() {
-        let _ = store.add_api_history(profile, user, id, &row, None, detail.entry.at);
-    }
+    let _ = store.change_api_history(profile, user, id, |row| {
+        let mut detail = decode(row).ok()?;
+        detail.entry.live = Some(closed);
+        serde_json::to_vec(&detail).ok()
+    });
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]

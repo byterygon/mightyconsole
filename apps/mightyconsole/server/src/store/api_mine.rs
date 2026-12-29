@@ -726,6 +726,34 @@ impl Store {
         Ok(out)
     }
 
+    /// Writes what `change` makes of the send `id`; one deleted meanwhile, or `None`, changes
+    /// nothing.
+    pub fn change_api_history(
+        &self,
+        profile: &str,
+        user: &str,
+        id: &str,
+        change: impl FnOnce(&[u8]) -> Option<Vec<u8>>,
+    ) -> Result<(), MineError> {
+        let key = format!("{}{}", person_prefix(profile, user)?, checked(id)?);
+        let write = self.db.begin_write().map_err(store_err)?;
+        {
+            let mut rows = write.open_table(API_HISTORY).map_err(store_err)?;
+            let old = rows.get(key.as_str()).map_err(store_err)?;
+            let Some(old) = old.map(|v| v.value().to_vec()) else {
+                return Ok(());
+            };
+            let Some(new) = change(&old).filter(|new| new.len() <= MAX_ROW) else {
+                return Ok(());
+            };
+            let mut usage = write.open_table(API_USAGE).map_err(store_err)?;
+            move_usage(&mut usage, user, old.len() as u64, new.len() as u64)?;
+            rows.insert(key.as_str(), new.as_slice())
+                .map_err(store_err)?;
+        }
+        write.commit().map_err(store_err)
+    }
+
     /// Deletes one of my sends, or all of them for `profile` with no id. Gives back how many.
     pub fn delete_api_history(
         &self,
@@ -902,5 +930,20 @@ mod tests {
             "then the send"
         );
         assert_eq!(store.api_usage("u").unwrap(), MAX_USAGE - 6);
+        // A change of one counts too; one that is gone changes nothing.
+        let id = history_id(NOW, "a");
+        let change = |id: &str, to: &[u8]| {
+            let to = to.to_vec();
+            store.change_api_history("P", "u", id, |_| Some(to))
+        };
+        assert!(matches!(
+            change(&id, b"01234567890"),
+            Err(MineError::Full(_))
+        ));
+        change(&id, b"012345").unwrap();
+        assert_eq!(store.api_usage("u").unwrap(), MAX_USAGE - 4);
+        change(&history_id(NOW, "b"), b"back").unwrap();
+        let rows = store.api_history("P", "u", NOW).unwrap();
+        assert_eq!(rows, [(id, b"012345".to_vec(), false)]);
     }
 }
