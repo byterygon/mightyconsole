@@ -260,7 +260,8 @@ impl ScriptError {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Order {
-    Run(Script),
+    /// The script, and the milliseconds it may compute.
+    Run(Script, f64),
     Answer(String),
 }
 
@@ -373,6 +374,8 @@ pub struct Tally {
     left: Duration,
     /// What `left` began with.
     whole: Duration,
+    /// Computing time of one script.
+    compute: Duration,
     /// Of one script's source.
     max_source: usize,
     /// Scripts run.
@@ -396,6 +399,7 @@ impl Default for Tally {
         Self {
             left: SEND_TIME,
             whole: SEND_TIME,
+            compute: SCRIPT_TIME,
             max_source: MAX_SOURCE_BYTES,
             runs: 0,
             sends: 0,
@@ -411,11 +415,12 @@ impl Default for Tally {
 }
 
 impl Tally {
-    /// For one script of up to `max_source` bytes that has `left` to finish.
+    /// For one script of up to `max_source` bytes that has `left` to finish, and may compute all of it.
     pub fn within(left: Duration, max_source: usize) -> Tally {
         Tally {
             left,
             whole: left,
+            compute: left,
             max_source,
             ..Tally::default()
         }
@@ -534,7 +539,8 @@ impl ScriptWorker {
     where
         F: Future<Output = Result<Value, String>>,
     {
-        self.order(&Order::Run(script)).await?;
+        let compute = tally.compute.as_secs_f64() * 1000.0;
+        self.order(&Order::Run(script, compute)).await?;
         let mut result = None;
         loop {
             let text = match self.next().await? {
@@ -671,7 +677,7 @@ fn serve(input: impl BufRead + 'static, output: impl Write + 'static) -> Result<
         output: Box::new(output),
     };
     while let Some(order) = pipe.order()? {
-        let Order::Run(script) = order else {
+        let Order::Run(script, compute) = order else {
             return Err("an answer to nothing".into());
         };
         let mut store = Store::new(
@@ -691,10 +697,10 @@ fn serve(input: impl BufRead + 'static, output: impl Write + 'static) -> Result<
             },
         );
         store.limiter(|host| &mut host.limits);
-        let ended = run(&mut store, &linker, &module, &image, &script);
+        let ended = run(&mut store, &linker, &module, &image, &script, compute);
         let host = store.into_data();
         pipe = host.pipe;
-        pipe.say(&match verdict(ended, host.error, &host.stack) {
+        pipe.say(&match verdict(ended, host.error, &host.stack, compute) {
             None => Said::Finished,
             Some(error) => Said::Failed(error),
         })?;
@@ -709,6 +715,7 @@ fn run(
     module: &Module,
     image: &[u8],
     script: &Script,
+    compute: f64,
 ) -> Result<i32, wasmi::Error> {
     let instance = linker.instantiate_and_start(&mut *store, module)?;
     let memory = instance
@@ -732,7 +739,7 @@ fn run(
                 script.source.len() as u32,
                 input,
                 script.input.len() as u32,
-                SCRIPT_TIME.as_secs_f64() * 1000.0,
+                compute,
             ),
         )
 }
@@ -758,7 +765,12 @@ fn put(store: &mut Store<Host>, instance: &Instance, text: &str) -> Result<u32, 
 }
 
 /// The error a run ended with.
-fn verdict(ended: Result<i32, wasmi::Error>, message: String, stack: &str) -> Option<ScriptError> {
+fn verdict(
+    ended: Result<i32, wasmi::Error>,
+    message: String,
+    stack: &str,
+    compute: f64,
+) -> Option<ScriptError> {
     let memory = || {
         ScriptError::new(
             ScriptErrorKind::Memory,
@@ -791,7 +803,7 @@ fn verdict(ended: Result<i32, wasmi::Error>, message: String, stack: &str) -> Op
             ScriptErrorKind::TimedOut,
             format!(
                 "the script computed for more than {} s and was stopped",
-                SCRIPT_TIME.as_secs()
+                compute / 1000.0
             ),
         ),
         Ok(NEVER_SETTLED) => ScriptError::new(

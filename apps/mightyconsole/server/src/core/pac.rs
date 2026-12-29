@@ -467,6 +467,14 @@ mod tests {
         assert_ne!(changed.entries("kept.corp", 1).await.unwrap(), first);
     }
 
+    /// The 5 s of a send's script do not hold for a PAC file, which has [`ANSWER_TIME`].
+    #[tokio::test]
+    async fn a_file_may_compute_longer_than_a_script_of_a_send() {
+        let file =
+            pac("const end = Date.now() + 5500; while (Date.now() < end) {} return 'DIRECT'");
+        assert_eq!(file.entries("x.corp", 1).await.unwrap(), [Entry::Direct]);
+    }
+
     #[tokio::test]
     async fn a_file_of_the_largest_size_answers_in_time() {
         let mut text = String::from("function FindProxyForURL(url, host) {\n");
