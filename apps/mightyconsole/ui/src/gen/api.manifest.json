@@ -3857,6 +3857,17 @@
           "additionalProperties": true,
           "default": {},
           "type": "object"
+        },
+        "wsdl": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiWsdlOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The WSDL operation it was made from (DOC-41 §6). Kept once set."
         }
       },
       "required": [
@@ -4017,6 +4028,17 @@
           "additionalProperties": true,
           "description": "The request's own variables, or a folder's, inherited by what it holds. Not secret: stored in plain text.",
           "type": "object"
+        },
+        "wsdl": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiWsdlOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The WSDL operation it was made from (DOC-41 §6). Kept once set."
         }
       },
       "required": [
@@ -4172,6 +4194,17 @@
           "additionalProperties": true,
           "description": "The request's own variables, or a folder's, inherited by what it holds. Not secret: stored in plain text.",
           "type": "object"
+        },
+        "wsdl": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiWsdlOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The WSDL operation it was made from (DOC-41 §6). Kept once set."
         }
       },
       "required": [
@@ -7109,6 +7142,17 @@
           "additionalProperties": true,
           "default": {},
           "type": "object"
+        },
+        "wsdl": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiWsdlOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The WSDL operation it was made from (DOC-41 §6). Kept once set."
         }
       },
       "required": [
@@ -8601,6 +8645,316 @@
         "versions"
       ],
       "type": "object"
+    },
+    "ApiWsdlBinding": {
+      "properties": {
+        "address": {
+          "description": "The server the WSDL names: shown, never used.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "folder": {
+          "description": "A name for its folder.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "operations": {
+          "items": {
+            "$ref": "#/$defs/ApiWsdlOperation"
+          },
+          "type": "array"
+        },
+        "soap": {
+          "description": "`1.1` or `1.2`; none when it is not SOAP.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "folder",
+        "operations"
+      ],
+      "type": "object"
+    },
+    "ApiWsdlExisting": {
+      "description": "A request of mine that was made from the same operation.",
+      "properties": {
+        "changed": {
+          "description": "The WSDL says something else now than when it was made.",
+          "type": "boolean"
+        },
+        "folder": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "changed"
+      ],
+      "type": "object"
+    },
+    "ApiWsdlMissing": {
+      "description": "A file that another one names and that was not given.",
+      "properties": {
+        "name": {
+          "description": "As the other file writes it: a path, an address, or a namespace.",
+          "type": "string"
+        },
+        "neededBy": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "neededBy"
+      ],
+      "type": "object"
+    },
+    "ApiWsdlOperation": {
+      "properties": {
+        "existing": {
+          "items": {
+            "$ref": "#/$defs/ApiWsdlExisting"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiItemDraft.Output"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The request to save; none when it cannot be made."
+        },
+        "unable": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiWsdlUnable"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "existing"
+      ],
+      "type": "object"
+    },
+    "ApiWsdlOrigin": {
+      "description": "Where a request made from a WSDL came from.",
+      "properties": {
+        "binding": {
+          "description": "`{namespace}name`.",
+          "type": "string"
+        },
+        "digest": {
+          "description": "Of the request as it was made: another one says that the WSDL changed.",
+          "type": "string"
+        },
+        "operation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "binding",
+        "operation",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "ApiWsdlReadInput": {
+      "properties": {
+        "address": {
+          "default": null,
+          "description": "Where the WSDL is, below the base URL: `/services/invoices?wsdl`, or the whole address.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "connId": {
+          "type": "string"
+        },
+        "environment": {
+          "description": "The environment whose base URL the address is below and the requests' paths start from.",
+          "type": "string"
+        },
+        "uploadIds": {
+          "description": "The WSDL and its XML schemas, from `api.uploads.finish`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "connId",
+        "environment",
+        "uploadIds"
+      ],
+      "type": "object"
+    },
+    "ApiWsdlReadOutput": {
+      "properties": {
+        "bindings": {
+          "items": {
+            "$ref": "#/$defs/ApiWsdlBinding"
+          },
+          "type": "array"
+        },
+        "missing": {
+          "items": {
+            "$ref": "#/$defs/ApiWsdlMissing"
+          },
+          "type": "array"
+        },
+        "refused": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiWsdlRefused"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A file that is not read; there is then nothing else."
+        }
+      },
+      "required": [
+        "missing",
+        "bindings"
+      ],
+      "type": "object"
+    },
+    "ApiWsdlRefused": {
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "why": {
+          "$ref": "#/$defs/ApiWsdlWhy"
+        }
+      },
+      "required": [
+        "file",
+        "why"
+      ],
+      "type": "object"
+    },
+    "ApiWsdlUnable": {
+      "description": "Why an operation cannot be made.",
+      "oneOf": [
+        {
+          "enum": [
+            "wsdl2",
+            "tooLarge"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "encoded",
+          "description": "RPC/encoded style.",
+          "type": "string"
+        },
+        {
+          "const": "notSoap",
+          "description": "Not SOAP over HTTP.",
+          "type": "string"
+        },
+        {
+          "const": "noInput",
+          "description": "The API starts it: there is nothing to send.",
+          "type": "string"
+        },
+        {
+          "const": "notFound",
+          "description": "Its message or port type is in none of the files.",
+          "type": "string"
+        },
+        {
+          "const": "typePart",
+          "description": "A document-style message whose part names a type in place of an element.",
+          "type": "string"
+        },
+        {
+          "const": "badName",
+          "description": "A name or an action no request can carry.",
+          "type": "string"
+        },
+        {
+          "const": "limits",
+          "description": "Its name, action, path or query is more than a saved request may hold.",
+          "type": "string"
+        },
+        {
+          "const": "tooLargeTogether",
+          "description": "Those before it filled the answer.",
+          "type": "string"
+        }
+      ]
+    },
+    "ApiWsdlWhy": {
+      "description": "Why a file is not read.",
+      "oneOf": [
+        {
+          "enum": [
+            "notXml",
+            "notUtf8"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "dtd",
+          "description": "It has a document type declaration (DTD).",
+          "type": "string"
+        },
+        {
+          "const": "tooDeep",
+          "description": "Elements more than 64 deep.",
+          "type": "string"
+        },
+        {
+          "const": "tooLarge",
+          "description": "Too many elements or operations.",
+          "type": "string"
+        },
+        {
+          "const": "neither",
+          "description": "XML, but neither a WSDL nor an XML schema.",
+          "type": "string"
+        },
+        {
+          "const": "noWsdl",
+          "description": "Schemas only.",
+          "type": "string"
+        }
+      ]
     },
     "AppEvent": {
       "description": "Pushed on `app.events` (spec §2.7). One subscription per page.",
@@ -40742,6 +41096,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiWsdlReadInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.wsdl.read",
+      "output": {
+        "$ref": "#/$defs/ApiWsdlReadOutput"
+      },
+      "perm": "api.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 120000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ChangePasswordInput"
       },
       "kind": "mutation",
@@ -48965,5 +49340,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:0ab022673762214d83e5bfee915061de53591830de9ea8f3eeaf1c40e7fedce5"
+  "schema_hash": "sha256:d860690d939959a6a7f424b929bfe4b45411614b6bd6a2ef6e61f82cc8367937"
 }
