@@ -506,7 +506,7 @@ impl<'a> Operation<'a> {
             }
         }
         let header = std::mem::take(&mut writer.out);
-        writer.said_cut = false;
+        (writer.said_cut, writer.said_short) = (false, false);
 
         let named = body.and_then(|b| b.attr("parts"));
         let named = named.map(|all| all.split_whitespace().collect::<HashSet<_>>());

@@ -227,7 +227,7 @@ pub struct Writer<'a, 's> {
     nested: usize,
     /// Said that the sample is cut, and that optional parts are.
     pub said_cut: bool,
-    said_short: bool,
+    pub said_short: bool,
     /// What was written before the comment it writes.
     before: usize,
 }
@@ -301,14 +301,27 @@ impl<'a, 's> Writer<'a, 's> {
 
     /// Whether another part may be looked at.
     pub fn step(&mut self) -> bool {
-        if self.schemas.spent() || (self.in_comment && self.is_short()) {
+        if self.schemas.spent() {
             return false;
         }
-        let deep = self.nested == MAX_NESTED || self.inside.len() == MAX_DEPTH;
-        if self.steps == 0 || deep || self.size() > super::MAX_SAMPLE {
+        let most = match self.in_comment {
+            true => super::MAX_SAMPLE / 2,
+            false => super::MAX_SAMPLE,
+        };
+        let full = self.steps == 0 || self.size() > most;
+        if full && !self.in_comment {
             if !std::mem::replace(&mut self.said_cut, true) {
-                self.say("the rest is left out: this message is too large for a sample");
+                self.note("the rest is left out: this message is too large for a sample");
             }
+            return false;
+        }
+        // These two are said wherever they happen: more may follow that is whole, or cut again.
+        if full {
+            self.say("the rest of it is left out: this message is large");
+            return false;
+        }
+        if self.nested == MAX_NESTED || self.inside.len() == MAX_DEPTH {
+            self.say("deeper parts are left out here");
             return false;
         }
         self.steps -= 1;
@@ -324,16 +337,19 @@ impl<'a, 's> Writer<'a, 's> {
     fn is_short(&mut self) -> bool {
         let short = self.size() > super::MAX_SAMPLE / 2;
         if short && !std::mem::replace(&mut self.said_short, true) {
-            self.say("more optional parts are left out: this message is large");
+            self.note("more optional parts are left out: this message is large");
         }
         short
     }
 
-    /// A note that comes before the others of a comment, of which only some are told.
+    /// A note of one place, once there: in a comment before the others, of which only some are told.
     fn say(&mut self, text: &str) {
-        match self.in_comment {
-            true => self.later.insert(0, text.to_owned()),
-            false => self.note(text),
+        if !self.in_comment {
+            if !self.out.trim_end().ends_with(&format!("<!-- {text} -->")) {
+                self.note(text);
+            }
+        } else if !self.later.iter().any(|l| l == text) {
+            self.later.insert(0, text.to_owned());
         }
     }
 

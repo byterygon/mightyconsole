@@ -364,15 +364,25 @@ fn what_has_to_be_there_goes_before_what_may_be() {
     let optional = r#"<x:element name="may" type="x:string" minOccurs="0"/>"#.repeat(400);
     let large = r#"<x:element name="in" type="x:string"/>"#.repeat(2000);
     let required = r#"<x:element name="must" type="x:string"/>"#.repeat(150);
-    for optional in [
-        optional,
-        format!(r#"<x:sequence minOccurs="0">{large}</x:sequence>"#),
+    let one = format!(r#"<x:sequence minOccurs="0">{large}</x:sequence>"#);
+    // Of a part that is begun its own rest is left out, and what is left out after it is said too.
+    for (optional, rest, more) in [
+        (optional.clone(), 0, 1),
+        (one.clone(), 1, 0),
+        (one + &optional, 1, 1),
     ] {
         let text = sample(&sequence(&format!("{optional}{required}")));
         assert_eq!(text.matches("<m:must>").count(), 150, "{text}");
-        assert_eq!(text.matches("more optional parts are left out").count(), 1);
+        let said = |note: &str| text.matches(note).count();
+        assert_eq!(said("above: the rest of it is left out"), rest);
+        assert_eq!(said("<!-- more optional parts are left out"), more);
         assert!(!text.contains("too large for a sample"));
     }
+    // The header has its own sample, and so its own notes.
+    let both = r#"<s:header message="m:In" part="p" use="literal"/><s:body use="literal"/>"#;
+    let part = r#"<w:part name="p" element="m:Do"/>"#;
+    let text = envelope(&[("a", &wsdl_of(&schema(&sequence(&optional)), part, both, ""))]);
+    assert_eq!(text.matches("more optional parts are left out").count(), 2);
 }
 
 #[test]
@@ -669,8 +679,21 @@ fn a_schema_that_grows_with_every_step_is_cut() {
         );
     }
     let text = sample(&content);
-    assert!(text.contains("too large for a sample"), "{text}");
+    // Its attributes are looked at before it, what stands in it after: said once each.
+    assert_eq!(text.matches("deeper parts are left out here").count(), 2);
     assert!(!text.contains("holds its own type"), "{text}");
+    // What follows it is cut for its size, and that is said too.
+    let own = r#"<x:element name="Do" type="m:T0"/>"#;
+    let more = r#"<x:element name="must" type="x:string"/>"#.repeat(1000);
+    let text = sample(&content.replace(
+        own,
+        &sequence(&format!(r#"<x:element name="deep" type="m:T0"/>{more}"#)),
+    ));
+    let deep = text.find("deeper parts are left out here").unwrap();
+    assert!(
+        text.find("too large for a sample").unwrap() > deep,
+        "{text}"
+    );
     // As deep as files allow in every type, and types in one another: the stack holds.
     let mut content = r#"<x:element name="Do" type="m:T0"/>"#.to_owned();
     for n in 0..64 {
@@ -681,7 +704,7 @@ fn a_schema_that_grows_with_every_step_is_cut() {
             r#"<x:complexType name="T{n}">{open}<x:element name="a" type="m:T{next}"/>{close}</x:complexType>"#
         );
     }
-    assert!(sample(&content).contains("too large for a sample"));
+    assert!(sample(&content).contains("deeper parts are left out here"));
 }
 
 #[test]
@@ -765,10 +788,7 @@ fn an_optional_part_has_its_notes_after_it() {
     )));
     assert_eq!(text.matches("is in none of the files").count(), 20);
     assert!(text.contains("above: there is more to know about it"));
-    assert!(
-        text.contains("above: more optional parts are left out"),
-        "{text}"
-    );
+    assert!(text.contains("above: the rest of it is left out"), "{text}");
     assert!(text.contains("<m:last>0</m:last>"), "{text}");
 }
 
