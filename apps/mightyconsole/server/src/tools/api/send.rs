@@ -36,7 +36,8 @@ use super::schemes::{ApiExtraScheme, Prepared};
 use super::tokens::{Answer, Failed, Grant, Kind, Login, read};
 use super::variables::{self, Answers, ApiAnswer, Around, MyVariables, Values, Variables};
 use super::{ConnectApiProfile, TOOL, blocking, conn, store_of};
-use crate::core::{Hub, ToolError, ToolErrorKind, ToolResult, random_id};
+pub(super) use crate::core::mask;
+use crate::core::{Hub, MASK, ToolError, ToolErrorKind, ToolResult, random_id};
 use crate::secrets::SecretError;
 
 /// The whole call when the request names no time (§3.8.3).
@@ -56,8 +57,6 @@ const HELD_BYTES: usize = 128 * 1024 * 1024;
 pub(super) const AUDIT_PATH_BYTES: usize = 256;
 /// The name of a method in the audit: a spec may write anything there.
 const AUDIT_AUTH_BYTES: usize = 40;
-/// What replaces a secret in what the timeline shows.
-const MASK: &str = "•••";
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -246,6 +245,10 @@ pub struct ApiSendOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub scripts: Option<super::scripts::ApiScriptsRun>,
+    /// The answer goes on: the page takes it with `api.live.*`, and `body` is empty (DOC-41 §4).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub live: Option<super::live::ApiLiveOffer>,
     pub timeline: ApiTimeline,
 }
 
@@ -337,14 +340,6 @@ impl Drop for Flight {
 
 pub(super) fn refused(e: Refused) -> ToolError {
     ToolError::invalid(TOOL, &e.field, e.message).about(e.names)
-}
-
-/// `text` with every secret replaced by •••.
-pub(super) fn mask(text: &str, secrets: &[String]) -> String {
-    secrets
-        .iter()
-        .filter(|s| !s.is_empty())
-        .fold(text.to_owned(), |t, s| t.replace(s.as_str(), MASK))
 }
 
 /// Whether `text` holds one of `values`, however often and in whatever way it is percent-encoded.
@@ -1688,7 +1683,7 @@ pub(super) async fn prepared(
 
 async fn send(
     hub: &Arc<Hub>,
-    uploads: &super::uploads::Uploads,
+    uploads: &Arc<super::uploads::Uploads>,
     ctx: &Ctx,
     input: ApiSendInput,
     write: bool,
@@ -1698,9 +1693,26 @@ async fn send(
         ("tool", TOOL.to_owned()),
         ("environment", input.environment.clone()),
     ];
-    let out = send_noted(hub, uploads, ctx, value, input, write, None, &mut notes).await;
+    let conn_id = input.conn_id.clone();
+    let settings = input.request.settings.as_ref();
+    let again = settings.and_then(|s| s.reconnect) == Some(true);
+    let again = again.then(|| input.clone());
+    let sent = send_noted(
+        hub, uploads, ctx, value, input, write, None, None, &mut notes,
+    )
+    .await;
+    let sent = sent.map(|(mut out, streamed)| {
+        if let Some(streamed) = streamed {
+            let live = super::live::offer(hub, uploads, ctx, &conn_id, &out, streamed, again);
+            if live.refused.is_some() {
+                notes.push(("ended", "limit".to_owned()));
+            }
+            out.live = Some(live);
+        }
+        out
+    });
     hub.audit_notes().add(ctx, notes);
-    out
+    sent
 }
 
 /// What a send and its preview start from: the environment, my settings and secrets.
@@ -2041,7 +2053,8 @@ fn note_scripts(
 }
 
 /// One send on the connection `value`; `run`: it is one of a run (DOC-39 §5), whose variables,
-/// budget and results are the run's own.
+/// budget and results are the run's own; `reopen`: an event stream is opened again after this
+/// event id (DOC-41 §4), which history does not keep. An answer that goes on is given back unread.
 #[allow(clippy::too_many_arguments, reason = "the parts of one send")]
 pub(super) async fn send_noted(
     hub: &Arc<Hub>,
@@ -2051,10 +2064,14 @@ pub(super) async fn send_noted(
     input: ApiSendInput,
     write: bool,
     run: Option<&super::runs::RunSend>,
+    reopen: Option<&str>,
     notes: &mut Vec<(&'static str, String)>,
-) -> ToolResult<ApiSendOutput> {
+) -> ToolResult<(ApiSendOutput, Option<super::live::Streamed>)> {
     let profile_id = value.profile_id.clone();
     notes.push(("profile", profile_id.clone()));
+    notes.push(("protocol", "http".to_owned()));
+    // Before the profile is read: a change after it closes an open connection.
+    let stamp = hub.profile_stamp(ctx, TOOL, profile_id.clone()).await?;
     let draft = input.request;
     let mut method = draft.method.clone().unwrap_or_default();
     notes.push(("method", clip(&method, build::MAX_METHOD)));
@@ -2098,6 +2115,10 @@ pub(super) async fn send_noted(
     mine.answers = Arc::new(answers);
     if placed.is_empty() && run.is_none() {
         build::check_method(&method, write).map_err(refused)?;
+    }
+    if reopen.is_some() && (env.protected || !placed.is_empty()) {
+        let why = "a protected environment, or a request with scripts, is not opened again";
+        return Err(ToolError::new(ToolErrorKind::Conflict, TOOL, why).into());
     }
     if let Some(run) = run {
         run.may_send(&env, &method, !placed.is_empty())
@@ -2193,11 +2214,12 @@ pub(super) async fn send_noted(
         note_scripts(&host, &tally, notes);
         if not_sent.is_some() {
             notes.push(("sent", "false".to_owned()));
-            return Ok(ApiSendOutput {
+            let out = ApiSendOutput {
                 environment: env.id.clone(),
                 scripts: Some(host.outcome(&tally, problem)),
                 ..ApiSendOutput::default()
-            });
+            };
+            return Ok((out, None));
         }
         let (changed, scripted) = host.variables();
         mine.variables = changed;
@@ -2233,6 +2255,12 @@ pub(super) async fn send_noted(
     built.rules.splice(0..0, api_rules);
     if contract {
         built.rules.clear();
+    }
+    if let Some(id) = reopen.filter(|id| !id.is_empty()) {
+        built
+            .headers
+            .retain(|(h, _)| !h.eq_ignore_ascii_case("last-event-id"));
+        built.headers.push(("Last-Event-ID".into(), id.to_owned()));
     }
     let settings = draft.settings.clone().unwrap_or_default();
     let use_jar = settings.cookies.unwrap_or(true);
@@ -2322,7 +2350,7 @@ pub(super) async fn send_noted(
     let mut login_used = None;
     let mut handshake = Vec::new();
     let mut in_query: Vec<String>;
-    let (answer, redirect, bytes_out) = loop {
+    let (mut answer, redirect, bytes_out) = loop {
         built.headers = plain.clone();
         // The jar's cookies first; the request's own and the credential's win (DOC-30 OQ 24).
         let jar = match use_jar {
@@ -2417,6 +2445,7 @@ pub(super) async fn send_noted(
             let wire = super::http::Wire {
                 version: settings.http_version,
                 ntlm: built.ntlm.as_ref(),
+                streams: method != "HEAD",
             };
             let url = built.url.url();
             let mut got =
@@ -2580,6 +2609,11 @@ pub(super) async fn send_noted(
     notes.push(("bytes_out", bytes_sent.to_string()));
     notes.push(("bytes_in", answer.bytes_in.to_string()));
 
+    let rest = answer.rest.take();
+    if let Some(rest) = &rest {
+        notes.retain(|(key, _)| *key != "protocol");
+        notes.push(("protocol", rest.protocol.as_str().to_owned()));
+    }
     let total = answer.body.len();
     let body = Arc::new(answer.body);
     let response_id =
@@ -2623,6 +2657,7 @@ pub(super) async fn send_noted(
         check: None,
         rules: Vec::new(),
         scripts: None,
+        live: None,
         timeline: ApiTimeline {
             request_line: shown.line,
             request_headers: shown.headers,
@@ -2663,6 +2698,7 @@ pub(super) async fn send_noted(
         .clone()
         // After a redirect another endpoint answered.
         .filter(|_| !built.endpoint.is_empty() && out.timeline.redirects.is_empty())
+        .filter(|_| rest.is_none())
     {
         let (body, endpoint, status, cut, head) = (
             Arc::clone(&body),
@@ -2714,7 +2750,7 @@ pub(super) async fn send_noted(
     }
 
     // After-response rules (§3.16): one jq run on the answer; the variables they set are mine.
-    if !built.rules.is_empty() {
+    if !built.rules.is_empty() && rest.is_none() {
         let cookies: Vec<(String, String)> = out
             .cookies_set
             .iter()
@@ -2781,8 +2817,11 @@ pub(super) async fn send_noted(
             cut: answer.cut,
             total_ms: answer.total_ms,
         };
-        host.after(&placed, &work, &answered, &built.url.url(), &mut tally)
-            .await;
+        // Not on an open connection (DOC-41 §3.4): the page says so.
+        if rest.is_none() {
+            host.after(&placed, &work, &answered, &built.url.url(), &mut tally)
+                .await;
+        }
         problem = keep_variables(&host, &store, run, notes).await.or(problem);
         note_scripts(&host, &tally, notes);
         out.scripts = (!placed.is_empty()).then(|| host.outcome(&tally, problem));
@@ -2796,7 +2835,7 @@ pub(super) async fn send_noted(
             id: String::new(),
             at: sent_at,
             environment: env.id.clone(),
-            method: first_method,
+            method: first_method.clone(),
             url: first.url,
             endpoint: (!built.endpoint.is_empty()).then(|| built.endpoint.clone()),
             // Read from the kept request when it is listed.
@@ -2808,6 +2847,7 @@ pub(super) async fn send_noted(
             bytes_in: answer.bytes_in,
             credential: out.credential.clone(),
             has_response: false,
+            live: None,
         },
         request: ApiItemDraft {
             body: draft.body.map(super::requests::ApiBody::without_uploads),
@@ -2824,12 +2864,13 @@ pub(super) async fn send_noted(
     };
     let keep = run.map_or(mine.prefs.history_bodies, |_| true);
     let keep_body = run.is_none_or(|r| r.keep_bodies);
-    let response = keep.then(|| {
-        // shortcut: a jar cookie value under 8 bytes is left in a kept body so it stays readable;
-        // session ids are longer.
-        hide.retain(|v: &String| v.len() >= 8);
-        hide.extend(built.secrets.clone());
-        hide.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    // shortcut: a jar cookie value under 8 bytes is left in a kept body so it stays readable;
+    // session ids are longer.
+    hide.retain(|v: &String| v.len() >= 8);
+    hide.extend(built.secrets.clone());
+    hide.sort_by_key(|s| std::cmp::Reverse(s.len()));
+    // Nothing of an open connection is kept but how it went (DOC-41 §3.4).
+    let response = (keep && rest.is_none()).then(|| {
         let headers = super::history::kept_headers(&out.headers)
             .into_iter()
             .map(|h| ApiHeaderValue {
@@ -2841,11 +2882,32 @@ pub(super) async fn send_noted(
             .then(|| super::history::mask_bytes(&body, &hide));
         (headers, body)
     });
+    let streamed = |rest, history| super::live::Streamed {
+        rest,
+        write: !build::READ_METHODS.contains(&first_method.as_str()),
+        may_reopen: first_method == "GET" && !env.protected && placed.is_empty(),
+        not_run: !built.rules.is_empty() || placed.iter().any(|p| p.runs_after()),
+        secrets: hide,
+        guard: crate::core::live::Guard {
+            tool: TOOL,
+            perm: match build::READ_METHODS.contains(&first_method.as_str()) {
+                true => "api.read",
+                false => "api.write",
+            },
+            target,
+            profile_id: value.profile_id.clone(),
+            stamp,
+        },
+        history,
+    };
     if let Some(run) = run {
         run.kept(detail, response);
-        return Ok(out);
+        return Ok((out, rest.map(|rest| streamed(rest, None))));
     }
-    out.in_history = blocking(move || {
+    if reopen.is_some() {
+        return Ok((out, rest.map(|rest| streamed(rest, None))));
+    }
+    let id = blocking(move || {
         Ok(super::history::record(
             &store,
             &profile_id,
@@ -2855,8 +2917,9 @@ pub(super) async fn send_noted(
         ))
     })
     .await
-    .unwrap_or(false);
-    Ok(out)
+    .unwrap_or(None);
+    out.in_history = id.is_some();
+    Ok((out, rest.map(|rest| streamed(rest, id))))
 }
 
 /// `api.send.*` and `api.response.read`.

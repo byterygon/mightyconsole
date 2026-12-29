@@ -298,7 +298,8 @@ function get(port: number, path: string): Promise<Answer> {
 }
 
 /** The script sandbox in the release binary (DOC-39 §3.3): `pm` and its libraries are there, each
- * runaway script ends with its own error, and the same process then runs the next one. */
+ * runaway script ends with its own error, and the same process then runs the next one. An order is
+ * `Order::Run` of core/script.rs: the script, and the milliseconds it may compute. */
 function scriptWorkerProblems(binary: string): string[] {
   const works = "pm.expect(require('crypto-js').SHA256('a').toString().slice(0, 8)).to.equal('ca978112')";
   const cases: [string, string | undefined][] = [
@@ -311,7 +312,7 @@ function scriptWorkerProblems(binary: string): string[] {
   const input = JSON.stringify({ event: "test", request: { method: "GET", url: "/", headers: [], body: null }, scopes: {}, info: {} });
   const ask = (scripts: string[]) =>
     spawnSync(binary, ["script-worker"], {
-      input: scripts.map((source) => `${JSON.stringify({ run: { source, input } })}\n`).join(""),
+      input: scripts.map((source) => `${JSON.stringify({ run: [{ source, input }, 5000] })}\n`).join(""),
       encoding: "utf8",
       env: {},
       timeout: 60_000,

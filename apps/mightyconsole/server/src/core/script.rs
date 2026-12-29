@@ -989,6 +989,16 @@ mod tests {
         }
     }
 
+    /// The smoke check of a release writes this line itself (release/release.mts): change both.
+    #[test]
+    fn an_order_is_read_as_the_release_check_writes_it() {
+        let line = r#"{"run":[{"source":"1","input":"{}"},5000]}"#;
+        assert!(matches!(
+            serde_json::from_str(line),
+            Ok(Order::Run(_, compute)) if compute == 5000.0
+        ));
+    }
+
     async fn start_within(
         workers: &ScriptWorkers,
         person: &str,

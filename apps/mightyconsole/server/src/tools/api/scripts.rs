@@ -270,6 +270,11 @@ pub struct Placed {
 }
 
 impl Placed {
+    /// Whether it has a script for after the response.
+    pub fn runs_after(&self) -> bool {
+        !self.scripts.after.trim().is_empty()
+    }
+
     fn at(&self, event: ApiScriptEvent) -> ApiScriptRef {
         ApiScriptRef {
             on: self.on,

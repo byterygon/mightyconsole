@@ -3190,6 +3190,17 @@
         "id": {
           "type": "string"
         },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiveClosed"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How it went, when its answer was an open connection that closed (DOC-41 §3.4)."
+        },
         "method": {
           "type": "string"
         },
@@ -4271,6 +4282,98 @@
         "cookie"
       ],
       "type": "string"
+    },
+    "ApiLiveInput": {
+      "description": "An open connection of the caller's on `connId`.",
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "liveId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "liveId"
+      ],
+      "type": "object"
+    },
+    "ApiLiveMessageInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "liveId": {
+          "type": "string"
+        },
+        "text": {
+          "description": "At most 1 MiB.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connId",
+        "liveId",
+        "text"
+      ],
+      "type": "object"
+    },
+    "ApiLiveOffer": {
+      "description": "The answer of a send goes on as an open connection.",
+      "properties": {
+        "liveId": {
+          "description": "What `api.live.*` takes, within 30 seconds; none when it was closed at once.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notRun": {
+          "description": "Rules or scripts after the response were set, and do not run on an open connection.",
+          "type": "boolean"
+        },
+        "protocol": {
+          "$ref": "#/$defs/ApiLiveProtocol"
+        },
+        "reconnects": {
+          "description": "It reconnects by itself when it drops.",
+          "type": "boolean"
+        },
+        "refused": {
+          "description": "Why it was closed at once: the request was sent, and too many connections are open.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "write": {
+          "description": "Taken with `api.live.openWrite`, else with `openRead`.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "protocol",
+        "write",
+        "reconnects",
+        "notRun"
+      ],
+      "type": "object"
+    },
+    "ApiLiveProtocol": {
+      "description": "The formats of an answer that goes on.",
+      "oneOf": [
+        {
+          "const": "sse",
+          "description": "`text/event-stream`.",
+          "type": "string"
+        },
+        {
+          "const": "ndjson",
+          "description": "`application/x-ndjson`, `application/jsonl`.",
+          "type": "string"
+        }
+      ]
     },
     "ApiLogLevel": {
       "enum": [
@@ -5584,6 +5687,13 @@
           "minimum": 0,
           "type": [
             "integer",
+            "null"
+          ]
+        },
+        "reconnect": {
+          "description": "Open an event stream again when it drops (DOC-41 §4): a `GET` without scripts, to an\nenvironment that is not protected; off by default.",
+          "type": [
+            "boolean",
             "null"
           ]
         }
@@ -7456,6 +7566,17 @@
         "inHistory": {
           "description": "Whether the send is in my history (it is not when my usage is full).",
           "type": "boolean"
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiLiveOffer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The answer goes on: the page takes it with `api.live.*`, and `body` is empty (DOC-41 §4)."
         },
         "reason": {
           "type": "string"
@@ -20440,6 +20561,155 @@
         "map"
       ],
       "type": "string"
+    },
+    "LiveClosed": {
+      "description": "How a connection went: what the page's stream ends with, and what history keeps.",
+      "properties": {
+        "bytesIn": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bytesOut": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "durationMs": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ended": {
+          "$ref": "#/$defs/LiveEnd"
+        },
+        "messagesIn": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "messagesOut": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reconnects": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "why": {
+          "description": "More about it, in words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "ended",
+        "durationMs",
+        "messagesIn",
+        "bytesIn",
+        "messagesOut",
+        "bytesOut",
+        "reconnects"
+      ],
+      "type": "object"
+    },
+    "LiveEnd": {
+      "description": "Why a connection closed.",
+      "oneOf": [
+        {
+          "const": "ended",
+          "description": "The API ended it.",
+          "type": "string"
+        },
+        {
+          "const": "closed",
+          "description": "The person closed it.",
+          "type": "string"
+        },
+        {
+          "const": "page",
+          "description": "The page went away: its tab, its connection to the server, or the sign-in.",
+          "type": "string"
+        },
+        {
+          "const": "lost",
+          "description": "The connection to the API broke.",
+          "type": "string"
+        },
+        {
+          "const": "tooLarge",
+          "description": "A message was over 4 MiB.",
+          "type": "string"
+        },
+        {
+          "const": "unreadable",
+          "description": "What came could not be read (a broken compression).",
+          "type": "string"
+        },
+        {
+          "const": "idle",
+          "description": "No message for 30 minutes.",
+          "type": "string"
+        },
+        {
+          "const": "length",
+          "description": "Open for 12 hours.",
+          "type": "string"
+        },
+        {
+          "const": "access",
+          "description": "The person may not use the API any more.",
+          "type": "string"
+        },
+        {
+          "const": "changed",
+          "description": "The API, its addresses, secrets or line changed.",
+          "type": "string"
+        },
+        {
+          "const": "disconnected",
+          "description": "The API was disconnected or deleted.",
+          "type": "string"
+        },
+        {
+          "const": "reconnect",
+          "description": "Reconnecting stopped.",
+          "type": "string"
+        },
+        {
+          "const": "stopping",
+          "description": "The server stops.",
+          "type": "string"
+        },
+        {
+          "const": "unclaimed",
+          "description": "The page never opened the answer.",
+          "type": "string"
+        },
+        {
+          "const": "limit",
+          "description": "Too many were open already.",
+          "type": "string"
+        }
+      ]
+    },
+    "LiveSent": {
+      "description": "A message sent: its number on the connection, from 1.",
+      "properties": {
+        "number": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "number"
+      ],
+      "type": "object"
     },
     "LocalGroup": {
       "description": "A local group and its record (DOC-27 §3.1).",
@@ -38852,6 +39122,114 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiLiveInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.live.close",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiLiveInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.live.endSending",
+      "output": {
+        "$ref": "#/$defs/Empty"
+      },
+      "perm": "api.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiLiveMessageInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.live.message",
+      "output": {
+        "$ref": "#/$defs/LiveSent"
+      },
+      "perm": "api.write",
+      "redact": [
+        "text"
+      ],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiLiveInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "api.live.openRead",
+      "output": {
+        "$ref": "#/$defs/LiveClosed"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 43200000,
+      "timeout_max_ms": 43200000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiLiveInput"
+      },
+      "kind": "stream",
+      "log_input": false,
+      "name": "api.live.openWrite",
+      "output": {
+        "$ref": "#/$defs/LiveClosed"
+      },
+      "perm": "api.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 43200000,
+      "timeout_max_ms": 43200000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiMineCertificateSetInput"
       },
       "kind": "mutation",
@@ -48587,5 +48965,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:f6ef707f54ae8cb94f3cdf1bbe01b493ed0b199d0d1e10e7494dd35dabbfcca8"
+  "schema_hash": "sha256:0ab022673762214d83e5bfee915061de53591830de9ea8f3eeaf1c40e7fedce5"
 }

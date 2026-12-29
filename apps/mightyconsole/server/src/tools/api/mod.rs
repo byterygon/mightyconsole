@@ -26,6 +26,7 @@ pub mod env_file;
 pub mod history;
 pub mod hosts;
 pub mod http;
+pub mod live;
 pub mod login;
 pub mod marks;
 pub mod mine_certificate;

@@ -20,13 +20,13 @@ use crate::api_send::echoed;
 use crate::support::*;
 
 /// A company of its own: its CA signs its server and its clients.
-struct Company {
-    ca: String,
+pub struct Company {
+    pub ca: String,
     issuer: Issuer<'static, KeyPair>,
 }
 
 impl Company {
-    fn new() -> Company {
+    pub fn new() -> Company {
         let key = KeyPair::generate().unwrap();
         let mut ca = CertificateParams::new(Vec::<String>::new()).unwrap();
         ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
@@ -37,7 +37,7 @@ impl Company {
     }
 
     /// A certificate and its key for `name`.
-    fn signs(&self, name: &str) -> (String, String) {
+    pub fn signs(&self, name: &str) -> (String, String) {
         let key = KeyPair::generate().unwrap();
         let mut params = CertificateParams::new(vec![name.to_owned()]).unwrap();
         params.distinguished_name.push(DnType::CommonName, name);
@@ -45,9 +45,8 @@ impl Company {
         (cert.pem(), key.serialize_pem())
     }
 
-    /// A site that lets in only this company's clients and answers whom the certificate names,
-    /// `/token` with a token and `/spec` with a spec.
-    async fn site(&self, name: &str) -> u16 {
+    /// TLS for the server `name` that lets in only this company's clients.
+    pub fn acceptor(&self, name: &str) -> TlsAcceptor {
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let mut roots = RootCertStore::empty();
         roots
@@ -67,7 +66,13 @@ impl Company {
                 PrivateKeyDer::from_pem_slice(key.as_bytes()).unwrap(),
             )
             .unwrap();
-        let acceptor = TlsAcceptor::from(Arc::new(config));
+        TlsAcceptor::from(Arc::new(config))
+    }
+
+    /// A site that lets in only this company's clients and answers whom the certificate names,
+    /// `/token` with a token and `/spec` with a spec.
+    async fn site(&self, name: &str) -> u16 {
+        let acceptor = self.acceptor(name);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move {

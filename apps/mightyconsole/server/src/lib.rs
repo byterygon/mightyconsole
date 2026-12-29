@@ -257,6 +257,8 @@ pub struct ServeConfig {
     pub outbound: core::outbound::Policy,
     /// `[nats.monitor]` (DOC-28 §3.4): what one NATS Monitor keeps.
     pub nats_monitor: tools::nats::monitor::Limits,
+    /// `[api]` (DOC-41 §3.2): the limits of open connections.
+    pub api_live: core::live::Limits,
     /// `[[vaults]]` (DOC-40 §5): the vaults secrets may be read from.
     pub vaults: Vec<vaults::VaultSettings>,
 }
@@ -925,6 +927,7 @@ impl Server {
         // A terminal's start is an event of its own (DOC-21 Open question 80).
         hub.set_audit_events(events.clone());
         hub.set_vaults(vaults);
+        hub.live().set_limits(config.api_live);
         // Profiles on the server (DOC-25 §3.4.2).
         let notes = hub.audit_notes().clone();
         let management = Arc::new(

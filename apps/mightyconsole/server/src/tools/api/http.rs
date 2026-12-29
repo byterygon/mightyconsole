@@ -21,6 +21,7 @@ use url::Url;
 
 use super::TOOL;
 use super::build::Piece;
+use super::live::ApiLiveProtocol;
 use super::ntlm::Ntlm;
 use super::requests::ApiHttpVersion;
 use crate::core::outbound::{Conn, Connector};
@@ -32,7 +33,7 @@ pub const MAX_HEADERS_BYTES: usize = 256 * 1024;
 pub const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 
 /// The largest window a zstd answer may ask for, as a power of two: 8 MiB (DOC-40 §6.3).
-const ZSTD_WINDOW_LOG: u32 = 23;
+pub(super) const ZSTD_WINDOW_LOG: u32 = 23;
 /// What `Accept-Encoding` says when a request asks for a compressed answer.
 pub const ACCEPTED: &str = "gzip, deflate, br, zstd";
 /// The body of an NTLM challenge at most: it is read so that the connection can go on.
@@ -44,6 +45,8 @@ pub struct Wire<'a> {
     /// `None`: the best both sides have.
     pub version: Option<ApiHttpVersion>,
     pub ntlm: Option<&'a Ntlm>,
+    /// An answer that is a stream of events is given back unread, in [`Exchange::rest`].
+    pub streams: bool,
 }
 
 impl Wire<'_> {
@@ -51,6 +54,7 @@ impl Wire<'_> {
     pub const HTTP1: Wire<'static> = Wire {
         version: Some(ApiHttpVersion::Http1),
         ntlm: None,
+        streams: false,
     };
 }
 
@@ -87,6 +91,17 @@ pub struct Exchange {
     pub first_byte_ms: u64,
     pub total_ms: u64,
     pub tls: Option<TlsFacts>,
+    /// The unread body of a stream (DOC-41 §4): reading it goes on past the deadline, and
+    /// dropping it closes the connection.
+    pub rest: Option<Rest>,
+}
+
+/// A body still to read, and its `Content-Encoding`.
+#[derive(Debug)]
+pub struct Rest {
+    pub protocol: ApiLiveProtocol,
+    pub body: Incoming,
+    pub encoding: Option<String>,
 }
 
 fn ms(since: Instant) -> u64 {
@@ -322,7 +337,21 @@ pub async fn exchange(
             .get(hyper::header::CONTENT_ENCODING)
             .and_then(|v| v.to_str().ok())
             .map(|v| v.trim().to_ascii_lowercase());
+        let media = response.headers().get(hyper::header::CONTENT_TYPE);
+        let protocol = media
+            .and_then(|v| v.to_str().ok())
+            .and_then(ApiLiveProtocol::of)
+            .filter(|_| wire.streams && !matches!(out.status, 204 | 205 | 304));
         let mut body = response.into_body();
+        if let Some(protocol) = protocol {
+            out.total_ms = out.first_byte_ms;
+            out.rest = Some(Rest {
+                protocol,
+                body,
+                encoding,
+            });
+            return Ok(out);
+        }
         let mut raw = Vec::new();
         while let Some(frame) = body.frame().await {
             let frame =

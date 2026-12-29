@@ -232,6 +232,11 @@ pub struct ApiRequestSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub accept_compressed: Option<bool>,
+    /// Open an event stream again when it drops (DOC-41 §4): a `GET` without scripts, to an
+    /// environment that is not protected; off by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub reconnect: Option<bool>,
 }
 
 /// The headers `leaveOut` may name. The rest are the credential's, or HTTP needs them.
