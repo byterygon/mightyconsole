@@ -429,6 +429,13 @@ new chain that names it). Beyond that:
   max_streams = 2000
   max_consumers = 10000
   ```
+- **API client: open connections.** A request answered with a stream of events stays open: at most
+  5 for each person and 50 on the server. Change the second in `DATA/config.toml`:
+
+  ```toml
+  [api]
+  max_open_connections = 50
+  ```
 - **API client: the server's own machine.** An API whose base URL or spec link is on `127.0.0.1`
   or `::1` must be marked **On this server's machine**, which only someone with
   `profiles.hostAccess` (the `admin` role) can save: a member who signs up cannot send HTTP to a

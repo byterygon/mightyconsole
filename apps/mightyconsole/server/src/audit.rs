@@ -11,7 +11,7 @@
 //!   the procedure, the sink reads it from the router's table ([`SensitiveTable::fill`]) and has
 //!   no list of names. `audit.reads = "all"` keeps every call. The quiet calls (`term.write`,
 //!   `term.resize`, `nats.obj.uploadPart`, `api.uploads.part`: one per keystroke batch or 4 MiB
-//!   part) stay out
+//!   part; `api.live.message`: its own entry is written before it leaves) stay out
 //!   whatever the setting, because terminal input carries typed passwords and the upload that
 //!   started them is recorded; a refusal of one is still recorded.
 //! - [`EventLog`] writes the events that are not calls: sign-in, sign-out, a session ending, the
@@ -223,11 +223,13 @@ impl AuditNotes {
 }
 
 /// The calls that are never recorded unless refused (see the module docs).
-const QUIET: [&str; 4] = [
+const QUIET: [&str; 5] = [
     "term.write",
     "term.resize",
     "nats.obj.uploadPart",
     "api.uploads.part",
+    // Its one entry is written before the message leaves (`Event::ApiLive`).
+    "api.live.message",
 ];
 
 /// What the router writes into: the filter in front of the log.
@@ -521,6 +523,19 @@ pub enum Event {
         fields: Vec<Note>,
         error: Option<String>,
     },
+    /// `api.live.*` that is not a call's entry (DOC-41 §3.1): a message sent on an open connection
+    /// and a reconnect, each written before it leaves, and the end of an answer the page never
+    /// opened. The call that holds the connection is their parent. `fields`: identifiers, numbers
+    /// and sizes, never a message.
+    ApiLive {
+        name: &'static str,
+        principal: Principal,
+        target: Option<security_types::TargetRef>,
+        parent: Option<String>,
+        risk: Risk,
+        outcome: Outcome,
+        fields: Vec<Note>,
+    },
     /// A request to an OAuth 2 token endpoint made for a send (DOC-30 §3.17.1): "every login is
     /// a send in the audit log (`credential: login`)". The send's call is its parent. `fields`:
     /// identifiers only (profile, environment, scheme, whose, grant, the endpoint's origin,
@@ -609,6 +624,7 @@ impl Event {
             Event::ApiScriptSend { .. } => "api.send.script",
             Event::ApiRun { end: false, .. } => "api.runs.send",
             Event::ApiRun { end: true, .. } => "api.runs.end",
+            Event::ApiLive { name, .. } => name,
             Event::Codec { operation, .. } => match operation.as_str() {
                 "decode" => "codec.decode",
                 "encode" => "codec.encode",
@@ -893,6 +909,21 @@ impl Event {
                         all,
                     )
                 }
+                Event::ApiLive {
+                    principal,
+                    fields,
+                    outcome,
+                    ..
+                } => {
+                    let mut all = vec![("tool", "api".to_owned())];
+                    all.extend(fields.iter().map(|(k, v)| (*k, clip(v))));
+                    (
+                        AuditPrincipal::chain_of(principal),
+                        AuditDecision::Allow,
+                        outcome.clone(),
+                        all,
+                    )
+                }
                 Event::ApiRun {
                     principal,
                     fields,
@@ -973,9 +1004,9 @@ impl Event {
             | Event::ApiLogin { target, .. }
             | Event::VaultRead { target, .. }
             | Event::ApiSignIn { target, .. } => (target.clone(), Risk::Read, Digest::ZERO),
-            Event::ApiScriptSend { target, risk, .. } | Event::ApiRun { target, risk, .. } => {
-                (target.clone(), *risk, Digest::ZERO)
-            }
+            Event::ApiScriptSend { target, risk, .. }
+            | Event::ApiRun { target, risk, .. }
+            | Event::ApiLive { target, risk, .. } => (target.clone(), *risk, Digest::ZERO),
             _ => (None, Risk::Read, Digest::ZERO),
         };
         let parent_correlation_id = match self {
@@ -985,6 +1016,7 @@ impl Event {
             | Event::VaultRead { parent, .. }
             | Event::ApiScriptSend { parent, .. }
             | Event::ApiRun { parent, .. } => Some(parent.clone()),
+            Event::ApiLive { parent, .. } => parent.clone(),
             _ => None,
         };
         AuditEntry {
@@ -1151,6 +1183,9 @@ impl Event {
             }
             | Event::ApiRun {
                 principal, fields, ..
+            }
+            | Event::ApiLive {
+                principal, fields, ..
             } => format!(
                 "{} by {}: {}",
                 self.name(),
@@ -1182,7 +1217,8 @@ impl Event {
 }
 
 enum Message {
-    Entry(Box<AuditEntry>),
+    /// With who waits to hear whether it was written.
+    Entry(Box<AuditEntry>, Option<oneshot::Sender<bool>>),
     Flush(oneshot::Sender<()>),
 }
 
@@ -1220,9 +1256,13 @@ impl EventLog {
         let task = tokio::spawn(async move {
             while let Some(message) = rx.recv().await {
                 match message {
-                    Message::Entry(entry) => {
+                    Message::Entry(entry, wrote) => {
                         let name = entry.action.name.clone();
-                        if let Err(e) = sink.append(*entry).await {
+                        let done = sink.append(*entry).await;
+                        if let Some(wrote) = wrote {
+                            let _ = wrote.send(done.is_ok());
+                        }
+                        if let Err(e) = done {
                             report.line(&format!(
                                 "mightyconsole-server: WARNING: audit entry {name} not written: {}",
                                 e.0
@@ -1245,6 +1285,17 @@ impl EventLog {
 
     /// Queues the event. Never blocks; a closed log drops it.
     pub fn record(&self, event: &Event) {
+        self.queue(event, None);
+    }
+
+    /// Writes the event and gives back whether it is in the log.
+    pub async fn write(&self, event: &Event) -> bool {
+        let (wrote, wait) = oneshot::channel();
+        self.queue(event, Some(wrote));
+        matches!(tokio::time::timeout(FLUSH_WAIT, wait).await, Ok(Ok(true)))
+    }
+
+    fn queue(&self, event: &Event, wrote: Option<oneshot::Sender<bool>>) {
         if let Some(lines) = &self.lines {
             lines.line(&event.line());
         }
@@ -1253,7 +1304,7 @@ impl EventLog {
             return;
         };
         let entry = event.entry(&self.tenant, correlation_id, unix_now_ms());
-        let _ = tx.send(Message::Entry(Box::new(entry)));
+        let _ = tx.send(Message::Entry(Box::new(entry), wrote));
     }
 
     /// Waits until everything queued so far is written (bounded).

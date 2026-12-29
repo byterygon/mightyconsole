@@ -118,6 +118,8 @@ pub struct FileConfig {
     #[serde(default)]
     pub nats: NatsSection,
     #[serde(default)]
+    pub api: ApiSection,
+    #[serde(default)]
     pub vaults: Vec<VaultSection>,
 }
 
@@ -224,6 +226,23 @@ pub fn nats_monitor(
         max_streams: check("max_streams", section.max_streams, d.max_streams)?,
         max_consumers: check("max_consumers", section.max_consumers, d.max_consumers)?,
     })
+}
+
+/// `[api]`: the API client.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ApiSection {
+    /// Open connections on the server, of everyone (DOC-41 §3.2); 50 when absent.
+    pub max_open_connections: Option<usize>,
+}
+
+/// The limits of open connections with `[api]`'s: from 1 to 10,000.
+pub fn api_live(section: &ApiSection) -> Result<crate::core::live::Limits, String> {
+    let d = crate::core::live::Limits::default();
+    match section.max_open_connections.unwrap_or(d.server) {
+        server @ 1..=10_000 => Ok(crate::core::live::Limits { server, ..d }),
+        n => Err(format!("[api] max_open_connections = {n}: from 1 to 10000")),
+    }
 }
 
 /// `[outbound]` (TSK-141, DOC-25 Open question 27): what a profile may make the server reach.
@@ -849,6 +868,20 @@ mod tests {
             nats_monitor(&none.nats.monitor).unwrap(),
             Default::default()
         );
+    }
+
+    #[test]
+    fn the_open_connections_of_the_server_are_bounded() {
+        let limits = |text: &str| api_live(&toml::from_str::<FileConfig>(text).unwrap().api);
+        assert_eq!(limits("").unwrap().server, 50);
+        assert_eq!(
+            limits("[api]\nmax_open_connections = 200\n")
+                .unwrap()
+                .server,
+            200
+        );
+        assert!(limits("[api]\nmax_open_connections = 0\n").is_err());
+        assert!(toml::from_str::<FileConfig>("[api]\nmax_open = 5\n").is_err());
     }
 
     #[test]

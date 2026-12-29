@@ -22,6 +22,7 @@
 pub mod client_cert;
 pub mod error;
 pub mod jq;
+pub mod live;
 pub mod messaging;
 pub mod outbound;
 pub mod pac;
@@ -62,6 +63,17 @@ const TERMINAL_INPUT_CAPACITY: usize = 256;
 
 /// Longest client-chosen `streamId` or `terminalId`.
 const MAX_CLIENT_ID_LEN: usize = 64;
+
+/// What replaces a secret in what a person is shown.
+pub const MASK: &str = "•••";
+
+/// `text` with every secret replaced by •••.
+pub fn mask(text: &str, secrets: &[String]) -> String {
+    secrets
+        .iter()
+        .filter(|s| !s.is_empty())
+        .fold(text.to_owned(), |t, s| t.replace(s.as_str(), MASK))
+}
 
 /// A 128-bit random id, base32 (RFC 4648, lowercase, no padding): 26 characters.
 pub fn random_id() -> String {
@@ -183,6 +195,8 @@ pub struct Hub {
     data_dir: OnceLock<std::path::PathBuf>,
     /// The vaults of the configuration (DOC-40 §5); set at start, none before.
     vaults: OnceLock<Arc<crate::vaults::Vaults>>,
+    /// The open connections (DOC-41 §3).
+    live: live::Registry,
 }
 
 /// A live handle as a tool sees it.
@@ -360,6 +374,7 @@ impl Hub {
             store: OnceLock::new(),
             data_dir: OnceLock::new(),
             vaults: OnceLock::new(),
+            live: live::Registry::default(),
         }
     }
 
@@ -408,6 +423,19 @@ impl Hub {
         if let Some(events) = self.events.get() {
             events.record(event);
         }
+    }
+
+    /// [`Hub::audit_event`] for what must be recorded before it happens: whether it was written.
+    pub async fn audit_write(&self, event: &crate::audit::Event) -> bool {
+        match self.events.get() {
+            Some(events) => events.write(event).await,
+            None => false,
+        }
+    }
+
+    /// The open connections.
+    pub fn live(&self) -> &live::Registry {
+        &self.live
     }
 
     /// Sets the budget a script's requests are counted in; once, at start.

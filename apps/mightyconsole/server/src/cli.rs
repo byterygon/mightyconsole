@@ -543,6 +543,7 @@ fn parse_serve(args: impl Iterator<Item = String>, env: &Env) -> Result<ServeCon
     let outbound =
         crate::core::outbound::Policy::from_lists(&file.outbound.allow, &file.outbound.deny)?;
     let nats_monitor = config::nats_monitor(&file.nats.monitor)?;
+    let api_live = config::api_live(&file.api)?;
     let vaults = config::vaults(file.vaults, &file_path)?;
     let mut audit = config::audit_settings(file.audit)?;
     audit.new_chain = flags.audit_new_chain;
@@ -562,6 +563,7 @@ fn parse_serve(args: impl Iterator<Item = String>, env: &Env) -> Result<ServeCon
         policy,
         outbound,
         nats_monitor,
+        api_live,
         vaults,
     })
 }

@@ -48,6 +48,10 @@ pub struct ApiHistoryEntry {
     /// Whether its response is kept.
     #[serde(default)]
     pub has_response: bool,
+    /// How it went, when its answer was an open connection that closed (DOC-41 §3.4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub live: Option<crate::core::live::LiveClosed>,
 }
 
 /// A send as kept: the entry, the request to send again, and the exchange with credentials and
@@ -133,22 +137,20 @@ struct KeptResponse {
 }
 
 /// Keeps a send in its person's history, with its response (headers, and a body) when given;
-/// both already masked. Gives back whether it was kept. History never fails a send.
+/// both already masked. Gives back its id when it was kept. History never fails a send.
 pub fn record(
     store: &Store,
     profile: &str,
     user: &str,
     mut detail: ApiHistoryDetail,
     response: Option<(Vec<ApiHeaderValue>, Option<Vec<u8>>)>,
-) -> bool {
+) -> Option<String> {
     let at = detail.entry.at;
     detail.entry.id = history_id(at, &random_id());
     detail.entry.has_response = false;
     detail.response_headers = Vec::new();
     detail.body_base64 = None;
-    let Ok(row) = serde_json::to_vec(&detail) else {
-        return false;
-    };
+    let row = serde_json::to_vec(&detail).ok()?;
     let response = response.and_then(|(headers, body)| {
         serde_json::to_vec(&KeptResponse {
             headers,
@@ -166,6 +168,29 @@ pub fn record(
             at,
         )
         .is_ok_and(|(kept, _)| kept)
+        .then_some(detail.entry.id)
+}
+
+/// Adds to the send `id` how its open connection went; one deleted meanwhile stays deleted.
+pub fn ended(
+    store: &Store,
+    profile: &str,
+    user: &str,
+    id: &str,
+    closed: crate::core::live::LiveClosed,
+) {
+    let rows = store.api_history(profile, user, now()).unwrap_or_default();
+    let row = rows.into_iter().find(|(i, _, _)| i == id);
+    let Some(mut detail) = row.and_then(|(_, row, _)| decode(&row).ok()) else {
+        return;
+    };
+    detail.entry.live = Some(closed);
+    let Ok(row) = serde_json::to_vec(&detail) else {
+        return;
+    };
+    if store.delete_api_history(profile, user, Some(id)).is_ok() {
+        let _ = store.add_api_history(profile, user, id, &row, None, detail.entry.at);
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]

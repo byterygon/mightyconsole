@@ -847,6 +847,7 @@ impl Engine {
             input,
             self.write,
             Some(&part),
+            None,
             &mut notes,
         ))
         .await
@@ -863,6 +864,15 @@ impl Engine {
             fields: notes,
             // Never the message: it can hold what was typed or answered.
             error: sent.as_ref().err().map(|e| format!("{:?}", e.kind)),
+        });
+        // Its answer goes on, and a run waits for whole ones (DOC-41 §3.4): dropped here.
+        let sent = sent.and_then(|(out, streamed)| match streamed {
+            None => Ok(out),
+            Some(_) => {
+                let why = "its answer is a stream of events: open it by itself".to_owned();
+                lock(&part.left).skipped = Some(why.clone());
+                Err(ToolError::new(ToolErrorKind::Conflict, TOOL, why))
+            }
         });
         let mut left = part
             .left

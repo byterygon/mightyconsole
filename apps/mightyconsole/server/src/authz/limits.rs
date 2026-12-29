@@ -33,7 +33,7 @@ pub const WRITE_PER_MINUTE: usize = 300;
 /// The API client's sends, per user per minute over all APIs (DOC-30 §3.9.5).
 pub const SEND_PER_MINUTE: usize = 120;
 /// Procedures that count against [`SEND_PER_MINUTE`], whether or not they carry a secret.
-pub const SENDS: &[&str] = &["api.send.read", "api.send.write"];
+pub const SENDS: &[&str] = &["api.send.read", "api.send.write", "api.live.message"];
 /// Procedures whose redacted input is not a secret sent to the server.
 pub const UNCOUNTED: &[&str] = &["term.write"];
 /// Users tracked at once; past it the idle ones go first, then the oldest.

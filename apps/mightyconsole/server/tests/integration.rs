@@ -22,6 +22,7 @@ mod api_certificates;
 mod api_discovery;
 mod api_http;
 mod api_lab;
+mod api_live;
 mod api_profiles;
 mod api_requests;
 mod api_runs;
