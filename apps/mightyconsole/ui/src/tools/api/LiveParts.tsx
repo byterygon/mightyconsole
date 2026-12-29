@@ -158,7 +158,7 @@ export function OpenConnections({ full, onClose }: { full: { mine: boolean; most
   // Only at the refusal is it known how many the person had in all.
   const [elsewhere] = useState(() => (full?.mine ? Math.max(0, full.most - open.length) : 0));
   return (
-    <Dialog open size="md" onOpenChange={(o) => !o && onClose()}>
+    <Dialog open size="lg" onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t(($) => $.live.openTitle)}</DialogTitle>
@@ -167,13 +167,13 @@ export function OpenConnections({ full, onClose }: { full: { mine: boolean; most
           {open.length === 0 ? (
             <p className="text-body-1 text-fg-muted">{t(($) => $.live.openNone)}</p>
           ) : (
-            <Table aria-label={t(($) => $.live.openTitle)} className="table-fixed">
+            <Table aria-label={t(($) => $.live.openTitle)} tableClassName="table-fixed">
               <TableHeader>
                 <TableRow>
-                  <TableHead>{t(($) => $.history.request)}</TableHead>
+                  <TableHead className="w-1/3">{t(($) => $.history.request)}</TableHead>
                   <TableHead>{t(($) => $.history.environment)}</TableHead>
                   <TableHead>{t(($) => $.live.openFor)}</TableHead>
-                  <TableHead>
+                  <TableHead className="w-1/4">
                     <span className="sr-only">{t(($) => $.history.actions)}</span>
                   </TableHead>
                 </TableRow>
@@ -187,7 +187,7 @@ export function OpenConnections({ full, onClose }: { full: { mine: boolean; most
                     <TableCell className="truncate" title={o.environment}>
                       {o.environment}
                     </TableCell>
-                    <TableCell className="whitespace-nowrap">{lasted(fmt, Math.max(0, now - o.feed.get().since))}</TableCell>
+                    <TableCell wrap>{lasted(fmt, Math.max(0, now - o.feed.get().since))}</TableCell>
                     <TableCell className="text-end">
                       <Button size="small" appearance="secondary" aria-label={t(($) => $.live.disconnectOf, { name: o.name })} onClick={o.disconnect}>
                         {t(($) => $.live.disconnect)}

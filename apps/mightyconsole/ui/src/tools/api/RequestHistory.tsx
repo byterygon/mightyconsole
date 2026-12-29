@@ -138,7 +138,7 @@ export function RequestHistory({ client, connId, draft, sent, live, envNameOf, o
                   <TableCell className={TONE_TEXT[toneOf(e.status)]}>{what}</TableCell>
                   <TableCell>{envNameOf(e.environment)}</TableCell>
                   <TableCell className="text-end font-mono whitespace-nowrap">{e.live ? fmt.duration(e.live.durationMs) : `${Math.round(e.totalMs)} ms`}</TableCell>
-                  <TableCell className="text-fg-muted">{e.live ? went(e.live) : e.hasResponse ? t(($) => $.history.kept) : t(($) => $.history.notKept)}</TableCell>
+                  <TableCell wrap={!!e.live} className={`text-fg-muted ${e.live ? "min-w-field" : ""}`}>{e.live ? went(e.live) : e.hasResponse ? t(($) => $.history.kept) : t(($) => $.history.notKept)}</TableCell>
                   <TableCell className="text-end">
                     <IconButton size="small" appearance="subtle" aria-label={t(($) => $.history.open, { what })} onClick={() => onOpen(e)}>
                       <Icon icon={Open} />
