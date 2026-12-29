@@ -1,0 +1,27 @@
+<div class="sheet" id="sheet">
+  <header class="intro">
+    <p class="eyebrow">Mightyconsole mockup · TSK-421 · DOC-41 · guidelines §4.2, §4.3, §4.5, §4.6, §4.8, §4.10</p>
+    <h1>API client: GraphQL, SOAP, event streams, WebSocket and gRPC</h1>
+    <p class="lead">Every protocol uses the request page that exists: two rows, the request, its answer. What differs is one tab and, for connections that stay open, one list of messages.</p>
+    <p class="lead">Example data only. The rules behind these screens are in DOC-41. The review sheet is in English; the frames are in both languages.</p>
+  </header>
+  <div class="controls" role="group" aria-label="Frame settings">
+    <div class="ctl"><span id="lbl-size">Window</span><div class="seg" data-ctl="size" aria-labelledby="lbl-size"><button type="button" data-v="1280">1280 × 720</button><button type="button" data-v="1920">1920 × 1080</button></div></div>
+    <div class="ctl"><span id="lbl-theme">Theme</span><div class="seg" data-ctl="theme" aria-labelledby="lbl-theme"><button type="button" data-v="light">Light</button><button type="button" data-v="dark">Dark</button></div></div>
+    <div class="ctl"><span id="lbl-density">Density</span><div class="seg" data-ctl="density" aria-labelledby="lbl-density"><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="compact">Compact</button></div></div>
+    <div class="ctl"><span id="lbl-lang">Language</span><div class="seg" data-ctl="lang" aria-labelledby="lbl-lang"><button type="button" data-v="en">English</button><button type="button" data-v="vi">Tiếng Việt</button></div></div>
+    <nav class="toc" id="toc" aria-label="Sections"></nav>
+  </div>
+  <div id="parts" style="display: contents"></div>
+  <section class="part" id="questions" aria-labelledby="h-questions">
+    <div class="part-head"><p class="eyebrow">Q · Decisions</p><h2 class="s" id="h-questions">What is drawn, and the alternative</h2></div>
+    <ol class="choices">
+      <li><b>One page for every protocol.</b> Drawn: the request page with other tabs. Alternative: a page of its own for each protocol, as in Postman. Why: the environment, sign-in, variables and history work the same everywhere, so a person learns them once. <span class="tagq">w-open</span></li>
+      <li><b>A stream needs no choice.</b> Drawn: an answer that is an event stream becomes a list by itself. Alternative: a request type of its own, as in Insomnia. Why: the same address can answer both ways. <span class="tagq">l-events</span></li>
+      <li><b>Newest first.</b> Drawn: the newest message at the top, as in our logs. Alternative: at the bottom, as in a chat. Why: guidelines §4.5, and the list looks the same for all protocols. <span class="tagq">l-paused</span></li>
+      <li><b>The builder replaces the variables while it is open.</b> Drawn: Text or Builder, and the docs as a pane. Alternative: tree, text, variables and docs at once, as in Postman. Why: at 1280 the page is about 950 px wide, which holds two columns. <span class="tagq">g-builder</span></li>
+      <li><b>Connect and Send message are two buttons.</b> Drawn: the primary button moves from the URL to the message once the connection is open. Alternative: one button that changes its meaning. Why: nobody then sends a message when they mean to connect. <span class="tagq">w-idle</span></li>
+      <li><b>Call types in plain words.</b> Drawn: One answer, Answers over time, Messages over time, Both ways. Alternative: unary, server streaming, client streaming, bidirectional. Why: the words say what the page will do; gRPC's names are in the tooltip. <span class="tagq">r-pick</span></li>
+    </ol>
+  </section>
+</div>
