@@ -1,5 +1,5 @@
 //! `api.live.*` (DOC-41 §3, §4): a send whose answer is an event stream or newline-delimited
-//! JSON goes on as an open connection. The send keeps the unread answer ([`offer`]) and the page
+//! JSON goes on as an open connection. The send keeps the unread answer (`offer`) and the page
 //! takes it with `api.live.openRead` or `openWrite`, so the API gets one request. The limits,
 //! checks and audit are [`crate::core::live`]'s; here is what the two formats need: reading
 //! them, and Reconnect.

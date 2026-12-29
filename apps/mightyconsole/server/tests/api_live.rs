@@ -1157,8 +1157,8 @@ impl Bench {
         takes: bool,
     ) -> Value {
         let connects = self.entries("api.connect").into_iter();
-        let mine = connects.filter(|e| e.principal_chain[0].id == format!("human:oidc:{user}"));
-        let who = mine.last().unwrap();
+        let mut mine = connects.filter(|e| e.principal_chain[0].id == format!("human:oidc:{user}"));
+        let who = mine.next_back().unwrap();
         let principal = security_types::Principal {
             kind: security_types::PrincipalKind::Human,
             id: format!("human:oidc:{user}"),
