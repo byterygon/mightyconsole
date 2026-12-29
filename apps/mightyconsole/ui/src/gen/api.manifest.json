@@ -20164,6 +20164,18 @@
         "method": {
           "$ref": "#/$defs/LineMethod"
         },
+        "pac": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PacInput"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`pac`: the file, and the login of the proxies it names."
+        },
         "program": {
           "default": null,
           "description": "`command`: the program (an absolute path or a name on the server's `PATH`).",
@@ -20194,6 +20206,11 @@
         {
           "const": "systemProxy",
           "description": "From this server: the proxy variables of the server's environment (DOC-23 4.6).",
+          "type": "string"
+        },
+        {
+          "const": "pac",
+          "description": "From this server: the proxy a PAC file names for the address (DOC-23 4.7).",
           "type": "string"
         },
         {
@@ -20271,6 +20288,16 @@
         "needsConfirmation": {
           "description": "A command (local or on the host) a person must confirm before anything below it runs.",
           "type": "boolean"
+        },
+        "pac": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PacView"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "program": {
           "type": [
@@ -26628,6 +26655,110 @@
           "type": "object"
         }
       ]
+    },
+    "PacFetchInput": {
+      "additionalProperties": false,
+      "description": "`lines.fetchPac`: where to read a PAC file from.",
+      "properties": {
+        "url": {
+          "description": "`http://` or `https://`, without a login.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "PacInput": {
+      "additionalProperties": false,
+      "description": "A PAC file as a save sends it.",
+      "properties": {
+        "password": {
+          "default": null,
+          "description": "Write-only; `null` keeps the stored one while the file, the link and the user stay.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "default": null,
+          "description": "The file, up to 1 MiB; `null` keeps the stored one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "default": null,
+          "description": "The link it was fetched from, to show; the server does not read it again.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "user": {
+          "default": null,
+          "description": "The user the proxies it names get, with `password`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PacReadInput": {
+      "additionalProperties": false,
+      "description": "`lines.pac`: the thing whose PAC file to read.",
+      "properties": {
+        "thing": {
+          "$ref": "#/$defs/Thing"
+        }
+      },
+      "required": [
+        "thing"
+      ],
+      "type": "object"
+    },
+    "PacText": {
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "PacView": {
+      "description": "A PAC file as the caller may see it; `lines.pac` answers its text.",
+      "properties": {
+        "bytes": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "url": {
+          "description": "The link it was fetched from.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "user": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "bytes"
+      ],
+      "type": "object"
     },
     "Parent": {
       "description": "Where a line starts.",
@@ -39939,7 +40070,8 @@
       "perm": "api.read",
       "redact": [
         "draft.secrets",
-        "draft.line.env.value"
+        "draft.line.env.value",
+        "draft.line.pac.password"
       ],
       "risk": "Read",
       "timeout_default_ms": 120000,
@@ -41460,7 +41592,8 @@
       "perm": "db.read",
       "redact": [
         "draft.secrets",
-        "draft.line.env.value"
+        "draft.line.env.value",
+        "draft.line.pac.password"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -42212,7 +42345,8 @@
       "perm": "docker.read",
       "redact": [
         "draft.secrets",
-        "draft.line.env.value"
+        "draft.line.env.value",
+        "draft.line.pac.password"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -42451,7 +42585,8 @@
       "perm": "echo.read",
       "redact": [
         "draft.secrets",
-        "draft.line.env.value"
+        "draft.line.env.value",
+        "draft.line.pac.password"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -42581,7 +42716,8 @@
       "perm": "k8s.read",
       "redact": [
         "draft.secrets",
-        "draft.line.env.value"
+        "draft.line.env.value",
+        "draft.line.pac.password"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -42798,7 +42934,8 @@
       "perm": "k8s.read",
       "redact": [
         "draft.secrets",
-        "draft.line.env.value"
+        "draft.line.env.value",
+        "draft.line.pac.password"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -43306,7 +43443,8 @@
       "perm": "kafka.read",
       "redact": [
         "draft.secrets",
-        "draft.line.env.value"
+        "draft.line.env.value",
+        "draft.line.pac.password"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -43854,7 +43992,8 @@
       "perm": "langgraph.read",
       "redact": [
         "draft.secrets",
-        "draft.line.env.value"
+        "draft.line.env.value",
+        "draft.line.pac.password"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -44165,6 +44304,27 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/PacFetchInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "lines.fetchPac",
+      "output": {
+        "$ref": "#/$defs/PacText"
+      },
+      "perm": "profiles.personal",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ImpactInput"
       },
       "kind": "query",
@@ -44199,6 +44359,27 @@
         "hops.env.value"
       ],
       "risk": "Write",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/PacReadInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "lines.pac",
+      "output": {
+        "$ref": "#/$defs/PacText"
+      },
+      "perm": "profiles.personal",
+      "redact": [],
+      "risk": "Read",
       "timeout_default_ms": 30000,
       "timeout_max_ms": 300000
     },
@@ -44370,7 +44551,8 @@
       "perm": "messaging.read",
       "redact": [
         "draft.secrets",
-        "draft.line.env.value"
+        "draft.line.env.value",
+        "draft.line.pac.password"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -46022,7 +46204,8 @@
       "perm": "nats.read",
       "redact": [
         "draft.secrets",
-        "draft.line.env.value"
+        "draft.line.env.value",
+        "draft.line.pac.password"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -46071,7 +46254,8 @@
       "perm": "profiles.personal",
       "redact": [
         "secrets",
-        "line.env.value"
+        "line.env.value",
+        "line.pac.password"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -46158,7 +46342,8 @@
       "perm": "profiles.personal",
       "redact": [
         "secrets",
-        "line.env.value"
+        "line.env.value",
+        "line.pac.password"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -46202,7 +46387,8 @@
       },
       "perm": "profiles.personal",
       "redact": [
-        "line.env.value"
+        "line.env.value",
+        "line.pac.password"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -46226,7 +46412,8 @@
       "perm": "profiles.personal",
       "redact": [
         "secrets",
-        "line.env.value"
+        "line.env.value",
+        "line.pac.password"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -46250,7 +46437,8 @@
       "perm": "profiles.personal",
       "redact": [
         "password",
-        "line.env.value"
+        "line.env.value",
+        "line.pac.password"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -46316,7 +46504,8 @@
       "perm": "profiles.personal",
       "redact": [
         "password",
-        "line.env.value"
+        "line.env.value",
+        "line.pac.password"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -46361,7 +46550,8 @@
       "perm": "profiles.personal",
       "redact": [
         "password",
-        "line.env.value"
+        "line.env.value",
+        "line.pac.password"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -46870,7 +47060,8 @@
       "perm": "rabbitmq.read",
       "redact": [
         "draft.secrets",
-        "draft.line.env.value"
+        "draft.line.env.value",
+        "draft.line.pac.password"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -46959,7 +47150,8 @@
       "perm": "profiles.personal",
       "redact": [
         "secrets",
-        "line.env.value"
+        "line.env.value",
+        "line.pac.password"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -47025,7 +47217,8 @@
       "perm": "profiles.personal",
       "redact": [
         "secrets",
-        "line.env.value"
+        "line.env.value",
+        "line.pac.password"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -47069,7 +47262,8 @@
       },
       "perm": "profiles.personal",
       "redact": [
-        "line.env.value"
+        "line.env.value",
+        "line.pac.password"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -47094,7 +47288,8 @@
       "perm": "profiles.personal",
       "redact": [
         "secrets",
-        "line.env.value"
+        "line.env.value",
+        "line.pac.password"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -47118,7 +47313,8 @@
       "perm": "profiles.personal",
       "redact": [
         "secrets",
-        "line.env.value"
+        "line.env.value",
+        "line.pac.password"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -47718,7 +47914,8 @@
       "perm": "temporal.read",
       "redact": [
         "draft.secrets",
-        "draft.line.env.value"
+        "draft.line.env.value",
+        "draft.line.pac.password"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -47742,7 +47939,8 @@
       "perm": "temporal.read",
       "redact": [
         "draft.secrets",
-        "draft.line.env.value"
+        "draft.line.env.value",
+        "draft.line.pac.password"
       ],
       "risk": "Read",
       "timeout_default_ms": 30000,
@@ -48389,5 +48587,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:ba12ea4b9260200c1b7ff668a70000d27ae99e1944a52f69180ac19e30633392"
+  "schema_hash": "sha256:f6ef707f54ae8cb94f3cdf1bbe01b493ed0b199d0d1e10e7494dd35dabbfcca8"
 }

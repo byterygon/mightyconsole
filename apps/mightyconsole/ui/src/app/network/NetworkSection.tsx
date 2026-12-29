@@ -256,7 +256,7 @@ export function NetworkSection({ client, profiles, onOpenProfile, onProfilesChan
       <p className="text-caption-1 text-fg-muted">
         {node.address} · {ownerLabel(node.owner as Parameters<typeof ownerLabel>[0], names)}
       </p>
-      <ReachedFrom tree={all} owner={node.owner} selfKey={selected} name={node.name} kind={kindOf(selected)} draft={draft} stored={node.line?.env} hostAccess={hostAccess} onChange={setEdit} />
+      <ReachedFrom tree={all} owner={node.owner} selfKey={selected} name={node.name} kind={kindOf(selected)} draft={draft} stored={node.line?.env} thing={node.thing} hostAccess={hostAccess} onChange={setEdit} />
       {waiting ? (
         <Alert intent="warning">
           <AlertTitle>{t(($) => $.map.notConfirmed)}</AlertTitle>

@@ -2,7 +2,7 @@
 // connection has one line into it, and its path is the walk up to this server. Pure: the server
 // keeps the lines and checks every save again (`server/src/profiles/tree.rs`); this module only
 // says what to show and what not to offer.
-import type { EnvInput, LineInput, LineMethod, LineView, Parent, Thing } from "@/gen/api";
+import type { EnvInput, LineInput, LineMethod, LineView, PacView, Parent, Thing } from "@/gen/api";
 
 export const thingKey = (t: Thing): string => `${t.kind}/${t.id}`;
 export const SERVER_KEY = "server";
@@ -83,7 +83,7 @@ export function waitingAt(tree: Tree, key: string): TreeNode | undefined {
 export function methodsFrom(from: Parent): LineMethod[] {
   switch (from.kind) {
     case "server":
-      return ["tcp", "command", "systemProxy"];
+      return ["tcp", "command", "systemProxy", "pac"];
     case "sshHost":
       return ["sshChannel", "sshCommand"];
     case "proxy":
@@ -91,8 +91,8 @@ export function methodsFrom(from: Parent): LineMethod[] {
   }
 }
 
-/** A local command or the system proxy: they run or read something on the server's machine. */
-export const needsHostAccess = (method: LineMethod): boolean => method === "command" || method === "systemProxy";
+/** A local command, the system proxy or a PAC file: they run or read something on the server's machine. */
+export const needsHostAccess = (method: LineMethod): boolean => method === "command" || method === "systemProxy" || method === "pac";
 
 /** What the thing being edited is, as far as its line is concerned. */
 export type Kind = { kind: "sshHost" | "proxy" } | { kind: "connection"; tool: string; fields: Record<string, unknown> };
@@ -133,6 +133,17 @@ export function parentChoices(tree: Tree, owner: string, key?: string): ParentCh
 
 // ---- the form's draft -----------------------------------------------------------------------------
 
+export interface PacDraft {
+  /** `null`: the stored file. */
+  text: string | null;
+  /** The link the file was fetched from. */
+  url: string;
+  user: string;
+  /** Empty keeps the stored one while the file, the link and the user stay. */
+  password: string;
+  stored: PacView | null;
+}
+
 export interface LineDraft {
   /** `null`: reached from nothing. */
   from: Parent | null;
@@ -143,10 +154,11 @@ export interface LineDraft {
   env: EnvInput[];
   cwd: string;
   command: string;
+  pac: PacDraft;
 }
 
 /** A new thing's line: this server over TCP. */
-export const directDraft = (): LineDraft => ({ from: { kind: "server" }, method: "tcp", program: "", args: "", env: [], cwd: "", command: "" });
+export const directDraft = (): LineDraft => ({ from: { kind: "server" }, method: "tcp", program: "", args: "", env: [], cwd: "", command: "", pac: { text: null, url: "", user: "", password: "", stored: null } });
 
 export function draftOfLine(line: LineView | undefined): LineDraft {
   if (!line) return directDraft();
@@ -158,6 +170,7 @@ export function draftOfLine(line: LineView | undefined): LineDraft {
     env: line.env.map((v): EnvInput => (v.secret ? { name: v.name, secret: true, value: null } : { name: v.name, secret: false, value: v.value ?? "" })),
     cwd: line.cwd ?? "",
     command: line.command ?? "",
+    pac: { text: null, url: line.pac?.url ?? "", user: line.pac?.user ?? "", password: "", stored: line.pac ?? null },
   };
 }
 
@@ -186,14 +199,18 @@ export function lineInput(d: LineDraft): LineInput {
     env: command ? d.env : null,
     cwd: command && d.cwd.trim() !== "" ? d.cwd.trim() : null,
     command: d.method === "sshCommand" ? d.command.trim() : null,
+    ...(d.method === "pac" ? { pac: { text: d.pac.text, url: d.pac.url || null, user: d.pac.user.trim() || null, password: d.pac.password || null } } : {}),
   };
 }
+
+export const pacChanged = (p: PacDraft): boolean => p.text !== null || p.password !== "" || p.url !== (p.stored?.url ?? "") || p.user.trim() !== (p.stored?.user ?? "");
 
 /** Whether saving the draft takes another way than the stored line (a thing without one was Direct). */
 export function changesWay(line: LineView | undefined, d: LineDraft): boolean {
   const before = draftOfLine(line);
   if ((before.from ? parentKey(before.from) : "") !== (d.from ? parentKey(d.from) : "") || before.method !== d.method) return true;
   if (d.method === "sshCommand") return before.command !== d.command.trim();
+  if (d.method === "pac") return pacChanged(d.pac);
   if (d.method !== "command") return false;
   const env = (e: EnvInput[]) => JSON.stringify(e.map((v) => [v.name, v.secret, v.value ?? null]));
   return before.program !== d.program.trim() || argLines(before.args).join("\n") !== argLines(d.args).join("\n") || before.cwd !== d.cwd.trim() || env(before.env) !== env(d.env);

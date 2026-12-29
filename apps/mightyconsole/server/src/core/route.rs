@@ -28,12 +28,24 @@ use super::{ErrorHop, HostKeyDetails, HostKeyFingerprint, HostKeyState, ToolErro
 /// [`super::outbound::connect_tcp`], so the operator's `[outbound]` rules decide it.
 pub struct OutboundTcp {
     system: String,
+    /// The target, when it may not be this machine itself.
+    away: Option<(String, u16)>,
 }
 
 impl OutboundTcp {
     pub fn new(system: impl Into<String>) -> Arc<OutboundTcp> {
         Arc::new(OutboundTcp {
             system: system.into(),
+            away: None,
+        })
+    }
+
+    /// For a dial to `host:port` that must not end at this machine itself: a proxy may be here,
+    /// the target may not (the system proxy and a PAC file can answer Direct).
+    fn away(system: &str, host: &str, port: u16) -> Arc<OutboundTcp> {
+        Arc::new(OutboundTcp {
+            system: system.to_owned(),
+            away: Some((host.to_owned(), port)),
         })
     }
 }
@@ -41,7 +53,16 @@ impl OutboundTcp {
 impl TcpConnect for OutboundTcp {
     fn connect<'a>(&'a self, host: &'a str, port: u16) -> TcpConnectFuture<'a> {
         Box::pin(async move {
-            match super::outbound::connect_tcp(&self.system, host, port, None).await {
+            let away = self
+                .away
+                .as_ref()
+                .is_some_and(|(h, p)| h == host && *p == port);
+            let opened = if away {
+                super::outbound::connect_tcp_away(&self.system, host, port, None).await
+            } else {
+                super::outbound::connect_tcp(&self.system, host, port, None).await
+            };
+            match opened {
                 Ok(tcp) => Ok(Box::new(tcp) as BoxStream),
                 Err(e) => {
                     let kind = match e.kind {
@@ -138,6 +159,8 @@ pub enum RoutePlan {
     },
     /// The proxy variables of the server's environment, read at each dial (DOC-23 4.6).
     System,
+    /// A PAC file, asked at each dial (DOC-23 4.7).
+    Pac(super::pac::Pac),
 }
 
 /// A route the profile store resolved for one connection: its id, its name and its hops with
@@ -268,6 +291,7 @@ impl Routed {
         };
         let dialer = match plan {
             RoutePlan::System => Dialer::system(),
+            RoutePlan::Pac(file) => Dialer::choosing(Arc::new(file)),
             RoutePlan::Hops { route, hosts } => {
                 routed.hosts = hosts;
                 Dialer::through(route)
@@ -338,11 +362,21 @@ impl Routed {
         port: u16,
         budget: Option<Duration>,
     ) -> Result<BoxStream, ToolError> {
-        self.check_names(host).map_err(|e| self.prefixed(e))?;
-        let dialer = match budget {
-            Some(b) => self.dialer.clone().with_budget(b),
-            None => self.dialer.clone(),
-        };
+        let dialer = self.dialer_to(host, budget)?;
+        dialer.dial(host, port).await.map_err(|e| self.error(e))
+    }
+
+    /// [`Routed::dial`] for a target that must not be this machine itself, also when the system
+    /// proxy or a PAC file answers Direct (DOC-30 OQ 2).
+    pub async fn dial_away(
+        &self,
+        host: &str,
+        port: u16,
+        budget: Option<Duration>,
+    ) -> Result<BoxStream, ToolError> {
+        let dialer = self
+            .dialer_to(host, budget)?
+            .with_connector(OutboundTcp::away(&self.system, host, port));
         dialer.dial(host, port).await.map_err(|e| self.error(e))
     }
 

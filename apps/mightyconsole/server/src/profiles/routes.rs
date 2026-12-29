@@ -767,8 +767,8 @@ impl ProfileService {
             Ok(())
         } else {
             Err(ProfileError::Forbidden(
-                "a local command hop and the System route run or read something on the server's \
-                 own machine: saving or confirming one needs profiles.hostAccess"
+                "a local command, the system proxy and a PAC file run or read something on the \
+                 server's own machine: saving or confirming one needs profiles.hostAccess"
                     .into(),
             ))
         }

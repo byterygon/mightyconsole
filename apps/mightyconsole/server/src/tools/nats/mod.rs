@@ -555,7 +555,7 @@ impl NatsApi {
 
     /// Test connection of the profile form: the draft connects (its registry included) and
     /// nothing is kept.
-    #[rpc::mutation(perm = "nats.read", risk = Risk::Read, redact = ["draft.secrets", "draft.line.env.value"], audit = "always")]
+    #[rpc::mutation(perm = "nats.read", risk = Risk::Read, redact = ["draft.secrets", "draft.line.env.value", "draft.line.pac.password"], audit = "always")]
     async fn test(&self, ctx: Ctx, input: ToolTestInput) -> ToolResult<Empty> {
         let (profile, _, via) = self
             .0

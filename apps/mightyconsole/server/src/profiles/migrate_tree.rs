@@ -100,6 +100,7 @@ fn line_of_link(to: &Thing, from: Parent, link: &LinkFields) -> LineFields {
         env: link.env.clone(),
         cwd: link.cwd.clone(),
         command: link.command.clone(),
+        pac: None,
         confirmed: link.confirmed.clone(),
     }
 }
@@ -119,6 +120,7 @@ fn simple(to: &Thing, from: Option<Parent>, method: LineMethod) -> LineFields {
         env: Vec::new(),
         cwd: None,
         command: None,
+        pac: None,
         confirmed: None,
     }
 }

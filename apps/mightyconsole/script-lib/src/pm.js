@@ -5,6 +5,7 @@
 // collection, folders, api, globals, data, local }, cookies, info }. A variable's change is told at once, so it stays when the script
 // fails later; the changed request goes back in the `done` message.
 import { modules } from "./modules.js";
+import { install } from "./pac.js";
 
 const { chai, lodash, ajv: Ajv, tv4 } = modules;
 let host;
@@ -269,6 +270,17 @@ class Skipped extends Error {}
 globalThis.start = (theirs) => {
 host = theirs;
 const input = JSON.parse(host.input);
+if (input.pac) {
+  // A PAC file and not a script: it gets its own functions, and its answer is the result.
+  install(ask, input.pac.myIp);
+  return (error) => {
+    if (error !== undefined) return false;
+    // By name: the file may also declare it with `const`.
+    if (typeof FindProxyForURL !== "function") throw new Error("the file has no function FindProxyForURL");
+    say({ type: "done", result: FindProxyForURL(input.pac.url, input.pac.host) ?? null });
+    return false;
+  };
+}
 const environment = new Scope("environment", input.scopes.environment, { ...input.scopes.shared, ...input.scopes.inherited });
 const collection = new Scope("collection", input.scopes.collection);
 const iterationData = new Scope("data", input.scopes.data);

@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:ba12ea4b9260200c1b7ff668a70000d27ae99e1944a52f69180ac19e30633392";
+export const SCHEMA_HASH = "sha256:f6ef707f54ae8cb94f3cdf1bbe01b493ed0b199d0d1e10e7494dd35dabbfcca8";
 
 // ---- Types
 
@@ -5742,12 +5742,16 @@ env?: Array<EnvInput> | null, cwd?: string | null,
 /**
  * `sshCommand`: the line run on the host.
  */
-command?: string | null, };
+command?: string | null, 
+/**
+ * `pac`: the file, and the login of the proxies it names.
+ */
+pac?: PacInput | null, };
 
 /**
  * How a line's source reaches the thing (DOC-29's table).
  */
-export type LineMethod = "tcp" | "command" | "systemProxy" | "connect" | "sshChannel" | "sshCommand";
+export type LineMethod = "tcp" | "command" | "systemProxy" | "pac" | "connect" | "sshChannel" | "sshCommand";
 
 /**
  * A thing's Reached from as the caller may see it: never a secret value.
@@ -5756,7 +5760,7 @@ export type LineView = {
 /**
  * `null`: reached from nothing.
  */
-from: Parent | null, method: LineMethod, program?: string, args: Array<string>, env: Array<EnvView>, cwd?: string, command?: string, 
+from: Parent | null, method: LineMethod, program?: string, args: Array<string>, env: Array<EnvView>, cwd?: string, command?: string, pac?: PacView, 
 /**
  * A command (local or on the host) a person must confirm before anything below it runs.
  */
@@ -7482,6 +7486,52 @@ routeId: string, created: boolean, };
  * Who a profile belongs to, on the wire.
  */
 export type OwnerWire = { "kind": "personal", user?: string | null, } | { "kind": "shared" } | { "kind": "workspace", id: string, };
+
+/**
+ * `lines.fetchPac`: where to read a PAC file from.
+ */
+export type PacFetchInput = { 
+/**
+ * `http://` or `https://`, without a login.
+ */
+url: string, };
+
+/**
+ * A PAC file as a save sends it.
+ */
+export type PacInput = { 
+/**
+ * The file, up to 1 MiB; `null` keeps the stored one.
+ */
+text?: string | null, 
+/**
+ * The link it was fetched from, to show; the server does not read it again.
+ */
+url?: string | null, 
+/**
+ * The user the proxies it names get, with `password`.
+ */
+user?: string | null, 
+/**
+ * Write-only; `null` keeps the stored one while the file, the link and the user stay.
+ */
+password?: string | null, };
+
+/**
+ * `lines.pac`: the thing whose PAC file to read.
+ */
+export type PacReadInput = { thing: Thing, };
+
+export type PacText = { text: string, };
+
+/**
+ * A PAC file as the caller may see it; `lines.pac` answers its text.
+ */
+export type PacView = { bytes: number, 
+/**
+ * The link it was fetched from.
+ */
+url?: string, user?: string, };
 
 /**
  * Where a line starts.
@@ -11190,8 +11240,10 @@ export interface Procedures {
   readonly "langgraph.values.query": ProcedureDef<"query", PayloadQueryInput, PayloadQueryOutput, ToolError>;
   readonly "lines.adopt": ProcedureDef<"mutation", Empty, Empty, ToolError>;
   readonly "lines.confirm": ProcedureDef<"mutation", LineConfirmInput, Empty, ToolError>;
+  readonly "lines.fetchPac": ProcedureDef<"mutation", PacFetchInput, PacText, ToolError>;
   readonly "lines.impact": ProcedureDef<"query", ImpactInput, ImpactOutput, ToolError>;
   readonly "lines.importRoutes": ProcedureDef<"mutation", OldRouteInput, OldRouteOutput, ToolError>;
+  readonly "lines.pac": ProcedureDef<"query", PacReadInput, PacText, ToolError>;
   readonly "messaging.codecs.list": ProcedureDef<"query", Empty, Array<CodecInfo>, never>;
   readonly "messaging.decode": ProcedureDef<"query", DecodeInput, DecodeOutput, ToolError>;
   readonly "messaging.encode": ProcedureDef<"query", EncodeInput, EncodeOutput, ToolError>;
@@ -11839,8 +11891,10 @@ export interface Api {
   readonly lines: {
     readonly adopt: Procedures["lines.adopt"];
     readonly confirm: Procedures["lines.confirm"];
+    readonly fetchPac: Procedures["lines.fetchPac"];
     readonly impact: Procedures["lines.impact"];
     readonly importRoutes: Procedures["lines.importRoutes"];
+    readonly pac: Procedures["lines.pac"];
   };
   readonly messaging: {
     readonly codecs: {
@@ -15187,6 +15241,16 @@ export const procedures: Api = {
       timeoutDefaultMs: 30000,
       timeoutMaxMs: 300000,
     },
+    fetchPac: {
+      name: "lines.fetchPac",
+      kind: "mutation",
+      perm: "profiles.personal",
+      risk: "Write",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
     impact: {
       name: "lines.impact",
       kind: "query",
@@ -15202,6 +15266,16 @@ export const procedures: Api = {
       kind: "mutation",
       perm: "profiles.personal",
       risk: "Write",
+      agent: "hidden",
+      deprecated: false,
+      timeoutDefaultMs: 30000,
+      timeoutMaxMs: 300000,
+    },
+    pac: {
+      name: "lines.pac",
+      kind: "query",
+      perm: "profiles.personal",
+      risk: "Read",
       agent: "hidden",
       deprecated: false,
       timeoutDefaultMs: 30000,

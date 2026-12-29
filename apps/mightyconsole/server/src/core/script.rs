@@ -90,6 +90,10 @@ pub enum Message {
     Dynamic {
         name: String,
     },
+    /// A PAC file looks up a name (DOC-23 §4.7).
+    Resolve {
+        name: String,
+    },
     /// A timer: go on after this time.
     Wait {
         ms: f64,
@@ -112,6 +116,7 @@ pub enum Ask {
     Send(Value),
     Cookies(CookieCall),
     Dynamic(String),
+    Resolve(String),
     Set(Change),
 }
 
@@ -255,7 +260,8 @@ impl ScriptError {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Order {
-    Run(Script),
+    /// The script, and the milliseconds it may compute.
+    Run(Script, f64),
     Answer(String),
 }
 
@@ -366,6 +372,12 @@ impl ScriptWorkers {
 pub struct Tally {
     /// Of [`SEND_TIME`]. The request itself does not count.
     left: Duration,
+    /// What `left` began with.
+    whole: Duration,
+    /// Computing time of one script.
+    compute: Duration,
+    /// Of one script's source.
+    max_source: usize,
     /// Scripts run.
     pub runs: usize,
     sends: usize,
@@ -386,6 +398,9 @@ impl Default for Tally {
     fn default() -> Self {
         Self {
             left: SEND_TIME,
+            whole: SEND_TIME,
+            compute: SCRIPT_TIME,
+            max_source: MAX_SOURCE_BYTES,
             runs: 0,
             sends: 0,
             log_bytes: 0,
@@ -400,6 +415,17 @@ impl Default for Tally {
 }
 
 impl Tally {
+    /// For one script of up to `max_source` bytes that has `left` to finish, and may compute all of it.
+    pub fn within(left: Duration, max_source: usize) -> Tally {
+        Tally {
+            left,
+            whole: left,
+            compute: left,
+            max_source,
+            ..Tally::default()
+        }
+    }
+
     fn log(&mut self, line: LogLine) {
         let bytes = self.log_bytes + line.text.len();
         if self.log_cut || self.log.len() == MAX_LOG_LINES || bytes > MAX_LOG_BYTES {
@@ -474,10 +500,10 @@ impl ScriptWorker {
     where
         F: Future<Output = Result<Value, String>>,
     {
-        if script.source.len() > MAX_SOURCE_BYTES {
+        if script.source.len() > tally.max_source {
             return Err(ScriptError::new(
                 ScriptErrorKind::TooLarge,
-                format!("a script is at most {} KiB", MAX_SOURCE_BYTES / 1024),
+                format!("a script is at most {} KiB", tally.max_source / 1024),
             ));
         }
         if self.broken {
@@ -495,7 +521,7 @@ impl ScriptWorker {
                 ScriptErrorKind::TimedOut,
                 format!(
                     "the scripts of this send took more than {} s and were stopped",
-                    SEND_TIME.as_secs()
+                    tally.whole.as_secs()
                 ),
             )
         })??;
@@ -513,7 +539,8 @@ impl ScriptWorker {
     where
         F: Future<Output = Result<Value, String>>,
     {
-        self.order(&Order::Run(script)).await?;
+        let compute = tally.compute.as_secs_f64() * 1000.0;
+        self.order(&Order::Run(script, compute)).await?;
         let mut result = None;
         loop {
             let text = match self.next().await? {
@@ -547,6 +574,10 @@ impl ScriptWorker {
                 }
                 Ok(Message::Dynamic { name }) => {
                     let answer = ask(Ask::Dynamic(name)).await;
+                    self.answer(answer).await?;
+                }
+                Ok(Message::Resolve { name }) => {
+                    let answer = ask(Ask::Resolve(name)).await;
                     self.answer(answer).await?;
                 }
                 Ok(Message::Set(change)) => {
@@ -646,7 +677,7 @@ fn serve(input: impl BufRead + 'static, output: impl Write + 'static) -> Result<
         output: Box::new(output),
     };
     while let Some(order) = pipe.order()? {
-        let Order::Run(script) = order else {
+        let Order::Run(script, compute) = order else {
             return Err("an answer to nothing".into());
         };
         let mut store = Store::new(
@@ -666,10 +697,10 @@ fn serve(input: impl BufRead + 'static, output: impl Write + 'static) -> Result<
             },
         );
         store.limiter(|host| &mut host.limits);
-        let ended = run(&mut store, &linker, &module, &image, &script);
+        let ended = run(&mut store, &linker, &module, &image, &script, compute);
         let host = store.into_data();
         pipe = host.pipe;
-        pipe.say(&match verdict(ended, host.error, &host.stack) {
+        pipe.say(&match verdict(ended, host.error, &host.stack, compute) {
             None => Said::Finished,
             Some(error) => Said::Failed(error),
         })?;
@@ -684,6 +715,7 @@ fn run(
     module: &Module,
     image: &[u8],
     script: &Script,
+    compute: f64,
 ) -> Result<i32, wasmi::Error> {
     let instance = linker.instantiate_and_start(&mut *store, module)?;
     let memory = instance
@@ -707,7 +739,7 @@ fn run(
                 script.source.len() as u32,
                 input,
                 script.input.len() as u32,
-                SCRIPT_TIME.as_secs_f64() * 1000.0,
+                compute,
             ),
         )
 }
@@ -733,7 +765,12 @@ fn put(store: &mut Store<Host>, instance: &Instance, text: &str) -> Result<u32, 
 }
 
 /// The error a run ended with.
-fn verdict(ended: Result<i32, wasmi::Error>, message: String, stack: &str) -> Option<ScriptError> {
+fn verdict(
+    ended: Result<i32, wasmi::Error>,
+    message: String,
+    stack: &str,
+    compute: f64,
+) -> Option<ScriptError> {
     let memory = || {
         ScriptError::new(
             ScriptErrorKind::Memory,
@@ -766,7 +803,7 @@ fn verdict(ended: Result<i32, wasmi::Error>, message: String, stack: &str) -> Op
             ScriptErrorKind::TimedOut,
             format!(
                 "the script computed for more than {} s and was stopped",
-                SCRIPT_TIME.as_secs()
+                compute / 1000.0
             ),
         ),
         Ok(NEVER_SETTLED) => ScriptError::new(
@@ -930,7 +967,7 @@ mod tests {
     }
 
     /// A worker with what its scripts said.
-    pub(super) struct Running(ScriptWorker, Tally);
+    pub(super) struct Running(ScriptWorker, pub(super) Tally);
 
     impl Running {
         pub(super) async fn run<F>(

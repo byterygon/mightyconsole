@@ -45,6 +45,7 @@ async fn server(ask: Ask) -> Result<Value, String> {
         })),
         Ask::Set(change) if change.name == "a b" => Err("not a variable's name".into()),
         Ask::Set(_) => Ok(Value::Null),
+        Ask::Resolve(_) => Err("not for scripts".into()),
         Ask::Dynamic(name) => Ok(json!(format!("<{name}>"))),
         Ask::Cookies(call) => Ok(json!([format!("{:?}", call.action), call.url, call.args])),
     }
@@ -52,6 +53,8 @@ async fn server(ask: Ask) -> Result<Value, String> {
 
 async fn run(event: &str, source: &str) -> (Result<Value, ScriptError>, Running) {
     let mut worker = start().await;
+    // What a script does, not how fast: an unoptimised build beside others that compute.
+    worker.1.compute = SEND_TIME;
     let mut input = input(event);
     if event == "prerequest" {
         input.as_object_mut().unwrap().remove("response");

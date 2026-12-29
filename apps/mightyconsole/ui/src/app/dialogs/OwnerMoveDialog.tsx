@@ -172,7 +172,7 @@ export function OwnerMoveDialog({ open, onOpenChange, client, profile, host: mov
             </Alert>
           ) : null}
           {!nowhere && needsLine ? (
-            <ReachedFrom tree={tree} owner={to} name={item.name} kind={kind} draft={line} hostAccess={hostAccess} onChange={setLine} />
+            <ReachedFrom tree={tree} owner={to} name={item.name} kind={kind} draft={line} thing={{ kind: profile ? "connection" : "sshHost", id: item.id }} hostAccess={hostAccess} onChange={setLine} />
           ) : null}
           {!nowhere && to !== null && from === PERSONAL ? (
             <Alert intent="warning">

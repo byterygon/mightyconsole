@@ -1196,6 +1196,7 @@ impl<'a> Host<'a> {
             Ask::Set(change) => self.set(placed.theirs(), change).map(|()| Value::Null),
             // An unknown one stays as typed.
             Ask::Dynamic(name) => Ok(super::dynamic::make(&name).into()),
+            Ask::Resolve(_) => Err("a script may not look up names".to_owned()),
             Ask::Cookies(call) => self.cookies(placed.theirs(), &call),
             Ask::Send(request) => self.send(placed, event, &request).await,
         }

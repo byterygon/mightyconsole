@@ -37,6 +37,7 @@ use super::table::{
     self, LINES, Ownership, PROFILES, PROXIES, SSH_HOSTS, StoredProfile, WriteError,
 };
 use super::{ProfileError, invalid};
+use crate::core::pac;
 use crate::core::route::{HopHost, RoutePlan};
 use crate::secrets::{Owner as SecretOwner, Secret};
 
@@ -137,6 +138,8 @@ pub enum LineMethod {
     Command,
     /// From this server: the proxy variables of the server's environment (DOC-23 4.6).
     SystemProxy,
+    /// From this server: the proxy a PAC file names for the address (DOC-23 4.7).
+    Pac,
     /// From a proxy: its CONNECT (HTTP) or CONNECT command (SOCKS5).
     Connect,
     /// From an SSH host: a channel the host opens (DOC-23 4.3).
@@ -151,7 +154,7 @@ impl LineMethod {
         match from {
             Parent::Server => matches!(
                 self,
-                LineMethod::Tcp | LineMethod::Command | LineMethod::SystemProxy
+                LineMethod::Tcp | LineMethod::Command | LineMethod::SystemProxy | LineMethod::Pac
             ),
             Parent::Proxy { .. } => self == LineMethod::Connect,
             Parent::SshHost { .. } => {
@@ -167,18 +170,62 @@ impl LineMethod {
 
     /// A line that runs or reads something on the server's own machine (`profiles.hostAccess`).
     pub fn needs_host_access(self) -> bool {
-        matches!(self, LineMethod::Command | LineMethod::SystemProxy)
+        matches!(
+            self,
+            LineMethod::Command | LineMethod::SystemProxy | LineMethod::Pac
+        )
     }
 
     fn link_method(self) -> Method {
         match self {
-            LineMethod::Tcp | LineMethod::SystemProxy => Method::Tcp,
+            LineMethod::Tcp | LineMethod::SystemProxy | LineMethod::Pac => Method::Tcp,
             LineMethod::Command => Method::Command,
             LineMethod::Connect => Method::Connect,
             LineMethod::SshChannel => Method::Ssh,
             LineMethod::SshCommand => Method::SshCommand,
         }
     }
+}
+
+/// A PAC file as its line keeps it; the proxies' password is a secret of the line
+/// ([`PAC_PASSWORD`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PacFields {
+    // shortcut: the file is in the line's own row, which every read of the tree loads; give it a
+    // table of its own if people keep many large files.
+    pub text: String,
+    /// Where it was fetched from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The user its proxies get.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+}
+
+/// The secret field of a line with a PAC file.
+pub const PAC_PASSWORD: &str = "pac.password";
+
+/// A PAC file as a save sends it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PacInput {
+    /// The file, up to 1 MiB; `null` keeps the stored one.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub text: Option<String>,
+    /// The link it was fetched from, to show; the server does not read it again.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub url: Option<String>,
+    /// The user the proxies it names get, with `password`.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub user: Option<String>,
+    /// Write-only; `null` keeps the stored one while the file, the link and the user stay.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub password: Option<String>,
 }
 
 /// A line's fields.
@@ -201,6 +248,8 @@ pub struct LineFields {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub command: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pac: Option<PacFields>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub confirmed: Option<LinkConfirmation>,
 }
 
@@ -217,6 +266,8 @@ pub struct LineSpec {
     pub cwd: Option<String>,
     /// `sshCommand`: the line run on the host.
     pub command: Option<String>,
+    /// `pac`: the file and its login.
+    pub pac: Option<PacInput>,
 }
 
 impl std::fmt::Debug for LineSpec {
@@ -239,6 +290,7 @@ impl LineSpec {
             env: Vec::new(),
             cwd: None,
             command: None,
+            pac: None,
         }
     }
 
@@ -262,6 +314,49 @@ fn line_error(e: ProfileError) -> ProfileError {
     }
 }
 
+/// A PAC file's fields, checked, and the password given with them.
+fn pac_fields(given: Option<&PacInput>) -> Result<(PacFields, Option<String>), ProfileError> {
+    let text = given.and_then(|p| p.text.as_deref()).unwrap_or_default();
+    if text.trim().is_empty() {
+        return Err(invalid("line.pac.text", "a PAC file is needed"));
+    }
+    if text.len() > pac::MAX_BYTES || text.contains('\0') {
+        return Err(invalid(
+            "line.pac.text",
+            format!(
+                "a PAC file is at most {} KiB of text",
+                pac::MAX_BYTES / 1024
+            ),
+        ));
+    }
+    let filled = |v: Option<&String>| v.filter(|v| !v.is_empty()).cloned();
+    let url = filled(given.and_then(|p| p.url.as_ref()));
+    if let Some(url) = &url {
+        pac::link(url).map_err(|e| invalid("line.pac.url", e))?;
+    }
+    let user = filled(given.and_then(|p| p.user.as_ref()));
+    if let Some(user) = &user
+        && (user.len() > 255 || user.contains(':') || user.chars().any(char::is_control))
+    {
+        return Err(invalid(
+            "line.pac.user",
+            "a proxy user is up to 255 bytes, without a colon or a control character",
+        ));
+    }
+    let password = filled(given.and_then(|p| p.password.as_ref()));
+    if password.is_some() && user.is_none() {
+        return Err(invalid("line.pac.user", "a password needs a user"));
+    }
+    if password.as_ref().is_some_and(|p| p.len() > 255) {
+        return Err(invalid(
+            "line.pac.password",
+            "a proxy password is up to 255 bytes",
+        ));
+    }
+    let text = text.to_owned();
+    Ok((PacFields { text, url, user }, password))
+}
+
 impl LineFields {
     pub fn of(row: &StoredProfile) -> Result<LineFields, ProfileError> {
         serde_json::from_value(row.fields.clone())
@@ -283,6 +378,7 @@ impl LineFields {
             env: Vec::new(),
             cwd: None,
             command: None,
+            pac: None,
             confirmed: None,
         };
         let Some(from) = &spec.from else {
@@ -297,8 +393,8 @@ impl LineFields {
                 "line.method",
                 match from {
                     Parent::Server => {
-                        "from this server a thing is reached over TCP, by a local command or \
-                         through the system proxy"
+                        "from this server a thing is reached over TCP, by a local command, through \
+                         the system proxy or by a PAC file"
                     }
                     Parent::Proxy { .. } => "from a proxy a thing is reached by its CONNECT",
                     Parent::SshHost { .. } => {
@@ -330,6 +426,11 @@ impl LineFields {
                     ssh_command_line(0, spec.command.as_deref().unwrap_or(""))
                         .map_err(line_error)?,
                 );
+            }
+            LineMethod::Pac => {
+                let (fields, password) = pac_fields(spec.pac.as_ref())?;
+                line.pac = Some(fields);
+                secrets.extend(password.map(|p| (PAC_PASSWORD.to_owned(), p)));
             }
             _ => {}
         }
@@ -593,7 +694,7 @@ impl Tree {
         Ok(())
     }
 
-    /// What net-route cannot take: the system proxy followed by anything else (it is read at
+    /// What net-route cannot take: the system proxy or a PAC file followed by anything else (it is read at
     /// each dial and becomes the whole route), except Docker's own SSH login to its host.
     fn check_shape(&self, thing: &Thing, path: &[LineFields]) -> Result<(), ProfileError> {
         let lines = self.hop_lines(thing, path);
@@ -606,15 +707,20 @@ impl Tree {
                 ),
             ));
         }
-        if lines.iter().any(|l| l.method == LineMethod::SystemProxy) && lines.len() > 1 {
-            return Err(invalid(
-                "line.method",
-                format!(
-                    "{} would be behind the system proxy and another line: the system proxy is \
-                     only the whole path of a thing",
-                    self.name(thing)
-                ),
-            ));
+        for (method, what) in [
+            (LineMethod::SystemProxy, "the system proxy"),
+            (LineMethod::Pac, "a PAC file"),
+        ] {
+            if lines.iter().any(|l| l.method == method) && lines.len() > 1 {
+                return Err(invalid(
+                    "line.method",
+                    format!(
+                        "{} would be behind {what} and another line: {what} is only the whole \
+                         path of a thing",
+                        self.name(thing)
+                    ),
+                ));
+            }
         }
         Ok(())
     }
@@ -687,6 +793,25 @@ impl Tree {
                 id: thing.key(),
                 name,
                 plan: RoutePlan::System,
+            }));
+        }
+        if let (LineMethod::Pac, Some(file)) = (lines[0].method, &lines[0].pac) {
+            let secrets = open(&SecretOwner::line(lines[0].to.key()))?;
+            let login = match &file.user {
+                None => None,
+                Some(user) => Some(net_route::BasicAuth {
+                    user: user.clone(),
+                    password: secrets
+                        .get(PAC_PASSWORD)
+                        .and_then(Secret::as_str)
+                        .ok_or_else(|| invalid("line.pac.password", "enter the proxy's password"))?
+                        .into(),
+                }),
+            };
+            return Ok(Some(Resolution {
+                id: thing.key(),
+                name,
+                plan: RoutePlan::Pac(pac::Pac::new(&file.text, login)),
             }));
         }
         let mut hops = Vec::new();
@@ -948,7 +1073,7 @@ mod tests {
                     .collect();
                 assert_eq!(names, vec![Some("b"), Some("c")]);
             }
-            RoutePlan::System => panic!("not the system proxy"),
+            RoutePlan::System | RoutePlan::Pac(_) => panic!("not the system proxy"),
         }
         // b itself is this server over TCP: Direct, declared.
         assert!(tree.resolve(&sh("b"), &no_secrets).unwrap().is_none());
@@ -1129,7 +1254,7 @@ mod tests {
                 let kinds: Vec<&str> = route.hops.iter().map(Hop::kind).collect();
                 assert_eq!(kinds, vec!["sshCommand"]);
             }
-            RoutePlan::System => panic!("not the system proxy"),
+            RoutePlan::System | RoutePlan::Pac(_) => panic!("not the system proxy"),
         }
         // On a host reached Direct the path is Direct: the connect logs into that host (its
         // record becomes the SSH shape), never the local socket.
@@ -1182,7 +1307,7 @@ mod tests {
                 // The tool logs into c itself, over the hop that reaches it.
                 assert_eq!(kinds, vec!["sshCommand"]);
             }
-            RoutePlan::System => panic!("not the system proxy"),
+            RoutePlan::System | RoutePlan::Pac(_) => panic!("not the system proxy"),
         }
     }
 }

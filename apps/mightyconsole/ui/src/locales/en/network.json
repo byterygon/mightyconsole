@@ -46,7 +46,7 @@
   },
   "from": {
     "choose": "Reached from nothing: choose",
-    "hint": "The machine or proxy that opens the connection to this one. This server means Mightyconsole opens it itself, over TCP, a local command or the system proxy. Only things of the same owner are listed.",
+    "hint": "The machine or proxy that opens the connection to this one. This server means Mightyconsole opens it itself, over TCP, a local command, the system proxy or a PAC file. Only things of the same owner are listed.",
     "hosts": "SSH hosts",
     "how": "How",
     "label": "Reached from",
@@ -55,7 +55,7 @@
     "parentUnreached": "reached from nothing",
     "proxies": "Proxies",
     "server": "This server",
-    "serverWays": "TCP, command, system proxy"
+    "serverWays": "TCP, command, system proxy, PAC file"
   },
   "hop": {
     "target": "Target {{label}}",
@@ -110,6 +110,7 @@
   "method": {
     "command": "Local command",
     "connect": "Proxy CONNECT",
+    "pac": "PAC file",
     "sshChannel": "SSH channel",
     "sshCommand": "SSH command",
     "systemProxy": "System proxy",
@@ -119,6 +120,17 @@
     "dismiss": "Dismiss",
     "line": "Every connection takes the same hops as before. A machine that was reached two ways now appears twice, with its key and trusted host key: {{names}}. To merge them, reach everything from one and delete the other.",
     "title": "Routes are now lines on this map"
+  },
+  "pac": {
+    "choose": "From a file on this computer",
+    "fetch": "Fetch",
+    "fetched": "Fetched from {{url}}. It is not fetched again on its own.",
+    "file": "PAC file",
+    "fileHint": "JavaScript with a function FindProxyForURL(url, host). It runs in a sandbox and can look up names, nothing else. An answer is kept for 5 minutes.",
+    "link": "Link",
+    "linkHint": "This server reads the file once and shows it before you save.",
+    "passwordHint": "Sent to the proxies the file names. Type it again when the file, its link or the username changes.",
+    "tooLarge": "The file is larger than 1 MiB."
   },
   "path": {
     "label": "Path: {{steps}}",
@@ -155,7 +167,7 @@
   },
   "refusal": {
     "directOnly": "Reached over TCP from this server. Paths are not supported yet.",
-    "hostAccess": "A local command and the system proxy run or read something on this server's machine, so they need profiles.hostAccess.",
+    "hostAccess": "A local command, the system proxy and a PAC file run or read something on this server's machine, so they need profiles.hostAccess.",
     "socketMethod": "A unix socket is on this server's own machine, or an SSH host opens it over an SSH channel.",
     "socketProxy": "Choose an SSH host, or This server for a socket on this server's own machine. For an Engine behind a proxy, use TCP.",
     "socketProxyTitle": "A proxy cannot open a unix socket"

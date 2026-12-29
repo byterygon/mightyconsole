@@ -143,7 +143,7 @@ impl KafkaApi {
     #[rpc::mutation(
         perm = "kafka.read",
         risk = Risk::Read,
-        redact = ["draft.secrets", "draft.line.env.value"],
+        redact = ["draft.secrets", "draft.line.env.value", "draft.line.pac.password"],
         audit = "always"
     )]
     async fn test(&self, ctx: Ctx, input: ToolTestInput) -> ToolResult<KafkaTestOutput> {

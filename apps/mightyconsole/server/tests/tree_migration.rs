@@ -27,6 +27,7 @@ fn admin_id(t: &TestServer) -> String {
 fn shape(plan: Option<RoutePlan>) -> String {
     match plan {
         None => "Direct".into(),
+        Some(RoutePlan::Pac(_)) => unreachable!("older than PAC files"),
         Some(RoutePlan::System) => "System".into(),
         Some(RoutePlan::Hops { route, .. }) => {
             let hops: Vec<Hop> = route

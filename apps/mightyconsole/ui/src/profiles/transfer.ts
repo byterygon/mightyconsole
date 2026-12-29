@@ -57,7 +57,7 @@ export interface ExportedHost {
 
 export function exportFile(
   records: readonly ProfileRecord[],
-  options: { includeSecrets: boolean; app: string; now?: Date; hosts?: readonly SshHostView[]; proxies?: readonly ProxyView[] },
+  options: { includeSecrets: boolean; app: string; now?: Date; hosts?: readonly SshHostView[]; proxies?: readonly ProxyView[]; pacs?: ReadonlyMap<string, string> },
 ): ExportFile {
   const now = options.now ?? new Date();
   const named = new Set(records.map((r) => r.fields["sshHostId"]).filter((id): id is string => typeof id === "string" && id !== ""));
@@ -76,9 +76,11 @@ export function exportFile(
       above.push(options.proxies?.find((p) => p.id === from.id)?.line);
     }
   }
-  const lineOf = (line: LineView | undefined) => (line ? { line: importedLine(line, new Map()) } : {});
-  const hosts = (options.hosts ?? []).filter((h) => named.has(h.id)).map((h): ExportedHost => ({ id: h.id, name: h.name, fields: structuredClone(h.fields), ...lineOf(h.line) }));
-  const proxies = (options.proxies ?? []).filter((p) => proxyIds.has(p.id)).map((p): ExportedProxy => ({ id: p.id, name: p.name, fields: structuredClone(p.fields), ...lineOf(p.line) }));
+  // A PAC file goes along with its link, its proxies' login does not (as no secret of a line does).
+  const lineOf = (line: LineView | undefined, key: string) => (line ? { line: importedLine(line, new Map(), options.pacs?.get(key)) } : {});
+  const recordLine = (r: ProfileRecord) => (r.line?.pac ? { line: { ...r.line, pac: { text: options.pacs?.get(`connection/${r.id}`) ?? null, url: r.line.pac.url ?? null } } as unknown as LineView } : {});
+  const hosts = (options.hosts ?? []).filter((h) => named.has(h.id)).map((h): ExportedHost => ({ id: h.id, name: h.name, fields: structuredClone(h.fields), ...lineOf(h.line, `sshHost/${h.id}`) }));
+  const proxies = (options.proxies ?? []).filter((p) => proxyIds.has(p.id)).map((p): ExportedProxy => ({ id: p.id, name: p.name, fields: structuredClone(p.fields), ...lineOf(p.line, `proxy/${p.id}`) }));
   return {
     ...(hosts.length > 0 ? { sshHosts: hosts } : {}),
     ...(proxies.length > 0 ? { proxies } : {}),
@@ -87,7 +89,7 @@ export function exportFile(
     exportedAt: now.toISOString(),
     app: options.app,
     includesSecrets: options.includeSecrets,
-    profiles: records.map((r) => ({ ...structuredClone(r), secrets: options.includeSecrets ? structuredClone(r.secrets) : {} })),
+    profiles: records.map((r) => ({ ...structuredClone(r), ...recordLine(r), secrets: options.includeSecrets ? structuredClone(r.secrets) : {} })),
   };
 }
 
@@ -195,11 +197,14 @@ export function remapHop(h: HopInput, ids: ReadonlyMap<string, string>): HopInpu
  * A line of a file as an import sends it: the file's ids replaced by those the import made. A
  * secret variable has no value in a file, so it is left out; its command arrives not confirmed.
  */
-export function importedLine(line: LineView | LineInput, ids: ReadonlyMap<string, string>): LineInput {
+export function importedLine(line: LineView | LineInput, ids: ReadonlyMap<string, string>, pacText?: string): LineInput {
   const from = line.from && line.from.kind !== "server" ? { ...line.from, id: ids.get(line.from.id) ?? line.from.id } : (line.from ?? null);
   const env = (line.env ?? []).filter((v) => !v.secret).map((v) => ({ name: v.name, secret: false, value: v.value ?? "", set: true }));
   const view: LineView = { from, method: line.method, program: line.program ?? "", args: line.args ?? [], env, cwd: line.cwd ?? "", command: line.command ?? "", needsConfirmation: false, etag: "" };
-  return lineInput(draftOfLine(view));
+  const pac = line.pac;
+  const text = pacText ?? (pac && "text" in pac ? pac.text : null) ?? null;
+  const draft = draftOfLine(view);
+  return lineInput({ ...draft, pac: { ...draft.pac, text, url: pac?.url ?? "" } });
 }
 
 /** The file's SSH hosts and proxies, each after the one it is reached from. */

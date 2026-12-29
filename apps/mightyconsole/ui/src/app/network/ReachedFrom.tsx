@@ -14,11 +14,12 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { Select, SelectGroup, SelectGroupLabel, SelectItem } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import type { EnvInput, EnvView, LineMethod, Parent } from "@/gen/api";
+import type { EnvInput, EnvView, LineMethod, Parent, Thing } from "@/gen/api";
 import { Add, Delete } from "@/lib/icons";
 import { type Kind, type LineDraft, type Tree, type TreeNode, lineRefusal, methodsFrom, needsHostAccess, parentChoices, parentKey, parentThing, pathOf, takesPath, thingKey, unconfirmed, withFrom, withMethod } from "@/profiles/tree";
 import { LinePath, type PathStep } from "./LinePath";
 import { methodLabel } from "./labels";
+import { PacFields } from "./PacFields";
 
 const NOTHING = "nothing";
 
@@ -34,6 +35,9 @@ export interface ReachedFromProps {
   draft: LineDraft;
   /** The saved line's variables: which secrets are set. */
   stored?: readonly EnvView[] | undefined;
+  /** The saved thing whose PAC file the draft keeps, and whether the draft makes a copy of it. */
+  thing?: Thing | undefined;
+  copy?: boolean | undefined;
   /** Whether the person holds `profiles.hostAccess`. */
   hostAccess: boolean;
   disabled?: boolean;
@@ -61,7 +65,7 @@ export function draftRefusal(kind: Kind, draft: LineDraft): ReturnType<typeof li
   return draft.from ? lineRefusal(kind, draft.from, draft.method) : null;
 }
 
-export function ReachedFrom({ tree, owner, selfKey, name, kind, draft, stored, hostAccess, disabled = false, onChange }: ReachedFromProps) {
+export function ReachedFrom({ tree, owner, selfKey, name, kind, draft, stored, thing, copy, hostAccess, disabled = false, onChange }: ReachedFromProps) {
   const { t } = useTranslation("network");
   if (kind.kind === "connection" && !takesPath(kind.tool)) {
     return (
@@ -154,6 +158,7 @@ export function ReachedFrom({ tree, owner, selfKey, name, kind, draft, stored, h
         </Alert>
       ) : null}
       {draft.method === "command" ? <CommandFields draft={draft} stored={stored} disabled={disabled} onChange={onChange} /> : null}
+      {draft.method === "pac" && !refusal ? <PacFields key={thing?.id} draft={draft} thing={thing} copy={copy} disabled={disabled || !hostAccess} onChange={onChange} /> : null}
       {draft.method === "sshCommand" ? (
         <Field>
           <FieldLabel>{t(($) => $.field.command, { host: parent?.name ?? "" })}</FieldLabel>
@@ -170,13 +175,24 @@ function How({ t, methods, draft, off, disabled, onChange }: { t: ReturnType<typ
   return (
     <Field>
       <FieldLabel>{t(($) => $.from.how)}</FieldLabel>
-      <ToggleGroup aria-label={t(($) => $.from.how)} value={[draft.method]} onValueChange={(v) => v[0] && onChange(withMethod(draft, v[0] as LineMethod))} disabled={disabled}>
-        {methods.map((m) => (
-          <ToggleGroupItem key={m} value={m} disabled={off.includes(m)}>
-            {methodLabel(t, m)}
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
+      {/* Four ways do not fit beside each other in a panel. */}
+      {methods.length > 3 ? (
+        <Select aria-label={t(($) => $.from.how)} items={methods.map((m) => ({ value: m, label: methodLabel(t, m) }))} value={draft.method} onValueChange={(v) => v && onChange(withMethod(draft, v as LineMethod))} disabled={disabled}>
+          {methods.map((m) => (
+            <SelectItem key={m} value={m} disabled={off.includes(m)}>
+              {methodLabel(t, m)}
+            </SelectItem>
+          ))}
+        </Select>
+      ) : (
+        <ToggleGroup aria-label={t(($) => $.from.how)} value={[draft.method]} onValueChange={(v) => v[0] && onChange(withMethod(draft, v[0] as LineMethod))} disabled={disabled}>
+          {methods.map((m) => (
+            <ToggleGroupItem key={m} value={m} disabled={off.includes(m)}>
+              {methodLabel(t, m)}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      )}
     </Field>
   );
 }
