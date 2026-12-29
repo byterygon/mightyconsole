@@ -1,6 +1,7 @@
 //! The API client against the lab's `api` stand-in (DOC-30 §3.15, TSK-264): the spec found from
 //! each captured Swagger UI page, a spec behind an SSH jump host synced to its second version, and a
 //! send through that jump host to the stand-in's echo (TSK-266).
+//! Its event stream that drops goes on after the last event (TSK-422).
 //! Needs `lab up routes`; run with
 //! `cargo test -p mightyconsole-server --features lab-tests --test integration api_lab`. The lab's
 //! files come from `lab/.generated` (or `MIGHTYCONSOLE_LAB_GENERATED`).
@@ -8,6 +9,7 @@
 
 use std::path::PathBuf;
 
+use crate::api_live::Lines;
 use crate::support::*;
 use ambidex::Code;
 use base64::Engine as _;
@@ -269,4 +271,55 @@ async fn a_spec_behind_a_jump_host_syncs_to_its_second_version() {
         b"lab\0file",
         "{echo}"
     );
+}
+
+#[tokio::test]
+async fn an_event_stream_that_drops_goes_on_and_json_lines_end() {
+    let t = start().await;
+    let mut tab = admin_tab(&t).await;
+    tab.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "api", "name": "Events", "owner": { "kind": "personal" },
+                "fields": { "onServerHost": true, "environments": [{ "id": "lab", "name": "lab",
+                    "baseUrl": format!("http://{HERE}:8090/v1") }] } }),
+    )
+    .await;
+    let id = tab.result(1).await["id"].clone();
+    tab.call(2, "api.connect", json!({ "profileId": id })).await;
+    let conn = tab.result(2).await["connId"].clone();
+    let send = |path: &str, ms: &str| {
+        json!({ "connId": conn, "environment": "lab",
+                "request": { "kind": "request", "name": "events", "method": "GET", "path": path,
+                             "params": [{ "in": "query", "name": "ms", "value": ms, "sendAnyway": true }],
+                             "headers": [], "auth": { "kind": "none" }, "variables": {},
+                             "settings": { "reconnect": true } } })
+    };
+
+    tab.call(3, "api.send.read", send("/echo/events/drops", "1"))
+        .await;
+    let live = tab.result(3).await["live"].clone();
+    assert_eq!(live["protocol"], "sse", "{live}");
+    let at = |live: &Value| json!({ "connId": conn, "liveId": live["liveId"] });
+    let mut lines = Lines::open(&mut tab, 4, "api.live.openRead", at(&live)).await;
+    let mut seen = Vec::new();
+    while seen.len() < 5 {
+        let line = lines.next(&mut tab).await;
+        if line["event"] == "message" {
+            seen.push(line["id"].as_str().unwrap().to_owned());
+        }
+    }
+    assert_eq!(seen, ["1", "2", "3", "4", "5"]);
+    tab.call(5, "api.live.close", at(&live)).await;
+    tab.result(5).await;
+
+    tab.call(6, "api.send.read", send("/echo/lines", "1")).await;
+    let live = tab.result(6).await["live"].clone();
+    assert_eq!(live["protocol"], "ndjson", "{live}");
+    let mut lines = Lines::open(&mut tab, 7, "api.live.openRead", at(&live)).await;
+    for n in 1..=5 {
+        let line = lines.next(&mut tab).await;
+        assert_eq!(line["text"], format!("{{\"n\": {n}}}"), "{line}");
+    }
+    assert_eq!(lines.end(&mut tab).await["ended"], "ended");
 }

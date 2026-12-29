@@ -47,6 +47,10 @@ fn the_procedures_of_the_spec() {
         Some(Duration::from_secs(30)),
         Some(Duration::from_secs(12 * 3600)),
     );
+    let open = (
+        Some(Duration::from_secs(12 * 3600)),
+        Some(Duration::from_secs(12 * 3600)),
+    );
     let statements = (
         Some(Duration::from_secs(300)),
         Some(Duration::from_secs(3600)),
@@ -308,6 +312,24 @@ fn the_procedures_of_the_spec() {
         ),
         ("api.history.get", Query, "api.read", Risk::Read, defaults),
         ("api.history.list", Query, "api.read", Risk::Read, defaults),
+        // Open connections (TSK-422, DOC-41 §3).
+        ("api.live.close", Mutation, "api.read", Risk::Read, defaults),
+        (
+            "api.live.endSending",
+            Mutation,
+            "api.write",
+            Risk::Write,
+            defaults,
+        ),
+        (
+            "api.live.message",
+            Mutation,
+            "api.write",
+            Risk::Write,
+            defaults,
+        ),
+        ("api.live.openRead", Stream, "api.read", Risk::Read, open),
+        ("api.live.openWrite", Stream, "api.write", Risk::Write, open),
         // My requests, settings and credentials (TSK-265): Write calls on my own rows and
         // secrets, with api.read.
         (
@@ -3024,6 +3046,8 @@ fn the_procedures_of_the_spec() {
     assert_eq!(redact("app.account.totp.remove"), ["current"]);
     // My credentials for an API (DOC-30 §3.11).
     assert_eq!(redact("api.mine.secrets.set"), ["value"]);
+    // A message sent into an open connection (DOC-41 §3).
+    assert_eq!(redact("api.live.message"), ["text"]);
     assert_eq!(redact("vaults.login.set"), ["token", "roleId", "secretId"]);
     assert_eq!(
         redact("api.mine.certificate.set"),
@@ -3307,7 +3331,10 @@ fn every_procedure_that_carries_a_secret_has_a_budget() {
         .map(|m| m.name.as_str())
         .collect();
     sends.sort_unstable();
-    assert_eq!(sends, ["api.send.read", "api.send.write"]);
+    assert_eq!(
+        sends,
+        ["api.live.message", "api.send.read", "api.send.write"]
+    );
 }
 
 /// The top-level input fields of a procedure in the manifest.

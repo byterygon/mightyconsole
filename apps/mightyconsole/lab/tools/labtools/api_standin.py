@@ -3,7 +3,11 @@ api_pages/, served as each framework serves them, and a Payments API spec that c
 three versions on request (POST /_lab/version with 1, 2 or 3), to drive the API client's discovery and
 sync. Under /echo and /v1/echo it answers sends (TSK-266, DOC-30 section 3.8): .../echo/... returns
 the request as JSON, .../echo/redirect a 302 to .../echo/moved, .../echo/slow?ms=N waits,
-.../echo/gzip a gzip body and .../echo/big 33 MiB, past the client's 32 MiB limit. Under /v1/users,
+.../echo/gzip a gzip body and .../echo/big 33 MiB, past the client's 32 MiB limit. Open answers
+(TSK-422, DOC-41 section 12.2): .../echo/events sends an event every `ms` (default 1000) until the client
+goes, .../echo/events/ends sends three and answers 204 to the reconnect, .../echo/events/drops closes
+after every three and goes on after the Last-Event-ID, and .../echo/lines sends `n` NDJSON lines
+(default 5; 0 is without end). Under /v1/users,
 /v1/people and /v1/payments it is the Payments API itself (TSK-270): a bearer token is required (the
 answer's X-Lab-Token says which one arrived), the answers follow the spec's version, and a few ids and
 `?fail=1` answer what the spec does not allow, to drive the spec check and the drift report. Two ports, as two frameworks share a path (/docs, /swagger-ui.html, /swagger/index.js):
@@ -16,6 +20,7 @@ Both are on routes-internal as api.routes.internal, behind the lab's SSH jump ho
 import base64
 import gzip
 import hashlib
+import itertools
 import json
 import os
 import threading
@@ -216,6 +221,7 @@ def api(req, body):
 
 API = ("/v1/users", "/v1/people", "/v1/payments")
 HTML, JS, JSON = "text/html; charset=utf-8", "application/javascript", "application/json"
+EVENTS = "text/event-stream"
 
 # path -> (type, body) or ("->", location); a callable body is computed per request.
 FIRST = {
@@ -270,6 +276,36 @@ def echo(req, body):
     return 200, JSON, json.dumps(seen).encode(), []
 
 
+def stream(req):
+    """An answer that stays open: (status, type, the pieces of its body); None for another path."""
+    path, _, query = req.path.partition("?")
+    path = path.removeprefix("/v1")
+    asked = dict(p.partition("=")[::2] for p in query.split("&") if p)
+    number = lambda name, default: int(asked[name]) if asked.get(name, "").isdigit() else default  # noqa: E731
+    pause = min(max(number("ms", 1000), 1), 60000) / 1000
+    last = req.headers.get("Last-Event-ID", "")
+    first = int(last) + 1 if last.isdigit() else 1
+
+    def pieces(numbers, write):
+        for n in numbers:
+            yield write(n)
+            time.sleep(pause)
+
+    def event(n):
+        return f'id: {n}\nevent: tick\ndata: {{"n": {n}}}\n\n'.encode()
+
+    if path == "/echo/events":
+        return 200, EVENTS, pieces(itertools.count(first), event)
+    if path == "/echo/events/ends":
+        return (204, EVENTS, ()) if last else (200, EVENTS, itertools.chain([b"retry: 1000\n\n"], pieces(range(1, 4), event)))
+    if path == "/echo/events/drops":
+        return 200, EVENTS, itertools.chain([b"retry: 1000\n\n"], pieces(range(first, first + 3), event))
+    if path == "/echo/lines":
+        many = number("n", 5)
+        return 200, "application/x-ndjson", pieces(range(1, many + 1) if many else itertools.count(1), lambda n: f'{{"n": {n}}}\n'.encode())
+    return None
+
+
 def handler(routes):
     class Handler(BaseHTTPRequestHandler):
         def answer(self, status, kind, body, extra=()):
@@ -282,8 +318,22 @@ def handler(routes):
             if self.command != "HEAD":
                 self.wfile.write(body)
 
+        def answer_stream(self, status, kind, pieces):
+            """No Content-Length: the body ends when the connection does (HTTP/1.0)."""
+            self.send_response(status)
+            self.send_header("Content-Type", kind)
+            self.end_headers()
+            try:
+                for piece in pieces:
+                    self.wfile.write(piece)
+            except OSError:
+                pass  # The client closed it.
+
         def do_echo(self):
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            opened = stream(self)
+            if opened:
+                return self.answer_stream(*opened)
             self.answer(*(api if self.path.startswith(API) else echo)(self, body))
 
         def do_GET(self):

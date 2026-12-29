@@ -254,13 +254,13 @@ async fn history(tab: &mut Tab, n: u32, conn: &Value) -> Value {
 }
 
 /// A page's stream, read as lines.
-struct Lines {
+pub struct Lines {
     id: u32,
     text: Vec<u8>,
 }
 
 impl Lines {
-    async fn open(tab: &mut Tab, id: u32, procedure: &str, input: Value) -> Lines {
+    pub async fn open(tab: &mut Tab, id: u32, procedure: &str, input: Value) -> Lines {
         tab.call(id, procedure, input).await;
         let text = Vec::new();
         let mut lines = Lines { id, text };
@@ -269,7 +269,7 @@ impl Lines {
         lines
     }
 
-    async fn next(&mut self, tab: &mut Tab) -> Value {
+    pub async fn next(&mut self, tab: &mut Tab) -> Value {
         loop {
             if let Some(end) = self.text.iter().position(|b| *b == b'\n') {
                 let line: Vec<u8> = self.text.drain(..=end).collect();
@@ -281,7 +281,7 @@ impl Lines {
         }
     }
 
-    async fn end(self, tab: &mut Tab) -> Value {
+    pub async fn end(self, tab: &mut Tab) -> Value {
         assert!(self.text.is_empty());
         let end = tokio::time::timeout(WAIT, tab.stream_end(self.id));
         end.await.expect("an end")
