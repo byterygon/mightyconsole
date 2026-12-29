@@ -327,13 +327,27 @@ fn call_detail(entry: &AuditEntry, notes: Vec<Note>) -> Option<AuditDetail> {
     if let AuditDecision::Deny { reason } = &entry.decision {
         fields.push(("reason", reason_kind(reason).to_owned()));
     }
-    for (key, value) in notes {
-        if !fields.iter().any(|(k, _)| *k == key) {
-            fields.push((key, clip(&value)));
+    fields.extend(notes.into_iter().map(|(key, value)| (key, clip(&value))));
+    detail(fields)
+}
+
+/// What a detail over the limit goes without first, the last of these before the others: a send
+/// with everything has more than the 16 fields an entry holds, and must still say how it went.
+const CUT_FIRST: [&str; 4] = ["variables_set", "files", "scripts", "tests_failed"];
+
+/// `fields` as a detail, the first of each key. Over the limit, [`CUT_FIRST`] are left out.
+fn detail(fields: Vec<(&str, String)>) -> Option<AuditDetail> {
+    let mut kept: Vec<(&str, String)> = Vec::new();
+    for (key, value) in fields {
+        if !kept.iter().any(|(k, _)| *k == key) {
+            kept.push((key, value));
         }
     }
-    fields.truncate(AuditDetail::MAX_FIELDS);
-    AuditDetail::new(fields).ok()
+    if kept.len() > AuditDetail::MAX_FIELDS {
+        kept.sort_by_key(|(key, _)| CUT_FIRST.iter().position(|c| c == key).map(|at| at + 1));
+        kept.truncate(AuditDetail::MAX_FIELDS);
+    }
+    AuditDetail::new(kept).ok()
 }
 
 fn reason_kind(reason: &Reason) -> &'static str {
@@ -1035,7 +1049,7 @@ impl Event {
             statement_digest: None,
             delivery: None,
             parent_correlation_id,
-            detail: AuditDetail::new(fields).ok(),
+            detail: detail(fields),
         }
     }
 
@@ -1406,6 +1420,60 @@ mod tests {
         );
         assert!(named.len() < 100);
         assert_eq!(notes[1], ("members_removed_count", "100".to_owned()));
+    }
+
+    /// A send with everything has more fields than an entry holds: how it went stays, for a call
+    /// and for an event, and a key that comes twice does not lose the rest.
+    #[test]
+    fn a_detail_over_the_limit_keeps_what_happened() {
+        const ALL: [&str; 19] = [
+            "environment",
+            "profile",
+            "method",
+            "variables_set",
+            "scripts",
+            "tests_failed",
+            "endpoint",
+            "credential",
+            "auth",
+            "files",
+            "certificate",
+            "resent",
+            "redirects",
+            "status",
+            "bytes_out",
+            "bytes_in",
+            "profile",
+            "protocol",
+            "ended",
+        ];
+        let notes: Vec<Note> = ALL.iter().map(|k| (*k, "x".to_owned())).collect();
+        let call = call_detail(&entry("api.send.write", Risk::Write), notes.clone());
+        let event = Event::ApiLive {
+            name: "api.live.reconnect",
+            principal: Principal {
+                kind: PrincipalKind::Human,
+                id: "human:oidc:a".to_owned(),
+                tenant: TenantId::new("t"),
+                on_behalf_of: None,
+                roles: vec![],
+                session: SessionId::new("s"),
+            },
+            target: None,
+            parent: None,
+            risk: Risk::Read,
+            outcome: Outcome::Success,
+            fields: notes,
+        };
+        let event = event.entry(&TenantId::new("t"), "c-1".into(), 1).detail;
+        for detail in [call, event] {
+            let detail = detail.expect("a detail");
+            assert_eq!(detail.len(), AuditDetail::MAX_FIELDS);
+            for key in ALL.iter().chain(&["tool"]) {
+                let cut = ["files", "scripts", "tests_failed"].contains(key);
+                assert_eq!(detail.get(key).is_none(), cut, "{key}");
+            }
+        }
     }
 
     fn entry(name: &str, risk: Risk) -> AuditEntry {
