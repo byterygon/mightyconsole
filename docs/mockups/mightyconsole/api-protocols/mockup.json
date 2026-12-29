@@ -8,9 +8,9 @@
     "DOC-41",
     "docs/design/guidelines.md"
   ],
-  "status": "in review",
-  "approved": null,
-  "approvedVersion": null,
+  "status": "approved",
+  "approved": "2026-12-29",
+  "approvedVersion": "by Uy Son, with all six decisions as drawn; tokens frozen in tokens.snapshot.css at approval",
   "artifact": "none (mockups are kept in git, not published as artifacts)",
   "frameLinks": "?solo=<screen id>&size=1280|1920&theme=light|dark&density=comfortable|compact&lang=en|vi",
   "fonts": "none",
@@ -18,7 +18,7 @@
   "sha256": "dda3224bad87e9aff6ee9861edb601f4f4092a626d12dd5d3ea7b519ad76dd28",
   "parts": [
     "head.html",
-    "../../../../packages/design-tokens/generated/default/tokens.css",
+    "tokens.snapshot.css",
     "../nats-monitor/tokens.dark.css",
     "../nats-monitor/page.css",
     "../nats-monitor/monitor.css",
