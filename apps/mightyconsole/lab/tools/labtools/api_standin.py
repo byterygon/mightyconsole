@@ -10,7 +10,9 @@ after every three and goes on after the Last-Event-ID, and .../echo/lines sends 
 (default 5; 0 is without end). Under /v1/users,
 /v1/people and /v1/payments it is the Payments API itself (TSK-270): a bearer token is required (the
 answer's X-Lab-Token says which one arrived), the answers follow the spec's version, and a few ids and
-`?fail=1` answer what the spec does not allow, to drive the spec check and the drift report. Two ports, as two frameworks share a path (/docs, /swagger-ui.html, /swagger/index.js):
+`?fail=1` answer what the spec does not allow, to drive the spec check and the drift report.
+/v1/services/invoices is a SOAP service (TSK-426): a GET gives its fixed WSDL, a POST of GetInvoice an
+answer, or a fault for the number 2026-9999. Two ports, as two frameworks share a path (/docs, /swagger-ui.html, /swagger/index.js):
 
   8090  FastAPI (/docs), Swashbuckle with one document (/swagger), springdoc (/swagger-ui.html)
   8091  NestJS (/docs, its spec inline), Swashbuckle with two (/swagger), springdoc groups
@@ -26,6 +28,8 @@ import os
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from xml.etree import ElementTree
+from xml.sax.saxutils import escape, quoteattr
 
 from .common import log
 
@@ -236,6 +240,7 @@ FIRST = {
     "/swagger-ui/swagger-initializer.js": (JS, page("springdoc-swagger-initializer.js")),
     "/v3/api-docs/swagger-config": (JSON, page("springdoc-swagger-config.json")),
     "/v3/api-docs": (JSON, spec),
+    "/v1/services/invoices": ("text/xml; charset=utf-8", page("invoices.wsdl")),
 }
 SECOND = {
     "/docs": (HTML, page("nest-docs.html")),
@@ -252,6 +257,35 @@ SECOND = {
     "/v3/api-docs/payments-admin": (JSON, lambda: spec("Payments admin")),
     "/v3/api-docs/payments-public": (JSON, lambda: spec("Payments public")),
 }
+
+
+SOAP = "/v1/services/invoices"
+
+
+def soap(req, body):
+    """The SOAP service: (status, type, body, extra headers), in the version it was asked in."""
+    twelve = req.headers.get("Content-Type", "").startswith("application/soap+xml")
+    kind = "application/soap+xml; charset=utf-8" if twelve else "text/xml; charset=utf-8"
+    of = "http://www.w3.org/2003/05/soap-envelope" if twelve else "http://schemas.xmlsoap.org/soap/envelope/"
+
+    def envelope(inner):
+        return f'<soap:Envelope xmlns:soap="{of}" xmlns:inv="urn:example:invoices"><soap:Body>{inner}</soap:Body></soap:Envelope>'.encode()
+
+    def fault(text):
+        if twelve:
+            return envelope(f'<soap:Fault><soap:Code><soap:Value>soap:Sender</soap:Value></soap:Code><soap:Reason><soap:Text xml:lang="en">{text}</soap:Text></soap:Reason></soap:Fault>')
+        return envelope(f"<soap:Fault><faultcode>soap:Client</faultcode><faultstring>{text}</faultstring></soap:Fault>")
+
+    try:
+        call = ElementTree.fromstring(body).find(f"{{{of}}}Body")[0]
+    except (ElementTree.ParseError, TypeError, IndexError):
+        return 500, kind, fault("The message is not a SOAP envelope."), []
+    number = escape(call.findtext("{urn:example:invoices}number") or "")
+    if number == "2026-9999":
+        return 500, kind, fault(f"Invoice {number} does not exist."), []
+    if call.tag == "{urn:example:invoices}GetInvoice":
+        return 200, kind, envelope(f"<inv:GetInvoiceResponse number={quoteattr(number)}><inv:total>250.00</inv:total></inv:GetInvoiceResponse>"), []
+    return 200, kind, envelope("<inv:Done>yes</inv:Done>"), []
 
 
 def echo(req, body):
@@ -360,6 +394,8 @@ def handler(routes):
         def do_POST(self):
             if self.path.startswith(("/echo/", "/v1/echo/") + API):
                 return self.do_echo()
+            if self.path == SOAP:
+                return self.answer(*soap(self, self.rfile.read(int(self.headers.get("Content-Length") or 0))))
             if self.path != "/_lab/version":
                 return self.answer(404, "text/plain", b"not found")
             asked = self.rfile.read(int(self.headers.get("Content-Length") or 0)).strip()

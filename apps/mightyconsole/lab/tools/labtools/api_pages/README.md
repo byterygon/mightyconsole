@@ -14,5 +14,8 @@ were normalised. No server here is run, and no script of a page is ever executed
 | `swashbuckle-*` | Swashbuckle.AspNetCore 11.0.1 (MIT) | `/swagger` → `/swagger/index.html`, spec at `/swagger/v1/swagger.json` |
 | `swashbuckle6-index.js` | Swashbuckle.AspNetCore 6.9.0 (MIT) | the same page; its configuration is JSON inside a JavaScript string |
 
+`invoices.wsdl` was not captured: it is the lab's own SOAP service (TSK-426, DOC-41 §6), which the
+stand-in answers and the server's WSDL tests read.
+
 springdoc's initializer names both Swagger's public petstore (`url`) and its own `configUrl`:
 `configUrl` wins, as in Swagger UI.

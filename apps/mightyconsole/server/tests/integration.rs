@@ -31,6 +31,7 @@ mod api_sign_in;
 mod api_specs;
 mod api_variables;
 mod api_vaults;
+mod api_wsdl;
 mod audit;
 mod audit_api;
 mod backup;

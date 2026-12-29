@@ -854,7 +854,7 @@ export function RequestTab({ profile, connId, client, tab, note, navigate, openT
               <AuthPanel client={client} connId={connId} profile={profile} env={active} auth={draft.auth} inherited={inherited?.auth} operation={operation?.operation} onChange={(auth) => setDraft({ ...draft, auth })} onSecrets={setMineSecrets} />
             </TabsContent>
             <TabsContent value="body" className="pt-stack-md">
-              <BodyPanel client={client} connId={connId} detail={operation} variables={variables} vaults={vaults} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} onChange={(body) => setDraft({ ...draft, body })} />
+              <BodyPanel client={client} connId={connId} detail={operation} variables={variables} vaults={vaults} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} soapAction={draft.headers.find((h) => !h.off && h.name.toLowerCase() === "soapaction")?.value.replace(/^"(.*)"$/, "$1")} onChange={(body) => setDraft({ ...draft, body })} />
             </TabsContent>
             </VariableSuggest>
             <TabsContent value="scripts" className="pt-stack-md">

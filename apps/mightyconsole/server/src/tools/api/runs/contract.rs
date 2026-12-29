@@ -306,6 +306,7 @@ fn blank(op: &Operation<'_>) -> ApiItemDraft {
         notes: None,
         tags: None,
         from_sample: None,
+        wsdl: None,
     }
 }
 

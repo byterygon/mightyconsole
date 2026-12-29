@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:0ab022673762214d83e5bfee915061de53591830de9ea8f3eeaf1c40e7fedce5";
+export const SCHEMA_HASH = "sha256:d860690d939959a6a7f424b929bfe4b45411614b6bd6a2ef6e61f82cc8367937";
 
 // ---- Types
 
@@ -936,6 +936,10 @@ export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: st
  */
 fromSample?: boolean, 
 /**
+ * The WSDL operation it was made from (DOC-41 §6). Kept once set.
+ */
+wsdl?: ApiWsdlOrigin, 
+/**
  * Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
  */
 position?: number, 
@@ -989,7 +993,11 @@ notes?: string | null, tags?: Array<string> | null,
  * It was copied from a sample, which another person wrote: the vault references in it are
  * asked about at the first send (DOC-40 §5). Kept once set.
  */
-fromSample?: boolean | null, };
+fromSample?: boolean | null, 
+/**
+ * The WSDL operation it was made from (DOC-41 §6). Kept once set.
+ */
+wsdl?: ApiWsdlOrigin | null, };
 
 export type ApiItemKind = "request" | "folder";
 
@@ -1934,6 +1942,10 @@ findings: Array<ApiFinding>, id: string, kind: ApiItemKind, name: string, parent
  */
 fromSample?: boolean, 
 /**
+ * The WSDL operation it was made from (DOC-41 §6). Kept once set.
+ */
+wsdl?: ApiWsdlOrigin, 
+/**
  * Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
  */
 position?: number, 
@@ -2409,6 +2421,89 @@ versions: Array<ApiVersion>,
  * The last sync attempt.
  */
 lastAttempt?: ApiAttempt, };
+
+export type ApiWsdlBinding = { name: string, 
+/**
+ * `1.1` or `1.2`; none when it is not SOAP.
+ */
+soap?: string, 
+/**
+ * A name for its folder.
+ */
+folder: string, 
+/**
+ * The server the WSDL names: shown, never used.
+ */
+address?: string, operations: Array<ApiWsdlOperation>, };
+
+/**
+ * A request of mine that was made from the same operation.
+ */
+export type ApiWsdlExisting = { folder?: string, 
+/**
+ * The WSDL says something else now than when it was made.
+ */
+changed: boolean, };
+
+/**
+ * A file that another one names and that was not given.
+ */
+export type ApiWsdlMissing = { 
+/**
+ * As the other file writes it: a path, an address, or a namespace.
+ */
+name: string, neededBy: string, };
+
+export type ApiWsdlOperation = { name: string, unable?: ApiWsdlUnable, 
+/**
+ * The request to save; none when it cannot be made.
+ */
+request?: ApiItemDraft, existing: Array<ApiWsdlExisting>, };
+
+/**
+ * Where a request made from a WSDL came from.
+ */
+export type ApiWsdlOrigin = { 
+/**
+ * `{namespace}name`.
+ */
+binding: string, operation: string, 
+/**
+ * Of the request as it was made: another one says that the WSDL changed.
+ */
+digest: string, };
+
+export type ApiWsdlReadInput = { connId: string, 
+/**
+ * The environment whose base URL the address is below and the requests' paths start from.
+ */
+environment: string, 
+/**
+ * The WSDL and its XML schemas, from `api.uploads.finish`.
+ */
+uploadIds: Array<string>, 
+/**
+ * Where the WSDL is, below the base URL: `/services/invoices?wsdl`, or the whole address.
+ */
+address?: string | null, };
+
+export type ApiWsdlReadOutput = { 
+/**
+ * A file that is not read; there is then nothing else.
+ */
+refused?: ApiWsdlRefused, missing: Array<ApiWsdlMissing>, bindings: Array<ApiWsdlBinding>, };
+
+export type ApiWsdlRefused = { file: string, line?: number, why: ApiWsdlWhy, };
+
+/**
+ * Why an operation cannot be made.
+ */
+export type ApiWsdlUnable = "encoded" | "wsdl2" | "notSoap" | "noInput" | "notFound" | "typePart" | "badName" | "limits" | "tooLarge" | "tooLargeTogether";
+
+/**
+ * Why a file is not read.
+ */
+export type ApiWsdlWhy = "dtd" | "notXml" | "notUtf8" | "tooDeep" | "tooLarge" | "neither" | "noWsdl";
 
 /**
  * Pushed on `app.events` (spec §2.7). One subscription per page.
@@ -11137,6 +11232,7 @@ export interface Procedures {
   readonly "api.variables.importEnv": ProcedureDef<"query", ApiDroppedFileInput, ApiEnvFile, ToolError>;
   readonly "api.variables.mine.get": ProcedureDef<"query", ApiConnIdInput, ApiMyVariables, ToolError>;
   readonly "api.variables.mine.set": ProcedureDef<"mutation", ApiMyVariablesInput, ApiMyVariables, ToolError>;
+  readonly "api.wsdl.read": ProcedureDef<"mutation", ApiWsdlReadInput, ApiWsdlReadOutput, ToolError>;
   readonly "app.account.changePassword": ProcedureDef<"mutation", ChangePasswordInput, Empty, ToolError>;
   readonly "app.account.totp.begin": ProcedureDef<"mutation", Empty, TotpEnrolmentOutput, ToolError>;
   readonly "app.account.totp.confirm": ProcedureDef<"mutation", TotpConfirmInput, RecoveryCodes, ToolError>;
@@ -11696,6 +11792,9 @@ export interface Api {
         readonly get: Procedures["api.variables.mine.get"];
         readonly set: Procedures["api.variables.mine.set"];
       };
+    };
+    readonly wsdl: {
+      readonly read: Procedures["api.wsdl.read"];
     };
   };
   readonly app: {
@@ -13468,6 +13567,18 @@ export const procedures: Api = {
           timeoutDefaultMs: 30000,
           timeoutMaxMs: 300000,
         },
+      },
+    },
+    wsdl: {
+      read: {
+        name: "api.wsdl.read",
+        kind: "mutation",
+        perm: "api.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 120000,
+        timeoutMaxMs: 300000,
       },
     },
   },

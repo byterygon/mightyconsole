@@ -128,6 +128,10 @@ pub fn mount(
         Arc::clone(hub),
         Arc::clone(&uploads),
     ))?;
+    router.mount(api::wsdl::ApiWsdlApi::new(
+        Arc::clone(hub),
+        Arc::clone(&uploads),
+    ))?;
     router.mount(api::runs::ApiRunsApi::new(
         Arc::clone(hub),
         Arc::clone(&uploads),

@@ -308,6 +308,10 @@ pub struct ApiItemDraft {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub from_sample: Option<bool>,
+    /// The WSDL operation it was made from (DOC-41 §6). Kept once set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub wsdl: Option<super::wsdl::ApiWsdlOrigin>,
 }
 
 /// A request or folder as kept.
@@ -362,6 +366,10 @@ pub struct ApiItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub from_sample: Option<bool>,
+    /// The WSDL operation it was made from (DOC-41 §6). Kept once set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub wsdl: Option<super::wsdl::ApiWsdlOrigin>,
     /// Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -633,6 +641,7 @@ pub(super) fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
     check_text("request.name", &draft.name, MAX_NAME)?;
     super::rules::check(draft.after.as_deref().unwrap_or_default())?;
     super::scripts::check(draft.scripts.as_ref())?;
+    draft.wsdl.as_ref().map_or(Ok(()), |w| w.check())?;
     if draft.params.len() > MAX_PARAMS || draft.headers.len() > MAX_PARAMS {
         return Err(invalid(
             "request.params",
@@ -781,6 +790,7 @@ pub(super) fn draft_of(item: &ApiItem) -> ApiItemDraft {
         notes: item.notes.clone(),
         tags: (!item.tags.is_empty()).then(|| item.tags.clone()),
         from_sample: item.from_sample,
+        wsdl: item.wsdl.clone(),
     }
 }
 
@@ -846,6 +856,9 @@ pub fn save(
         from_sample: (draft.from_sample == Some(true)
             || before.as_ref().is_some_and(|b| b.from_sample == Some(true)))
         .then_some(true),
+        wsdl: draft
+            .wsdl
+            .or_else(|| before.as_ref().and_then(|b| b.wsdl.clone())),
         position,
         basis: before.as_ref().and_then(|b| b.basis.clone()),
         etag: random_id(),
@@ -1117,6 +1130,7 @@ pub(super) mod tests {
             notes: None,
             tags: None,
             from_sample: None,
+            wsdl: None,
         }
     }
 

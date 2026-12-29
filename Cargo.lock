@@ -3739,6 +3739,7 @@ dependencies = [
  "prost-reflect",
  "prost-types",
  "protox",
+ "quick-xml",
  "rcgen",
  "redb",
  "rsa",

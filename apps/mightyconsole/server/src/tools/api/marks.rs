@@ -564,6 +564,7 @@ mod tests {
             notes: None,
             tags: Vec::new(),
             from_sample: None,
+            wsdl: None,
             position: None,
             basis: None,
             etag: String::new(),
