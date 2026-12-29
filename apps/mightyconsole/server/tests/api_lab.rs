@@ -1,7 +1,8 @@
 //! The API client against the lab's `api` stand-in (DOC-30 §3.15, TSK-264): the spec found from
 //! each captured Swagger UI page, a spec behind an SSH jump host synced to its second version, and a
 //! send through that jump host to the stand-in's echo (TSK-266).
-//! Its event stream that drops goes on after the last event (TSK-422).
+//! Its event stream that drops goes on after the last event (TSK-422). Its SOAP service gives its
+//! WSDL, an answer and a fault (TSK-426).
 //! Needs `lab up routes`; run with
 //! `cargo test -p mightyconsole-server --features lab-tests --test integration api_lab`. The lab's
 //! files come from `lab/.generated` (or `MIGHTYCONSOLE_LAB_GENERATED`).
@@ -322,4 +323,47 @@ async fn an_event_stream_that_drops_goes_on_and_json_lines_end() {
         assert_eq!(line["text"], format!("{{\"n\": {n}}}"), "{line}");
     }
     assert_eq!(lines.end(&mut tab).await["ended"], "ended");
+}
+
+#[tokio::test]
+async fn a_wsdl_read_from_its_address_gives_requests_the_service_answers() {
+    let t = start().await;
+    let mut tab = admin_tab(&t).await;
+    tab.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "api", "name": "Invoices", "owner": { "kind": "personal" },
+                "fields": { "spec": { "link": format!("http://{HERE}:8090/openapi.json") }, "onServerHost": true,
+                            "environments": [{ "id": "lab", "name": "lab", "baseUrl": format!("http://{HERE}:8090/v1") }] } }),
+    )
+    .await;
+    let id = tab.result(1).await["id"].clone();
+    tab.call(2, "api.connect", json!({ "profileId": id })).await;
+    let conn = tab.result(2).await["connId"].clone();
+    let read = json!({ "connId": conn, "environment": "lab", "uploadIds": [], "address": "/services/invoices?wsdl" });
+    tab.call(3, "api.wsdl.read", read).await;
+    let out = tab.result(3).await;
+    let bindings = out["bindings"].as_array().unwrap();
+    assert_eq!(bindings.len(), 2, "{out}");
+    let mut n = 4;
+    for binding in bindings {
+        for (number, status, words) in [
+            ("2026-0418", 200, "<inv:total>250.00</inv:total>"),
+            ("2026-9999", 500, "Invoice 2026-9999 does not exist."),
+        ] {
+            let mut request = binding["operations"][0]["request"].clone();
+            let sample = request["body"]["text"].as_str().unwrap();
+            let (before, rest) = sample.split_once(":number>").unwrap();
+            let (_, after) = rest.split_once("</").unwrap();
+            request["body"]["text"] = json!(format!("{before}:number>{number}</{after}"));
+            let send = json!({ "connId": conn, "environment": "lab", "request": request });
+            tab.call(n, "api.send.write", send).await;
+            let sent = tab.result(n).await;
+            let body = BASE64.decode(sent["body"]["base64"].as_str().unwrap());
+            let body = String::from_utf8(body.unwrap()).unwrap();
+            assert_eq!(sent["status"], status, "{body}");
+            assert!(body.contains(words), "{body}");
+            n += 1;
+        }
+    }
 }

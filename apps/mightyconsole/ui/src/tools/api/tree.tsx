@@ -21,6 +21,7 @@ import { environmentsOf } from "./profile";
 import { ReplaceDialog } from "./ReplaceDialog";
 import { shapeOf, snippet } from "./snippets";
 import { clientOf, reloadItems, stateOf, syncNow, toggleFavourite } from "./state";
+import { WsdlImport } from "./WsdlImport";
 
 export { Method };
 const t = i18n.t;
@@ -243,6 +244,15 @@ export function newItems(p: ProfileRecord, connId: string): ResourceAction[] {
   return [
     newRequest(null),
     newFolder(connId, null),
+    {
+      label: t(($) => $.wsdl.menu, { ns: "api" }),
+      icon: ArrowImport,
+      dialog: ({ onClose }) => {
+        const c = clientOf(connId);
+        return c ? <WsdlImport client={c} connId={connId} profile={p} onClose={onClose} /> : null;
+      },
+      run: () => undefined,
+    },
     {
       label: t(($) => $.import.menu, { ns: "api" }),
       icon: ArrowImport,

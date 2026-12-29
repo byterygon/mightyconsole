@@ -297,6 +297,7 @@ pub fn copy_draft(sample: &ApiSample) -> ApiItemDraft {
         notes: None,
         tags: None,
         from_sample: Some(true),
+        wsdl: r.wsdl.clone(),
     }
 }
 
@@ -588,6 +589,7 @@ mod tests {
             notes: Some("mine".into()),
             tags: vec!["mine".into()],
             from_sample: None,
+            wsdl: None,
             position: Some(3),
             basis: None,
             etag: "e".into(),

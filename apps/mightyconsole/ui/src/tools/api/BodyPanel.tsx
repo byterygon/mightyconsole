@@ -24,6 +24,7 @@ import { SchemaForm, fieldKind } from "./SchemaForm";
 import { useFromWord } from "./from-word";
 import { useVariableHover } from "./variable-hover";
 import { type Given, typedVariable } from "./variables";
+import { beautifyXml } from "./xml";
 import { bodySchema, exampleFromSchema, examplesOf, schemaRoot, textOf } from "./spec";
 
 export type BodyKind = "none" | "raw" | "form" | "multipart" | "binary" | "graphql";
@@ -208,7 +209,7 @@ function FilePick({ client, connId, files, onFiles, label, multiple = false }: {
   );
 }
 
-export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [], detail = null, variables = [], vaults, onProblems }: { client: MightyClient; connId: string; body: ApiBody | null | undefined; onChange: (body: ApiBody | null) => void; specTypes: readonly string[]; marks?: readonly ApiMark[]; detail?: Pick<ApiEndpointDetail, "operation" | "refs"> | null; variables?: readonly Given[]; /** The vaults of the server, by name. */ vaults?: readonly string[] | undefined; onProblems?: (problems: number) => void }) {
+export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [], detail = null, variables = [], vaults, onProblems, soapAction }: { client: MightyClient; connId: string; body: ApiBody | null | undefined; onChange: (body: ApiBody | null) => void; specTypes: readonly string[]; marks?: readonly ApiMark[]; detail?: Pick<ApiEndpointDetail, "operation" | "refs"> | null; variables?: readonly Given[]; /** The vaults of the server, by name. */ vaults?: readonly string[] | undefined; onProblems?: (problems: number) => void; /** The request's SOAPAction header, shown beside an XML body. */ soapAction?: string | undefined }) {
   const { t } = useTranslation("api");
   const kind = kindOf(body);
   const [view, setView] = useState<"text" | "form">("text");
@@ -232,7 +233,7 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
     }
   })();
   const asForm = view === "form" && schema !== null && detail !== null && fieldKind(schema, detail.refs) === "object" && parsed.ok;
-  const pretty = body && kind === "raw" && body.text.trim() !== "" ? beautify(body.text) : null;
+  const pretty = body && kind === "raw" && body.text.trim() !== "" ? (languageOf(body.mediaType) === "xml" ? beautifyXml : beautify)(body.text) : null;
   const kinds: { value: BodyKind; label: string }[] = [
     { value: "none", label: t(($) => $.body.kindNone) },
     { value: "raw", label: t(($) => $.body.kindRaw) },
@@ -272,6 +273,11 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
             </datalist>
           </>
         ) : null}
+        {body && kind === "raw" && languageOf(body.mediaType) === "xml" && soapAction ? (
+          <span className="min-w-0 truncate text-caption-1 text-fg-muted" title={soapAction}>
+            {t(($) => $.wsdl.soapAction, { action: soapAction })}
+          </span>
+        ) : null}
         {body && kind === "raw" && schema && detail ? (
           <>
           {fieldKind(schema, detail.refs) === "object" ? (
@@ -307,7 +313,7 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
           </DropdownMenu>
           </>
         ) : null}
-        {body && kind === "raw" && !asForm && body.mediaType.includes("json") ? (
+        {body && kind === "raw" && !asForm && languageOf(body.mediaType) !== "plaintext" ? (
           <Button size="small" appearance="subtle" disabled={pretty === null || pretty === body.text} onClick={() => pretty !== null && onChange({ ...body, text: pretty })}>
             {t(($) => $.fill.beautify)}
           </Button>

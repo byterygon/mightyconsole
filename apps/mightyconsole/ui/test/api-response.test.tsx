@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ApiHistoryEntry } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
+import { textAs } from "@/tools/api/formats";
 import { previewDocument } from "@/tools/api/preview";
 import { isSendOf } from "@/tools/api/RequestHistory";
 import { RequestTab } from "@/tools/api/RequestTab";
@@ -60,6 +61,23 @@ const button = (name: string) => [...document.querySelectorAll("button")].find((
 const tab = (name: string) => [...document.querySelectorAll("[role=tab]")].filter((b) => b.textContent?.startsWith(name)).at(-1) ?? null;
 const send = async () => (await click(button("Send")), await settle(8));
 const pane = () => document.querySelector("section[aria-label=Response]")!;
+
+test("a SOAP fault is said before the XML; an answer without one has no alert (DOC-41 §6)", async () => {
+  const soap = (inner: string) => `<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>${inner}</s:Body></s:Envelope>`;
+  await open("text/xml; charset=utf-8", soap("<s:Fault><faultcode>s:Client</faultcode><faultstring>Invoice 9 does not exist.</faultstring></s:Fault>"));
+  await click(button("Send"));
+  await settle(8);
+  expect(document.querySelector("[data-testid=soap-fault]")?.textContent).toBe("SOAP fault: s:ClientInvoice 9 does not exist.");
+  expect(textAs("xml", new TextEncoder().encode("<a><b>1</b></a>"))).toBe("<a>\n  <b>1</b>\n</a>");
+  expect(textAs("xml", new TextEncoder().encode("<a>one <b>1</b></a>"))).toBe("<a>one <b>1</b></a>");
+  cleanup();
+  release("c1");
+  await open("text/xml", soap("<Ok/>"));
+  await click(button("Send"));
+  await settle(8);
+  expect(document.querySelector("[data-testid=soap-fault]")).toBeNull();
+  expect(document.body.textContent).toContain("XML");
+});
 
 describe("the body", () => {
   test("HTML shows as its source; Preview is a frame with no permission and its own policy", async () => {

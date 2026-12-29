@@ -704,6 +704,17 @@ fn the_procedures_of_the_spec() {
             Risk::Write,
             defaults,
         ),
+        // A WSDL read into requests: it may fetch the file, so a Write call that is audited (DOC-41 §6).
+        (
+            "api.wsdl.read",
+            Mutation,
+            "api.write",
+            Risk::Write,
+            (
+                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
         // A built-in account's own password and second factor (DOC-25 §3.2.6, TSK-142).
         (
             "app.account.changePassword",

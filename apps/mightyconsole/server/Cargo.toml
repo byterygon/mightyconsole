@@ -116,6 +116,8 @@ secrecy = "0.10.3"
 lapin = { version = "=4.13.0", default-features = false }
 async-rs = { version = "0.8.14", default-features = false }
 prost = "0.14.6"
+# WSDL files and XML schemas (DOC-41 §6): in the lock already, through plist.
+quick-xml = { version = "0.42.0", default-features = false }
 # The server's store, DATA/store.redb (DOC-25 §3.1): accounts now, roles and secrets later.
 redb = "5.0.0"
 # MBTiles basemaps (tools/db/basemaps.rs, DOC-33 Open question 8): SQLite built from the crate's C

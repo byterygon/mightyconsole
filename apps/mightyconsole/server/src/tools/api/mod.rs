@@ -54,6 +54,7 @@ pub mod transfer;
 pub mod uploads;
 pub mod variables;
 pub mod variables_api;
+pub mod wsdl;
 
 use std::fmt;
 use std::sync::{Arc, LazyLock, Mutex};

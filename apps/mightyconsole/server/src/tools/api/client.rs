@@ -285,17 +285,24 @@ impl SpecClient {
         )))
     }
 
-    /// Whether `base` answers: its HTTP status, redirects not followed, no credential sent
-    /// (DOC-30 §3.11 `api.test`).
-    pub async fn probe(&self, base: &Url) -> Result<u16, String> {
+    /// One GET below an environment's base URL, at most `max` bytes: redirects not followed, no
+    /// credential sent.
+    pub async fn plain(&self, url: &Url, max: usize) -> Result<Answer, FetchError> {
         // The spec link's credential is not an environment's: never sent to a base URL.
         let bare = SpecClient {
             http: self.http.clone(),
             hosts: self.hosts.clone(),
             credential: None,
         };
-        match bare.once(base, "*/*", None, |_| PROBE_BYTES).await {
-            Ok((answer, _)) => Ok(answer.status),
+        let (answer, _) = bare.once(url, "*/*", None, |_| max).await?;
+        Ok(answer)
+    }
+
+    /// Whether `base` answers: its HTTP status, redirects not followed, no credential sent
+    /// (DOC-30 §3.11 `api.test`).
+    pub async fn probe(&self, base: &Url) -> Result<u16, String> {
+        match self.plain(base, PROBE_BYTES).await {
+            Ok(answer) => Ok(answer.status),
             // A large answer is still an answer.
             Err(FetchError::OverLimit(_)) => Ok(StatusCode::OK.as_u16()),
             Err(FetchError::Unreachable(e)) => Err(e),

@@ -53,6 +53,9 @@ export default defineConfig({
     ignoreKeys: [
       // API client (glossary, DOC-30 OQ 48): spec, definition, OpenAPI, Basic and the tool's name stay English.
       "api:attach.endpoint",
+      // A WSDL's own noun and a header's name (DOC-41 §6).
+      "api:wsdl.binding",
+      "api:wsdl.soapAction",
       "api:definitions.pick",
       "api:routes.request",
       "api:routes.endpoints",

@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The lab's own SOAP service (TSK-426): five operations over SOAP 1.1, one of them RPC/encoded,
+     and the same over SOAP 1.2. The address it names is not the lab's, on purpose. -->
+<wsdl:definitions name="Invoices" targetNamespace="urn:example:invoices"
+    xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+    xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/"
+    xmlns:soap12="http://schemas.xmlsoap.org/wsdl/soap12/"
+    xmlns:xs="http://www.w3.org/2001/XMLSchema"
+    xmlns:inv="urn:example:invoices">
+  <wsdl:types>
+    <xs:schema targetNamespace="urn:example:invoices" elementFormDefault="qualified">
+      <xs:simpleType name="Currency">
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="EUR"/>
+          <xs:enumeration value="GBP"/>
+        </xs:restriction>
+      </xs:simpleType>
+      <xs:complexType name="Line">
+        <xs:sequence>
+          <xs:element name="text" type="xs:string"/>
+          <xs:element name="amount" type="xs:decimal"/>
+        </xs:sequence>
+        <xs:attribute name="position" type="xs:positiveInteger" use="required"/>
+      </xs:complexType>
+      <xs:complexType name="Invoice">
+        <xs:sequence>
+          <xs:element name="customer" type="xs:string"/>
+          <xs:element name="currency" type="inv:Currency"/>
+          <xs:element name="due" type="xs:date" minOccurs="0"/>
+          <xs:element name="line" type="inv:Line" maxOccurs="unbounded"/>
+          <xs:choice>
+            <xs:element name="email" type="xs:string"/>
+            <xs:element name="postalAddress" type="xs:string"/>
+          </xs:choice>
+        </xs:sequence>
+      </xs:complexType>
+      <xs:element name="GetInvoice">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="number" type="xs:string"/>
+            <xs:element name="language" type="xs:language" minOccurs="0"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="GetInvoiceResponse">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="total" type="xs:decimal"/>
+          </xs:sequence>
+          <xs:attribute name="number" type="xs:string"/>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="CreateInvoice" type="inv:Invoice"/>
+      <xs:element name="CancelInvoice">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="number" type="xs:string"/>
+            <xs:element name="reason" type="xs:string"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="ListInvoices">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="from" type="xs:date"/>
+            <xs:element name="to" type="xs:date"/>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="Done" type="xs:string"/>
+    </xs:schema>
+  </wsdl:types>
+  <wsdl:message name="GetInvoiceIn"><wsdl:part name="body" element="inv:GetInvoice"/></wsdl:message>
+  <wsdl:message name="GetInvoiceOut"><wsdl:part name="body" element="inv:GetInvoiceResponse"/></wsdl:message>
+  <wsdl:message name="CreateInvoiceIn"><wsdl:part name="body" element="inv:CreateInvoice"/></wsdl:message>
+  <wsdl:message name="CancelInvoiceIn"><wsdl:part name="body" element="inv:CancelInvoice"/></wsdl:message>
+  <wsdl:message name="ListInvoicesIn"><wsdl:part name="body" element="inv:ListInvoices"/></wsdl:message>
+  <wsdl:message name="ExportLedgerIn"><wsdl:part name="year" type="xs:gYear"/></wsdl:message>
+  <wsdl:message name="DoneOut"><wsdl:part name="body" element="inv:Done"/></wsdl:message>
+  <wsdl:portType name="InvoicePort">
+    <wsdl:operation name="GetInvoice">
+      <wsdl:input message="inv:GetInvoiceIn"/><wsdl:output message="inv:GetInvoiceOut"/>
+    </wsdl:operation>
+    <wsdl:operation name="CreateInvoice">
+      <wsdl:input message="inv:CreateInvoiceIn"/><wsdl:output message="inv:DoneOut"/>
+    </wsdl:operation>
+    <wsdl:operation name="CancelInvoice">
+      <wsdl:input message="inv:CancelInvoiceIn"/><wsdl:output message="inv:DoneOut"/>
+    </wsdl:operation>
+    <wsdl:operation name="ListInvoices">
+      <wsdl:input message="inv:ListInvoicesIn"/><wsdl:output message="inv:DoneOut"/>
+    </wsdl:operation>
+    <wsdl:operation name="ExportLedger">
+      <wsdl:input message="inv:ExportLedgerIn"/><wsdl:output message="inv:DoneOut"/>
+    </wsdl:operation>
+  </wsdl:portType>
+  <wsdl:binding name="InvoiceSoap" type="inv:InvoicePort">
+    <soap:binding transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="GetInvoice">
+      <soap:operation soapAction="urn:example:invoices/GetInvoice"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="CreateInvoice">
+      <soap:operation soapAction="urn:example:invoices/CreateInvoice"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="CancelInvoice">
+      <soap:operation soapAction="urn:example:invoices/CancelInvoice"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="ListInvoices">
+      <soap:operation soapAction="urn:example:invoices/ListInvoices"/>
+      <wsdl:input><soap:body use="literal"/></wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+    <wsdl:operation name="ExportLedger">
+      <soap:operation soapAction="urn:example:invoices/ExportLedger" style="rpc"/>
+      <wsdl:input>
+        <soap:body use="encoded" namespace="urn:example:invoices"
+            encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"/>
+      </wsdl:input>
+      <wsdl:output><soap:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+  <wsdl:binding name="InvoiceSoap12" type="inv:InvoicePort">
+    <soap12:binding transport="http://schemas.xmlsoap.org/soap/http"/>
+    <wsdl:operation name="GetInvoice">
+      <soap12:operation soapAction="urn:example:invoices/GetInvoice"/>
+      <wsdl:input><soap12:body use="literal"/></wsdl:input>
+      <wsdl:output><soap12:body use="literal"/></wsdl:output>
+    </wsdl:operation>
+  </wsdl:binding>
+  <wsdl:service name="Invoices">
+    <wsdl:port name="InvoiceSoap" binding="inv:InvoiceSoap">
+      <soap:address location="http://erp.internal.example:8080/v1/services/invoices"/>
+    </wsdl:port>
+    <wsdl:port name="InvoiceSoap12" binding="inv:InvoiceSoap12">
+      <soap12:address location="http://erp.internal.example:8080/v1/services/invoices"/>
+    </wsdl:port>
+  </wsdl:service>
+</wsdl:definitions>

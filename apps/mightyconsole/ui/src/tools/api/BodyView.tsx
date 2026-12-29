@@ -1,7 +1,7 @@
 // The body of a response (mockup s-format, s-html): shown in the format found or the one the person
 // chooses, with Copy and Save on every one. HTML and images have a Preview, off until it is chosen
 // and not remembered (security, DOC-30 OQ 92).
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MightyClient } from "@/app/client";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -20,6 +20,7 @@ import { FORMATS, type Format, formatOf, imageTypeOf, isJson, languageOf, textAs
 import { previewDocument } from "./preview";
 import { fileNameOf, header, readBody } from "./send";
 import { UseValue } from "./UseValue";
+import { faultOf } from "./xml";
 
 const NAMES: Record<Exclude<Format, "raw">, string> = { json: "JSON", xml: "XML", html: "HTML", yaml: "YAML", javascript: "JavaScript", markdown: "Markdown", hex: "Hex", base64: "Base64" };
 
@@ -37,6 +38,7 @@ export function BodyView({ out, client, connId, query }: { out: BodySource; clie
   const [chosen, setChosen] = useState<Format | null>(null);
   const [preview, setPreview] = useState(false);
   const [copied, setCopied] = useState<"done" | "failed" | null>(null);
+  const fault = useMemo(() => (bytes && formatOf(out.headers, bytes) === "xml" ? faultOf(bytes) : null), [bytes, out]);
   useEffect(() => {
     const controller = new AbortController();
     setBytes(null);
@@ -79,6 +81,12 @@ export function BodyView({ out, client, connId, query }: { out: BodySource; clie
     );
   return (
     <>
+      {fault ? (
+        <Alert intent="danger" data-testid="soap-fault">
+          <AlertTitle className="wrap-anywhere">{fault.code ? t(($) => $.wsdl.fault, { code: fault.code }) : t(($) => $.wsdl.faultNoCode)}</AlertTitle>
+          <AlertDescription className="line-clamp-6 wrap-anywhere">{fault.text}</AlertDescription>
+        </Alert>
+      ) : null}
       <div className="flex flex-wrap items-center gap-inline-sm">
         <Select
           size="small"

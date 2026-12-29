@@ -3,6 +3,7 @@
 import type { ApiHeaderValue } from "@/gen/api";
 import { registerCodeLanguage } from "@/lib/monaco";
 import { header } from "./send";
+import { beautifyXml } from "./xml";
 
 export const FORMATS = ["json", "xml", "html", "yaml", "javascript", "markdown", "raw", "hex", "base64"] as const;
 export type Format = (typeof FORMATS)[number];
@@ -39,7 +40,7 @@ export function formatOf(headers: readonly ApiHeaderValue[], bytes: Uint8Array):
   return TYPES.find(([part]) => type.includes(part))?.[1] ?? (type === "" || type.startsWith("text/") ? "raw" : "hex");
 }
 
-/** `format`'s text of the body: JSON indented, and as it came when it is not JSON. */
+/** `format`'s text of the body: JSON and XML indented, and as it came when it is not well formed. */
 export function textAs(format: Format, bytes: Uint8Array): string {
   if (format === "hex") return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(" ");
   if (format === "base64") {
@@ -48,7 +49,7 @@ export function textAs(format: Format, bytes: Uint8Array): string {
     return btoa(binary).replace(/.{76}(?=.)/g, "$&\n");
   }
   const text = new TextDecoder().decode(bytes);
-  return format === "json" ? (pretty(text) ?? text) : text;
+  return (format === "json" ? pretty(text) : format === "xml" ? beautifyXml(text) : null) ?? text;
 }
 
 /** Whether a body can be shown in the JSON view. */

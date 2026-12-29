@@ -738,6 +738,10 @@ fn item_of(draft: &ApiItemDraft, mine: &Mine) -> ApiItem {
         timeout_ms: draft.timeout_ms,
         settings: None,
         from_sample: None,
+        wsdl: draft
+            .wsdl
+            .clone()
+            .or_else(|| stored.and_then(|s| s.wsdl.clone())),
         after: draft.after.clone().unwrap_or_default(),
         scripts: draft.scripts.clone(),
         notes: None,
@@ -2266,6 +2270,8 @@ pub(super) async fn send_noted(
     let use_jar = settings.cookies.unwrap_or(true);
     let sign = built.sign.take();
     notes.push(("endpoint", built.endpoint.clone()));
+    let operation = item.wsdl.as_ref().map(|w| &w.operation);
+    notes.extend(operation.map(|name| ("operation", clip(name, AUDIT_PATH_BYTES))));
     confirm(built.url.path())?;
     notes.push(("credential", built.applied.whose.as_str().to_owned()));
     notes.extend(built.auth.take().map(|method| ("auth", method)));

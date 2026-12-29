@@ -29,7 +29,7 @@ These are the targets' own nouns, as their docs and CLIs use them.
 - Brands and tool names: Mightyconsole, Echo, Ping, NATS, Kafka, Docker, Temporal, LangGraph
 - Databases (DOC-33 OQ 28): SQL, PostgreSQL, engine, schema, view, index, NULL, SQLSTATE, autocommit, commit, rollback, lock, PID, deadlock, vacuum, analyze, bloat, replica, replication, transaction, extension, the session states (active, idle, idle in transaction), CSV, TSV, JSON Lines, Hex, Base64
 - The UI's own: tab
-- API client (DOC-30 OQ 48): request, response, endpoint, spec, header, body, params, cookie, scheme, security scheme, definition, OpenAPI, Swagger UI; text from the spec and text people wrote stay as written
+- API client (DOC-30 OQ 48): request, response, endpoint, spec, header, body, params, cookie, scheme, security scheme, definition, OpenAPI, Swagger UI, WSDL, binding, operation, XML schema, SOAPAction; text from the spec and text people wrote stay as written
 - Access (TSK-168): tenant, IdP (as in "quản trị viên tenant", "nhóm IdP")
 - Support ids: correlation id
 
