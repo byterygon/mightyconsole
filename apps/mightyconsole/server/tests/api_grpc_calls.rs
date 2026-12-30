@@ -14,7 +14,6 @@ use hyper::body::Frame;
 use hyper::header::HeaderMap;
 use prost::Message as _;
 use prost_reflect::{DescriptorPool, DynamicMessage};
-use prost_types::FileDescriptorSet;
 use security_types::Outcome;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -31,8 +30,10 @@ use crate::support::*;
 const TOKEN: &str = "grpc-token-1234";
 
 static POOL: LazyLock<DescriptorPool> = LazyLock::new(|| {
-    let file = shop_files("");
-    DescriptorPool::from_file_descriptor_set(FileDescriptorSet { file }).unwrap()
+    // With the well-known types, which the files do not hold.
+    let mut pool = DescriptorPool::global();
+    pool.add_file_descriptor_protos(shop_files("")).unwrap();
+    pool
 });
 
 /// The bytes of a `shop.v1` message.
@@ -81,6 +82,8 @@ enum How {
     Shop,
     /// These headers and parts, whatever it is asked. It then ends without a word.
     Says(Vec<(&'static str, &'static str)>, Vec<Part>),
+    /// Nothing, as long as it is asked.
+    Quiet,
 }
 
 #[derive(Clone, Default)]
@@ -149,6 +152,7 @@ impl Calls {
                     let _ = to.send(status(16, "the token is old")).await;
                 }
                 How::Shop => own.shop_answer(&method, zip, &mut asked, &to).await,
+                How::Quiet => to.closed().await,
                 How::Says(_, parts) => {
                     for part in parts {
                         let part = match part {
@@ -245,15 +249,20 @@ fn not_found() -> Frame<Bytes> {
     for any in [
         any("shop.v1.Summary", bytes("Summary", json!({ "count": 3 }))),
         any("other.Thing", vec![1, 2]),
+        any("other.Thing", format!("\u{1}{TOKEN}").into_bytes()),
     ] {
         let any = any.encode_to_vec();
         details.extend([0x1a, u8::try_from(any.len()).unwrap()]);
         details.extend(any);
     }
-    let mut frame = status(5, "no%20such item").into_trailers().unwrap();
+    let mut frame = status(5, &format!("no%20such item {TOKEN}"))
+        .into_trailers()
+        .unwrap();
     let details = BASE64.encode(details).parse().unwrap();
     frame.insert("grpc-status-details-bin", details);
     frame.insert("x-note", TOKEN.parse().unwrap());
+    let hidden = BASE64.encode(format!("in {TOKEN}")).parse().unwrap();
+    frame.insert("x-note-bin", hidden);
     Frame::trailers(frame)
 }
 
@@ -293,7 +302,10 @@ async fn ready() -> (Bench, crate::api_grpc::Api, Value, Value) {
     f["extraSchemes"] = json!([{ "type": "bearer", "name": "bearerAuth" },
         { "type": "apiKey", "name": "inQuery", "in": "query", "key": "k" },
         { "type": "digest", "name": "digest" }]);
-    let secrets = json!({ "secrets": { "environments.dev.schemes.bearerAuth.token": TOKEN } });
+    let secrets = json!({ "secrets": { "environments.dev.schemes.bearerAuth.token": TOKEN,
+        "environments.dev.schemes.inQuery.value": "in-the-query",
+        "environments.dev.schemes.digest.username": "u",
+        "environments.dev.schemes.digest.password": "digest-password" } });
     let (id, conn) = b.api(1, f, secrets).await;
     assert_eq!(synced(&mut b.admin, 3, &conn).await["version"], 1);
     (b, api, json!(id), conn)
@@ -349,7 +361,7 @@ async fn a_unary_call_answers_with_its_message_and_how_it_ended() {
     let out = sent(&mut op, 3, input).await;
     let grpc = &out["grpc"];
     assert_eq!(grpc["status"]["name"], "NOT_FOUND", "{out}");
-    assert_eq!(grpc["status"]["message"], "no such item");
+    assert_eq!(grpc["status"]["message"], "no such item •••");
     let details = &grpc["status"]["details"];
     assert_eq!(details[0]["type"], "type.googleapis.com/shop.v1.Summary");
     let json: Value = serde_json::from_str(details[0]["json"].as_str().unwrap()).unwrap();
@@ -358,7 +370,14 @@ async fn a_unary_call_answers_with_its_message_and_how_it_ended() {
         (&details[1]["json"], &details[1]["base64"]),
         (&Value::Null, &json!("AQI="))
     );
+    assert_eq!(details[2]["base64"], "•••");
     let trailers = grpc["trailers"].as_array().unwrap();
+    let trailer = |name: &str| {
+        let found = trailers.iter().find(|t| t["name"] == name);
+        found.map(|t| t["value"].clone())
+    };
+    assert_eq!(trailer("x-note-bin"), Some(json!("•••")));
+    assert_eq!(trailer("grpc-status-details-bin"), None);
     assert!(
         trailers
             .iter()
@@ -373,6 +392,14 @@ async fn a_unary_call_answers_with_its_message_and_how_it_ended() {
     let entries = op.result(4).await["entries"].clone();
     assert_eq!(entries[0]["grpcStatus"], "5 NOT_FOUND", "{entries}");
     assert_eq!(entries[1]["grpcStatus"], "0 OK");
+    op.call(
+        5,
+        "api.history.get",
+        json!({ "connId": conn, "id": entries[0]["id"] }),
+    )
+    .await;
+    let kept = op.result(5).await.to_string();
+    assert!(kept.contains("x-note") && !kept.contains(TOKEN));
     let done = b.done("api.send.write");
     let detail = serde_json::to_value(&done[1].detail).unwrap();
     for (key, want) in [
@@ -421,14 +448,15 @@ async fn what_does_not_fit_is_refused_before_anything_leaves() {
     let long = "x".repeat(1 << 20);
     for (n, (input, why)) in [
         (header("grpc-timeout", "1S"), "set by gRPC itself"),
-        (header("TE", "x"), "set by gRPC itself"),
+        (header("TE", "x"), "set by the server"),
         (header("x-bin", "not base64!"), "takes Base64"),
         (scheme("inQuery"), "sent as metadata"),
         (scheme("digest"), "sent as metadata"),
         (get(json!({ "path": "/shop.v1.Shop/Buy" })), "has no method"),
         (get(json!({ "path": "/shop.v1.Shop" })), "/package.Service/Method"),
         (get(json!({ "path": "/shop.v1.Shop/{{m}}" })), "/package.Service/Method"),
-        (get(json!({ "method": "GET" })), "POST"),
+        (get(json!({ "method": "GET" })), "api.send.read"),
+        (get(json!({ "method": "PUT" })), "gRPC is sent with POST"),
         (get(json!({ "environment": "bare" })), "gRPC"),
         (
             get(json!({ "params": [{ "in": "query", "name": "q", "value": "1", "sendAnyway": false }] })),
@@ -442,7 +470,7 @@ async fn what_does_not_fit_is_refused_before_anything_leaves() {
         (call(&conn, "Get", json!({ "id": 5 }), json!({})), "shop.v1.GetRequest"),
         (body(json!({ "text": "{" })), "shop.v1.GetRequest"),
         (body(json!({ "text": "[1]" })), "shop.v1.GetRequest"),
-        (call(&conn, "Get", json!({ "id": long }), json!({})), "at most 1 MiB"),
+        (call(&conn, "Get", json!({ "id": long }), json!({})), "at most 1024 KiB"),
         (call(&conn, "Get", json!({ "id": "{{nowhere}}" }), json!({})), "nowhere"),
     ]
     .into_iter()
@@ -637,6 +665,7 @@ async fn calls_that_stream_go_on_as_an_open_connection() {
             "reconnects": false, "notRun": true })
     );
     assert_eq!((&out["grpc"], &out["rules"]), (&Value::Null, &json!([])));
+    assert_eq!(out["timeline"]["responseLine"], "HTTP/2");
     let got = api.got().pop().unwrap();
     assert!(!got.headers.contains_key("grpc-timeout"));
     let first = lines.next(&mut b.admin).await;
@@ -928,7 +957,11 @@ async fn a_run_takes_a_unary_call_and_skips_one_that_streams() {
     assert_eq!(sent, ["r-1", "none"]);
     let input = json!({ "connId": conn, "runId": run, "n": 0 });
     b.admin.call(600, "api.runs.detail", input).await;
-    assert!(b.admin.result(600).await.to_string().contains("r-1"));
+    let detail = b.admin.result(600).await;
+    let body = BASE64
+        .decode(detail["bodyBase64"].as_str().unwrap())
+        .unwrap();
+    assert!(String::from_utf8(body).unwrap().contains("r-1"), "{detail}");
     // A run that only reads takes none.
     let input = crate::api_runs::input(&conn, &all[..1], json!({}));
     b.admin.call(601, "api.runs.startRead", input).await;
@@ -999,6 +1032,13 @@ async fn a_call_leaves_on_the_apis_own_connection_or_not_at_all() {
             let m = n + 50 + 10 * u32::try_from(m).unwrap();
             let before = api.got().len();
             let input = call(&conn, method, message, json!({}));
+            if method == "Watch" && refused == Some("") {
+                // In TLS 1.3 the server refuses a certificate after the client is done.
+                let (_, _, lines) = streamed(&mut b.admin, m, &conn, input).await;
+                assert_eq!(lines.end(&mut b.admin).await["ended"], "lost");
+                assert_eq!(api.got().len(), before, "{at}");
+                continue;
+            }
             if let Some(why) = refused {
                 b.admin.call(m, "api.send.write", input).await;
                 let e: Value = serde_json::from_slice(&b.admin.frame(m).await.payload).unwrap();
@@ -1030,27 +1070,69 @@ async fn message_of(tab: &mut Tab, lines: &mut Lines) {
 
 #[tokio::test]
 async fn an_api_that_says_nothing_ends_the_call_at_its_limit() {
-    let mute = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let port = mute.local_addr().unwrap().port();
-    tokio::spawn(async move {
-        let mut held = Vec::new();
-        while let Ok((tcp, _)) = mute.accept().await {
-            held.push(tcp);
-        }
-    });
-    let mut b = Bench::start().await;
-    let (_, conn) = b
-        .api(1, fields(&format!("http://127.0.0.1:{port}")), json!({}))
-        .await;
-    let files = [
-        ("shop/v1/shop.proto", shop("")),
-        ("shop/v1/item.proto", ITEM.to_owned()),
-    ];
-    let files: Vec<(&str, &[u8])> = files.iter().map(|(n, t)| (*n, t.as_bytes())).collect();
-    uploaded(&mut b.admin, 10, &conn, &files).await;
+    let (mut b, api, _, conn) = ready().await;
+    *api.calls.how.lock().unwrap() = How::Quiet;
     let short = json!({ "timeoutMs": 1000 });
     let input = call(&conn, "Get", json!({ "id": "a" }), short);
     b.admin.call(30, "api.send.write", input).await;
     let e: Value = serde_json::from_slice(&b.admin.frame(30).await.payload).unwrap();
     assert!(e.to_string().contains("did not answer within 1 s"), "{e}");
+    until("the call is over", || api.calls.open() == 0).await;
+}
+
+#[tokio::test]
+async fn a_saved_call_stays_one_and_is_marked_against_the_schema() {
+    let (mut b, _, _, conn) = ready().await;
+    let saves = |request: Value| json!({ "connId": conn, "request": request });
+    let get = call(&conn, "Get", json!({ "id": "a" }), json!({}))["request"].clone();
+    b.admin
+        .call(10, "api.requests.save", saves(get.clone()))
+        .await;
+    let kept = b.admin.result(10).await;
+    assert_eq!(
+        (&kept["protocol"], &kept["method"]),
+        (&json!("grpc"), &json!("POST")),
+        "{kept}"
+    );
+
+    // A page that does not know the field changes the name only.
+    let mut old = get.clone();
+    old.as_object_mut().unwrap().remove("protocol");
+    old["id"] = kept["id"].clone();
+    old["name"] = json!("renamed");
+    let mut save = saves(old);
+    save["etag"] = kept["etag"].clone();
+    b.admin.call(11, "api.requests.save", save).await;
+    let out = b.admin.result(11).await;
+    assert_eq!(
+        (&out["protocol"], &out["name"]),
+        (&json!("grpc"), &json!("renamed")),
+        "{out}"
+    );
+
+    // One of a method the schema does not have, and one of HTTP, which says nothing of it.
+    let mut gone = get.clone();
+    gone["path"] = json!("/shop.v1.Shop/Buy");
+    b.admin.call(12, "api.requests.save", saves(gone)).await;
+    let gone = b.admin.result(12).await["id"].clone();
+    let http = crate::api_send::outside("GET", "/x");
+    let http = crate::api_runs::save(&mut b.admin, 13, &conn, "h", http, Value::Null).await;
+    b.admin
+        .call(14, "api.requests.list", json!({ "connId": conn }))
+        .await;
+    let list = b.admin.result(14).await;
+    let of = |id: &Value| {
+        let all = list["items"].as_array().unwrap();
+        all.iter().find(|i| i["id"] == *id).unwrap().clone()
+    };
+    let (get_row, gone_row, http_row) = (of(&kept["id"]), of(&gone), of(&http));
+    assert_ne!(get_row["fit"], gone_row["fit"], "{list}");
+    assert_eq!(get_row["protocol"], "grpc");
+    assert!(http_row.get("protocol").is_none(), "{http_row}");
+
+    // What is not a call is refused when it is saved too.
+    let mut bad = get;
+    bad["path"] = json!("/shop");
+    b.admin.call(15, "api.requests.save", saves(bad)).await;
+    b.admin.error(15, Code::InvalidArgument).await;
 }

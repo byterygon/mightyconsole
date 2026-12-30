@@ -330,7 +330,7 @@ async fn an_event_stream_goes_on_as_an_open_connection_with_one_request() {
     let id = live["liveId"].clone();
     assert_eq!(
         *live,
-        json!({ "liveId": id, "protocol": "sse", "write": false, "reconnects": false, "notRun": true })
+        json!({ "liveId": id, "protocol": "sse", "write": false, "takesMessages": false, "reconnects": false, "notRun": true })
     );
     assert_eq!(out["rules"], json!([]));
 
