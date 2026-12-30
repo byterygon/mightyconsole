@@ -22,7 +22,7 @@ const UNKNOWN: &str = "[unknown fields]";
 #[derive(Debug)]
 pub struct Shown {
     pub json: String,
-    /// It has fields or types the schema does not know: they are under [`UNKNOWN`], or a type's
+    /// It has fields or types the schema does not know: they are under `UNKNOWN`, or a type's
     /// bytes as Base64.
     pub unknown: bool,
 }

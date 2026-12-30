@@ -75,6 +75,8 @@ enum Part {
     Trailers(u32),
 }
 
+type Headers = &'static [(&'static str, &'static str)];
+
 /// What the API does with a call.
 #[derive(Clone, Default)]
 enum How {
@@ -107,7 +109,7 @@ impl Drop for Open {
 }
 
 impl Calls {
-    fn says(&self, headers: &[(&'static str, &'static str)], parts: Vec<Part>) {
+    fn says(&self, headers: Headers, parts: Vec<Part>) {
         *self.how.lock().unwrap() = How::Says(headers.to_vec(), parts);
     }
 
@@ -519,15 +521,15 @@ async fn an_answer_that_is_none_is_said_to_be_that() {
     let ok = Part::Trailers(0);
     let bomb = zipped_frame(&vec![0; 50 << 20]);
     assert!(bomb.len() < 100_000);
-    let web = [("content-type", "text/html"), ("x-from", "proxy")];
-    let zip = [("grpc-encoding", "gzip")];
+    let web: Headers = &[("content-type", "text/html"), ("x-from", "proxy")];
+    let zip: Headers = &[("grpc-encoding", "gzip")];
     let mut strange = item();
     // Field 9, which the schema does not have.
     strange.extend([0x48, 1]);
     let huge = Part::Data(Bytes::from_static(&[0, 0x7f, 0, 0, 0]));
-    let cases: Vec<(&[(&'static str, &'static str)], Vec<Part>, &str)> = vec![
+    let cases: Vec<(Headers, Vec<Part>, &str)> = vec![
         (
-            &web,
+            web,
             vec![Part::Data("<html>".into())],
             "HTTP 200 without a gRPC status",
         ),
@@ -544,7 +546,7 @@ async fn an_answer_that_is_none_is_said_to_be_that() {
             "cannot be shown",
         ),
         (&[], vec![huge, ok.clone()], "over 4 MiB"),
-        (&zip, vec![Part::Data(bomb), ok.clone()], "over 4 MiB"),
+        (zip, vec![Part::Data(bomb), ok.clone()], "over 4 MiB"),
         (
             &[],
             vec![Part::Data(zipped_frame(&item())), ok.clone()],
