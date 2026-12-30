@@ -548,6 +548,7 @@ mod tests {
             id: "r".into(),
             kind: ApiItemKind::Request,
             name: "r".into(),
+            protocol: None,
             parent: None,
             endpoint: Some(key.into()),
             method: key.split(' ').next().map(str::to_owned),

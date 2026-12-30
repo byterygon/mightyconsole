@@ -286,6 +286,12 @@ fn visit(item: &mut ApiItem, look: &mut dyn FnMut(&str, Option<&mut String>, &mu
         if let Some(g) = &mut body.graphql {
             look("body.graphql.query", None, &mut g.query);
             look("body.graphql.variables", None, &mut g.variables);
+            if let Some(name) = &mut g.operation_name {
+                look("body.graphql.operationName", None, name);
+            }
+            if let Some(payload) = &mut g.init_payload {
+                look("body.graphql.initPayload", None, payload);
+            }
         }
     }
     if let Some(scripts) = &mut item.scripts {

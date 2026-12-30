@@ -246,6 +246,7 @@ fn samples_folder() -> ApiItem {
         id: SAMPLES.to_owned(),
         kind: ApiItemKind::Folder,
         name: "Samples".to_owned(),
+        protocol: None,
         parent: None,
         endpoint: None,
         method: None,

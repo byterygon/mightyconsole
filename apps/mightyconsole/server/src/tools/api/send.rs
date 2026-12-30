@@ -726,6 +726,7 @@ fn item_of(draft: &ApiItemDraft, mine: &Mine) -> ApiItem {
         id: draft.id.clone().unwrap_or_default(),
         kind: ApiItemKind::Request,
         name: draft.name.clone(),
+        protocol: requests::ApiRequestProtocol::of(draft.body.as_ref()),
         parent: draft.parent.clone(),
         endpoint: draft.endpoint.clone(),
         method: draft.method.clone(),
@@ -1394,7 +1395,11 @@ impl Asked<'_> {
         let base = self.env.base_url.trim();
         let mut tls = sha2::Sha256::new();
         let refresh = Grant::Refresh(String::new());
-        for url in [base, login.url(&Grant::Login), login.url(&refresh)] {
+        // The token goes to these too.
+        let more = [&self.env.graphql_url, &self.env.subscription_url];
+        let more: Vec<&str> = more.into_iter().filter_map(|u| u.as_deref()).collect();
+        let all = [base, login.url(&Grant::Login), login.url(&refresh)];
+        for url in all.into_iter().chain(more.iter().copied()) {
             let Some(host) = super::hosts::https_host(url) else {
                 continue;
             };
@@ -1404,7 +1409,7 @@ impl Asked<'_> {
             }
         }
         let tls = super::signing::hex(&tls.finalize());
-        format!("{}:{base}:{tls}", login.fingerprint)
+        format!("{}:{base}:{}:{tls}", login.fingerprint, more.join(" "))
     }
 
     /// Posts `form` to the provider's address `url`, reached as the API is, within `left`.
@@ -2947,6 +2952,7 @@ impl ApiSendApi {
             "request.body.form.value",
             "request.body.graphql.query",
             "request.body.graphql.variables",
+            "request.body.graphql.initPayload",
             "request.scripts.before",
             "request.scripts.after",
         ],
@@ -2971,6 +2977,7 @@ impl ApiSendApi {
             "request.body.form.value",
             "request.body.graphql.query",
             "request.body.graphql.variables",
+            "request.body.graphql.initPayload",
             "request.scripts.before",
             "request.scripts.after",
         ],
@@ -3023,6 +3030,7 @@ impl ApiSendApi {
             "request.body.form.value",
             "request.body.graphql.query",
             "request.body.graphql.variables",
+            "request.body.graphql.initPayload",
             "request.scripts.before",
             "request.scripts.after",
         ],

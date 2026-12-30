@@ -100,6 +100,8 @@ pub fn scan(item: &ApiItem) -> Vec<ApiFinding> {
         if let Some(g) = &body.graphql {
             add("body.graphql.query".into(), why(&g.query));
             add("body.graphql.variables".into(), why(&g.variables));
+            let payload = g.init_payload.as_deref().unwrap_or_default();
+            add("body.graphql.initPayload".into(), why(payload));
         }
     }
     // A path of the spec is the spec's; one typed for a request outside it may hold anything.

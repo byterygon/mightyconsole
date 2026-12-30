@@ -142,6 +142,13 @@ fn places(item: &ApiItem, query: &str) -> Vec<ApiSearchPlace> {
                 "body.graphql.variables".into(),
                 &detect::masked(&g.variables),
             );
+            for (place, text) in [
+                ("operationName", &g.operation_name),
+                ("initPayload", &g.init_payload),
+            ] {
+                let text = text.as_deref().unwrap_or_default();
+                look(format!("body.graphql.{place}"), &detect::masked(text));
+            }
         }
     }
     if let Some(scripts) = &item.scripts {

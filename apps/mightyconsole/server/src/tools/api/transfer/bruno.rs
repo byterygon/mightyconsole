@@ -72,6 +72,7 @@ fn request_body(out: &mut Imported, draft: &mut ApiItemDraft, from: &Value) {
             b.graphql = Some(ApiGraphql {
                 query: text(&from["graphql"]["query"]),
                 variables: text(&from["graphql"]["variables"]),
+                ..ApiGraphql::default()
             });
             Some(b)
         }
