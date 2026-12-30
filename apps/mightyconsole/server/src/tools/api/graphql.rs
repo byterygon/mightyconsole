@@ -56,7 +56,7 @@ impl ApiGraphqlOperation {
 pub struct Operation {
     pub kind: ApiGraphqlOperation,
     pub name: Option<String>,
-    /// A server older than block strings may read another operation ([`quote_in_block`]).
+    /// A server older than block strings may read another operation: a block string holds a `"`.
     pub two_ways: bool,
 }
 
@@ -131,7 +131,7 @@ pub fn operation(document: &str, picked: Option<&str>) -> Result<Operation, Stri
     }
     let starts = ["query", "mutation", "subscription", "fragment"];
     scan(document, Some(&starts))?;
-    let read = async_graphql_parser::parse_query(legible(document)?)
+    let read = async_graphql_parser::parse_query(legible(document, false)?)
         .map_err(|e| format!("the document is not valid: {}", at(&e)))?;
     let (name, found) = match &read.operations {
         DocumentOperations::Single(one) => match picked {
@@ -300,38 +300,60 @@ enum In {
     Object,
     /// Values.
     List,
+    /// The values an enumeration declares.
+    Values,
     Other,
 }
 
 /// `text`, which [`scan`] accepted, as the parser takes it: that refuses a space inside a type and
 /// a value whose name starts with `null`, `true` or `false`. What stands between the tokens of a
-/// type goes after it, and such a value is written as [`SPARED`] says until [`plain`] gives it
+/// type goes after it, and such a value is written in another way, of the same length, until [`plain`] gives it
 /// back. The tokens and their order stay, and so do all other names: those of operations too.
-pub fn legible(text: &str) -> Result<Cow<'_, str>, String> {
+///
+/// `schema`: of a schema's text the description of `schema` is blank, and an extension that only
+/// adds interfaces to an interface gets a directive, which nobody keeps.
+pub fn legible(text: &str, schema: bool) -> Result<Cow<'_, str>, String> {
     let bytes = text.as_bytes();
     let all = tokens(text).flatten();
     let all: Vec<(usize, usize)> = all.filter(|(from, _)| bytes[*from] != b'#').collect();
     let word = |n: usize| all.get(n).map_or(&b""[..], |(from, to)| &bytes[*from..*to]);
     let mut within: Vec<In> = Vec::new();
     let (mut out, mut done) = (Vec::new(), 0);
+    // Outside of brackets: the next `{` is an enumeration's, the next word is a name.
+    let (mut values, mut name_next) = (false, false);
     for (n, &(from, to)) in all.iter().enumerate() {
         let before = |back: usize| n.checked_sub(back).map_or(&b""[..], word);
         let top = within.last().copied();
         let value = match before(1) {
             b":" => matches!(top, Some(In::Given | In::Object)),
             b"=" => top.is_some(),
-            b"$" => false,
-            _ => top == Some(In::List),
+            b"$" | b"@" => false,
+            _ => matches!(top, Some(In::List | In::Values)),
         };
         match bytes[from] {
-            b'(' => within.push(match top.is_none() && before(2) != b"@" {
-                true => In::Declared,
-                false => In::Given,
-            }),
+            b'(' => {
+                // A directive's use has values, its declaration has types.
+                let used = before(2) == b"@" && !(schema && before(3) == b"directive");
+                within.push(match (schema || top.is_none()) && !used {
+                    true => In::Declared,
+                    false => In::Given,
+                });
+            }
+            b'{' if top.is_none() && values => within.push(In::Values),
+            b'"' if schema && top.is_none() && word(n + 1) == b"schema" => {
+                out.extend_from_slice(&bytes[done..from]);
+                let line = |b: &u8| matches!(b, b'\n' | b'\r');
+                out.extend(
+                    bytes[from..to]
+                        .iter()
+                        .map(|b| if line(b) { *b } else { b' ' }),
+                );
+                done = to;
+            }
             b'{' => within.push(if value { In::Object } else { In::Other }),
             b'[' => within.push(if value { In::List } else { In::Other }),
             b')' | b'}' | b']' => drop(within.pop()),
-            b':' if top == Some(In::Declared) => {
+            b':' if top == Some(In::Declared) || (schema && top == Some(In::Other)) => {
                 let Some(end) = type_end(&word, n + 1) else {
                     continue;
                 };
@@ -356,6 +378,20 @@ pub fn legible(text: &str) -> Result<Cow<'_, str>, String> {
                     out.extend_from_slice(spared.as_bytes());
                     done = from + word.len();
                 }
+                if !schema || top.is_some() {
+                    continue;
+                }
+                let named = name_next || matches!(before(1), b"@" | b"&" | b"|" | b"=");
+                name_next = !named && NAMED_AFTER.contains(&name);
+                if !named {
+                    values = name == "enum";
+                    if let Some(end) = bare_extension(&word, n) {
+                        let end = all[end - 1].1;
+                        out.extend_from_slice(&bytes[done..end]);
+                        out.extend_from_slice(b" @_");
+                        done = end;
+                    }
+                }
             }
             _ => {}
         }
@@ -367,6 +403,36 @@ pub fn legible(text: &str) -> Result<Cow<'_, str>, String> {
     String::from_utf8(out)
         .map(Cow::Owned)
         .map_err(|_| "the document is not text".to_owned())
+}
+
+/// The words of a schema's text after which a name stands.
+const NAMED_AFTER: [&str; 8] = [
+    "enum",
+    "type",
+    "interface",
+    "union",
+    "scalar",
+    "input",
+    "implements",
+    "on",
+];
+
+/// Where `extend interface A implements B & C` ends that starts at the token `n`, when nothing
+/// more belongs to it.
+fn bare_extension<'a>(word: &dyn Fn(usize) -> &'a [u8], n: usize) -> Option<usize> {
+    let starts =
+        [word(n), word(n + 1), word(n + 3)] == [&b"extend"[..], b"interface", b"implements"];
+    let name = |n: usize| word(n).first().is_some_and(|b| in_name(*b));
+    let mut end = starts.then_some(n + 4)?;
+    end += usize::from(word(end) == b"&");
+    while name(end) {
+        end += 1;
+        if word(end) != b"&" {
+            return Some(end).filter(|end| !matches!(word(*end), b"{" | b"@"));
+        }
+        end += 1;
+    }
+    None
 }
 
 /// Where the type that starts at the token `n` ends.

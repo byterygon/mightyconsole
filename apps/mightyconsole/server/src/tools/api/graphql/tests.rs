@@ -72,7 +72,7 @@ fn the_operation_that_runs_decides() {
         ),
         ("{ a } # \"\"\" \" \"\"\"", false),
     ] {
-        let found = operation(document, Some("Q").filter(|_| document == OLDER)).unwrap();
+        let found = operation(document, (document == OLDER).then_some("Q")).unwrap();
         assert_eq!(found.kind, Query, "{document}");
         assert_eq!(found.two_ways, two_ways, "{document}");
     }
@@ -131,7 +131,7 @@ fn valid_documents_the_parser_refuses_are_read_and_stay_the_same_tokens() {
             let words = tokens(text).flatten().map(|(a, b)| text[a..b].to_owned());
             words.filter(|w| !w.starts_with('#')).collect()
         };
-        let read = legible(document).unwrap();
+        let read = legible(document, false).unwrap();
         assert_eq!(read.len(), document.len());
         assert_ne!(read, document);
         let back: Vec<_> = of(&read).iter().map(|w| plain(w).into_owned()).collect();
