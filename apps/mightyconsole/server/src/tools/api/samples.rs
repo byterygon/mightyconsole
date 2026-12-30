@@ -538,7 +538,7 @@ mod tests {
             id: "r1".into(),
             kind: ApiItemKind::Request,
             name: "Get one".into(),
-            protocol: None,
+            protocol: Default::default(),
             parent: Some("folder".into()),
             endpoint: Some("GET /users/{}".into()),
             method: Some("GET".into()),

@@ -2481,7 +2481,7 @@ pub(super) async fn send_noted(
         let said = kind.map_or("unknown", ApiGraphqlOperation::as_str);
         notes.push(("operation", said.to_owned()));
         let name = operation.as_ref().ok().and_then(|o| o.name.as_deref());
-        notes.extend(name.map(|n| ("operationName", clip(n, AUDIT_PATH_BYTES))));
+        notes.extend(name.map(|n| ("operation_name", clip(n, AUDIT_PATH_BYTES))));
         if let (Some(run), Some(ApiGraphqlOperation::Subscription)) = (run, kind) {
             let why = "a subscription stays open: open it by itself";
             run.skip(why);

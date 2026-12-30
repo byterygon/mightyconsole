@@ -157,16 +157,26 @@ pub struct ApiGraphql {
     pub init_payload: Option<String>,
 }
 
-/// What a request speaks (DOC-41 §10.2). Left out: plain HTTP. A save sets it from the body.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+/// What a request speaks (DOC-41 §10.2, there `kind`). Left out: `http`. A save sets it from the
+/// body.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ApiRequestProtocol {
+    #[default]
+    Http,
     Graphql,
 }
 
 impl ApiRequestProtocol {
-    pub fn of(body: Option<&ApiBody>) -> Option<ApiRequestProtocol> {
-        body?.graphql.as_ref().map(|_| ApiRequestProtocol::Graphql)
+    pub fn of(body: Option<&ApiBody>) -> ApiRequestProtocol {
+        match body.is_some_and(|b| b.graphql.is_some()) {
+            true => ApiRequestProtocol::Graphql,
+            false => ApiRequestProtocol::Http,
+        }
+    }
+
+    fn is_http(&self) -> bool {
+        *self == ApiRequestProtocol::Http
     }
 }
 
@@ -344,9 +354,9 @@ pub struct ApiItem {
     pub id: String,
     pub kind: ApiItemKind,
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub protocol: Option<ApiRequestProtocol>,
+    #[serde(default, skip_serializing_if = "ApiRequestProtocol::is_http")]
+    #[ts(optional, as = "Option<ApiRequestProtocol>")]
+    pub protocol: ApiRequestProtocol,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub parent: Option<String>,
@@ -435,9 +445,9 @@ pub struct ApiItemSummary {
     pub id: String,
     pub kind: ApiItemKind,
     pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub protocol: Option<ApiRequestProtocol>,
+    #[serde(skip_serializing_if = "ApiRequestProtocol::is_http")]
+    #[ts(optional, as = "Option<ApiRequestProtocol>")]
+    pub protocol: ApiRequestProtocol,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub parent: Option<String>,
