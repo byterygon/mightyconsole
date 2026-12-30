@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:d860690d939959a6a7f424b929bfe4b45411614b6bd6a2ef6e61f82cc8367937";
+export const SCHEMA_HASH = "sha256:7201cda88b8348d8f90e8384cba9d50e5c83395b40c975210dbc29b99006fdf6";
 
 // ---- Types
 
@@ -1054,7 +1054,11 @@ notRun: boolean,
 /**
  * Why it was closed at once: the request was sent, and too many connections are open.
  */
-refused?: string, };
+refused?: string, 
+/**
+ * The limit that `refused` is about.
+ */
+full?: LiveFull, };
 
 /**
  * The formats of an answer that goes on.
@@ -5980,6 +5984,19 @@ why?: string, durationMs: number, messagesIn: number, bytesIn: number, messagesO
  * Why a connection closed.
  */
 export type LiveEnd = "ended" | "closed" | "page" | "lost" | "tooLarge" | "unreadable" | "idle" | "length" | "access" | "changed" | "disconnected" | "reconnect" | "stopping" | "unclaimed" | "limit";
+
+/**
+ * The limit of open connections that was reached.
+ */
+export type LiveFull = { 
+/**
+ * The person's own limit, else the server's.
+ */
+mine: boolean, 
+/**
+ * How many may be open.
+ */
+most: number, };
 
 /**
  * A message sent: its number on the connection, from 1.
