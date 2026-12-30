@@ -5,6 +5,7 @@
 use ambidex::Code;
 use futures_util::{SinkExt as _, StreamExt as _};
 use mightyconsole_server::core::live::Limits;
+use mightyconsole_server::store::api_specs::{Attempt, SpecRow};
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt as _;
 use tokio_tungstenite::WebSocketStream;
@@ -28,12 +29,45 @@ fn sends(conn: &Value, method: &str, path: &str, graphql: Value) -> Value {
     asks(conn, method, json!({ "path": path, "body": body }))
 }
 
-fn query(conn: &Value, document: &str) -> Value {
+pub fn query(conn: &Value, document: &str) -> Value {
     sends(conn, "POST", "/ignored", json!({ "query": document }))
 }
 
+/// Says that the API at `id` was asked for its schema just now, so opening it asks nothing.
+pub fn asked_lately(b: &Bench, id: &Value) {
+    let attempt = Attempt {
+        at: security_types::unix_now_ms(),
+        by: "test".into(),
+        outcome: "unchanged".into(),
+        error: None,
+    };
+    let row = SpecRow {
+        last_attempt: Some(attempt),
+        ..SpecRow::default()
+    };
+    let store = b.t.server.store();
+    store
+        .put_api_schema(id.as_str().unwrap(), "graphql", &row)
+        .unwrap();
+}
+
+/// An introspection of a schema with the one field `a` in its queries.
+pub fn schema_of(fields: &str) -> String {
+    let int = r#"{"kind":"SCALAR","name":"Int"}"#;
+    let fields: Vec<String> = fields
+        .split(' ')
+        .map(|f| format!(r#"{{"name":"{f}","args":[],"type":{int}}}"#))
+        .collect();
+    let body = format!(
+        r#"{{"data":{{"__schema":{{"queryType":{{"name":"Query"}},"directives":[],"types":[{{"kind":"OBJECT","name":"Query","fields":[{}]}},{int}]}}}}}}"#,
+        fields.join(",")
+    );
+    let head = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length:";
+    format!("{head} {}\r\n\r\n{body}", body.len())
+}
+
 /// Sets the addresses of the first environment, before anyone connects.
-async fn set(b: &mut Bench, n: u32, addresses: Value) {
+pub async fn set(b: &mut Bench, n: u32, addresses: Value) {
     let mut fields = b.api["fields"].clone();
     for (name, path) in addresses.as_object().unwrap() {
         let path = path.as_str().unwrap();
@@ -47,6 +81,7 @@ async fn set(b: &mut Bench, n: u32, addresses: Value) {
     b.admin.call(n, "profiles.update", update).await;
     b.api["etag"] = b.admin.result(n).await["profile"]["etag"].clone();
     b.api["fields"] = fields;
+    asked_lately(b, &b.api["id"]);
 }
 
 async fn bench(addresses: Value) -> Bench {
@@ -56,7 +91,7 @@ async fn bench(addresses: Value) -> Bench {
 }
 
 /// The body of `asked`, by its length.
-async fn body(asked: &mut Asked) -> Value {
+pub async fn body(asked: &mut Asked) -> Value {
     let length: usize = asked.header("content-length").unwrap().parse().unwrap();
     let mut body = asked
         .head
@@ -72,7 +107,7 @@ async fn body(asked: &mut Asked) -> Value {
 }
 
 /// The entry of the send number `n` by `name`: it is written after the answer.
-async fn recorded(b: &Bench, name: &str, n: usize) -> Value {
+pub async fn recorded(b: &Bench, name: &str, n: usize) -> Value {
     until(name, || b.done(name).len() >= n).await;
     b.done(name)[n - 1].clone()
 }
@@ -738,6 +773,7 @@ async fn graphql_goes_through_the_line_with_the_apis_ca_and_my_certificate() {
             "fields": { "tls": tls, "onServerHost": true, "environments": [addresses(site.port)] } });
         b.admin.call(n, "profiles.create", profile).await;
         let id = b.admin.result(n).await["id"].clone();
+        asked_lately(&b, &id);
         b.admin
             .call(n + 1, "api.connect", json!({ "profileId": id }))
             .await;
@@ -770,6 +806,14 @@ async fn graphql_goes_through_the_line_with_the_apis_ca_and_my_certificate() {
         b.admin.call(n + 5, "api.live.close", at(&conn, live)).await;
         b.admin.result(n + 5).await;
         gone(&mut ws).await;
+
+        // Its schema is asked for the same way.
+        let sync = json!({ "connId": conn, "kind": "graphql", "force": true });
+        b.admin.call(n + 6, "api.schema.sync", sync).await;
+        let mut api = site.next().await;
+        assert!(api.head.starts_with("POST /graphql "));
+        api.say(&schema_of("a")).await;
+        assert_eq!(b.admin.result(n + 6).await["outcome"], "new");
     }
 
     // Without the company's authority or my certificate it is not reached at all.
@@ -784,6 +828,7 @@ async fn graphql_goes_through_the_line_with_the_apis_ca_and_my_certificate() {
             "fields": { "tls": tls, "onServerHost": true, "environments": [addresses(site.port)] } });
         b.admin.call(n, "profiles.create", profile).await;
         let id = b.admin.result(n).await["id"].clone();
+        asked_lately(&b, &id);
         b.admin
             .call(n + 1, "api.connect", json!({ "profileId": id }))
             .await;
@@ -798,6 +843,9 @@ async fn graphql_goes_through_the_line_with_the_apis_ca_and_my_certificate() {
                 "{document}"
             );
         }
+        let sync = json!({ "connId": conn, "kind": "graphql", "force": true });
+        b.admin.call(n + 4, "api.schema.sync", sync).await;
+        assert_eq!(b.admin.frame(n + 4).await.kind, ambidex::frame::Kind::Error);
     }
 
     // Addresses the policy refuses open nothing.
@@ -807,14 +855,18 @@ async fn graphql_goes_through_the_line_with_the_apis_ca_and_my_certificate() {
         "fields": { "onServerHost": true, "environments": [refused] } });
     b.admin.call(500, "profiles.create", profile).await;
     let id = b.admin.result(500).await["id"].clone();
+    asked_lately(&b, &id);
     b.admin
         .call(501, "api.connect", json!({ "profileId": id }))
         .await;
     let conn = b.admin.result(501).await["connId"].clone();
-    for (n, document) in [(502, "{ a }"), (503, "subscription { a }")] {
-        b.admin
-            .call(n, "api.send.read", query(&conn, document))
-            .await;
+    let sync = json!({ "connId": conn, "kind": "graphql", "force": true });
+    for (n, procedure, input) in [
+        (502, "api.send.read", query(&conn, "{ a }")),
+        (503, "api.send.read", query(&conn, "subscription { a }")),
+        (504, "api.schema.sync", sync),
+    ] {
+        b.admin.call(n, procedure, input).await;
         let frame = b.admin.frame(n).await;
         assert_eq!(frame.kind, ambidex::frame::Kind::Error);
         let said = String::from_utf8_lossy(&frame.payload).into_owned();
