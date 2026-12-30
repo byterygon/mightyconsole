@@ -384,22 +384,25 @@ pub fn assemble(files: Vec<FileDescriptorProto>) -> Result<Schema, Refused> {
     weigh(wait.values())?;
     let files = in_order(wait)?;
     let mut pool = DescriptorPool::new();
-    let set = FileDescriptorSet { file: files };
-    pool.add_file_descriptor_protos(set.file.iter().cloned())
+    pool.add_file_descriptor_protos(files)
         .map_err(|e| Refused::Bad {
             file: e.file().map(shown),
             line: e.line().and_then(|n| u32::try_from(n + 1).ok()),
             message: shown(&e.to_string()),
         })?;
-    let mut set = set;
-    for file in &mut set.file {
+    // As the pool has them, with every type's full name: the same schema gives the same bytes,
+    // from files, from a set and from reflection.
+    let mut bytes = Vec::new();
+    for file in pool.files() {
+        let mut file = file.file_descriptor_proto().clone();
         file.source_code_info = None;
+        if bytes.len() + file.encoded_len() > MAX_BYTES {
+            return Err(Refused::bad("", "the schema is over 16 MiB"));
+        }
+        let one = FileDescriptorSet { file: vec![file] };
+        bytes.extend(one.encode_to_vec());
     }
-    let bytes = set.encode_to_vec();
-    match bytes.len() > MAX_BYTES {
-        true => Err(Refused::bad("", "the schema is over 16 MiB")),
-        false => Ok(Schema { pool, bytes }),
-    }
+    Ok(Schema { pool, bytes })
 }
 
 /// Refuses what would make the pool take more memory or time than its size says.

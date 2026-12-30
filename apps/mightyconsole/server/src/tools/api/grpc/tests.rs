@@ -104,3 +104,59 @@ fn names_of_the_protocol_are_reserved() {
         assert!(!reserved(name), "{name}");
     }
 }
+
+async fn call_to(stream: tokio::io::DuplexStream) -> Call {
+    let link = Link {
+        stream: Box::new(stream),
+        http2: true,
+        connect_ms: 0,
+        tls_ms: None,
+        tls: None,
+    };
+    let opening = Opening {
+        path: "/a.B/C",
+        metadata: HeaderMap::new(),
+        gzip: false,
+        timeout: None,
+        max: MAX_MESSAGE,
+    };
+    let url = Url::parse("http://api.example.com").unwrap();
+    Call::start(link, &url, opening).await.unwrap()
+}
+
+#[tokio::test]
+async fn an_api_that_vanishes_ends_the_call_at_once() {
+    use tokio::io::AsyncReadExt as _;
+    // Gone after any number of bytes of what the call sends first.
+    for after in [0, 1, 24, 60] {
+        let (near, mut far) = tokio::io::duplex(64 * 1024);
+        let mut call = call_to(near).await;
+        call.send(b"one").await;
+        far.read_exact(&mut vec![0; after]).await.unwrap();
+        drop(far);
+        let next = tokio::time::timeout(Duration::from_secs(5), call.next()).await;
+        let next = next.unwrap_or_else(|_| panic!("it waits, gone after {after}"));
+        assert!(matches!(next, Err(Failure::Lost(_))), "{next:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_dropped_call_closes_its_connection_though_the_api_reads_nothing() {
+    use tokio::io::AsyncReadExt as _;
+    let (near, mut far) = tokio::io::duplex(8);
+    let call = {
+        let started = tokio::spawn(call_to(near));
+        // The first bytes only: the rest never fits.
+        far.read_exact(&mut [0; 60]).await.unwrap();
+        started.await.unwrap()
+    };
+    drop(call);
+    let mut rest = Vec::new();
+    let end = tokio::time::timeout(Duration::from_secs(5), async {
+        // Nothing is read until it is closed: then what lay in the pipe, and its end.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        far.read_to_end(&mut rest).await
+    });
+    end.await.expect("the connection is closed").unwrap();
+    assert!(rest.len() <= 8, "it wrote on: {} bytes", rest.len());
+}

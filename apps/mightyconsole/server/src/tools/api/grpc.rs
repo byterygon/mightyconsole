@@ -16,11 +16,11 @@ use http_body_util::{BodyExt as _, StreamBody};
 use hyper::body::{Frame, Incoming};
 use hyper::header::{CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue, TE, USER_AGENT};
 use hyper::{Request, Response};
-use hyper_util::rt::{TokioExecutor, TokioIo};
+use hyper_util::rt::TokioIo;
 use prost::Message as _;
 use rustls::ClientConfig;
 use tokio::sync::mpsc;
-use tokio_util::task::AbortOnDropHandle;
+use tokio_util::sync::{CancellationToken, DropGuard};
 use url::Url;
 
 use super::TOOL;
@@ -254,6 +254,20 @@ pub enum Next {
     },
 }
 
+/// Runs what `hyper` starts for a connection until the call is dropped. By itself it would first
+/// say goodbye, which an API that reads nothing never lets it finish.
+#[derive(Clone)]
+struct Tied(CancellationToken);
+
+impl<F: Future<Output = ()> + Send + 'static> hyper::rt::Executor<F> for Tied {
+    fn execute(&self, work: F) {
+        let over = self.0.clone();
+        tokio::spawn(async move {
+            over.run_until_cancelled(work).await;
+        });
+    }
+}
+
 /// One call on a connection of its own.
 pub struct Call {
     url: Url,
@@ -268,7 +282,7 @@ pub struct Call {
     pub connect_ms: u64,
     pub tls_ms: Option<u64>,
     pub tls: Option<TlsFacts>,
-    _driver: AbortOnDropHandle<()>,
+    _tasks: DropGuard,
 }
 
 /// Opens an HTTP/2 connection to `url`: agreed on in TLS, or without asking when it is `http`.
@@ -309,14 +323,16 @@ fn failed(url: &Url, e: &hyper::Error) -> ToolError {
 impl Call {
     /// Starts a call on `link`; its messages follow with [`Call::send`].
     pub async fn start(link: Link, url: &Url, opening: Opening<'_>) -> Result<Call, ToolError> {
-        let (mut sender, conn) = hyper::client::conn::http2::Builder::new(TokioExecutor::new())
+        let tied = Tied(CancellationToken::new());
+        let tasks = tied.0.clone().drop_guard();
+        let (mut sender, conn) = hyper::client::conn::http2::Builder::new(tied.clone())
             .max_header_list_size(MAX_HEADERS_BYTES as u32)
             .handshake(TokioIo::new(link.stream))
             .await
             .map_err(|e| failed(url, &e))?;
-        let driver = AbortOnDropHandle::new(tokio::spawn(async move {
+        hyper::rt::Executor::execute(&tied, async move {
             let _ = conn.await;
-        }));
+        });
         let (to, from) = mpsc::channel::<Bytes>(1);
         let frames = futures_util::stream::unfold(from, |mut from| async {
             let next = from.recv().await?;
@@ -364,7 +380,7 @@ impl Call {
             connect_ms: link.connect_ms,
             tls_ms: link.tls_ms,
             tls: link.tls,
-            _driver: driver,
+            _tasks: tasks,
         })
     }
 

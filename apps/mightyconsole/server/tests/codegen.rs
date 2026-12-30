@@ -533,6 +533,38 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "api.schema.changes",
+            Query,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        ("api.schema.get", Query, "api.read", Risk::Read, defaults),
+        (
+            "api.schema.sync",
+            Mutation,
+            "api.read",
+            Risk::Read,
+            (
+                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
+        (
+            "api.schema.upload",
+            Mutation,
+            "profiles.personal",
+            Risk::Write,
+            (Some(Duration::from_secs(120)), None),
+        ),
+        (
+            "api.schema.versions",
+            Query,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
             "api.schemes.mine.delete",
             Mutation,
             "api.read",
