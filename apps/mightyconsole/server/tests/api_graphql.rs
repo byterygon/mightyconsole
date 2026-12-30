@@ -238,6 +238,16 @@ async fn a_viewer_sends_queries_to_the_graphql_address_and_nothing_else() {
             "a GET of a mutation",
             sends(&conn, "GET", "/x", json!({ "query": "mutation { a }" })),
         ),
+        ("a GET that names another document", {
+            let mut input = sends(&conn, "GET", "/x", json!({ "query": "{ a }" }));
+            input["request"]["params"] = param("extensions");
+            input
+        }),
+        ("a GET with another path inside", {
+            let mut input = sends(&conn, "GET", "/x", json!({ "query": "{ a }" }));
+            input["request"]["headers"] = header("X-Original-URL");
+            input
+        }),
         (
             "a HEAD",
             sends(&conn, "HEAD", "/x", json!({ "query": "{ a }" })),
@@ -299,10 +309,29 @@ async fn a_viewer_sends_queries_to_the_graphql_address_and_nothing_else() {
     let input = with(json!({ "auth": { "kind": "scheme", "scheme": "own" } }));
     eve.call(72, "api.send.read", input).await;
     refused(&mut eve, 72, "a method of my own").await;
+    // A secret in the document or its operation's name is in no error.
+    let secret = json!({ "connId": conn, "field": "environments.dev.variables.key",
+        "value": "S3cretName" });
+    eve.call(74, "api.mine.secrets.set", secret).await;
+    eve.result(74).await;
+    let picked = json!({ "query": "{ a }", "operationName": "{{key}}" });
+    let input = sends(&conn, "POST", "/x", picked);
+    eve.call(75, "api.send.read", input).await;
+    let details = refused(&mut eve, 75, "a secret name").await.to_string();
+    assert!(!details.contains("S3cret"), "{details}");
     // The procedure for writes is closed to a viewer.
     eve.call(73, "api.send.write", doc("mutation { a }")).await;
     eve.error(73, Code::PermissionDenied).await;
     b.site.quiet().await;
+    // Nor in the audit.
+    let sent = b.done("api.send.read").len();
+    eve.call(76, "api.send.read", query(&conn, "query {{key}} { a }"))
+        .await;
+    b.site.next().await.say(DATA).await;
+    eve.result(76).await;
+    let entry = recorded(&b, "api.send.read", sent + 1).await;
+    assert_eq!(entry["operation_name"], "•••", "{entry}");
+    assert!(!entry.to_string().contains("S3cret"), "{entry}");
 }
 
 #[tokio::test]

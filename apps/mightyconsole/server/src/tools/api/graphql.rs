@@ -133,7 +133,8 @@ pub fn operation(document: &str, picked: Option<&str>) -> Result<Operation, Stri
     let (name, found) = match &read.operations {
         DocumentOperations::Single(one) => match picked {
             None => (None, one),
-            Some(name) => return Err(format!("the document has no operation {name}")),
+            // The name is filled in: it may be a secret.
+            Some(_) => return Err("the document has no operation of that name".to_owned()),
         },
         DocumentOperations::Multiple(all) => {
             let one = match picked {
@@ -376,21 +377,14 @@ pub fn only_reads(
     if at(&target.base) != at(address) || target.path() != address.path() {
         return Err("it does not go to the GraphQL address".to_owned());
     }
-    for (name, _) in url::form_urlencoded::parse(target.query().unwrap_or_default().as_bytes()) {
-        if !allowed.contains(&name.as_ref())
-            || READ_FIRST.contains(&name.to_ascii_lowercase().as_str())
-        {
-            return Err(format!("it has the query parameter {}", clip(&name)));
-        }
+    only_asks(target, headers, &[])?;
+    let mut names = params_of(target).map(|(name, _)| name);
+    if names.any(|name| !allowed.contains(&name.as_ref())) {
+        return Err("it has a query parameter of its own".to_owned());
     }
     let mut json = 0;
     for (name, value) in headers {
-        // Many servers read `_` and `-` in a header's name as one.
-        let name = name.to_ascii_lowercase().replace('_', "-");
-        if TURNS.contains(&name.as_str()) {
-            return Err(format!("it has the header {}", clip(&name)));
-        }
-        if name == "content-type" {
+        if header_name(name) == "content-type" {
             json += 1;
             if value != JSON {
                 return Err("its content type is not application/json".to_owned());
@@ -406,8 +400,37 @@ pub fn only_reads(
     }
 }
 
-fn clip(text: &str) -> String {
-    super::send::clip(text, 64)
+/// The same for a `GET`, whose document is in the query: no parameter and no header has a server
+/// read another document, method or path than the ones written down. `own`: the parameters of the
+/// document. What is told is a name of the lists above, never one that was filled in.
+pub fn only_asks(
+    target: &Target,
+    headers: &[(String, String)],
+    own: &[(String, String)],
+) -> Result<(), String> {
+    let mut own = own.iter();
+    for (name, value) in params_of(target) {
+        let lower = name.to_ascii_lowercase();
+        if let Some(known) = READ_FIRST.iter().find(|n| **n == lower)
+            && own.next().is_none_or(|(n, v)| *n != name || *v != value)
+        {
+            return Err(format!("it has the query parameter {known}"));
+        }
+    }
+    let known = |name: &str| TURNS.iter().find(|n| **n == header_name(name));
+    match headers.iter().find_map(|(name, _)| known(name)) {
+        Some(name) => Err(format!("it has the header {name}")),
+        None => Ok(()),
+    }
+}
+
+fn params_of(target: &Target) -> url::form_urlencoded::Parse<'_> {
+    url::form_urlencoded::parse(target.query().unwrap_or_default().as_bytes())
+}
+
+/// Many servers read `_` and `-` in a header's name as one.
+fn header_name(name: &str) -> String {
+    name.to_ascii_lowercase().replace('_', "-")
 }
 
 #[cfg(test)]

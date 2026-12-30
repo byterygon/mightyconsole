@@ -1433,6 +1433,8 @@ struct Spoken {
     subscribe: Option<graphql::socket::Subscribe>,
     /// The address and the body of a `POST` with `api.read` alone.
     only: Option<(Url, Vec<u8>)>,
+    /// The parameters of a `GET` that are its document.
+    own: Vec<(String, String)>,
 }
 
 /// Decides who may send `filled`, whose operation is `operation`, and where (DOC-41 §1, questions
@@ -1451,6 +1453,7 @@ fn speak(
         method: method.to_owned(),
         subscribe: None,
         only: None,
+        own: Vec::new(),
     };
     if kind == Some(ApiGraphqlOperation::Subscription) {
         let set = env.subscription_url.as_deref().filter(|_| !moved);
@@ -1503,6 +1506,7 @@ fn speak(
             return Err(ToolError::invalid(TOOL, "request.method", why));
         }
         // Any GET below the base URL is a read, set address or not.
+        out.own = filled.params();
         return Ok(out);
     }
     if !write {
@@ -2473,6 +2477,7 @@ pub(super) async fn send_noted(
     let mut subscribe = None;
     // What a POST with `api.read` alone has to be when it leaves: the address and the body.
     let mut only = None;
+    let mut own = Vec::new();
     let speaks_graphql = built.graphql.is_some();
     if let Some(filled) = built.graphql.take() {
         notes.retain(|(key, _)| *key != "protocol");
@@ -2484,7 +2489,12 @@ pub(super) async fn send_noted(
         let said = kind.map_or("unknown", ApiGraphqlOperation::as_str);
         notes.push(("operation", said.to_owned()));
         let name = operation.as_ref().ok().and_then(|o| o.name.as_deref());
-        notes.extend(name.map(|n| ("operation_name", clip(n, AUDIT_PATH_BYTES))));
+        notes.extend(name.map(|n| {
+            (
+                "operation_name",
+                clip(&mask(n, &built.secrets), AUDIT_PATH_BYTES),
+            )
+        }));
         if let (Some(run), Some(ApiGraphqlOperation::Subscription)) = (run, kind) {
             let why = "a subscription stays open: open it by itself";
             run.skip(why);
@@ -2500,6 +2510,7 @@ pub(super) async fn send_noted(
             write,
         )?;
         (method, subscribe, only) = (spoken.method, spoken.subscribe, spoken.only);
+        own = spoken.own;
         notes.retain(|(key, _)| *key != "method");
         notes.push(("method", clip(&method, build::MAX_METHOD)));
     }
@@ -2694,6 +2705,11 @@ pub(super) async fn send_noted(
                     false => Err(format!("it is sent with {method}")),
                 }
                 .map_err(|why| needs_write(&why))?;
+            }
+            // The audit names the operation of the document: a GET runs that one.
+            if speaks_graphql && !write && method == "GET" {
+                graphql::only_asks(&built.url, &built.headers, &own)
+                    .map_err(|why| needs_write(&why))?;
             }
             let request = request_of(&method, &built, bytes_out, streamed)?;
             if sent_at == 0 {

@@ -105,6 +105,8 @@ fn deep_and_large_documents_are_refused_before_the_parser() {
     // The parser's words would repeat the line.
     let secret = operation("{ a(b: s3cret-value }", None).unwrap_err();
     assert!(!secret.contains("s3cret"), "{secret}");
+    let secret = operation("{ a }", Some("s3cret")).unwrap_err();
+    assert!(!secret.contains("s3cret"), "{secret}");
 }
 
 /// Nothing within the limits takes more than its size: each is read in well under a second when
@@ -174,8 +176,26 @@ fn a_read_leaves_only_as_it_was_read() {
         "https://a.example/graphql?query=mutation%7Ba%7D",
         "https://a.example/graphql?key=1&other=1",
         "https://a.example/graphql?%71uery=1",
+        "https://a.example/graphql?s3cret=1",
     ] {
-        assert!(check(to, &json(), &sent).is_err(), "{to}");
+        let why = check(to, &json(), &sent).unwrap_err();
+        assert!(!why.contains("s3cret"), "{to}: {why}");
+    }
+    // A GET holds its document, once, and nothing servers read before it.
+    let own = [("query".to_owned(), "{ a }".to_owned())];
+    let asks = |query: &str, headers: &[(String, String)]| {
+        let to = target(&format!("https://a.example/graphql?{query}"));
+        only_asks(&to, headers, &own)
+    };
+    assert_eq!(asks("x=1&query=%7B+a+%7D", &json()), Ok(()));
+    for query in [
+        "query=%7B+a+%7D&query=1",
+        "query=1",
+        "query=%7B+a+%7D&extensions=1",
+        "ID=1&query=%7B+a+%7D",
+        "query=%7B+a+%7D&_method=POST",
+    ] {
+        assert!(asks(query, &[]).is_err(), "{query}");
     }
     for (name, value) in [
         ("X-HTTP-Method-Override", "DELETE"),
