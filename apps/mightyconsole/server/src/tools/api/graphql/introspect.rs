@@ -22,7 +22,7 @@ use crate::tools::api::schema::{in_turn, proto::shown};
 use crate::tools::api::send::{host_header, with_encoded};
 use crate::tools::api::{ConnectApiProfile, TOOL};
 
-/// All of it: both questions, connecting included.
+/// All of it: every question, connecting included.
 const DEADLINE: Duration = Duration::from_secs(60);
 
 /// Asks the API at `url` for its schema.
@@ -91,13 +91,17 @@ pub async fn fetch(profile: &ConnectApiProfile, via: Via, url: &Url) -> Result<S
             }
             _ => {}
         }
-        let read = in_turn(move || Ok(schema::from_introspection(&got.body))).await?;
-        match read {
+        // Masked before it is cut, here too: what an API says may be megabytes.
+        let hide_in = hide.clone();
+        let read = in_turn(move || {
+            let read = schema::from_introspection(&got.body);
+            Ok(read.map_err(|e| shown(&mask(&e.message, &hide_in))))
+        });
+        match read.await? {
             Ok(schema) => return Ok(schema),
-            // Masked before it is cut.
-            Err(e) => said = shown(&mask(&e.message, &hide)),
+            Err(why) => said = why,
         }
-        // The second question is for an API that does not know all of the first.
+        // The next question is for an API that does not know all of this one.
         if !matches!(status, 200..=299 | 400 | 422) {
             said = format!("status {status}, {said}");
             break;

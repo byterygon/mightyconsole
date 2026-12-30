@@ -18,7 +18,7 @@ use async_graphql_parser::types::{
 use async_graphql_value::{ConstValue, Name};
 use serde::Deserialize;
 
-use super::{at, scan};
+use super::{at, legible, plain, scan};
 use crate::tools::api::schema::proto::shown;
 
 /// A schema's file, its introspection and its kept text at most (§9).
@@ -199,8 +199,14 @@ pub fn read(text: &str) -> Result<Schema, Bad> {
     let text = text.trim_start_matches('\u{feff}');
     match text.trim_start().starts_with('{') {
         true => from_introspection(text.as_bytes()),
-        false => from_sdl(text),
+        // As what is kept is read: it can be larger than the text it was made of.
+        false => kept(&from_sdl(text)?),
     }
+}
+
+/// `schema` read again from the text that is kept of it: what cannot be read later is refused now.
+fn kept(schema: &Schema) -> Result<Schema, Bad> {
+    from_sdl(&schema.sdl()).map_err(|e| Bad { line: None, ..e })
 }
 
 // SDL --------------------------------------------------------------------------------------------
@@ -217,6 +223,7 @@ pub fn from_sdl(text: &str) -> Result<Schema, Bad> {
     if scan(text, None).map_err(|e| bad(0, e))? > MAX_WORDS {
         return Err(bad(0, "the schema declares too much"));
     }
+    let text = legible(text, true).map_err(|e| bad(0, e))?;
     let document = async_graphql_parser::parse_schema(text).map_err(|e| {
         let line = e.positions().next().map_or(0, |p| line_of(p.line));
         bad(line, format!("not a GraphQL schema: {}", at(&e)))
@@ -242,7 +249,9 @@ pub fn from_sdl(text: &str) -> Result<Schema, Bad> {
                 }
             }
             TypeSystemDefinition::Directive(d) => {
-                let (line, d) = (line_of(d.pos.line), d.node);
+                // A definition starts at its description: the line of its name says more.
+                let d = d.node;
+                let line = line_of(d.name.pos.line);
                 let name = d.name.node;
                 let made = Directive {
                     about: d.description.map(|t| t.node),
@@ -259,7 +268,8 @@ pub fn from_sdl(text: &str) -> Result<Schema, Bad> {
                 out.directives.insert(name, made);
             }
             TypeSystemDefinition::Type(t) => {
-                let (line, t) = (line_of(t.pos.line), t.node);
+                let t = t.node;
+                let line = line_of(t.name.pos.line);
                 let name = t.name.node;
                 if BUILT_IN.contains(&name.as_str()) || name.starts_with("__") {
                     continue;
@@ -380,8 +390,8 @@ fn def(kind: TypeKind, on: &[Positioned<ConstDirective>], line: u32) -> Result<D
         TypeKind::Enum(e) => {
             out.kind = Kind::Enum;
             let one = |v: Positioned<async_graphql_parser::types::EnumValueDefinition>| Value {
-                line: line_of(v.pos.line),
-                name: v.node.value.node,
+                line: line_of(v.node.value.pos.line),
+                name: Name::new(plain(&v.node.value.node)),
                 about: v.node.description.map(|t| t.node),
                 deprecated: deprecated(&v.node.directives),
             };
@@ -399,7 +409,7 @@ fn fields(all: Vec<Positioned<FieldDefinition>>) -> Result<Vec<Field>, Bad> {
     all.into_iter()
         .map(|f| {
             Ok(Field {
-                line: line_of(f.pos.line),
+                line: line_of(f.node.name.pos.line),
                 name: f.node.name.node,
                 about: f.node.description.map(|t| t.node),
                 args: inputs(f.node.arguments)?,
@@ -414,12 +424,12 @@ fn fields(all: Vec<Positioned<FieldDefinition>>) -> Result<Vec<Field>, Bad> {
 /// Arguments, or the fields of an input object: sorted, each once.
 fn inputs(all: Vec<Positioned<InputValueDefinition>>) -> Result<Vec<Field>, Bad> {
     let one = |f: Positioned<InputValueDefinition>| Field {
-        line: line_of(f.pos.line),
+        line: line_of(f.node.name.pos.line),
         name: f.node.name.node,
         about: f.node.description.map(|t| t.node),
         args: Vec::new(),
         ty: f.node.ty.node,
-        default: f.node.default_value.map(|v| v.node.to_string()),
+        default: f.node.default_value.map(|v| written(&v.node)),
         deprecated: deprecated(&f.node.directives),
     };
     let mut out: Vec<Field> = all.into_iter().map(one).collect();
@@ -572,6 +582,38 @@ fn quoted(text: &str) -> String {
     serde_json::to_string(text).unwrap_or_default()
 }
 
+/// A value as SDL writes it. The parser's own writing of a control character reads as another one.
+fn written(value: &ConstValue) -> String {
+    fn put(out: &mut String, value: &ConstValue) {
+        match value {
+            ConstValue::String(text) => out.push_str(&quoted(text)),
+            ConstValue::Enum(name) => out.push_str(&plain(name)),
+            ConstValue::List(all) => {
+                out.push('[');
+                for (n, one) in all.iter().enumerate() {
+                    out.push_str(if n > 0 { ", " } else { "" });
+                    put(out, one);
+                }
+                out.push(']');
+            }
+            ConstValue::Object(all) => {
+                out.push('{');
+                for (n, (name, one)) in all.iter().enumerate() {
+                    out.push_str(if n > 0 { ", " } else { "" });
+                    out.push_str(name);
+                    out.push_str(": ");
+                    put(out, one);
+                }
+                out.push('}');
+            }
+            other => out.push_str(&other.to_string()),
+        }
+    }
+    let mut out = String::new();
+    put(&mut out, value);
+    out
+}
+
 fn about(out: &mut String, before: &str, text: Option<&str>) {
     if let Some(text) = text.filter(|t| !t.is_empty()) {
         put(out, format_args!("{before}{}\n", quoted(text)));
@@ -609,14 +651,16 @@ fn arguments(out: &mut String, args: &[Field]) {
 
 // Introspection ----------------------------------------------------------------------------------
 
-/// What an API is asked. The first form has everything of today's specification; an API that does
-/// not know all of it is asked the second.
-pub fn questions() -> [String; 2] {
-    let ask = |more: bool| {
+/// What an API is asked. The first has everything of today's specification; an API that does not
+/// know all of it is asked the next. The last hides arguments and input fields that are deprecated,
+/// so what is newer than asking for them is left out alone before.
+pub fn questions() -> [String; 3] {
+    let ask = |more: bool, one: bool| {
         let on = |text: &'static str| if more { text } else { "" };
         let old = on("(includeDeprecated: true)");
         let was = on(" isDeprecated deprecationReason");
-        let (again, by, one) = (on(" isRepeatable"), on(" specifiedByURL"), on(" isOneOf"));
+        let (again, by) = (on(" isRepeatable"), on(" specifiedByURL"));
+        let one = if one { " isOneOf" } else { "" };
         let deep = "kind name ofType { ".repeat(9) + "kind name" + &" }".repeat(9);
         format!(
             "query IntrospectionQuery {{ __schema {{ queryType {{ name }} mutationType {{ name }} \
@@ -630,7 +674,7 @@ pub fn questions() -> [String; 2] {
              fragment T on __Type {{ {deep} }}"
         )
     };
-    [ask(true), ask(false)]
+    [ask(true, true), ask(true, false), ask(false, false)]
 }
 
 /// A name, checked as it is read: it is written into SDL.
@@ -803,6 +847,8 @@ pub fn from_introspection(json: &[u8]) -> Result<Schema, Bad> {
         ],
         ..Schema::default()
     };
+    // Each default is read by itself, so their words are counted together.
+    let mut words = MAX_WORDS;
     for t in told.types {
         let name = t.name.0;
         if BUILT_IN.contains(&name.as_str()) || name.starts_with("__") {
@@ -840,7 +886,7 @@ pub fn from_introspection(json: &[u8]) -> Result<Schema, Bad> {
                 .filter_map(|n| n.name)
                 .map(|w| w.0)
                 .collect(),
-            fields: told_fields(fields)?,
+            fields: told_fields(fields, &mut words)?,
             values: t.enum_values.into_iter().flatten().map(value).collect(),
             one_of: t.is_one_of == Some(true),
             specified_by: t.specified_by,
@@ -853,7 +899,7 @@ pub fn from_introspection(json: &[u8]) -> Result<Schema, Bad> {
     for d in told.directives.into_iter().flatten() {
         let made = Directive {
             about: d.description,
-            args: told_fields(d.args)?,
+            args: told_fields(d.args, &mut words)?,
             repeatable: d.is_repeatable == Some(true),
             locations: places(d.locations.into_iter()),
         };
@@ -861,8 +907,8 @@ pub fn from_introspection(json: &[u8]) -> Result<Schema, Bad> {
             out.directives.insert(d.name.0, made);
         }
     }
-    // Written and read again: one reader checks both kinds, and what is kept can be read.
-    from_sdl(&out.sdl()).map_err(|e| Bad { line: None, ..e })
+    // One reader checks both kinds.
+    kept(&out)
 }
 
 fn reason(old: Option<bool>, why: Option<String>) -> Option<String> {
@@ -872,7 +918,7 @@ fn reason(old: Option<bool>, why: Option<String>) -> Option<String> {
     }
 }
 
-fn told_fields(all: Option<Vec<ToldField>>) -> Result<Vec<Field>, Bad> {
+fn told_fields(all: Option<Vec<ToldField>>, words: &mut usize) -> Result<Vec<Field>, Bad> {
     all.into_iter()
         .flatten()
         .map(|f| {
@@ -885,8 +931,8 @@ fn told_fields(all: Option<Vec<ToldField>>) -> Result<Vec<Field>, Bad> {
                 })?,
                 name: f.name.0,
                 about: f.description,
-                args: told_fields(f.args)?,
-                default: f.default_value.map(literal),
+                args: told_fields(f.args, words)?,
+                default: f.default_value.map(|d| literal(d, words)).transpose()?,
                 deprecated: reason(f.is_deprecated, f.deprecation_reason),
                 line: 0,
             })
@@ -914,11 +960,19 @@ fn told_type(of: ToldRef) -> Option<Type> {
     }
 }
 
-/// A default as SDL writes it. Some APIs say one that is no GraphQL value: it stays, as a string.
-fn literal(text: String) -> String {
+/// A default as SDL writes it, of at most `words` words, which it takes. Some APIs say one that is
+/// no GraphQL value: it stays, as a string.
+fn literal(text: String, words: &mut usize) -> Result<String, Bad> {
     let alone = format!("input A{{a:A={text}\n}}");
-    let whole = scan(&alone, None).is_ok_and(|words| words <= MAX_WORDS);
-    let read = whole.then(|| async_graphql_parser::parse_schema(&alone).ok());
+    let read = match scan(&alone, None) {
+        Ok(n) => {
+            let left = words.checked_sub(n);
+            *words = left.ok_or_else(|| bad(0, "the schema declares too much"))?;
+            let alone = legible(&alone, true).ok();
+            alone.map(|text| async_graphql_parser::parse_schema(text).ok())
+        }
+        Err(_) => None,
+    };
     let value = read.flatten().and_then(|mut d| {
         let one = d.definitions.pop().filter(|_| d.definitions.is_empty())?;
         let TypeSystemDefinition::Type(t) = one else {
@@ -930,7 +984,7 @@ fn literal(text: String) -> String {
         let field = i.fields.pop().filter(|_| i.fields.is_empty())?;
         field.node.default_value
     });
-    value.map_or_else(|| quoted(&text), |v| v.node.to_string())
+    Ok(value.map_or_else(|| quoted(&text), |v| written(&v.node)))
 }
 
 #[cfg(test)]

@@ -94,6 +94,21 @@ fn what_is_no_schema_says_where() {
             "twice",
         ),
         (
+            "type Query {\n \"\"\"\n about\n \"\"\"\n b(\n\"x\"\n c: Int): Gone }",
+            Some(5),
+            "no type is called Gone",
+        ),
+        (
+            "type Query { a: Int }\n\"x\"\nenum E {\n A\n\"x\"\n A }",
+            Some(6),
+            "A is declared twice",
+        ),
+        (
+            "type Query { a: Int }\n\"x\"\nscalar A\n\"x\"\nscalar A",
+            Some(5),
+            "A is declared twice",
+        ),
+        (
             "union U = X type Query { a: Int }",
             Some(1),
             "no type is called X",
@@ -118,6 +133,102 @@ fn what_is_no_schema_says_where() {
             assert_eq!(at, line, "{text}");
         }
     }
+}
+
+#[test]
+fn valid_schemas_the_parser_refuses_are_read() {
+    let query = "type Query { a: Int }";
+    for (text, same) in [
+        ("\"\"\"About\nit é\"\"\"\nschema { query: Query }", ""),
+        ("\"schema\" schema @a(b: nullable) { query: Query }", ""),
+        (
+            "enum E @a(b: nullable) { nullable \"x\" trueish @deprecated falsePositive @nullable }",
+            "enum E { falsePositive \"x\" trueish @deprecated nullable }",
+        ),
+        (
+            "input I { a: [ [ Int ! ]\n! ] ! = [[1]] @a, b: Int ! }",
+            "input I { b: Int! a: [[Int!]!]! = [[1]] }",
+        ),
+        (
+            "type T { a(b: [ # x\n Int ]): Int ! }",
+            "type T { a(b: [Int]): Int! }",
+        ),
+        (
+            "interface A { a: Int } interface B { a: Int } interface C { a: Int } \
+             extend interface A implements & B & C extend interface B implements C scalar S",
+            "interface A implements B & C { a: Int } interface B implements C { a: Int } \
+             interface C { a: Int } scalar S",
+        ),
+        (
+            "extend interface A implements B @a interface B { a: Int } interface A { a: Int }",
+            "interface A implements B { a: Int } interface B { a: Int }",
+        ),
+        // Names that are words of the language.
+        (
+            "type enum { nullable: Int trueish(falseF: nullType): Int } scalar nullType",
+            "scalar nullType type enum { trueish(falseF: nullType): Int nullable: Int }",
+        ),
+        (
+            "enum type type implements implements enum { a: Int } interface enum { a: Int } \
+             enum schema { nullable } union nullU = implements",
+            "enum schema { nullable } enum type interface enum { a: Int } union nullU = implements \
+             type implements implements enum { a: Int }",
+        ),
+    ] {
+        let found = read(&format!("{text} {query}")).unwrap_or_else(|e| panic!("{text}: {e:?}"));
+        assert_eq!(found.sdl(), sdl(&format!("{same} {query}")).sdl(), "{text}");
+        assert!(!found.sdl().contains("nULl"), "{text}");
+    }
+    let found = sdl(
+        "enum O { asc nulls_last } input I { o: O = nulls_last l: [O] = [asc, nulls_last] \
+         d: I = {o: nulls_last} } directive @d(o: O = nulls_last) on FIELD type Query { a: O }",
+    );
+    let text = found.sdl();
+    for has in [
+        "  nulls_last\n",
+        "  o: O = nulls_last\n",
+        "  l: [O] = [asc, nulls_last]\n",
+        "  d: I = {o: nulls_last}\n",
+        "@d(o: O = nulls_last)",
+    ] {
+        assert!(text.contains(has), "{has}\n{text}");
+    }
+    assert!(find(&found.types["O"].values, "nulls_last").is_some());
+    assert!(
+        why("enum E { nULla } type Query { a: E }")
+            .1
+            .contains("a name starts with")
+    );
+}
+
+#[test]
+fn a_default_reads_the_same_again() {
+    for text in ["\\f", "\\u000b\\u0000", "\\u0085", "\\\"\\\\\\n", "\\u2028"] {
+        let found = sdl(&format!("type Query {{ a(b: String = \"{text}\"): Int }}"));
+        let default = found.types["Query"].fields[0].args[0]
+            .default
+            .clone()
+            .unwrap();
+        let said: String = serde_json::from_str(&default).unwrap();
+        let meant: String = serde_json::from_str(&format!("\"{text}\"")).unwrap();
+        assert_eq!(said, meant, "{default}");
+        assert_eq!(sdl(&found.sdl()).sdl(), found.sdl());
+    }
+}
+
+/// What is kept can be larger than what was given: it is what the limits are for.
+#[test]
+fn a_schema_whose_kept_text_could_not_be_read_again_is_refused() {
+    let control = format!(
+        "\"\"\"{}\"\"\" type Query {{ a: Int }}",
+        "\u{1}".repeat(6 << 20)
+    );
+    assert!(why(&control).1.contains("over 32 MiB"));
+    let fields: String = (0..190_000)
+        .map(|n| format!("f{n}:ID@deprecated "))
+        .collect();
+    let (line, why) = why(&format!("type Query {{ {fields} }}"));
+    assert_eq!((line, &*why), (None, "the schema declares too much"));
 }
 
 /// `kind` with `more`, as an introspection writes a type.
@@ -170,6 +281,24 @@ fn an_introspection_gives_the_same_as_its_sdl() {
         assert_eq!(a.args[0].default.as_deref(), Some(&*quoted(odd)), "{odd}");
         assert_eq!(found.types.len(), 1);
     }
+    let found = read(&query("[nullable, {trueish: falseF}]")).unwrap().sdl();
+    assert!(
+        found.contains("n: Int = [nullable, {trueish: falseF}]"),
+        "{found}"
+    );
+    // Defaults are read one by one and counted together.
+    let list = format!("[{}]", "1,".repeat(100_000));
+    let args: Vec<String> = (0..20)
+        .map(|n| arg(&list).replace("\"n\"", &format!("\"n{n}\"")))
+        .collect();
+    let more = format!(
+        r#","fields":[{{"name":"a","args":[{}],"type":{int}}}]"#,
+        args.join(",")
+    );
+    let from = Instant::now();
+    let many = why(&introspection(&told("OBJECT", "Query", &more)));
+    assert!(many.1.contains("declares too much"));
+    println!("defaults: {:?}", from.elapsed());
     // A name that is no name does not get through.
     let more = format!(r#","fields":[{{"name":"a: Int }} type X {{ b","type":{int}}}]"#);
     let named = introspection(&told("OBJECT", "Query", &more));
@@ -178,6 +307,13 @@ fn an_introspection_gives_the_same_as_its_sdl() {
 
 #[test]
 fn the_questions_are_valid_and_a_deep_or_large_answer_is_refused() {
+    // Only the last leaves out what would hide a deprecated argument.
+    let [all, before, last] = questions();
+    assert_eq!(before, all.replace(" isOneOf", ""));
+    assert_ne!(before, all);
+    assert!(before.contains("args(includeDeprecated: true)"));
+    assert!(before.contains("inputFields(includeDeprecated: true)"));
+    assert!(!last.contains("args(") && !last.contains("inputFields("));
     for ask in questions() {
         let found = super::super::operation(&ask, None).unwrap();
         assert_eq!(found.name.as_deref(), Some("IntrospectionQuery"));
