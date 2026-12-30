@@ -3729,6 +3729,7 @@ dependencies = [
  "lz4",
  "md-5",
  "message-codecs",
+ "miette",
  "net-route",
  "p12-keystore",
  "parquet",

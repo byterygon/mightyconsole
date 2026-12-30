@@ -104,7 +104,7 @@ pub struct Rest {
     pub encoding: Option<String>,
 }
 
-fn ms(since: Instant) -> u64 {
+pub(super) fn ms(since: Instant) -> u64 {
     u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX)
 }
 
@@ -117,7 +117,7 @@ pub fn where_(url: &Url) -> String {
     format!("{}{}", url.origin().ascii_serialization(), url.path())
 }
 
-trait Stream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin {}
+pub trait Stream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin {}
 impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Send + Unpin> Stream for T {}
 
 /// A request body: built bytes, or a stream that reads files from disk as it goes.
@@ -185,6 +185,99 @@ pub fn body(pieces: Vec<Piece>) -> SendBody {
     StreamBody::new(frames).boxed_unsync()
 }
 
+/// A connection to the API, before the first byte of HTTP.
+pub struct Link {
+    pub stream: Box<dyn Stream>,
+    /// HTTP/2 was agreed on; without TLS nothing asks the API, so only when it was chosen.
+    pub http2: bool,
+    pub connect_ms: u64,
+    pub tls_ms: Option<u64>,
+    pub tls: Option<TlsFacts>,
+}
+
+/// Opens a connection to `url` with `connector`, over TLS when it is `https`.
+pub async fn connect(
+    connector: &mut Connector,
+    tls: Option<Arc<ClientConfig>>,
+    url: &Url,
+    version: Option<ApiHttpVersion>,
+) -> Result<Link, ToolError> {
+    let started = Instant::now();
+    let uri: hyper::Uri = url
+        .as_str()
+        .parse()
+        .map_err(|_| connect_error(format!("{} is not an address", where_(url))))?;
+    let tcp: Conn = connector
+        .call(uri)
+        .await
+        .map_err(|e| transport(url, e.as_ref()))?
+        .into_inner();
+    let connect_ms = ms(started);
+    let mut config = match (url.scheme(), tls) {
+        ("https", Some(config)) => config,
+        ("https", None) => return Err(connect_error("https needs TLS options")),
+        _ => {
+            return Ok(Link {
+                stream: Box::new(tcp),
+                http2: version == Some(ApiHttpVersion::Http2),
+                connect_ms,
+                tls_ms: None,
+                tls: None,
+            });
+        }
+    };
+    Arc::make_mut(&mut config).alpn_protocols = match version {
+        Some(ApiHttpVersion::Http1) => vec![b"http/1.1".to_vec()],
+        Some(ApiHttpVersion::Http2) => vec![b"h2".to_vec()],
+        None => vec![b"h2".to_vec(), b"http/1.1".to_vec()],
+    };
+    let at = Instant::now();
+    let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
+    let name = ServerName::try_from(host.to_owned())
+        .map_err(|_| connect_error(format!("{host} is not a host name")))?;
+    let stream = tokio_rustls::TlsConnector::from(config)
+        .connect(name, tcp)
+        .await
+        .map_err(|e| {
+            ToolError::new(
+                ToolErrorKind::Tls,
+                TOOL,
+                format!("TLS with {} failed: {e}", where_(url)),
+            )
+        })?;
+    let (_, session) = stream.get_ref();
+    let certs = session.peer_certificates().unwrap_or_default();
+    let facts = TlsFacts {
+        version: session
+            .protocol_version()
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_owned(),
+        cipher: session
+            .negotiated_cipher_suite()
+            .and_then(|c| c.suite().as_str())
+            .unwrap_or_default()
+            .to_owned(),
+        certificate_sha256: certs
+            .first()
+            .map(|c| {
+                Sha256::digest(c.as_ref())
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        chain: certs.len(),
+    };
+    Ok(Link {
+        http2: session.alpn_protocol() == Some(b"h2"),
+        stream: Box::new(stream),
+        connect_ms,
+        tls_ms: Some(ms(at)),
+        tls: Some(facts),
+    })
+}
+
 /// Sends `request` to `url` and reads the answer, all within `deadline`.
 pub async fn exchange(
     mut connector: Connector,
@@ -201,81 +294,21 @@ pub async fn exchange(
         None => wire.version,
     };
     let work = async {
-        let uri: hyper::Uri = url
-            .as_str()
-            .parse()
-            .map_err(|_| connect_error(format!("{} is not an address", where_(url))))?;
-        let tcp: Conn = connector
-            .call(uri)
-            .await
-            .map_err(|e| transport(url, e.as_ref()))?
-            .into_inner();
+        let link = connect(&mut connector, tls, url, version).await?;
+        if version == Some(ApiHttpVersion::Http2) && !link.http2 {
+            return Err(connect_error(format!(
+                "{} does not offer HTTP/2: choose Automatic or 1.1 in the request's settings",
+                where_(url)
+            )));
+        }
+        let http2 = link.http2;
         let mut out = Exchange {
-            connect_ms: ms(started),
+            connect_ms: link.connect_ms,
+            tls_ms: link.tls_ms,
+            tls: link.tls,
             ..Exchange::default()
         };
-        // Without TLS nothing asks the API: HTTP/2 only when it was chosen.
-        let mut http2 = version == Some(ApiHttpVersion::Http2);
-        let stream: Box<dyn Stream> = match (url.scheme(), tls) {
-            ("https", Some(mut config)) => {
-                Arc::make_mut(&mut config).alpn_protocols = match version {
-                    Some(ApiHttpVersion::Http1) => vec![b"http/1.1".to_vec()],
-                    Some(ApiHttpVersion::Http2) => vec![b"h2".to_vec()],
-                    None => vec![b"h2".to_vec(), b"http/1.1".to_vec()],
-                };
-                let at = Instant::now();
-                let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
-                let name = ServerName::try_from(host.to_owned())
-                    .map_err(|_| connect_error(format!("{host} is not a host name")))?;
-                let stream = tokio_rustls::TlsConnector::from(config)
-                    .connect(name, tcp)
-                    .await
-                    .map_err(|e| {
-                        ToolError::new(
-                            ToolErrorKind::Tls,
-                            TOOL,
-                            format!("TLS with {} failed: {e}", where_(url)),
-                        )
-                    })?;
-                out.tls_ms = Some(ms(at));
-                let (_, session) = stream.get_ref();
-                let picked = session.alpn_protocol() == Some(b"h2");
-                if http2 && !picked {
-                    return Err(connect_error(format!(
-                        "{} does not offer HTTP/2: choose Automatic or 1.1 in the request's settings",
-                        where_(url)
-                    )));
-                }
-                http2 = picked;
-                let certs = session.peer_certificates().unwrap_or_default();
-                out.tls = Some(TlsFacts {
-                    version: session
-                        .protocol_version()
-                        .and_then(|v| v.as_str())
-                        .unwrap_or_default()
-                        .to_owned(),
-                    cipher: session
-                        .negotiated_cipher_suite()
-                        .and_then(|c| c.suite().as_str())
-                        .unwrap_or_default()
-                        .to_owned(),
-                    certificate_sha256: certs
-                        .first()
-                        .map(|c| {
-                            Sha256::digest(c.as_ref())
-                                .iter()
-                                .map(|b| format!("{b:02x}"))
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                    chain: certs.len(),
-                });
-                Box::new(stream)
-            }
-            ("https", None) => return Err(connect_error("https needs TLS options")),
-            _ => Box::new(tcp),
-        };
-        let io = TokioIo::new(stream);
+        let io = TokioIo::new(link.stream);
         let failed = |e: hyper::Error| connect_error(format!("{}: {e}", where_(url)));
         let response = if http2 {
             let (mut sender, conn) = hyper::client::conn::http2::Builder::new(TokioExecutor::new())

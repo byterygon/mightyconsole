@@ -10,6 +10,12 @@
 //! `api_opened` keeps when each person last opened each API (`<profile>\0<user>` → ms), for the
 //! background check and who is told of a breaking version (§3.17.6).
 //!
+//! `api_schemas` and `api_schema_versions` hold the schemas of other kinds (DOC-41 §5.1, §8.1) in
+//! the same shape, keyed `<profile>\0<kind>` and `<profile>\0<kind>\0<version>\0<part>`: `d` is a
+//! gRPC API's descriptor set; there is no index. Of their row, `link` is the environment it came
+//! from and `definition` how (`reflection`, `upload`); so is `title` of a version, and
+//! `endpoints` counts its methods.
+//!
 //! A version is written with its row in one transaction, and the versions past the limits
 //! ([`MAX_VERSIONS`], [`MAX_KEPT_BYTES`]) go in the same transaction, oldest first, never the
 //! current one.
@@ -23,6 +29,9 @@ use super::{Store, err, json, read_json};
 pub(crate) const API_SPECS: TableDefinition<&str, &[u8]> = TableDefinition::new("api_specs");
 pub(crate) const API_SPEC_VERSIONS: TableDefinition<&str, &[u8]> =
     TableDefinition::new("api_spec_versions");
+pub(crate) const API_SCHEMAS: TableDefinition<&str, &[u8]> = TableDefinition::new("api_schemas");
+pub(crate) const API_SCHEMA_VERSIONS: TableDefinition<&str, &[u8]> =
+    TableDefinition::new("api_schema_versions");
 pub(crate) const API_DRIFT: TableDefinition<&str, &[u8]> = TableDefinition::new("api_drift");
 pub(crate) const API_OPENED: TableDefinition<&str, u64> = TableDefinition::new("api_opened");
 
@@ -165,6 +174,29 @@ impl SpecRow {
     }
 }
 
+/// The two tables of one sort of copy, and the key of an API in them.
+struct At<'a> {
+    rows: TableDefinition<'static, &'static str, &'static [u8]>,
+    versions: TableDefinition<'static, &'static str, &'static [u8]>,
+    key: std::borrow::Cow<'a, str>,
+}
+
+fn spec(profile: &str) -> At<'_> {
+    At {
+        rows: API_SPECS,
+        versions: API_SPEC_VERSIONS,
+        key: profile.into(),
+    }
+}
+
+fn schema(profile: &str, kind: &str) -> At<'static> {
+    At {
+        rows: API_SCHEMAS,
+        versions: API_SCHEMA_VERSIONS,
+        key: format!("{profile}\0{kind}").into(),
+    }
+}
+
 /// zstd at a level that keeps a sync quick.
 pub fn compress(bytes: &[u8]) -> Result<Vec<u8>, StoreError> {
     zstd::bulk::compress(bytes, 3).map_err(err)
@@ -173,9 +205,18 @@ pub fn compress(bytes: &[u8]) -> Result<Vec<u8>, StoreError> {
 impl Store {
     /// The row of `profile`, `None` before its first sync.
     pub fn api_spec(&self, profile: &str) -> Result<Option<SpecRow>, StoreError> {
+        self.copy_row(&spec(profile))
+    }
+
+    /// The row of the schema of `kind`, `None` before the first one.
+    pub fn api_schema(&self, profile: &str, kind: &str) -> Result<Option<SpecRow>, StoreError> {
+        self.copy_row(&schema(profile, kind))
+    }
+
+    fn copy_row(&self, at: &At<'_>) -> Result<Option<SpecRow>, StoreError> {
         let read = self.db.begin_read().map_err(err)?;
-        let table = read.open_table(API_SPECS).map_err(err)?;
-        match table.get(profile).map_err(err)? {
+        let table = read.open_table(at.rows).map_err(err)?;
+        match table.get(&*at.key).map_err(err)? {
             Some(row) => read_json(row.value(), "an API spec row").map(Some),
             None => Ok(None),
         }
@@ -189,10 +230,32 @@ impl Store {
         part: Part,
         max: usize,
     ) -> Result<Option<Vec<u8>>, StoreError> {
+        self.copy_part(&spec(profile), version, part, max)
+    }
+
+    /// The same of a schema.
+    pub fn api_schema_part(
+        &self,
+        profile: &str,
+        kind: &str,
+        version: u64,
+        part: Part,
+        max: usize,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
+        self.copy_part(&schema(profile, kind), version, part, max)
+    }
+
+    fn copy_part(
+        &self,
+        at: &At<'_>,
+        version: u64,
+        part: Part,
+        max: usize,
+    ) -> Result<Option<Vec<u8>>, StoreError> {
         let read = self.db.begin_read().map_err(err)?;
-        let table = read.open_table(API_SPEC_VERSIONS).map_err(err)?;
+        let table = read.open_table(at.versions).map_err(err)?;
         let Some(row) = table
-            .get(key(profile, version, part).as_str())
+            .get(key(&at.key, version, part).as_str())
             .map_err(err)?
         else {
             return Ok(None);
@@ -204,10 +267,24 @@ impl Store {
 
     /// Writes the row alone (an attempt that brought no new version).
     pub fn put_api_spec(&self, profile: &str, row: &SpecRow) -> Result<(), StoreError> {
+        self.put_copy_row(&spec(profile), row)
+    }
+
+    /// The same of a schema.
+    pub fn put_api_schema(
+        &self,
+        profile: &str,
+        kind: &str,
+        row: &SpecRow,
+    ) -> Result<(), StoreError> {
+        self.put_copy_row(&schema(profile, kind), row)
+    }
+
+    fn put_copy_row(&self, at: &At<'_>, row: &SpecRow) -> Result<(), StoreError> {
         let write = self.db.begin_write().map_err(err)?;
         {
-            let mut table = write.open_table(API_SPECS).map_err(err)?;
-            table.insert(profile, json(row)?.as_slice()).map_err(err)?;
+            let mut table = write.open_table(at.rows).map_err(err)?;
+            table.insert(&*at.key, json(row)?.as_slice()).map_err(err)?;
         }
         write.commit().map_err(err)
     }
@@ -217,6 +294,28 @@ impl Store {
     pub fn put_api_spec_version(
         &self,
         profile: &str,
+        row: SpecRow,
+        meta: VersionMeta,
+        parts: [Option<Vec<u8>>; 3],
+    ) -> Result<Vec<u64>, StoreError> {
+        self.put_copy_version(&spec(profile), row, meta, parts)
+    }
+
+    /// The same of a schema.
+    pub fn put_api_schema_version(
+        &self,
+        profile: &str,
+        kind: &str,
+        row: SpecRow,
+        meta: VersionMeta,
+        parts: [Option<Vec<u8>>; 3],
+    ) -> Result<Vec<u64>, StoreError> {
+        self.put_copy_version(&schema(profile, kind), row, meta, parts)
+    }
+
+    fn put_copy_version(
+        &self,
+        at: &At<'_>,
         mut row: SpecRow,
         mut meta: VersionMeta,
         parts: [Option<Vec<u8>>; 3],
@@ -228,23 +327,25 @@ impl Store {
         let gone = row.prune();
         let write = self.db.begin_write().map_err(err)?;
         {
-            let mut versions = write.open_table(API_SPEC_VERSIONS).map_err(err)?;
+            let mut versions = write.open_table(at.versions).map_err(err)?;
             for (part, bytes) in Part::ALL.into_iter().zip(parts) {
                 if let Some(bytes) = bytes {
                     versions
-                        .insert(key(profile, version, part).as_str(), bytes.as_slice())
+                        .insert(key(&at.key, version, part).as_str(), bytes.as_slice())
                         .map_err(err)?;
                 }
             }
             for old in &gone {
                 for part in Part::ALL {
                     versions
-                        .remove(key(profile, *old, part).as_str())
+                        .remove(key(&at.key, *old, part).as_str())
                         .map_err(err)?;
                 }
             }
-            let mut table = write.open_table(API_SPECS).map_err(err)?;
-            table.insert(profile, json(&row)?.as_slice()).map_err(err)?;
+            let mut table = write.open_table(at.rows).map_err(err)?;
+            table
+                .insert(&*at.key, json(&row)?.as_slice())
+                .map_err(err)?;
         }
         write.commit().map_err(err)?;
         Ok(gone)
@@ -402,7 +503,7 @@ fn clear_drift(write: &redb::WriteTransaction, profile: &str) -> Result<usize, S
     Ok(keys.len())
 }
 
-/// Removes an API's copy, versions and drift report, in a transaction the caller holds (the
+/// Removes an API's copies, versions and drift report, in a transaction the caller holds (the
 /// profile's delete).
 pub(crate) fn forget_in(write: &redb::WriteTransaction, profile: &str) -> Result<(), StoreError> {
     clear_drift(write, profile)?;
@@ -423,16 +524,18 @@ pub(crate) fn forget_in(write: &redb::WriteTransaction, profile: &str) -> Result
         .map_err(err)?
         .remove(profile)
         .map_err(err)?;
-    let mut versions = write.open_table(API_SPEC_VERSIONS).map_err(err)?;
-    let (from, to) = (format!("{profile}\0"), format!("{profile}\u{1}"));
-    let keys: Vec<String> = versions
-        .range(from.as_str()..to.as_str())
-        .map_err(err)?
-        .map(|row| row.map(|(k, _)| k.value().to_owned()))
-        .collect::<Result<_, _>>()
-        .map_err(err)?;
-    for k in keys {
-        versions.remove(k.as_str()).map_err(err)?;
+    for table in [API_SPEC_VERSIONS, API_SCHEMAS, API_SCHEMA_VERSIONS] {
+        let mut table = write.open_table(table).map_err(err)?;
+        let (from, to) = (format!("{profile}\0"), format!("{profile}\u{1}"));
+        let keys: Vec<String> = table
+            .range(from.as_str()..to.as_str())
+            .map_err(err)?
+            .map(|row| row.map(|(k, _)| k.value().to_owned()))
+            .collect::<Result<_, _>>()
+            .map_err(err)?;
+        for k in keys {
+            table.remove(k.as_str()).map_err(err)?;
+        }
     }
     Ok(())
 }
@@ -468,6 +571,48 @@ mod tests {
         row.current = Some(22);
         assert_eq!(row.prune().len(), 20);
         assert_eq!(row.versions, [meta(22, MAX_KEPT_BYTES + 1)]);
+    }
+
+    #[test]
+    fn schemas_of_two_kinds_and_the_spec_stand_apart_and_go_with_the_api() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open_for_tests(dir.path());
+        let part = |text: &[u8]| [Some(compress(text).unwrap()), None, None];
+        for (profile, kind) in [("p", "grpc"), ("p", "other"), ("p2", "grpc")] {
+            let text = format!("{profile} {kind}");
+            store
+                .put_api_schema_version(
+                    profile,
+                    kind,
+                    SpecRow::default(),
+                    meta(1, 0),
+                    part(text.as_bytes()),
+                )
+                .unwrap();
+        }
+        store
+            .put_api_spec_version("p", SpecRow::default(), meta(1, 0), part(b"spec"))
+            .unwrap();
+        let read = |profile: &str, kind: &str| {
+            let part = store.api_schema_part(profile, kind, 1, Part::Document, 100);
+            part.unwrap().map(|b| String::from_utf8(b).unwrap())
+        };
+        assert_eq!(read("p", "grpc").as_deref(), Some("p grpc"));
+        assert_eq!(read("p", "other").as_deref(), Some("p other"));
+        assert_eq!(
+            store
+                .api_spec_part("p", 1, Part::Document, 100)
+                .unwrap()
+                .unwrap(),
+            b"spec"
+        );
+        let write = store.db.begin_write().unwrap();
+        forget_in(&write, "p").unwrap();
+        write.commit().unwrap();
+        assert_eq!((read("p", "grpc"), read("p", "other")), (None, None));
+        assert!(store.api_schema("p", "grpc").unwrap().is_none());
+        assert!(store.api_spec("p").unwrap().is_none());
+        assert_eq!(read("p2", "grpc").as_deref(), Some("p2 grpc"));
     }
 }
 

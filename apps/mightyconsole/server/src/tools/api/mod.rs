@@ -23,6 +23,7 @@ pub mod document;
 pub mod drift;
 pub mod dynamic;
 pub mod env_file;
+pub mod grpc;
 pub mod history;
 pub mod hosts;
 pub mod http;
@@ -41,6 +42,7 @@ pub mod requests;
 pub mod rules;
 pub mod runs;
 pub mod samples;
+pub mod schema;
 pub mod schemes;
 pub mod scripts;
 pub mod search;
@@ -120,12 +122,38 @@ impl fmt::Debug for ApiSpecSource {
     }
 }
 
+/// How the API's schema is asked for by reflection (DOC-41 §1, question 4): the API's own
+/// credential, never a person's.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiSchemaCredential {
+    pub credential: ApiCredential,
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub header_name: Option<String>,
+    /// The password or the header's value. A secret.
+    #[serde(default)]
+    pub secret: Option<String>,
+}
+
+impl fmt::Debug for ApiSchemaCredential {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ApiSchemaCredential")
+            .field("credential", &self.credential)
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiEnvironmentTarget {
     pub id: String,
     pub name: String,
     pub base_url: String,
+    /// Where gRPC calls and reflection go (DOC-41 §8).
+    #[serde(default)]
+    pub grpc_url: Option<String>,
     /// A Write send needs `protectedConfirmed` (DOC-30 §3.17.2).
     #[serde(default)]
     pub protected: bool,
@@ -149,6 +177,7 @@ impl fmt::Debug for ApiEnvironmentTarget {
             .field("id", &self.id)
             .field("name", &self.name)
             .field("base_url", &self.base_url)
+            .field("grpc_url", &self.grpc_url)
             .field("protected", &self.protected)
             .field("schemes", &self.schemes.keys().collect::<Vec<_>>())
             .finish_non_exhaustive()
@@ -162,6 +191,8 @@ pub struct ConnectApiProfile {
     pub name: String,
     #[serde(default)]
     pub spec: Option<ApiSpecSource>,
+    #[serde(default)]
+    pub schema: Option<ApiSchemaCredential>,
     #[serde(default)]
     pub environments: Vec<ApiEnvironmentTarget>,
     /// The API's shared variables, for every environment (DOC-40 §4.1).
@@ -442,13 +473,51 @@ pub fn resolved_servers(doc: &Document, base: &Url) -> Vec<ApiServer> {
         .collect()
 }
 
-/// Starts a sync in the background when the copy is older than [`STALE_MS`] (DOC-30 §3.4),
+/// Starts a sync in the background of each copy that is older than [`STALE_MS`] (DOC-30 §3.4),
 /// with the profile this connect resolved; recorded once it ends ([`crate::audit::Event::ApiSync`]).
 /// How long an opening counts for the notification (DOC-30 §3.17.6).
 pub const OPENED_WINDOW_MS: u64 = 14 * 24 * 60 * 60 * 1000;
 
 /// Tells who opened the API lately and may still read it of a new version that breaks callers.
 async fn announce(hub: &Arc<Hub>, store: Arc<Store>, profile_id: String, out: &ApiSyncOutput) {
+    let profile = profile_id.clone();
+    tell(hub, store, profile_id, out, |version, breaking| {
+        crate::core::AppEvent::ApiSpecChanged {
+            profile,
+            version,
+            breaking,
+        }
+    })
+    .await;
+}
+
+/// The same of a schema (DOC-41 §5.1).
+async fn announce_schema(
+    hub: &Arc<Hub>,
+    store: Arc<Store>,
+    profile_id: String,
+    schema: schema::ApiSchemaKind,
+    out: &ApiSyncOutput,
+) {
+    let profile = profile_id.clone();
+    tell(hub, store, profile_id, out, |version, breaking| {
+        crate::core::AppEvent::ApiSchemaChanged {
+            profile,
+            schema: schema.key().to_owned(),
+            version,
+            breaking,
+        }
+    })
+    .await;
+}
+
+async fn tell(
+    hub: &Arc<Hub>,
+    store: Arc<Store>,
+    profile_id: String,
+    out: &ApiSyncOutput,
+    event: impl FnOnce(u64, u32) -> crate::core::AppEvent,
+) {
     let (Some(version), Some(counts)) = (out.version, out.counts) else {
         return;
     };
@@ -457,17 +526,13 @@ async fn announce(hub: &Arc<Hub>, store: Arc<Store>, profile_id: String, out: &A
     }
     let since = security_types::unix_now_ms().saturating_sub(OPENED_WINDOW_MS);
     let opened = {
-        let (store, id) = (store, profile_id.clone());
+        let id = profile_id.clone();
         tokio::task::spawn_blocking(move || store.api_opened_since(&id, since)).await
     };
     let Ok(Ok(opened)) = opened else {
         return;
     };
-    let event = crate::core::AppEvent::ApiSpecChanged {
-        profile: profile_id.clone(),
-        version,
-        breaking: counts.breaking,
-    };
+    let event = event(version, counts.breaking);
     let _ = hub
         .publish_to_readers(TOOL, profile_id, event, move |p| opened.contains(&p.id))
         .await;
@@ -481,6 +546,57 @@ fn is_fresh(row: Option<&SpecRow>, now: u64) -> bool {
     })
 }
 
+/// Who a sync by itself is recorded as, and where.
+struct Recorded {
+    principal: security_types::Principal,
+    target: security_types::TargetRef,
+    /// The call it belongs to; empty for the background check.
+    parent: String,
+}
+
+impl Recorded {
+    fn write(
+        self,
+        hub: &Hub,
+        name: &'static str,
+        profile_id: &str,
+        done: Result<&ApiSyncOutput, &ToolError>,
+    ) {
+        let (mut fields, error) = match done {
+            Ok(out) => (sync_notes(out), None),
+            Err(e) => (
+                vec![("profile", profile_id.to_owned())],
+                Some(e.message.clone()),
+            ),
+        };
+        if name == SCHEMA_SYNC {
+            fields.push(("protocol", schema::ApiSchemaKind::Grpc.key().to_owned()));
+        }
+        hub.audit_event(&crate::audit::Event::ApiSync {
+            name,
+            principal: self.principal,
+            target: Some(self.target),
+            parent: self.parent,
+            fields,
+            error,
+        });
+    }
+}
+
+const SPEC_SYNC: &str = "api.spec.sync";
+const SCHEMA_SYNC: &str = "api.schema.sync";
+
+/// The copies that a sync by itself brings in line when they are stale: the spec and the gRPC
+/// schema. For a blocking thread.
+fn stale(store: &Store, id: &str, profile: &ConnectApiProfile, now: u64) -> (bool, bool) {
+    let spec = profile.spec.is_some()
+        && matches!(store.api_spec(id), Ok(row) if !is_fresh(row.as_ref(), now));
+    let kind = schema::ApiSchemaKind::Grpc.key();
+    let schema = matches!(store.api_schema(id, kind), Ok(row)
+        if schema::syncs(profile, row.as_ref()) && !is_fresh(row.as_ref(), now));
+    (spec, schema)
+}
+
 async fn sync_if_stale(
     hub: &Arc<Hub>,
     ctx: &Ctx,
@@ -490,49 +606,66 @@ async fn sync_if_stale(
     via: Via,
     target: security_types::TargetRef,
 ) {
-    let row = {
-        let (store, id) = (Arc::clone(&store), profile_id.clone());
-        tokio::task::spawn_blocking(move || store.api_spec(&id)).await
+    let profile = Arc::new(profile);
+    let found = {
+        let (store, id, profile) = (Arc::clone(&store), profile_id.clone(), Arc::clone(&profile));
+        let now = security_types::unix_now_ms();
+        tokio::task::spawn_blocking(move || stale(&store, &id, &profile, now)).await
     };
-    let Ok(Ok(row)) = row else {
-        return;
+    let (spec, schema) = found.unwrap_or_default();
+    let recorded = || Recorded {
+        principal: ctx.principal().clone(),
+        target: target.clone(),
+        parent: ambidex::CallScope::current()
+            .map(|s| s.correlation_id().to_owned())
+            .unwrap_or_default(),
     };
-    if is_fresh(row.as_ref(), security_types::unix_now_ms()) {
-        return;
-    }
-    let hub = Arc::clone(hub);
-    let principal = ctx.principal().clone();
-    let parent = ambidex::CallScope::current()
-        .map(|s| s.correlation_id().to_owned())
-        .unwrap_or_default();
-    tokio::spawn(async move {
-        let done = sync::sync(
-            Arc::clone(&store),
-            &profile_id,
-            &profile,
-            via,
-            &principal.id,
-            false,
-        )
-        .await;
-        let (fields, error) = match &done {
-            Ok(out) => (sync_notes(out), None),
-            Err(e) => (
-                vec![("profile", profile_id.clone())],
-                Some(e.message.clone()),
-            ),
-        };
-        hub.audit_event(&crate::audit::Event::ApiSync {
-            principal,
-            target: Some(target),
-            parent,
-            fields,
-            error,
+    if spec {
+        let (hub, store, id) = (Arc::clone(hub), Arc::clone(&store), profile_id.clone());
+        let (profile, via, recorded) = (Arc::clone(&profile), via.clone(), recorded());
+        tokio::spawn(async move {
+            let by = recorded.principal.id.clone();
+            let done = sync::sync(Arc::clone(&store), &id, &profile, via, &by, false).await;
+            recorded.write(&hub, SPEC_SYNC, &id, done.as_ref());
+            if let Ok(out) = &done {
+                announce(&hub, store, id, out).await;
+            }
         });
-        if let Ok(out) = &done {
-            announce(&hub, store, profile_id, out).await;
+    }
+    if schema {
+        let (hub, id, recorded) = (Arc::clone(hub), profile_id, recorded());
+        tokio::spawn(async move {
+            sync_schema(&hub, store, id, &profile, via, recorded).await;
+        });
+    }
+}
+
+/// A sync of the gRPC schema by itself, recorded and announced; whether it went well.
+async fn sync_schema(
+    hub: &Arc<Hub>,
+    store: Arc<Store>,
+    id: String,
+    profile: &ConnectApiProfile,
+    via: Via,
+    recorded: Recorded,
+) -> bool {
+    let by = recorded.principal.id.clone();
+    let asker = schema::Asker {
+        by: &by,
+        environment: None,
+        force: false,
+        editor: false,
+    };
+    let done = schema::sync(Arc::clone(&store), &id, profile, via, asker).await;
+    let done = done.map(|out| out.sync);
+    recorded.write(hub, SCHEMA_SYNC, &id, done.as_ref());
+    match &done {
+        Ok(out) => {
+            announce_schema(hub, store, id, schema::ApiSchemaKind::Grpc, out).await;
+            true
         }
-    });
+        Err(_) => false,
+    }
 }
 
 /// The audit detail of a sync: the version and how many endpoints changed (DOC-30 §3.9.4).
@@ -578,9 +711,7 @@ impl ApiApi {
             let _ =
                 tokio::task::spawn_blocking(move || store.note_api_opened(&id, &user, now)).await;
         }
-        if profile.spec.is_some()
-            && let Some(store) = self.0.store()
-        {
+        if let Some(store) = self.0.store() {
             sync_if_stale(&self.0, &ctx, store, input.profile_id, profile, via, target).await;
         }
         Ok(ApiConnectOutput {

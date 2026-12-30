@@ -125,6 +125,10 @@ redb = "5.0.0"
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled", "hooks", "limits"] }
 prost-reflect = { version = "0.16.5", features = ["serde"] }
 prost-types = "0.14.6"
+# Uploaded .proto files (DOC-41 §8.1): in the tree already, through message-codecs; `miette` is how
+# protox says where an error is.
+protox = { version = "0.10.0", default-features = false }
+miette = { version = "7.6.0", default-features = false }
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8.5"

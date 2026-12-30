@@ -64,6 +64,13 @@ pub enum AppEvent {
         /// Endpoints that break.
         breaking: u32,
     },
+    /// The same of a schema of an API (DOC-41 §5.1): `schema` is its kind, `grpc`.
+    ApiSchemaChanged {
+        profile: String,
+        schema: String,
+        version: u64,
+        breaking: u32,
+    },
     /// A saved SSH host was made, changed or deleted (DOC-23 §4.3): sent to the sessions that may
     /// see it, which read the hosts again.
     SshHostChanged { id: String },

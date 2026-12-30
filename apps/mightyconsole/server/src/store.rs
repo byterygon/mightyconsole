@@ -86,7 +86,8 @@ pub const STORE_FILE: &str = "store.redb";
 /// - 4: `api_trash`, made on open, and `notes`, `tags` and `position` on a row of `api_requests`,
 ///   which an older row lacks (TSK-395).
 /// - 5: `api_runs` and `api_run_results` (TSK-407), made on open.
-pub const SCHEMA_VERSION: &str = "5";
+/// - 6: `api_schemas` and `api_schema_versions` (TSK-428), made on open.
+pub const SCHEMA_VERSION: &str = "6";
 
 const META: TableDefinition<&str, &str> = TableDefinition::new("meta");
 const ACCOUNTS: TableDefinition<&str, &[u8]> = TableDefinition::new("accounts");
@@ -590,6 +591,8 @@ impl Store {
                 3 => {}
                 // 4 → 5: only new tables, made on open.
                 4 => {}
+                // 5 → 6: only new tables, made on open.
+                5 => {}
                 _ => return Err(err(format!("no step from store version {version}"))),
             }
         }
@@ -772,6 +775,10 @@ impl Store {
             write.open_table(api_specs::API_SPECS).map_err(err)?;
             write
                 .open_table(api_specs::API_SPEC_VERSIONS)
+                .map_err(err)?;
+            write.open_table(api_specs::API_SCHEMAS).map_err(err)?;
+            write
+                .open_table(api_specs::API_SCHEMA_VERSIONS)
                 .map_err(err)?;
             write.open_table(api_specs::API_DRIFT).map_err(err)?;
             write.open_table(api_specs::API_OPENED).map_err(err)?;
@@ -1421,7 +1428,7 @@ where
 impl Store {
     /// The tables a snapshot copies: every table the store has (a test checks that none is
     /// missing).
-    pub const TABLES: [&'static str; 37] = [
+    pub const TABLES: [&'static str; 39] = [
         "meta",
         "accounts",
         "usernames",
@@ -1446,6 +1453,8 @@ impl Store {
         "compose_projects",
         "api_specs",
         "api_spec_versions",
+        "api_schemas",
+        "api_schema_versions",
         "api_drift",
         "api_opened",
         "api_requests",
@@ -1502,6 +1511,8 @@ impl Store {
         copy_table(&read, &write, compose::COMPOSE_PROJECTS)?;
         copy_table(&read, &write, api_specs::API_SPECS)?;
         copy_table(&read, &write, api_specs::API_SPEC_VERSIONS)?;
+        copy_table(&read, &write, api_specs::API_SCHEMAS)?;
+        copy_table(&read, &write, api_specs::API_SCHEMA_VERSIONS)?;
         copy_table(&read, &write, api_specs::API_DRIFT)?;
         copy_table(&read, &write, api_specs::API_OPENED)?;
         copy_table(&read, &write, api_mine::API_REQUESTS)?;
@@ -2604,8 +2615,8 @@ mod tests {
     /// an older server would open the store without a word and misread it.
     #[test]
     fn a_change_to_the_tables_raises_the_store_version() {
-        const VERSION: &str = "5";
-        const TABLES: [&str; 37] = [
+        const VERSION: &str = "6";
+        const TABLES: [&str; 39] = [
             "meta",
             "accounts",
             "usernames",
@@ -2630,6 +2641,8 @@ mod tests {
             "compose_projects",
             "api_specs",
             "api_spec_versions",
+            "api_schemas",
+            "api_schema_versions",
             "api_drift",
             "api_opened",
             "api_requests",
