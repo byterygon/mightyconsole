@@ -275,6 +275,11 @@ pub struct Lines {
 }
 
 impl Lines {
+    pub fn new(id: u32) -> Lines {
+        let text = Vec::new();
+        Lines { id, text }
+    }
+
     pub async fn open(tab: &mut Tab, id: u32, procedure: &str, input: Value) -> Lines {
         tab.call(id, procedure, input).await;
         let text = Vec::new();
@@ -1392,6 +1397,7 @@ impl Bench {
                         let text = match rx.recv().await {
                             Some(Out::Message(text)) => text,
                             Some(Out::End) => "end".to_owned(),
+                            Some(Out::Encoded(_)) => unreachable!("no encoder"),
                             None => std::future::pending().await,
                         };
                         let message = live::Message {
@@ -1403,6 +1409,7 @@ impl Bench {
                 Box::pin(steps)
             }),
             outgoing: takes.then_some(tx),
+            encode: None,
             notes: vec![("environment", "dev".to_owned())],
             closed: Box::new(|_: LiveClosed| {}),
         };

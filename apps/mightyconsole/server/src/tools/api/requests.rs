@@ -47,14 +47,32 @@ pub enum ApiItemKind {
     Folder,
 }
 
-/// How a request is sent when it is not plain HTTP (DOC-41 §10.2). Its `method` and `path` stay
-/// what goes over the wire.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+/// What a request speaks (DOC-41 §10.2, there `kind`). Left out: `http`. Its `method` and `path`
+/// stay what goes over the wire. A save tells `graphql` from the body.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub enum ApiRequestProtocol {
+    #[default]
+    Http,
     /// `POST /package.Service/Method` at the environment's gRPC address. The body's text is the
     /// message as JSON, the headers are the metadata.
     Grpc,
+    Graphql,
+}
+
+impl ApiRequestProtocol {
+    /// `said`: by the draft, or by the stored request when the draft does not say.
+    pub fn of(said: Option<ApiRequestProtocol>, body: Option<&ApiBody>) -> ApiRequestProtocol {
+        match body.is_some_and(|b| b.graphql.is_some()) {
+            _ if said == Some(ApiRequestProtocol::Grpc) => ApiRequestProtocol::Grpc,
+            true => ApiRequestProtocol::Graphql,
+            false => ApiRequestProtocol::Http,
+        }
+    }
+
+    pub(super) fn is_http(&self) -> bool {
+        *self == ApiRequestProtocol::Http
+    }
 }
 
 /// Where a parameter goes.
@@ -165,29 +183,6 @@ pub struct ApiGraphql {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub init_payload: Option<String>,
-}
-
-/// What a request speaks (DOC-41 §10.2, there `kind`). Left out: `http`. A save sets it from the
-/// body.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub enum ApiRequestProtocol {
-    #[default]
-    Http,
-    Graphql,
-}
-
-impl ApiRequestProtocol {
-    pub fn of(body: Option<&ApiBody>) -> ApiRequestProtocol {
-        match body.is_some_and(|b| b.graphql.is_some()) {
-            true => ApiRequestProtocol::Graphql,
-            false => ApiRequestProtocol::Http,
-        }
-    }
-
-    fn is_http(&self) -> bool {
-        *self == ApiRequestProtocol::Http
-    }
 }
 
 /// The body as typed, for one media type.
@@ -359,7 +354,7 @@ pub struct ApiItemDraft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub wsdl: Option<super::wsdl::ApiWsdlOrigin>,
-    /// HTTP when left out. Kept once set.
+    /// Left out: as it is stored. Unless it is `grpc`, the body decides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub protocol: Option<ApiRequestProtocol>,
@@ -424,10 +419,6 @@ pub struct ApiItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub wsdl: Option<super::wsdl::ApiWsdlOrigin>,
-    /// HTTP when left out. Kept once set.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub protocol: Option<ApiRequestProtocol>,
     /// Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -494,10 +485,6 @@ pub struct ApiItemSummary {
     #[ts(optional, as = "Option<bool>")]
     pub scripts: bool,
     pub updated_at: u64,
-    /// HTTP when left out.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub protocol: Option<ApiRequestProtocol>,
     /// How it fits the current spec, or the current schema of its protocol.
     pub fit: ApiFit,
 }
@@ -894,7 +881,7 @@ pub(super) fn draft_of(item: &ApiItem) -> ApiItemDraft {
         tags: (!item.tags.is_empty()).then(|| item.tags.clone()),
         from_sample: item.from_sample,
         wsdl: item.wsdl.clone(),
-        protocol: item.protocol,
+        protocol: Some(item.protocol).filter(|p| !p.is_http()),
     }
 }
 
@@ -912,7 +899,7 @@ pub fn save(
     // Before the check: a page that does not know the field saves it as it was.
     let mut draft = draft;
     let stored = draft.id.as_ref().and_then(|id| all.get(id));
-    draft.protocol = draft.protocol.or(stored.and_then(|s| s.protocol));
+    draft.protocol = draft.protocol.or(stored.map(|s| s.protocol));
     check_draft(&draft)?;
     let before = match &draft.id {
         Some(id) => {
@@ -944,7 +931,7 @@ pub fn save(
         id: draft.id.clone().unwrap_or_else(random_id),
         kind: draft.kind,
         name: draft.name.trim().to_owned(),
-        protocol: ApiRequestProtocol::of(draft.body.as_ref()),
+        protocol: ApiRequestProtocol::of(draft.protocol, draft.body.as_ref()),
         parent: draft.parent,
         endpoint: draft.endpoint,
         method: draft.method,
@@ -968,7 +955,6 @@ pub fn save(
         wsdl: draft
             .wsdl
             .or_else(|| before.as_ref().and_then(|b| b.wsdl.clone())),
-        protocol: draft.protocol,
         position,
         basis: before.as_ref().and_then(|b| b.basis.clone()),
         etag: random_id(),
@@ -1029,8 +1015,8 @@ pub fn attach(
     if item.kind != ApiItemKind::Request {
         return Err(invalid("id", "a folder has no endpoint"));
     }
-    if item.protocol.is_some() {
-        let why = "only an HTTP request has an endpoint of the spec";
+    if item.protocol == ApiRequestProtocol::Grpc {
+        let why = "a gRPC request has no endpoint of the spec";
         return Err(invalid("id", why));
     }
     let names = marks::params(spec, &op);
@@ -1081,7 +1067,7 @@ impl Known {
         profile: &str,
         items: impl IntoIterator<Item = &'a ApiItem>,
     ) -> Result<Known, ToolError> {
-        let grpc = Some(ApiRequestProtocol::Grpc);
+        let grpc = ApiRequestProtocol::Grpc;
         let asked = items.into_iter().any(|i| i.protocol == grpc);
         Ok(Known {
             spec: current_spec(store, profile)?,
@@ -1094,8 +1080,10 @@ impl Known {
 
     pub fn fit(&self, item: &ApiItem) -> ApiFit {
         match item.protocol {
-            Some(ApiRequestProtocol::Grpc) => super::schema::fit::fit(self.grpc.as_ref(), item),
-            None => marks::fit(self.spec.as_deref(), item),
+            ApiRequestProtocol::Grpc => super::schema::fit::fit(self.grpc.as_ref(), item),
+            ApiRequestProtocol::Http | ApiRequestProtocol::Graphql => {
+                marks::fit(self.spec.as_deref(), item)
+            }
         }
     }
 }
@@ -1114,7 +1102,6 @@ fn summary(item: &ApiItem, known: &Known) -> ApiItemSummary {
         position: item.position,
         scripts: item.scripts.as_ref().is_some_and(|s| s.on && !s.is_empty()),
         updated_at: item.updated_at,
-        protocol: item.protocol,
         fit: known.fit(item),
     }
 }

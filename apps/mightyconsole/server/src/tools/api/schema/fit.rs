@@ -132,7 +132,7 @@ mod tests {
             .pool;
         let call = |path: &str, message: &str| {
             let mut item = request("POST x", path, Vec::new());
-            item.protocol = Some(ApiRequestProtocol::Grpc);
+            item.protocol = ApiRequestProtocol::Grpc;
             let mut body = crate::tools::api::transfer::body("application/json");
             body.text = message.into();
             item.body = Some(body);

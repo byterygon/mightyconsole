@@ -71,10 +71,9 @@ pub struct ApiSampleSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub path: Option<String>,
-    /// HTTP when left out.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub protocol: Option<ApiRequestProtocol>,
+    #[serde(skip_serializing_if = "ApiRequestProtocol::is_http")]
+    #[ts(optional, as = "Option<ApiRequestProtocol>")]
+    pub protocol: ApiRequestProtocol,
     pub fit: ApiFit,
 }
 
@@ -302,7 +301,7 @@ pub fn copy_draft(sample: &ApiSample) -> ApiItemDraft {
         tags: None,
         from_sample: Some(true),
         wsdl: r.wsdl.clone(),
-        protocol: r.protocol,
+        protocol: Some(r.protocol).filter(|p| !p.is_http()),
     }
 }
 
@@ -597,7 +596,6 @@ mod tests {
             tags: vec!["mine".into()],
             from_sample: None,
             wsdl: None,
-            protocol: None,
             position: Some(3),
             basis: None,
             etag: "e".into(),

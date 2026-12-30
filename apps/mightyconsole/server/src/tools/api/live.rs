@@ -24,7 +24,8 @@ use ts_rs::TS;
 
 use super::ApiConn;
 use super::graphql::socket::Socket;
-use super::http::{Rest, Unread, ZSTD_WINDOW_LOG};
+use super::http::{self, Rest, ZSTD_WINDOW_LOG};
+use super::send::grpc::Open;
 use super::send::{ApiSendInput, ApiSendOutput, send_noted};
 use super::uploads::Uploads;
 use crate::audit::{Event, Note};
@@ -53,6 +54,8 @@ pub enum ApiLiveProtocol {
     Ndjson,
     /// A GraphQL subscription over a WebSocket.
     GraphqlTransportWs,
+    /// A gRPC call that streams (§8.2): it has left, and the API's headers are still to come.
+    Grpc,
 }
 
 impl ApiLiveProtocol {
@@ -70,6 +73,7 @@ impl ApiLiveProtocol {
             ApiLiveProtocol::Sse => "sse",
             ApiLiveProtocol::Ndjson => "ndjson",
             ApiLiveProtocol::GraphqlTransportWs => "graphqlTransportWs",
+            ApiLiveProtocol::Grpc => "grpc",
         }
     }
 }
@@ -85,6 +89,8 @@ pub struct ApiLiveOffer {
     pub protocol: ApiLiveProtocol,
     /// Taken with `api.live.openWrite`, else with `openRead`.
     pub write: bool,
+    /// It takes messages with `api.live.message`, until `api.live.endSending`.
+    pub takes_messages: bool,
     /// It reconnects by itself when it drops.
     pub reconnects: bool,
     /// Rules or scripts after the response were set, and do not run on an open connection.
@@ -99,9 +105,24 @@ pub struct ApiLiveOffer {
     pub full: Option<LiveFull>,
 }
 
+/// An answer that goes on, unread.
+pub(super) enum Unread {
+    Http(Rest),
+    Grpc(Box<Open>),
+}
+
+impl Unread {
+    pub fn protocol(&self) -> ApiLiveProtocol {
+        match self {
+            Unread::Http(rest) => rest.protocol,
+            Unread::Grpc(_) => ApiLiveProtocol::Grpc,
+        }
+    }
+}
+
 /// What a send leaves of an answer that goes on.
 pub(super) struct Streamed {
-    pub rest: Rest,
+    pub rest: Unread,
     pub write: bool,
     /// A `GET` without scripts to an environment that is not protected.
     pub may_reopen: bool,
@@ -121,7 +142,7 @@ pub(super) fn offer(
     streamed: Streamed,
     again: Option<ApiSendInput>,
 ) -> ApiLiveOffer {
-    let protocol = streamed.rest.protocol;
+    let protocol = streamed.rest.protocol();
     let again = again.filter(|_| streamed.may_reopen && protocol == ApiLiveProtocol::Sse);
     let (profile, environment) = (streamed.guard.profile_id.clone(), out.environment.clone());
     let answer = answer(out, &streamed.secrets);
@@ -133,14 +154,27 @@ pub(super) fn offer(
         live_id: None,
         protocol,
         write: streamed.write,
+        takes_messages: matches!(&streamed.rest, Unread::Grpc(open) if open.takes_messages()),
         reconnects: again.is_some(),
         not_run: streamed.not_run,
         refused: None,
         full: None,
     };
-    let source = Source::new(streamed.rest, String::new());
     let (guard, at, files) = (streamed.guard.clone(), Arc::clone(hub), Arc::clone(uploads));
+    let (mut outgoing, mut encode) = (None, None);
+    if let Unread::Grpc(open) = &streamed.rest
+        && open.takes_messages()
+    {
+        // One waits at most: the next is taken when the API has room for it.
+        outgoing = Some(tokio::sync::mpsc::channel(1));
+        encode = Some(Arc::new(open.encoder()) as Arc<live::Encode>);
+    }
+    let (outgoing, from) = outgoing.unzip();
     let incoming = move |ctx: Ctx| {
+        let source = match streamed.rest {
+            Unread::Http(rest) => Source::new(rest, String::new()),
+            Unread::Grpc(open) => return open.steps(opened, from),
+        };
         let again = again.map(|input| Again {
             hub: at,
             uploads: files,
@@ -170,7 +204,8 @@ pub(super) fn offer(
         write: streamed.write,
         guard: streamed.guard,
         incoming: Box::new(incoming),
-        outgoing: None,
+        outgoing,
+        encode,
         notes: vec![
             ("profile", profile),
             ("environment", environment),
@@ -335,7 +370,9 @@ impl Parser {
     fn end(&mut self) -> Option<live::Message> {
         match self.protocol {
             ApiLiveProtocol::Ndjson => self.end_line(),
-            ApiLiveProtocol::Sse | ApiLiveProtocol::GraphqlTransportWs => None,
+            ApiLiveProtocol::Sse | ApiLiveProtocol::GraphqlTransportWs | ApiLiveProtocol::Grpc => {
+                None
+            }
         }
     }
 }
@@ -444,8 +481,8 @@ struct Source {
 impl Source {
     fn new(rest: Rest, last_id: String) -> Source {
         let (socket, body, encoding) = match rest.from {
-            Unread::Socket(socket) => (Some(socket), None, None),
-            Unread::Body(body, encoding) => (None, Some(body), encoding),
+            http::Unread::Socket(socket) => (Some(socket), None, None),
+            http::Unread::Body(body, encoding) => (None, Some(body), encoding),
         };
         Source {
             inflate: encoding.as_deref().and_then(Inflate::of),
@@ -610,12 +647,16 @@ impl Again {
         drop(recorded);
         let (out, streamed) = sent.map_err(|e| Reopen::Retry(e.message))?;
         match streamed {
-            Some(s) if out.status == 200 && s.rest.protocol == ApiLiveProtocol::Sse => {
+            Some(Streamed {
+                rest: Unread::Http(rest),
+                secrets,
+                ..
+            }) if out.status == 200 && rest.protocol == ApiLiveProtocol::Sse => {
                 let step = Step::Opened {
-                    answer: answer(&out, &s.secrets),
-                    secrets: s.secrets,
+                    answer: answer(&out, &secrets),
+                    secrets,
                 };
-                Ok((step, Source::new(s.rest, last_id.to_owned())))
+                Ok((step, Source::new(rest, last_id.to_owned())))
             }
             _ => {
                 let why = match out.status {

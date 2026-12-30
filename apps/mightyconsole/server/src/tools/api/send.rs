@@ -31,7 +31,8 @@ use super::build::{self, Piece, Refused};
 use super::graphql::{self, ApiGraphqlOperation};
 use super::prefs::EVERY_ENVIRONMENT;
 use super::requests::{
-    self, ApiHeaderValue, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, decode_all, mine_error,
+    self, ApiHeaderValue, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, ApiRequestProtocol,
+    decode_all, mine_error,
 };
 use super::schemes::{ApiExtraScheme, Prepared};
 use super::tokens::{Answer, Failed, Grant, Kind, Login, read};
@@ -250,6 +251,11 @@ pub struct ApiSendOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub live: Option<super::live::ApiLiveOffer>,
+    /// How a gRPC call ended; none for one that streams, which says it on its connection
+    /// (DOC-41 §8.2). `body` is then the message as JSON.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub grpc: Option<grpc::ApiGrpcAnswer>,
     pub timeline: ApiTimeline,
 }
 
@@ -722,6 +728,8 @@ struct Built {
     at_graphql: bool,
     /// The query parameters that the API's own credential adds.
     api_params: Vec<String>,
+    /// The variables it was built with.
+    vars: Variables,
 }
 
 fn base_of(env: &super::ApiEnvironmentTarget) -> Result<Url, Refused> {
@@ -739,7 +747,7 @@ fn item_of(draft: &ApiItemDraft, mine: &Mine) -> ApiItem {
         id: draft.id.clone().unwrap_or_default(),
         kind: ApiItemKind::Request,
         name: draft.name.clone(),
-        protocol: requests::ApiRequestProtocol::of(draft.body.as_ref()),
+        protocol: ApiRequestProtocol::of(draft.protocol, draft.body.as_ref()),
         parent: draft.parent.clone(),
         endpoint: draft.endpoint.clone(),
         method: draft.method.clone(),
@@ -756,7 +764,6 @@ fn item_of(draft: &ApiItemDraft, mine: &Mine) -> ApiItem {
             .wsdl
             .clone()
             .or_else(|| stored.and_then(|s| s.wsdl.clone())),
-        protocol: draft.protocol,
         after: draft.after.clone().unwrap_or_default(),
         scripts: draft.scripts.clone(),
         notes: None,
@@ -767,6 +774,16 @@ fn item_of(draft: &ApiItemDraft, mine: &Mine) -> ApiItem {
         created_at: 0,
         updated_at: 0,
     }
+}
+
+/// The headers of the folders `item` is in. Those that gRPC sets itself were meant for the HTTP
+/// requests beside it.
+fn folder_headers(item: &ApiItem, mine: &Mine) -> Vec<ApiHeaderValue> {
+    let mut headers = requests::inherited(&mine.items, item).headers;
+    if item.protocol == ApiRequestProtocol::Grpc {
+        headers.retain(|h| !super::grpc::reserved(&h.name));
+    }
+    headers
 }
 
 /// `draft` as scripts get it: only the rows that are sent, the folders' headers among its own,
@@ -793,7 +810,7 @@ fn flat(draft: &ApiItemDraft, item: &ApiItem, mine: &Mine) -> ApiItemDraft {
         off: false,
     });
     out.headers = typed
-        .chain(requests::inherited(&mine.items, item).headers)
+        .chain(folder_headers(item, mine))
         .chain(std::mem::take(&mut out.headers))
         .filter(|h| !h.off)
         .collect();
@@ -819,7 +836,14 @@ fn build_request(
             names: Vec::new(),
         });
     }
-    let base = base_of(env)?;
+    let grpc = grpc::is_grpc(draft);
+    let base = match grpc {
+        true => {
+            grpc::check(draft)?;
+            grpc::base(env)?
+        }
+        false => base_of(env)?,
+    };
     let item = item_of(draft, mine);
     let scripted = mine.scripted.clone().unwrap_or_default();
     let root = mine.spec.as_deref();
@@ -883,9 +907,9 @@ fn build_request(
             }
         }
     }
-    let above: &[ApiHeaderValue] = match mine.scripted {
-        Some(_) => &[],
-        None => &inherited.headers,
+    let above = match mine.scripted {
+        Some(_) => Vec::new(),
+        None => folder_headers(&item, mine),
     };
     for (n, h) in above.iter().chain(&draft.headers).enumerate() {
         if h.off {
@@ -1201,7 +1225,7 @@ fn build_request(
                 names: Vec::new(),
             });
         }
-        if !media.trim().is_empty() && !leaves_out("Content-Type") {
+        if !grpc && !media.trim().is_empty() && !leaves_out("Content-Type") {
             headers.retain(|(h, _)| !h.eq_ignore_ascii_case("content-type"));
             build::check_value("request.body.mediaType", &media)?;
             headers.push(("Content-Type".into(), media));
@@ -1226,7 +1250,8 @@ fn build_request(
         headers.push(("Accept".into(), graphql::ACCEPT.into()));
     }
     let settings = draft.settings.as_ref();
-    if settings.and_then(|s| s.accept_compressed) == Some(true)
+    if !grpc
+        && settings.and_then(|s| s.accept_compressed) == Some(true)
         && !headers
             .iter()
             .any(|(h, _)| h.eq_ignore_ascii_case("accept-encoding"))
@@ -1241,6 +1266,9 @@ fn build_request(
         secrets.push(value.clone());
     }
     let secrets = with_encoded(secrets);
+    if grpc {
+        grpc::check_metadata(&headers)?;
+    }
     let mut rules = requests::folder_rules(&mine.items, &item);
     rules.extend(
         item.after
@@ -1248,7 +1276,7 @@ fn build_request(
             .enumerate()
             .map(|(n, r)| (super::rules::ApiRuleOn::Request, None, n as u32, r.clone())),
     );
-    Ok(Built {
+    let built = Built {
         base,
         rules,
         sign,
@@ -1265,9 +1293,14 @@ fn build_request(
         applied,
         replaced,
         secrets,
+        vars: vars.probe(),
         dynamic: vars.dynamic,
         endpoint,
-    })
+    };
+    if grpc {
+        grpc::check_credential(&built)?;
+    }
+    Ok(built)
 }
 
 pub(super) fn clip(text: &str, max: usize) -> String {
@@ -1594,7 +1627,11 @@ impl Asked<'_> {
         let mut tls = sha2::Sha256::new();
         let refresh = Grant::Refresh(String::new());
         // The token goes to these too.
-        let more = [&self.env.graphql_url, &self.env.subscription_url];
+        let more = [
+            &self.env.grpc_url,
+            &self.env.graphql_url,
+            &self.env.subscription_url,
+        ];
         let more: Vec<&str> = more.into_iter().filter_map(|u| u.as_deref()).collect();
         let all = [base, login.url(&Grant::Login), login.url(&refresh)];
         for url in all.into_iter().chain(more.iter().copied()) {
@@ -2184,7 +2221,7 @@ fn added_headers(
     }
     let host = host_header(&built.url.base);
     out.push(row("Host", Some(host), ApiHeaderFrom::Server));
-    if draft.body.is_some() {
+    if draft.body.is_some() && !grpc::is_grpc(draft) {
         // A signature that goes in the body makes it longer.
         let grows = built.sign.as_ref().is_some_and(|s| s.is_in_the_body());
         let length = (!grows).then(|| body_length(&built.body).to_string());
@@ -2276,7 +2313,9 @@ pub(super) async fn send_noted(
 ) -> ToolResult<(ApiSendOutput, Option<super::live::Streamed>)> {
     let profile_id = value.profile_id.clone();
     notes.push(("profile", profile_id.clone()));
-    notes.push(("protocol", "http".to_owned()));
+    let is_grpc = grpc::is_grpc(&input.request);
+    let protocol = if is_grpc { "grpc" } else { "http" };
+    notes.push(("protocol", protocol.to_owned()));
     // Before the profile is read: a change after it closes an open connection.
     let stamp = hub.profile_stamp(ctx, TOOL, profile_id.clone()).await?;
     let draft = input.request;
@@ -2318,10 +2357,16 @@ pub(super) async fn send_noted(
     let item = item_of(&draft, &mine);
     // A contract run says only what the API did (DOC-39 §6): no script, and no rule below.
     let contract = run.is_some_and(|r| r.contract);
-    let placed = match contract {
+    let mut placed = match contract {
         true => Vec::new(),
         false => super::scripts::placed(&profile, &mine.items, &item),
     };
+    // Scripts and rules read an HTTP answer: none runs for gRPC, and the answer says so
+    // (DOC-41 §3.4, §10.4).
+    let mut not_run = is_grpc && !placed.is_empty();
+    if is_grpc {
+        placed.clear();
+    }
     let answers = input.answers.unwrap_or_default();
     variables::check_answers(&answers).map_err(refused)?;
     mine.answers = Arc::new(answers);
@@ -2465,7 +2510,8 @@ pub(super) async fn send_noted(
     let api_rules =
         api_rules.map(|(n, r)| (super::rules::ApiRuleOn::Api, None, n as u32, r.clone()));
     built.rules.splice(0..0, api_rules);
-    if contract {
+    not_run |= is_grpc && !built.rules.is_empty();
+    if contract || is_grpc {
         built.rules.clear();
     }
     if let Some(id) = reopen.filter(|id| !id.is_empty()) {
@@ -2519,7 +2565,7 @@ pub(super) async fn send_noted(
     if !write && !speaks_graphql && run.is_none() {
         build::check_method(&method, write).map_err(refused)?;
     }
-    let use_jar = settings.cookies.unwrap_or(true);
+    let use_jar = settings.cookies.unwrap_or(true) && !is_grpc;
     let sign = built.sign.take();
     notes.push(("endpoint", built.endpoint.clone()));
     let operation = item.wsdl.as_ref().map(|w| &w.operation);
@@ -2532,6 +2578,18 @@ pub(super) async fn send_noted(
         flight => flight,
     };
     let first_method = method.clone();
+    let call = match is_grpc {
+        true => {
+            let gzip = settings.compress_messages == Some(true);
+            let call = grpc::ready(&store, &profile_id, &mut built, gzip, run).await?;
+            // The method of HTTP is always POST.
+            notes.retain(|(key, _)| *key != "method");
+            notes.push(("service", clip(&call.service, AUDIT_PATH_BYTES)));
+            notes.push(("method", clip(call.method(), AUDIT_PATH_BYTES)));
+            Some(call)
+        }
+        false => None,
+    };
 
     let files: Vec<String> = built
         .body
@@ -2608,6 +2666,7 @@ pub(super) async fn send_noted(
     let mut login_used = None;
     let mut handshake = Vec::new();
     let mut in_query: Vec<String>;
+    let (mut went, mut open) = (None, None);
     let (mut answer, redirect, bytes_out) = loop {
         built.headers = plain.clone();
         // The jar's cookies first; the request's own and the credential's win (DOC-30 OQ 24).
@@ -2716,11 +2775,23 @@ pub(super) async fn send_noted(
                     ToolError::invalid(TOOL, "request.body.graphql.query", why)
                 })?;
             }
-            let request = request_of(&method, &built, bytes_out, streamed)?;
             if sent_at == 0 {
                 sent_at = u64::try_from(super::cookies::now_ms()).unwrap_or(0);
             }
             bytes_sent += bytes_out;
+            if let Some(call) = &call {
+                let got = call.send(&profile, via.clone(), tls.clone(), &built, left());
+                let got = got.await?;
+                // A token from a login that is refused: log in once more and send again once.
+                let resend = !again && built.login.is_some() && got.unauthenticated();
+                answer = Some(got.answer);
+                (went, open) = (Some(got.grpc), got.open);
+                if !resend {
+                    break;
+                }
+                continue;
+            }
+            let request = request_of(&method, &built, bytes_out, streamed)?;
             let connector = super::client::connector(&profile, via.clone());
             let wire = super::http::Wire {
                 version: settings.http_version,
@@ -2841,6 +2912,9 @@ pub(super) async fn send_noted(
         if first.is_none() {
             first = Some(shown.clone());
         }
+        if is_grpc {
+            break (answer, None, bytes_out);
+        }
         let location = answer
             .headers
             .iter()
@@ -2891,14 +2965,25 @@ pub(super) async fn send_noted(
         };
         built.url = build::redirect_target(&built.base, to, credential);
     };
-    notes.push(("status", answer.status.to_string()));
+    match &went {
+        None => notes.push(("status", answer.status.to_string())),
+        // One that streams has it in the entry of its end.
+        Some(_) if open.is_some() => {}
+        Some(went) => notes.push(("status", went.audited(answer.status))),
+    }
+    if let Some(went) = &mut went {
+        went.not_run = not_run;
+    }
     notes.push(("bytes_out", bytes_sent.to_string()));
     notes.push(("bytes_in", answer.bytes_in.to_string()));
 
-    let rest = answer.rest.take();
+    let rest = answer.rest.take().map(super::live::Unread::Http);
+    let rest = rest.or(open.map(super::live::Unread::Grpc));
     if let Some(rest) = &rest {
         notes.retain(|(key, _)| *key != "protocol");
-        notes.push(("protocol", rest.protocol.as_str().to_owned()));
+        notes.push(("protocol", rest.protocol().as_str().to_owned()));
+        // It says how it ended on its connection.
+        went = None;
     }
     let total = answer.body.len();
     let body = Arc::new(answer.body);
@@ -2950,6 +3035,7 @@ pub(super) async fn send_noted(
         rules: Vec::new(),
         scripts: None,
         live: None,
+        grpc: went,
         timeline: ApiTimeline {
             request_line: shown.line,
             request_headers: shown.headers,
@@ -2990,7 +3076,7 @@ pub(super) async fn send_noted(
         .clone()
         // After a redirect another endpoint answered.
         .filter(|_| !built.endpoint.is_empty() && out.timeline.redirects.is_empty())
-        .filter(|_| rest.is_none())
+        .filter(|_| rest.is_none() && !is_grpc)
     {
         let (body, endpoint, status, cut, head) = (
             Arc::clone(&body),
@@ -3134,6 +3220,11 @@ pub(super) async fn send_noted(
             request: None,
             status: out.status,
             reason: out.reason.clone(),
+            grpc_status: out
+                .grpc
+                .as_ref()
+                .and_then(|g| g.status.as_ref())
+                .map(grpc::named),
             total_ms: answer.total_ms,
             bytes_out: bytes_sent,
             bytes_in: answer.bytes_in,
@@ -3163,7 +3254,9 @@ pub(super) async fn send_noted(
     hide.sort_by_key(|s| std::cmp::Reverse(s.len()));
     // Nothing of an open connection is kept but how it went (DOC-41 §3.4).
     let response = (keep && rest.is_none()).then(|| {
-        let headers = super::history::kept_headers(&out.headers)
+        let trailers = out.grpc.iter().flat_map(|g| &g.trailers).cloned();
+        let headers: Vec<_> = out.headers.iter().cloned().chain(trailers).collect();
+        let headers = super::history::kept_headers(&headers)
             .into_iter()
             .map(|h| ApiHeaderValue {
                 value: mask(&h.value, &hide),
@@ -3183,7 +3276,7 @@ pub(super) async fn send_noted(
         rest,
         write: !reads,
         may_reopen: first_method == "GET" && !env.protected && placed.is_empty(),
-        not_run: !built.rules.is_empty() || placed.iter().any(|p| p.runs_after()),
+        not_run: not_run || !built.rules.is_empty() || placed.iter().any(|p| p.runs_after()),
         secrets: hide,
         guard: crate::core::live::Guard {
             tool: TOOL,
@@ -3362,6 +3455,7 @@ impl ApiResponseApi {
     }
 }
 
+pub(super) mod grpc;
 mod vaults;
 
 #[cfg(test)]

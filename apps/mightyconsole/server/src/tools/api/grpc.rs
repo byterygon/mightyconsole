@@ -29,6 +29,7 @@ use super::requests::ApiHttpVersion;
 use crate::core::outbound::Connector;
 use crate::core::{ToolError, ToolErrorKind};
 
+pub mod json;
 pub mod reflect;
 
 /// One message from the API at most, compressed or not (§3.2).
@@ -40,6 +41,11 @@ const BASE64: base64::engine::GeneralPurpose = base64::engine::GeneralPurpose::n
     base64::engine::GeneralPurposeConfig::new()
         .with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent),
 );
+
+/// The bytes of `text` in Base64, as the value of a `-bin` name has to be (§8.2).
+pub fn base64(text: &str) -> Option<Vec<u8>> {
+    BASE64.decode(text).ok()
+}
 
 /// Whether a metadata name is the protocol's: the server sets it, a person does not (§8.2).
 pub fn reserved(name: &str) -> bool {
@@ -271,8 +277,7 @@ impl<F: Future<Output = ()> + Send + 'static> hyper::rt::Executor<F> for Tied {
 /// One call on a connection of its own.
 pub struct Call {
     url: Url,
-    to: Option<mpsc::Sender<Bytes>>,
-    gzip: bool,
+    to: Option<Outgoing>,
     max: usize,
     answer: Option<Answer>,
     head: Option<Head>,
@@ -283,6 +288,19 @@ pub struct Call {
     pub tls_ms: Option<u64>,
     pub tls: Option<TlsFacts>,
     _tasks: DropGuard,
+}
+
+/// Where the messages of a call go, apart from what comes back. Dropped, no more come.
+pub struct Outgoing {
+    to: mpsc::Sender<Bytes>,
+    gzip: bool,
+}
+
+impl Outgoing {
+    /// Sends a message, once the API has room for it. `false`: it takes no more.
+    pub async fn send(&self, message: &[u8]) -> bool {
+        self.to.send(framed(message, self.gzip)).await.is_ok()
+    }
 }
 
 /// Opens an HTTP/2 connection to `url`: agreed on in TLS, or without asking when it is `http`.
@@ -366,8 +384,10 @@ impl Call {
         let answer: Answer = Box::pin(sender.send_request(request));
         Ok(Call {
             url: url.clone(),
-            to: Some(to),
-            gzip: opening.gzip,
+            to: Some(Outgoing {
+                to,
+                gzip: opening.gzip,
+            }),
             max: opening.max,
             answer: Some(answer),
             head: None,
@@ -382,11 +402,15 @@ impl Call {
 
     /// Sends a message, once the API has room for it. `false`: it takes no more.
     pub async fn send(&mut self, message: &[u8]) -> bool {
-        let frame = framed(message, self.gzip);
-        let Some(to) = &self.to else {
-            return false;
-        };
-        to.send(frame).await.is_ok()
+        match &self.to {
+            Some(to) => to.send(message).await,
+            None => false,
+        }
+    }
+
+    /// The sending side alone; none when it ended or was taken.
+    pub fn sending(&mut self) -> Option<Outgoing> {
+        self.to.take()
     }
 
     /// No more messages come.

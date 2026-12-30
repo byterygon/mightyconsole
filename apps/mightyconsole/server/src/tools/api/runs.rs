@@ -247,6 +247,10 @@ pub struct ApiRunRow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub status: Option<u16>,
+    /// How a gRPC call ended: `5 NOT_FOUND`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub grpc_status: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub total_ms: Option<u64>,
@@ -288,6 +292,7 @@ impl ApiRunRow {
             url: String::new(),
             outcome: ApiRunOutcome::Passed,
             status: None,
+            grpc_status: None,
             total_ms: None,
             bytes_in: None,
             checks_passed: 0,
@@ -620,8 +625,11 @@ fn row_of(
         .count();
     let checks = counted + out.rules.len() + mismatches.len();
     let failed = failed_tests + bad_rules + mismatches.len();
+    // A gRPC call without a status or a message that can be read got no answer.
+    let no_answer = out.grpc.as_ref().and_then(|g| g.problem.as_deref());
     let outcome = match not_sent {
         Some(ApiNotSent::Skipped) => ApiRunOutcome::Skipped,
+        None if no_answer.is_some() => ApiRunOutcome::Failed,
         None if failed == 0 && errors.is_empty() => ApiRunOutcome::Passed,
         _ => ApiRunOutcome::Failed,
     };
@@ -638,7 +646,7 @@ fn row_of(
         checks: count(checks),
         error: match (not_sent, errors.first()) {
             (Some(ApiNotSent::Skipped), _) => Some("a script skipped it".to_owned()),
-            (_, first) => first.map(|e| shown(&e.message)),
+            (_, first) => first.map(|e| &*e.message).or(no_answer).map(shown),
         },
         tests,
         rules: rules.collect(),
@@ -662,6 +670,7 @@ fn row_of(
     }
     if let Some((sent, response)) = left.kept {
         row.method = sent.entry.method;
+        row.grpc_status = sent.entry.grpc_status;
         row.bytes_in = Some(sent.entry.bytes_in);
         detail.request_line = sent.request_line;
         detail.request_headers = sent.request_headers;

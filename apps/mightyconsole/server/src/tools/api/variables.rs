@@ -299,7 +299,7 @@ impl Variables {
     }
 
     /// The same variables with nothing used yet.
-    fn probe(&self) -> Variables {
+    pub fn probe(&self) -> Variables {
         Variables {
             layers: Arc::clone(&self.layers),
             answers: Arc::clone(&self.answers),
