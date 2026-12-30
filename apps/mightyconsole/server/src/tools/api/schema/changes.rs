@@ -199,20 +199,24 @@ pub fn type_text(field: &FieldDescriptor) -> String {
     format!("{prefix}{}", one(field.kind()))
 }
 
+/// The names of a message's oneofs, without those that stand for an `optional`.
+fn oneofs(of: &MessageDescriptor) -> BTreeSet<String> {
+    let real = of.oneofs().filter(|o| !o.is_synthetic());
+    real.map(|o| o.name().to_owned()).collect()
+}
+
 /// The oneof a field was in and the one it is in, when it moved: of the fields of a oneof a caller
-/// can set one only. A new name alone moves nothing.
-fn moved(was: &FieldDescriptor, now: &FieldDescriptor) -> Option<[Option<String>; 2]> {
+/// can set one only. A new name alone moves nothing. `before` and `after`: all of each message.
+fn moved(
+    (was, before): (&FieldDescriptor, &BTreeSet<String>),
+    (now, after): (&FieldDescriptor, &BTreeSet<String>),
+) -> Option<[Option<String>; 2]> {
     let of = |f: &FieldDescriptor| {
         let real = f.containing_oneof().filter(|o| !o.is_synthetic());
         real.map(|o| o.name().to_owned())
     };
-    let has = |f: &FieldDescriptor, name: &str| {
-        f.parent_message()
-            .oneofs()
-            .any(|o| !o.is_synthetic() && o.name() == name)
-    };
     let moved = match (of(was), of(now)) {
-        (Some(a), Some(b)) if a != b && !has(now, &a) && !has(was, &b) => return None,
+        (Some(a), Some(b)) if a != b && !after.contains(&a) && !before.contains(&b) => return None,
         (a, b) if a == b => return None,
         moved => moved,
     };
@@ -287,6 +291,8 @@ pub fn changes(before: &DescriptorPool, after: &DescriptorPool) -> ApiSchemaChan
             let fields = |m: &MessageDescriptor| -> BTreeMap<u32, FieldDescriptor> {
                 m.fields().map(|f| (f.number(), f)).collect()
             };
+            // Once for the message: it may have as many as fields.
+            let (before, after) = (oneofs(was), oneofs(now));
             out.compare(
                 ApiSchemaPart::Field,
                 (&fields(was), &fields(now)),
@@ -294,7 +300,7 @@ pub fn changes(before: &DescriptorPool, after: &DescriptorPool) -> ApiSchemaChan
                 FieldDescriptor::is_required,
                 |out, was, now| {
                     let mut texts = (field_text(was), field_text(now));
-                    if let Some([a, b]) = moved(was, now) {
+                    if let Some([a, b]) = moved((was, &before), (now, &after)) {
                         let of = |o: Option<String>| {
                             o.map_or(String::new(), |o| format!(" in oneof {o}"))
                         };
@@ -320,7 +326,8 @@ pub fn changes(before: &DescriptorPool, after: &DescriptorPool) -> ApiSchemaChan
                     .map(|v| (v.name().to_owned(), v.number()))
                     .collect()
             };
-            let (was, now, full) = (values(was), values(now), now.full_name().to_owned());
+            // Cut here: it goes before each value, and may be megabytes.
+            let (was, now, full) = (values(was), values(now), shown(now.full_name()));
             // A value is written by its name.
             for name in was.keys().chain(now.keys()).collect::<BTreeSet<_>>() {
                 let (old, new) = (was.get(name), now.get(name));
@@ -402,6 +409,39 @@ mod tests {
             (5, 2, 4, 6)
         );
         assert!(!found.more);
+    }
+
+    #[test]
+    fn very_many_oneofs_are_compared_soon() {
+        let with = |name: &str| {
+            let field = |f| format!("oneof {name}{f} {{ int32 f{f} = {f}; }}\n");
+            let fields: String = (1..18_000).map(field).collect();
+            pool(&format!(
+                "service S {{ rpc Get(A) returns (A); }} message A {{ {fields} }}"
+            ))
+        };
+        let (before, after) = (with("a"), with("b"));
+        let started = std::time::Instant::now();
+        assert_eq!(changes(&before, &after), ApiSchemaChanges::default());
+        // It took minutes in a debug build when each field looked through all of them.
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(20), "{took:?}");
+    }
+
+    #[test]
+    fn a_very_long_name_is_not_copied_for_each_value() {
+        let long = "E".repeat(7_000_000);
+        let with = |from: usize| {
+            let values: String = (0..60_000).map(|v| format!("v{v}={};", v * from)).collect();
+            pool(&format!(
+                "service S {{ rpc Get(A) returns (A); }} message A {{ {long} e = 1; }} enum {long} {{ {values} }}"
+            ))
+        };
+        let (before, after) = (with(1), with(2));
+        let started = std::time::Instant::now();
+        assert_eq!(changes(&before, &after).changed, 59_999);
+        let took = started.elapsed();
+        assert!(took < std::time::Duration::from_secs(20), "{took:?}");
     }
 
     #[test]

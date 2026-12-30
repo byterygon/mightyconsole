@@ -238,8 +238,8 @@ fn a_broken_descriptor_set_is_refused_at_every_cut() {
 
 #[test]
 fn a_small_set_that_grows_large_is_refused_before_it_is_read() {
-    // Two bytes for each empty message, field and option.
-    for tags in [&[4][..], &[4, 2], &[4, 3, 3], &[8, 10]] {
+    // Two bytes for each empty message and field.
+    for tags in [&[4][..], &[4, 2], &[4, 3, 3]] {
         let mut bytes = [0x0a, 0x00].repeat(0);
         let (last, above) = tags.split_last().unwrap();
         for _ in 0..MAX_ELEMENTS + 2 {
@@ -427,6 +427,24 @@ fn many_options_in_text_are_read_soon_and_an_error_there_still_has_its_line() {
         bad.starts_with("a.proto:3: ") && bad.contains("Nope"),
         "{bad}"
     );
+    // One behind options that are left out: the line of what it belongs to, not another's.
+    let fields = "message A {
+  int32 a = 1 [(x) = 1,
+    (y) = 2];
+  int32 b = 2 [(x) = 1, nonsense = true];
+}
+enum E { option (x) = 1; ZERO = 0; }";
+    let bad = why(compile(vec![file("a.proto", fields)], &[]));
+    assert!(bad.starts_with("a.proto:5: "), "{bad}");
+    let own = "message A {
+  message B {
+    option (x) = 1;
+    option (y) = 1;
+    option nonsense = true;
+  }
+}";
+    let bad = why(compile(vec![file("a.proto", own)], &[]));
+    assert!(bad.starts_with("a.proto:3: "), "{bad}");
 }
 
 #[test]
@@ -512,9 +530,177 @@ fn what_lies_in_or_after_a_group_counts() {
     one.extend(group(15));
     assert_eq!(names(&from_set(&nested(1, &one)).unwrap()), ["a.proto"]);
     // The parts of an option's name.
-    let parts = vec!["a"; MAX_ELEMENTS + 1].join(".");
-    let text = format!("message A {{ int32 x = 1 [{parts} = 1]; }}");
-    assert!(why(compile(vec![file("a.proto", &text)], &[])).contains("too much"));
+    let named = |parts: usize| {
+        let name = vec!["a"; parts].join(".");
+        file(
+            "a.proto",
+            &format!("message A {{ int32 x = 1 [({name}).{name} = 1]; }}"),
+        )
+    };
+    let refused = why(compile(vec![named(MAX_PARTS)], &[]));
+    assert!(refused.contains("too many parts"), "{refused}");
+    compile(vec![named(MAX_PARTS - 1)], &[]).unwrap();
+    // The same in a set, which has them as they are.
+    let parts = [0x12, 0x00].repeat(MAX_ELEMENTS + 1);
+    let option = nested(8, &{
+        let mut one = vec![0xba, 0x3e];
+        prost::encoding::encode_varint(parts.len() as u64, &mut one);
+        one.extend(parts);
+        one
+    });
+    let refused = why(from_set(&nested(1, &nested(4, &nested(2, &option)))));
+    assert!(refused.contains("too much"), "{refused}");
+}
+
+/// `count` fields as a large API writes them: over many files, each with options of its own.
+fn annotated(count: usize) -> Vec<(String, String)> {
+    let file = |n: usize| {
+        let field = |f: usize| {
+            format!(
+                "string display_name_{f} = {f} [(google.api.field_behavior) = OUTPUT_ONLY, \
+                 (google.api.resource_reference).type = \"a.example/Thing\", deprecated = true];\n"
+            )
+        };
+        let messages: String = (0..10)
+            .map(|m| {
+                let fields: String = (1..=50).map(field).collect();
+                format!("message Thing{m} {{\n{fields}}}\n")
+            })
+            .collect();
+        let text = format!(
+            "package acme.v1.m{n};\n{messages}service S {{ rpc Get(Thing0) returns (Thing1) {{
+             option (google.api.http) = {{ get: \"/v1/{{name=things/*}}\" }}; }} }}"
+        );
+        super::tests::file(&format!("acme/v1/m{n}.proto"), &text)
+    };
+    (0..count / 500).map(file).collect()
+}
+
+#[test]
+fn a_large_api_with_annotations_is_taken_from_text_and_from_a_set() {
+    let files = annotated(50_000);
+    let schema = compile(files.clone(), &[]).unwrap();
+    assert_eq!(schema.pool.files().count(), 100);
+    // As `protoc` writes it: JSON names, and the options of extensions as fields it does not know.
+    let of_protoc = |(path, text): &(String, String)| {
+        let parsed = File::from_source(path, text).unwrap();
+        let mut file = parsed.file_descriptor_proto().clone();
+        only_what_is_read(&mut file);
+        let mut bytes = Vec::new();
+        for m in &mut file.message_type {
+            for f in &mut m.field {
+                f.json_name = Some(format!("displayName{}", f.number()));
+                f.options = Some(prost_types::FieldOptions {
+                    deprecated: Some(true),
+                    ..prost_types::FieldOptions::default()
+                });
+            }
+        }
+        prost::encoding::message::encode(1, &file, &mut bytes);
+        bytes
+    };
+    let set: Vec<u8> = files.iter().flat_map(of_protoc).collect();
+    assert_eq!(from_set(&set).unwrap().pool.files().count(), 100);
+}
+
+#[test]
+fn what_is_taken_just_below_a_limit_reads_back_from_where_it_is_kept() {
+    // Elements: 100 files, each with a package, a message and its fields.
+    let each = MAX_ELEMENTS / 100 - 10;
+    let fields = |n: usize| {
+        let field = |f| format!("string display_name_{f} = {f};");
+        let all: String = (1..=each).map(field).collect();
+        file(
+            &format!("{n}.proto"),
+            &format!("package p{n}; message A {{ {all} }}"),
+        )
+    };
+    let many: Vec<_> = (0..100).map(fields).collect();
+    // Names: those below a long one, and types that are kept with it.
+    let long = "A".repeat(50_000);
+    let fields: String = (1..=100).map(|f| format!("B x{f} = {f};")).collect();
+    let nested: String = (0..1_650).map(|n| format!("message M{n} {{}}")).collect();
+    let long = vec![file(
+        "a.proto",
+        &format!("message {long} {{ message B {{}} {fields} {nested} }}"),
+    )];
+    for (what, files) in [("elements", many), ("names", long)] {
+        let files = files.into_iter();
+        let descriptors = files.map(|(path, text)| {
+            let parsed = File::from_source(&path, &text).unwrap();
+            (parsed.file_descriptor_proto().clone(), (path, text))
+        });
+        let (descriptors, files): (Vec<_>, Vec<_>) = descriptors.unzip();
+        for (how, taken) in [
+            ("text", compile(files, &[])),
+            ("set", from_set(&set(descriptors.clone()))),
+            ("reflection", {
+                let mut reader = Reader::default();
+                let read = descriptors.iter().map(|f| reader.file(&f.encode_to_vec()));
+                assemble(read.collect::<Result<_, _>>().unwrap())
+            }),
+        ] {
+            let taken = taken.unwrap_or_else(|e| panic!("{what} from {how}: {e:?}"));
+            let back = kept(&taken.bytes).unwrap_or_else(|e| panic!("{what} from {how}: {e}"));
+            let all = |pool: &DescriptorPool| pool.all_messages().map(|m| m.fields().len()).sum();
+            let counts: [usize; 2] = [all(&taken.pool), all(&back)];
+            assert_eq!(counts[0], counts[1], "{what} from {how}");
+            // The kept form is over a limit that the given one is within.
+            if what == "names" {
+                assert!(why(from_set(&taken.bytes)).contains("too much"), "{how}");
+            }
+        }
+    }
+    let schema = compile(vec![file("a.proto", "message A {}")], &[]).unwrap();
+    assert!(kept(&schema.bytes[..schema.bytes.len() - 1]).is_err());
+}
+
+#[test]
+fn names_and_extensions_are_taken_up_to_their_limits() {
+    // One name of 1,000 for each message, with its file's.
+    let weight = |messages: usize| {
+        let name = |n| format!("{n:0>1000}");
+        let mut one = named("a.proto");
+        one.message_type = (0..messages)
+            .map(|n| message(&name(n), Vec::new()))
+            .collect();
+        let mut w = Weight {
+            file: "a.proto".len(),
+            ..Weight::default()
+        };
+        let scope = Scope::default().with("");
+        one.message_type.iter().for_each(|m| w.message(scope, m));
+        w
+    };
+    let one = weight(1).names;
+    let most = MAX_NAMES / one;
+    assert!(!weight(most).too_much());
+    assert!(weight(most + 1).too_much());
+
+    let extended = |extensions: i32, ranges: usize| {
+        let range = |n: usize| prost_types::descriptor_proto::ExtensionRange {
+            start: Some(100_000 + n as i32),
+            end: Some(100_001 + n as i32),
+            options: None,
+        };
+        let mut a = message("A", Vec::new());
+        a.extension_range = (0..ranges).map(range).collect();
+        let mut one = named("a.proto");
+        one.message_type.push(a);
+        one.extension = (0..extensions)
+            .map(|n| FieldDescriptorProto {
+                extendee: Some(".A".into()),
+                number: Some(100_000 + n),
+                ..int(n)
+            })
+            .collect();
+        from_set(&set(vec![one]))
+    };
+    let ranges = 1_000;
+    let most = i32::try_from(MAX_EXTENDED / ranges).unwrap();
+    extended(most, ranges).unwrap();
+    let refused = why(extended(most + 1, ranges));
+    assert!(refused.contains("too much"), "{refused}");
 }
 
 #[test]

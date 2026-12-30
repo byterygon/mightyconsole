@@ -25,13 +25,15 @@ pub const MAX_FILES: usize = 2_000;
 /// The descriptor set at most, and the text of uploaded files together.
 pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 /// Messages, fields, values, methods and the like of a schema at most.
-const MAX_ELEMENTS: usize = 300_000;
+const MAX_ELEMENTS: usize = 150_000;
 /// Marks in `.proto` text at most, comments left out: the parser keeps about 1 kB for two of them,
 /// or for one that is wrong.
 const MAX_MARKS: usize = 1_000_000;
 /// All full names together, with their file's: a long name counts once for everything declared
 /// inside it.
 const MAX_NAMES: usize = 96 * 1024 * 1024;
+/// Parts of the name of an option (`(validate.rules).string.min_len` has three).
+const MAX_PARTS: usize = 100;
 /// A file's name.
 const MAX_NAME: usize = 1024;
 const MAX_PACKAGE: usize = 255;
@@ -115,8 +117,15 @@ pub fn compile(files: Vec<(String, String)>, import_paths: &[String]) -> Result<
     for (path, text) in files {
         let path = join("", &path);
         let file = File::from_source(&path, &text).map_err(|e| in_source(&path, &text, &e))?;
+        let mut file = file.file_descriptor_proto().clone();
+        if !only_what_is_read(&mut file) {
+            return Err(Refused::bad(
+                &path,
+                "the name of an option has too many parts",
+            ));
+        }
         // Within the same limits as one that came as bytes.
-        let file = reader.file(&file.file_descriptor_proto().encode_to_vec())?;
+        let file = reader.file(&file.encode_to_vec())?;
         if parsed.insert(path.clone(), file).is_some() {
             return Err(Refused::bad(&path, "this path was given twice"));
         }
@@ -155,6 +164,7 @@ pub fn compile(files: Vec<(String, String)>, import_paths: &[String]) -> Result<
     build(parsed.into_values().collect(), |file, path| {
         let file = File::from_source(file, texts.get(file)?).ok()?;
         let positions = file.file_descriptor_proto().source_code_info.as_ref()?;
+        let path = without_option(path);
         let mut all = positions.location.iter();
         let line = all.find(|l| l.path == path)?.span.first()?;
         u32::try_from(line + 1).ok()
@@ -247,6 +257,22 @@ pub fn from_set(bytes: &[u8]) -> Result<Schema, Refused> {
     }
 }
 
+/// The pool of [`Schema::bytes`] as they were kept. Without the limits: they held when it was
+/// made, and the kept form counts more, with every type's full name and JSON names.
+pub fn kept(bytes: &[u8]) -> Result<DescriptorPool, String> {
+    let mut files = Vec::new();
+    let mut at = Wire(bytes);
+    while let Some((tag, value)) = at.next().map_err(|()| "it is cut")? {
+        if let (1, Some(file)) = (tag, value) {
+            files.push(FileDescriptorProto::decode(file).map_err(|e| e.to_string())?);
+        }
+    }
+    let mut pool = DescriptorPool::new();
+    pool.add_file_descriptor_protos(files)
+        .map_err(|e| e.to_string())?;
+    Ok(pool)
+}
+
 fn not_a_set() -> Refused {
     Refused::bad("", "not a descriptor set")
 }
@@ -296,13 +322,7 @@ impl Reader {
                 ));
             }
             kept.extend_from_slice(&from[..from.len() - at.0.len()]);
-            let kind = match tag {
-                4 => Kind::Message,
-                5 => Kind::Enum,
-                6 => Kind::Service,
-                8 => Kind::Options,
-                _ => Kind::Leaf,
-            };
+            let kind = Kind::File.below(tag);
             self.elements += 1 + count(kind, value, 0, MAX_ELEMENTS).map_err(bad)?;
             if self.elements > MAX_ELEMENTS {
                 return Err(too_much(""));
@@ -314,19 +334,63 @@ impl Reader {
     }
 }
 
-#[derive(Clone, Copy)]
+/// What the descriptors are made of.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
+    File,
     Message,
+    Field,
+    Oneof,
+    /// An `extensions` statement.
+    Range,
     Enum,
+    Value,
     Service,
-    /// A field, a value, a method: of what it holds only its options count.
-    Leaf,
+    Method,
     Options,
+    /// An option as the text has it.
+    Uninterpreted,
+    /// Nothing below it counts.
+    Leaf,
+}
+
+impl Kind {
+    /// What the field `tag` of it holds.
+    fn below(self, tag: u64) -> Kind {
+        match (self, tag) {
+            (Kind::File, 4) | (Kind::Message, 3) => Kind::Message,
+            (Kind::File, 5) | (Kind::Message, 4) => Kind::Enum,
+            (Kind::File, 6) => Kind::Service,
+            (Kind::File, 7) | (Kind::Message, 2 | 6) => Kind::Field,
+            (Kind::Message, 5) => Kind::Range,
+            (Kind::Message, 8) => Kind::Oneof,
+            (Kind::Enum, 2) => Kind::Value,
+            (Kind::Service, 2) => Kind::Method,
+            (Kind::File | Kind::Field, 8)
+            | (Kind::Message, 7)
+            | (Kind::Method, 4)
+            | (Kind::Range | Kind::Enum | Kind::Value | Kind::Service, 3)
+            | (Kind::Oneof, 2) => Kind::Options,
+            (Kind::Options, 999) => Kind::Uninterpreted,
+            _ => Kind::Leaf,
+        }
+    }
+
+    /// Whether each entry in it is one more thing to keep. An option that is no text is not: it
+    /// has its place in the options, or `prost` skips it.
+    fn holds(self, tag: u64) -> bool {
+        match self {
+            Kind::File | Kind::Message | Kind::Enum | Kind::Service => true,
+            // The parts of its name.
+            Kind::Uninterpreted => tag == 2,
+            _ => false,
+        }
+    }
 }
 
 /// The entries below `value` that `prost` would keep something for, up to a little over `max`.
 fn count(kind: Kind, value: Option<&[u8]>, depth: usize, max: usize) -> Result<usize, ()> {
-    let Some(value) = value else {
+    let (Some(value), true) = (value, kind != Kind::Leaf) else {
         return Ok(0);
     };
     if depth > 100 {
@@ -334,28 +398,31 @@ fn count(kind: Kind, value: Option<&[u8]>, depth: usize, max: usize) -> Result<u
     }
     let (mut n, mut at) = (0, Wire(value));
     while n <= max {
-        let (tag, value) = match (at.next(), kind) {
-            (Ok(Some(next)), _) => next,
-            // Most likely a text, which was tried as options.
-            (Ok(None), _) | (Err(()), Kind::Leaf | Kind::Options) => break,
-            (Err(()), _) => return Err(()),
+        let Some((tag, value)) = at.next()? else {
+            break;
         };
-        let below = match (kind, tag) {
-            // An option of the text, which has the parts of its name.
-            (Kind::Options, 999) => Kind::Options,
-            (Kind::Options, _) => {
-                n += 1;
-                continue;
-            }
-            (Kind::Leaf, _) => Kind::Options,
-            (Kind::Message, 3) => Kind::Message,
-            (Kind::Message, 4) => Kind::Enum,
-            _ => Kind::Leaf,
+        n += usize::from(kind.holds(tag));
+        let below = count(kind.below(tag), value, depth + 1, max.saturating_sub(n))?;
+        // An option counts as the parts of its name, and one without a name as one.
+        n += match kind.below(tag) {
+            Kind::Uninterpreted => below.max(1),
+            _ => below,
         };
-        n += usize::from(!matches!(kind, Kind::Leaf));
-        n += count(below, value, depth + 1, max.saturating_sub(n))?;
     }
     Ok(n)
+}
+
+/// `path` to an option as the path to what the option belongs to: options left out before it moved
+/// its place.
+fn without_option(path: &[i32]) -> &[i32] {
+    let mut kind = Kind::File;
+    for (n, step) in path.chunks(2).enumerate() {
+        kind = kind.below(u64::try_from(step[0]).unwrap_or(0));
+        if kind == Kind::Options {
+            return &path[..n * 2];
+        }
+    }
+    path
 }
 
 /// A field's number, and its bytes when it has a length.
@@ -400,47 +467,57 @@ impl<'a> Wire<'a> {
 
 /// Keeps the options that are a name and a value (`deprecated = true`): the others belong to
 /// extensions, which nothing here reads, and their values can nest without an end. Default values
-/// go too: the pool looks for one of an enumeration among all its values.
-fn only_what_is_read(file: &mut FileDescriptorProto) {
-    fn plain(options: Option<&mut Vec<UninterpretedOption>>) {
+/// go too: the pool looks for one of an enumeration among all its values. False when the name of
+/// an option has more than [`MAX_PARTS`].
+fn only_what_is_read(file: &mut FileDescriptorProto) -> bool {
+    fn plain(fit: &mut bool, options: Option<&mut Vec<UninterpretedOption>>) {
         if let Some(options) = options {
+            *fit &= options.iter().all(|o| o.name.len() <= MAX_PARTS);
             options.retain(|o| {
                 o.aggregate_value.is_none() && matches!(&*o.name, [part] if !part.is_extension)
             });
         }
     }
     macro_rules! plain {
-        ($of:expr) => {
-            plain($of.options.as_mut().map(|o| &mut o.uninterpreted_option))
+        ($fit:expr, $of:expr) => {
+            plain(
+                $fit,
+                $of.options.as_mut().map(|o| &mut o.uninterpreted_option),
+            )
         };
     }
-    fn enumeration(e: &mut EnumDescriptorProto) {
-        plain!(e);
-        e.value.iter_mut().for_each(|v| plain!(v));
+    fn enumeration(fit: &mut bool, e: &mut EnumDescriptorProto) {
+        plain!(fit, e);
+        e.value.iter_mut().for_each(|v| plain!(fit, v));
     }
-    fn fields(all: &mut [FieldDescriptorProto]) {
+    fn fields(fit: &mut bool, all: &mut [FieldDescriptorProto]) {
         for f in all {
-            plain!(f);
+            plain!(fit, f);
             f.default_value = None;
         }
     }
-    fn message(m: &mut DescriptorProto) {
-        plain!(m);
-        fields(&mut m.field);
-        fields(&mut m.extension);
-        m.oneof_decl.iter_mut().for_each(|o| plain!(o));
-        m.extension_range.iter_mut().for_each(|r| plain!(r));
-        m.enum_type.iter_mut().for_each(enumeration);
-        m.nested_type.iter_mut().for_each(message);
+    fn message(fit: &mut bool, m: &mut DescriptorProto) {
+        plain!(fit, m);
+        fields(fit, &mut m.field);
+        fields(fit, &mut m.extension);
+        m.oneof_decl.iter_mut().for_each(|o| plain!(fit, o));
+        m.extension_range.iter_mut().for_each(|r| plain!(fit, r));
+        m.enum_type.iter_mut().for_each(|e| enumeration(fit, e));
+        m.nested_type.iter_mut().for_each(|m| message(fit, m));
     }
-    plain!(file);
-    fields(&mut file.extension);
-    file.enum_type.iter_mut().for_each(enumeration);
-    file.message_type.iter_mut().for_each(message);
+    let mut fit = true;
+    plain!(&mut fit, file);
+    fields(&mut fit, &mut file.extension);
+    let enums = file.enum_type.iter_mut();
+    enums.for_each(|e| enumeration(&mut fit, e));
+    let messages = file.message_type.iter_mut();
+    messages.for_each(|m| message(&mut fit, m));
     for service in &mut file.service {
-        plain!(service);
-        service.method.iter_mut().for_each(|m| plain!(m));
+        plain!(&mut fit, service);
+        let methods = service.method.iter_mut();
+        methods.for_each(|m| plain!(&mut fit, m));
     }
+    fit
 }
 
 /// `path` below `root`, without `.` and `..`; `..` never leaves the files given.

@@ -328,9 +328,14 @@ pub(super) fn pool_of(
         .api_schema_part(profile, kind, version, Part::Document, MAX_BYTES)
         .map_err(store_error)?
         .ok_or_else(gone)?;
-    let schema = proto::from_set(&bytes).map_err(|e| store_error(format!("{e:?}")))?;
-    keep_pool(profile, version, &schema.pool);
-    Ok(schema.pool)
+    let pool = proto::kept(&bytes).map_err(|why| {
+        let why = proto::shown(&why);
+        store_error(format!(
+            "version {version} of the schema cannot be read: {why}"
+        ))
+    })?;
+    keep_pool(profile, version, &pool);
+    Ok(pool)
 }
 
 fn keep_pool(profile: &str, version: u64, pool: &DescriptorPool) {
@@ -524,8 +529,13 @@ fn keep(
             counts: None,
         });
     }
-    // The version before, read back to say what changed (none when it is gone or unreadable).
-    let before = current.and_then(|v| pool_of(store, profile, v).ok());
+    // The version before, read back to say what changed. One that cannot be read holds no new one
+    // back, and the attempt says so.
+    let (before, error) = match current.map(|v| pool_of(store, profile, v)) {
+        Some(Ok(before)) => (Some(before), None),
+        Some(Err(e)) => (None, Some(format!("no list of changes: {}", e.message))),
+        None => (None, None),
+    };
     let found = before.map(|before| changes::changes(&before, &schema.pool));
     let packed = |bytes: &[u8]| compress(bytes).map_err(store_error);
     let part = match &found {
@@ -544,7 +554,10 @@ fn keep(
         endpoints: methods.map(|s| s.methods().len() as u32).sum(),
     };
     let version = meta.version;
-    row.last_attempt = Some(kept.new);
+    row.last_attempt = Some(Attempt {
+        error: error.clone(),
+        ..kept.new
+    });
     let parts = [Some(packed(&schema.bytes)?), None, part];
     store
         .put_api_schema_version(profile, kind, row, meta, parts)
@@ -554,7 +567,7 @@ fn keep(
         outcome: ApiSyncOutcome::New,
         version: Some(version),
         at: kept.now,
-        error: None,
+        error,
         counts: found.map(|c| ApiChangeCounts {
             added: c.added,
             removed: c.removed,

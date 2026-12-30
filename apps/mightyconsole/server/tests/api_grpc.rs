@@ -1072,6 +1072,56 @@ async fn what_an_api_repeats_of_a_sent_header_stays_out_of_the_error_and_the_aud
 }
 
 #[tokio::test]
+async fn a_kept_version_that_cannot_be_read_is_said_and_holds_no_new_one_back() {
+    let mut b = Bench::start().await;
+    let api = Api::start(None).await;
+    let (id, conn) = b
+        .api(
+            100,
+            fields(&format!("http://127.0.0.1:{}", api.port)),
+            json!({}),
+        )
+        .await;
+    let item = |more: &str| {
+        format!("syntax = \"proto3\"; message A {{}} service S {{ rpc G(A) returns (A); {more} }}")
+    };
+    let first = item("");
+    uploaded(&mut b.admin, 102, &conn, &[("a.proto", first.as_bytes())]).await;
+    let store = b.t.server.store();
+    let row = store.api_schema(&id, "grpc").unwrap().unwrap();
+    let meta = mightyconsole_server::store::api_specs::VersionMeta {
+        version: 2,
+        fetched_at: 1,
+        fetched_by: "x".into(),
+        sha256: "x".into(),
+        bytes: 0,
+        title: "upload".into(),
+        info_version: String::new(),
+        endpoints: 1,
+    };
+    let broken = mightyconsole_server::store::api_specs::compress(b"\x0a\x05no").unwrap();
+    store
+        .put_api_schema_version(&id, "grpc", row, meta, [Some(broken), None, None])
+        .unwrap();
+    let get = asks(&conn, json!({}));
+    b.admin.call(110, "api.schema.get", get).await;
+    let e: Value = serde_json::from_slice(&b.admin.frame(110).await.payload).unwrap();
+    let why = "version 2 of the schema cannot be read";
+    assert!(e["message"].as_str().unwrap().contains(why), "{e}");
+    let next = item("rpc H(A) returns (A);");
+    let out = uploaded(&mut b.admin, 120, &conn, &[("a.proto", next.as_bytes())]).await;
+    let out = &out["sync"];
+    assert_eq!(
+        (&out["outcome"], &out["version"]),
+        (&json!("new"), &json!(3))
+    );
+    assert!(out["error"].as_str().unwrap().contains(why), "{out}");
+    assert_eq!(out["counts"], Value::Null);
+    let row = store.api_schema(&id, "grpc").unwrap().unwrap();
+    assert!(row.last_attempt.unwrap().error.unwrap().contains(why));
+}
+
+#[tokio::test]
 async fn the_background_check_syncs_a_reflected_schema_reached_directly_only() {
     let mut b = Bench::start().await;
     let (api, other) = (Api::start(None).await, Api::start(None).await);
