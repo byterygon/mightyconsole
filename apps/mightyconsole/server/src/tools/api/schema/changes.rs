@@ -159,7 +159,13 @@ pub fn types_below(from: impl IntoIterator<Item = MessageDescriptor>, max: usize
             return ((messages, enums), true);
         }
         for field in message.fields() {
-            match field.kind() {
+            // The entry message of a map is not in the files: its value is.
+            let entry = field.is_map().then(|| field.kind());
+            let kind = match entry.as_ref().and_then(Kind::as_message) {
+                Some(entry) => entry.map_entry_value_field().kind(),
+                None => field.kind(),
+            };
+            match kind {
                 Kind::Message(m) => wait.push_back(m),
                 Kind::Enum(e) if !google(e.full_name()) => {
                     enums.insert(e.full_name().to_owned(), e);
@@ -191,6 +197,26 @@ pub fn type_text(field: &FieldDescriptor) -> String {
         Cardinality::Optional => "",
     };
     format!("{prefix}{}", one(field.kind()))
+}
+
+/// The oneof a field was in and the one it is in, when it moved: of the fields of a oneof a caller
+/// can set one only. A new name alone moves nothing.
+fn moved(was: &FieldDescriptor, now: &FieldDescriptor) -> Option<[Option<String>; 2]> {
+    let of = |f: &FieldDescriptor| {
+        let real = f.containing_oneof().filter(|o| !o.is_synthetic());
+        real.map(|o| o.name().to_owned())
+    };
+    let has = |f: &FieldDescriptor, name: &str| {
+        f.parent_message()
+            .oneofs()
+            .any(|o| !o.is_synthetic() && o.name() == name)
+    };
+    let moved = match (of(was), of(now)) {
+        (Some(a), Some(b)) if a != b && !has(now, &a) && !has(was, &b) => return None,
+        (a, b) if a == b => return None,
+        moved => moved,
+    };
+    Some([moved.0, moved.1])
 }
 
 fn field_text(field: &FieldDescriptor) -> String {
@@ -267,7 +293,14 @@ pub fn changes(before: &DescriptorPool, after: &DescriptorPool) -> ApiSchemaChan
                 |f| f.full_name().to_owned(),
                 FieldDescriptor::is_required,
                 |out, was, now| {
-                    let texts = (field_text(was), field_text(now));
+                    let mut texts = (field_text(was), field_text(now));
+                    if let Some([a, b]) = moved(was, now) {
+                        let of = |o: Option<String>| {
+                            o.map_or(String::new(), |o| format!(" in oneof {o}"))
+                        };
+                        texts.0 += &of(a);
+                        texts.1 += &of(b);
+                    }
                     if texts.0 != texts.1 {
                         let what = (Changed, ApiSchemaPart::Field, now.full_name());
                         out.add(what, (Some(texts.0), Some(texts.1)), true);
@@ -369,5 +402,55 @@ mod tests {
             (5, 2, 4, 6)
         );
         assert!(!found.more);
+    }
+
+    #[test]
+    fn a_field_that_moves_between_oneofs_breaks_and_a_new_name_of_one_does_not() {
+        let with = |fields: &str| {
+            pool(&format!(
+                "service S {{ rpc Get(A) returns (A); }} message A {{ {fields} }}"
+            ))
+        };
+        let texts = |a: &str, b: &str| -> Vec<(String, String)> {
+            let found = changes(&with(a), &with(b));
+            assert!(found.changes.iter().all(|c| c.breaking));
+            let text = |c: ApiSchemaChange| (c.before.unwrap(), c.after.unwrap());
+            found.changes.into_iter().map(text).collect()
+        };
+        let free = "int32 a = 1; int32 b = 2; int32 c = 3;";
+        let one = "oneof x { int32 a = 1; int32 b = 2; } int32 c = 3;";
+        let b = |t: &str| format!("int32 b = 2{t}");
+        let c = |t: &str| format!("int32 c = 3{t}");
+        let all = "oneof x { int32 a = 1; int32 b = 2; int32 c = 3; }";
+        assert_eq!(texts(one, all), [(c(""), c(" in oneof x"))]);
+        assert_eq!(texts(all, one), [(c(" in oneof x"), c(""))]);
+        assert_eq!(texts(free, one).len(), 2);
+        let renamed = "oneof y { int32 a = 1; int32 b = 2; } int32 c = 3;";
+        assert_eq!(texts(one, renamed), []);
+        let two = "oneof x { int32 a = 1; } oneof y { int32 b = 2; } int32 c = 3;";
+        assert_eq!(texts(one, two), [(b(" in oneof x"), b(" in oneof y"))]);
+        assert_eq!(texts(two, one), [(b(" in oneof y"), b(" in oneof x"))]);
+        // `optional` is written as a oneof of its own.
+        assert_eq!(texts("int32 a = 1;", "optional int32 a = 1;"), []);
+    }
+
+    #[test]
+    fn a_map_counts_as_the_type_of_its_values_only() {
+        let with = |value: &str| {
+            let text = format!(
+                "service S {{ rpc Get(A) returns (A); }} message A {{ map<string, {value}> m = 1; }}
+                 message B {{ int32 x = 1; }}"
+            );
+            pool(&text)
+        };
+        let ((messages, _), _) =
+            types_below([with("B").get_message_by_name("p.A").unwrap()], usize::MAX);
+        assert_eq!(messages.keys().collect::<Vec<_>>(), ["p.A", "p.B"]);
+        let found = changes(&with("int32"), &with("int64"));
+        assert_eq!(found.changes.len(), 1, "{found:?}");
+        assert_eq!(
+            found.changes[0].after.as_deref(),
+            Some("map<string, int64> m = 1")
+        );
     }
 }
