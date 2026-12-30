@@ -154,7 +154,7 @@ fn too_much(file: &str) -> Refused {
     Refused::bad(file, "it declares too much")
 }
 
-/// Decodes file descriptors, all within one [`MAX_ELEMENTS`] and [`MAX_FILES`].
+/// Decodes file descriptors, all within one `MAX_ELEMENTS` and [`MAX_FILES`].
 #[derive(Default)]
 pub struct Reader {
     elements: usize,
