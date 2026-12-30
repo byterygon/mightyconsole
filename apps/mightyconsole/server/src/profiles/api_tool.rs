@@ -137,6 +137,14 @@ struct Environment {
     /// Where gRPC calls and reflection go (DOC-41 §1, question 3): a target field.
     #[serde(default)]
     grpc_url: Option<String>,
+    /// Where GraphQL queries and mutations go, and introspection (DOC-41 §1, question 3): a
+    /// target field.
+    #[serde(default)]
+    graphql_url: Option<String>,
+    /// Where GraphQL subscriptions go: `ws` and `wss`, or `http` and `https` for events. A target
+    /// field; empty is the GraphQL address.
+    #[serde(default)]
+    subscription_url: Option<String>,
     /// Shared by everyone who uses the API, and not secret.
     #[serde(default)]
     variables: Values,
@@ -220,10 +228,20 @@ fn parse(fields: &Value) -> Result<Fields, ProfileError> {
 
 /// An address a person gives: HTTP, without a login in it (it would be stored in the clear).
 fn check_url(field: &str, text: &str) -> Result<(), ProfileError> {
+    let what = "an http:// or https:// address";
+    check_address(field, text, &["http", "https"], what)
+}
+
+fn check_address(
+    field: &str,
+    text: &str,
+    schemes: &[&str],
+    what: &str,
+) -> Result<(), ProfileError> {
     let url = Url::parse(text.trim())
         .ok()
-        .filter(|u| matches!(u.scheme(), "http" | "https") && u.has_host())
-        .ok_or_else(|| invalid(field, "an http:// or https:// address"))?;
+        .filter(|u| schemes.contains(&u.scheme()) && u.has_host())
+        .ok_or_else(|| invalid(field, what))?;
     if text.len() > MAX_URL {
         return Err(invalid(field, format!("at most {MAX_URL} characters")));
     }
@@ -322,10 +340,8 @@ fn normalise(fields: &mut Value) {
     let environments = record.get_mut("environments").and_then(Value::as_array_mut);
     for env in environments.into_iter().flatten() {
         let empty = |v: &Value| v.is_null() || v.as_str().is_some_and(|t| t.trim().is_empty());
-        if let Some(env) = env.as_object_mut()
-            && env.get("grpcUrl").is_some_and(empty)
-        {
-            env.remove("grpcUrl");
+        if let Some(env) = env.as_object_mut() {
+            env.retain(|name, v| !(MORE_URLS.contains(&name.as_str()) && empty(v)));
         }
     }
 }
@@ -473,6 +489,26 @@ fn check(fields: &mut Value, least: usize) -> Result<(), ProfileError> {
                 return Err(invalid(&at("grpcUrl"), why));
             }
         }
+        let more = [
+            ("graphqlUrl", &env.graphql_url, &["http", "https"][..]),
+            (
+                "subscriptionUrl",
+                &env.subscription_url,
+                &["ws", "wss", "http", "https"][..],
+            ),
+        ];
+        for (name, address, schemes) in more {
+            let Some(address) = address else { continue };
+            let what = match schemes.len() {
+                2 => "an http:// or https:// address",
+                _ => "a ws://, wss://, http:// or https:// address",
+            };
+            check_address(&at(name), address, schemes, what)?;
+            // A query there would be read before the document is.
+            if address.contains(['?', '#']) {
+                return Err(invalid(&at(name), "no ? or # in this address"));
+            }
+        }
         super::check_color(&env.color)?;
         variables::check(&env.variables).map_err(|e| invalid(&at("variables"), e))?;
         if env.logins.len() > MAX_LOGINS {
@@ -517,14 +553,19 @@ pub fn is_secret(field: &str) -> bool {
     scheme_of(field).is_some() || key_host(field).is_some() || vault_of(field).is_some()
 }
 
-/// Every address the API's own credentials may be sent to: the base URLs, the gRPC addresses and
-/// the identity providers'.
+/// The addresses an environment may have beside its base URL, which its credentials go to as well.
+const MORE_URLS: [&str; 3] = ["grpcUrl", "graphqlUrl", "subscriptionUrl"];
+/// Those that the schema's credential goes to.
+const SCHEMA_URLS: [&str; 2] = ["grpcUrl", "graphqlUrl"];
+
+/// Every address the API's own credentials may be sent to: the environments' and the identity
+/// providers'.
 fn destinations(fields: &Value) -> BTreeSet<&str> {
     let schemes = fields["extraSchemes"].as_array().into_iter().flatten();
     let providers = schemes.flat_map(|s| PROVIDER_URLS.map(|at| &s[at]));
     let addresses = base_urls(fields)
         .into_values()
-        .chain(grpc_urls(fields).into_values());
+        .chain(more_urls(fields, &MORE_URLS).into_values().flatten());
     addresses
         .chain(providers)
         .filter_map(Value::as_str)
@@ -555,10 +596,14 @@ fn base_urls(fields: &Value) -> BTreeMap<&str, &Value> {
     addresses(fields, "baseUrl")
 }
 
-/// The environments that have a gRPC address, with it.
-fn grpc_urls(fields: &Value) -> BTreeMap<&str, &Value> {
-    let mut all = addresses(fields, "grpcUrl");
-    all.retain(|_, url| url.is_string());
+/// The addresses `names` of each environment, in that order; `null` for one it does not have.
+fn more_urls<'a>(fields: &'a Value, names: &[&str]) -> BTreeMap<&'a str, Vec<&'a Value>> {
+    let mut all = BTreeMap::<_, Vec<_>>::new();
+    for name in names {
+        for (id, url) in addresses(fields, name) {
+            all.entry(id).or_default().push(url);
+        }
+    }
     all
 }
 
@@ -630,7 +675,7 @@ impl Unbound {
             return Unbound::All;
         }
         let now = base_urls(after);
-        let (grpc_was, grpc_now) = (grpc_urls(before), grpc_urls(after));
+        let (more_was, more_now) = (more_urls(before, &MORE_URLS), more_urls(after, &MORE_URLS));
         // Whether `url`'s host is reached with other TLS settings of its own (DOC-40 §6.1).
         let other_tls = |url: &Value| {
             let host = url.as_str().and_then(hosts::https_host);
@@ -653,9 +698,13 @@ impl Unbound {
         if other_tls(spec::at(before, "spec.link")) {
             fields.insert("spec.secret".into());
         }
-        // The schema's credential goes to every environment's gRPC address.
-        let known = |url: &&Value| grpc_was.values().any(|was| was == url);
-        if !grpc_now.values().all(known) || grpc_was.values().any(|url| other_tls(url)) {
+        // The schema's credential goes to every environment's gRPC and GraphQL address.
+        let schema = |fields| -> Vec<&Value> {
+            let all = more_urls(fields, &SCHEMA_URLS).into_values().flatten();
+            all.filter(|url| url.is_string()).collect()
+        };
+        let (was, sends) = (schema(before), schema(after));
+        if !sends.iter().all(|url| was.contains(url)) || was.iter().any(|url| other_tls(url)) {
             fields.insert("schema.secret".into());
         }
         let (was, sends) = (destinations(before), destinations(after));
@@ -666,11 +715,11 @@ impl Unbound {
             environments: base_urls(before)
                 .into_iter()
                 .filter(|(id, url)| {
-                    let grpc = grpc_was.get(id);
+                    let more = more_was.get(id);
                     now.get(id) != Some(url)
                         || other_tls(url)
-                        || grpc != grpc_now.get(id)
-                        || grpc.is_some_and(|url| other_tls(url))
+                        || more != more_now.get(id)
+                        || more.is_some_and(|all| all.iter().any(|url| other_tls(url)))
                 })
                 .map(|(id, _)| id.to_owned())
                 .collect(),
@@ -769,8 +818,8 @@ pub fn environments_view(fields: &Value) -> Value {
     let all = fields["environments"].as_array().into_iter().flatten();
     all.map(|e| {
         let mut view = json!({ "id": e["id"], "name": e["name"], "baseUrl": e["baseUrl"] });
-        if e["grpcUrl"].is_string() {
-            view["grpcUrl"] = e["grpcUrl"].clone();
+        for name in MORE_URLS.iter().filter(|name| e[**name].is_string()) {
+            view[*name] = e[*name].clone();
         }
         view
     })
@@ -1073,6 +1122,57 @@ mod tests {
             ["schema.secret"]
         );
         assert!(unbind(&|f| f[HOST_FIELD] = json!(true)).contains(&"schema.secret"));
+    }
+
+    #[test]
+    fn graphql_addresses_are_checked_and_a_new_one_takes_what_would_go_there() {
+        let mut before = fields();
+        before["environments"][0]["graphqlUrl"] = json!("https://q.example/graphql");
+        before["environments"][0]["subscriptionUrl"] = json!("wss://s.example/graphql");
+        before["environments"][1]["graphqlUrl"] = json!("");
+        before["schema"] = json!({ "credential": "header", "headerName": "x-key" });
+        check_fields(&mut before).unwrap();
+        assert!(before["environments"][1].get("graphqlUrl").is_none());
+        for (name, bad) in [
+            ("graphqlUrl", "wss://a.example/graphql"),
+            ("graphqlUrl", "https://a.example/graphql?query=1"),
+            ("graphqlUrl", "https://a.example/graphql#a"),
+            ("graphqlUrl", "https://u:p@a.example/graphql"),
+            ("graphqlUrl", "/graphql"),
+            ("subscriptionUrl", "ftp://a.example"),
+            ("subscriptionUrl", "wss://a.example/?a"),
+            ("subscriptionUrl", "ws://u@a.example/"),
+        ] {
+            let mut fields = before.clone();
+            fields["environments"][0][name] = json!(bad);
+            assert!(check_fields(&mut fields).is_err(), "{name} {bad}");
+        }
+        let all = [
+            "schema.secret",
+            "environments.dev.schemes.a",
+            "environments.dev.variables.token",
+            "environments.prod.schemes.a",
+        ];
+        let gone = |change: &dyn Fn(&mut Value)| -> Vec<usize> {
+            let mut after = before.clone();
+            change(&mut after);
+            let unbound = Unbound::of(&before, &after, false);
+            (0..all.len()).filter(|n| unbound.covers(all[*n])).collect()
+        };
+        let set = |n: usize, name: &'static str, url: &'static str| {
+            move |f: &mut Value| f["environments"][n][name] = json!(url)
+        };
+        assert_eq!(gone(&|_| {}), [0usize; 0]);
+        let evil = "https://evil.example/graphql";
+        assert_eq!(gone(&set(0, "graphqlUrl", evil)), [0, 1, 2]);
+        assert_eq!(gone(&set(1, "graphqlUrl", evil)), [0, 3]);
+        // The schema's credential never goes to the subscription address.
+        assert_eq!(gone(&set(0, "subscriptionUrl", evil)), [1, 2]);
+        assert_eq!(gone(&set(1, "subscriptionUrl", evil)), [3]);
+        // Other TLS settings for the host, which `wss` has as `https` does.
+        let host = |name: &str| json!([{ "host": name, "serverName": "b.example" }]);
+        assert_eq!(gone(&|f| f["tls"]["hosts"] = host("s.example")), [1, 2]);
+        assert_eq!(gone(&|f| f["tls"]["hosts"] = host("q.example")), [0, 1, 2]);
     }
 
     #[test]

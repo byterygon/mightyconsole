@@ -101,7 +101,8 @@ fn general_config(profile: &ConnectApiProfile) -> Result<rustls::ClientConfig, T
             profile
                 .environments
                 .iter()
-                .filter_map(|e| e.grpc_url.as_deref()),
+                .flat_map(|e| [&e.grpc_url, &e.graphql_url, &e.subscription_url])
+                .filter_map(|url| url.as_deref()),
         )
         .filter_map(hosts::https_host)
         .any(|host| profile.tls_of(&host).0 == "tls");

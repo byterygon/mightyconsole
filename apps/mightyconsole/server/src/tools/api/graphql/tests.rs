@@ -1,0 +1,180 @@
+use std::time::{Duration, Instant};
+
+use super::super::build::Piece;
+use super::*;
+
+fn kind(document: &str, picked: Option<&str>) -> Option<ApiGraphqlOperation> {
+    operation(document, picked).ok().map(|o| o.kind)
+}
+
+#[test]
+fn the_operation_that_runs_decides() {
+    use ApiGraphqlOperation::{Mutation, Query, Subscription};
+    for (document, picked, found) in [
+        ("{ a }", None, Some(Query)),
+        ("query Q { a }", None, Some(Query)),
+        ("query Q { a }", Some("Q"), Some(Query)),
+        ("mutation { a }", None, Some(Mutation)),
+        ("subscription S { a }", None, Some(Subscription)),
+        (
+            "# mutation {a}\n{ a(b: \"mutation { c }\") }",
+            None,
+            Some(Query),
+        ),
+        (
+            "{ a(b: \"\"\"} mutation { c \\\"\"\" \"\"\") }",
+            None,
+            Some(Query),
+        ),
+        ("query A { a } mutation B { b }", Some("A"), Some(Query)),
+        ("query A { a } mutation B { b }", Some("B"), Some(Mutation)),
+        ("fragment F on T { a } query A { ...F }", None, Some(Query)),
+        // Nobody can say which runs.
+        ("query A { a } mutation B { b }", None, None),
+        ("query A { a } mutation B { b }", Some("C"), None),
+        ("{ a }", Some("A"), None),
+        ("query A { a }", Some("a"), None),
+        ("query A { a } query A { b }", Some("A"), None),
+        ("{ a } mutation B { b }", None, None),
+        ("fragment F on T { a }", None, None),
+        ("", None, None),
+        ("  \n", None, None),
+        ("[{ a }]", None, None),
+        ("{ a", None, None),
+        ("{ a } }", None, None),
+        ("query { a(b: \"c) }", None, None),
+        ("queryA { a }", None, None),
+        ("QUERY { a }", None, None),
+        ("type A { a: Int }", None, None),
+        // A line's end for some readers: what follows is a comment for others.
+        ("{ a } #\u{2028}mutation { b }", None, None),
+        ("{ a } #\u{85}mutation { b }", None, None),
+        ("{ a } #\0mutation { b }", None, None),
+        ("\u{feff}{ a }", None, None),
+    ] {
+        assert_eq!(kind(document, picked), found, "{document:?} {picked:?}");
+    }
+    // A CR ends a comment, so this holds a mutation.
+    assert_eq!(kind("query A { a } #\rmutation B { b }", None), None);
+    assert_eq!(
+        operation("query A { a }", None).unwrap().name.as_deref(),
+        Some("A")
+    );
+}
+
+#[test]
+fn deep_and_large_documents_are_refused_before_the_parser() {
+    for (open, close) in [
+        ("{a", "}"),
+        ("{a(b:[", "])}"),
+        ("{a(b:{c:", "})}"),
+        ("{...", "}"),
+    ] {
+        for deep in [MAX_DEPTH + 1, 100_000 / open.len()] {
+            let text = format!("{}{}", open.repeat(deep), close.repeat(deep));
+            assert!(operation(&text, None).is_err(), "{open} {deep}");
+            assert!(operation(&open.repeat(deep), None).is_err());
+        }
+    }
+    let list = format!("query($a: {}A{}) {{ a }}", "[".repeat(63), "]".repeat(63));
+    assert_eq!(kind(&list, None), Some(ApiGraphqlOperation::Query));
+    let wide = format!("{{ {} }}", "a ".repeat(MAX_DOCUMENT / 2));
+    assert!(operation(&wide, None).unwrap_err().contains("KiB"));
+    // The parser's words would repeat the line.
+    let secret = operation("{ a(b: s3cret-value }", None).unwrap_err();
+    assert!(!secret.contains("s3cret"), "{secret}");
+}
+
+/// Nothing within the limits takes more than its size: each is read in well under a second when
+/// built for release.
+#[test]
+fn hostile_documents_are_read_in_linear_time() {
+    let full = |piece: &str| piece.repeat((MAX_DOCUMENT - 200) / piece.len());
+    let nest = |piece: &str| piece.repeat(MAX_DEPTH - 2);
+    for text in [
+        format!("{{ {} }}", full("a ")),
+        format!("{{ {} }}", full("...on A{a} ")),
+        format!("{{ {} }}", full("...on A ")),
+        format!("{{ {} ", full("a:a(b:[[[[[1]]]]])@c(d:1) ")),
+        format!("{{ a(b: [{}", full("1.5e3 ")),
+        format!("{{ a(b: \"{}\") }}", full("\\u0041")),
+        full("#a\n"),
+        full(" "),
+        full("fragment F on T{a} "),
+        format!("query({}) {{a}}", full("$a:[[[[A]]]]=[[[1]]]")),
+        format!("{}{}", nest("{...@a(b:1)"), full("a ")),
+        format!("{{a(b:{}{}", nest("["), full("a ")),
+    ] {
+        let from = Instant::now();
+        let _ = operation(&text, None);
+        let took = from.elapsed();
+        assert!(took < Duration::from_secs(5), "{took:?} {}", &text[..40]);
+    }
+}
+
+#[test]
+fn a_read_leaves_only_as_it_was_read() {
+    let filled = Filled {
+        query: "{ a }".into(),
+        variables: object("v", r#"{"a":1,"a":2}"#).unwrap(),
+        operation_name: None,
+        init: None,
+    };
+    let sent = filled.body().to_string().into_bytes();
+    assert_eq!(sent, br#"{"query":"{ a }","variables":{"a":2}}"#);
+    let (at, socket) = address("https://a.example/graphql").unwrap();
+    assert!(!socket);
+    let target = |to: &str| {
+        let url = Url::parse(to).unwrap();
+        let query = url.query().map_or(String::new(), |q| format!("?{q}"));
+        Target {
+            path_query: format!("{}{query}", url.path()),
+            base: url,
+        }
+    };
+    let json = || vec![("Content-Type".to_owned(), "application/json".to_owned())];
+    let check = |to: &str, headers: &[(String, String)], body: &[u8]| {
+        let body = [Piece::Bytes(body.to_vec())];
+        only_reads(&target(to), headers, &body, &at, &["key"], &sent)
+    };
+    assert_eq!(check("https://a.example/graphql", &json(), &sent), Ok(()));
+    assert_eq!(
+        check("https://a.example/graphql?key=1", &json(), &sent),
+        Ok(())
+    );
+    for to in [
+        "https://a.example/other",
+        "https://a.example/graphql/",
+        "https://a.example/graphql/x",
+        "https://a.example:8443/graphql",
+        "https://b.example/graphql",
+        "http://a.example/graphql",
+        "https://a.example/graphql?query=mutation%7Ba%7D",
+        "https://a.example/graphql?key=1&other=1",
+        "https://a.example/graphql?%71uery=1",
+    ] {
+        assert!(check(to, &json(), &sent).is_err(), "{to}");
+    }
+    for (name, value) in [
+        ("X-HTTP-Method-Override", "DELETE"),
+        ("x_http_method_override", "DELETE"),
+        ("Content-Encoding", "gzip"),
+        ("X-Original-URL", "/admin"),
+        ("content_type", "text/plain"),
+        ("Content-Type", "application/json"),
+    ] {
+        let mut headers = json();
+        headers.push((name.to_owned(), value.to_owned()));
+        assert!(
+            check("https://a.example/graphql", &headers, &sent).is_err(),
+            "{name}"
+        );
+    }
+    assert!(check("https://a.example/graphql", &[], &sent).is_err());
+    let other = br#"{"query":"mutation { a }"}"#;
+    assert!(check("https://a.example/graphql", &json(), other).is_err());
+    assert_eq!(
+        address("wss://a.example/s").map(|(u, s)| (u.to_string(), s)),
+        Some(("https://a.example/s".to_owned(), true))
+    );
+}

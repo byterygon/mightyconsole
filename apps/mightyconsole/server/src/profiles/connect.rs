@@ -159,6 +159,8 @@ fn api(v: &View<'_>) -> Value {
                 "name": e["name"],
                 "baseUrl": text(&e["baseUrl"]).trim(),
                 "grpcUrl": trimmed(&e["grpcUrl"]),
+                "graphqlUrl": trimmed(&e["graphqlUrl"]),
+                "subscriptionUrl": trimmed(&e["subscriptionUrl"]),
                 "protected": e["protected"] == Value::Bool(true),
                 "variables": if e["variables"].is_object() { e["variables"].clone() } else { json!({}) },
                 "base": e["base"],
