@@ -2,6 +2,9 @@
 //! `graphql-transport-ws` on a connection that is open already (`tools/api/http.rs` made it, so
 //! it went through the line, the outbound policy and TLS as any send). One subscription for each
 //! connection. Every frame is built here: a person gives the payloads, never a frame.
+//!
+//! shortcut: closing drops the connection without `complete` and a close frame, say goodbye when an
+//! API is found that keeps a subscription going after that.
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use hyper::HeaderMap;
