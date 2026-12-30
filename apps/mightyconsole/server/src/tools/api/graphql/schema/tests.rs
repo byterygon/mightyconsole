@@ -199,14 +199,14 @@ fn the_questions_are_valid_and_a_deep_or_large_answer_is_refused() {
 /// Texts made to be slow, each near its limit: one pass each, whatever the machine.
 #[test]
 fn hostile_schemas_are_read_in_time() {
-    let long = "x".repeat(10_000);
+    let long = "x".repeat(500);
     let nest = |open: &str, close: &str, n: usize| open.repeat(n) + "1" + &close.repeat(n);
     let one = format!("input I{{a:Int={}}}", nest("[", "]", 60));
     let object = format!("input O{{a:Int={}}}", nest("{a:", "}", 60));
     let cases = [
         (
             "long names",
-            (0..200)
+            (0..4_000)
                 .map(|n| format!("type T{n}{long} implements T{n}{long} {{ a: T{n}{long} }}\n"))
                 .collect::<String>(),
         ),

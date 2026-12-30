@@ -672,7 +672,7 @@ pub(super) fn token_login(
 
 /// `secrets` as they appear on the request line too: a path value and a query value are encoded.
 /// The longest first, so a secret that holds another is masked whole.
-fn with_encoded(mut secrets: Vec<String>) -> Vec<String> {
+pub(super) fn with_encoded(mut secrets: Vec<String>) -> Vec<String> {
     let encoded: Vec<String> = secrets
         .iter()
         .flat_map(|s| {

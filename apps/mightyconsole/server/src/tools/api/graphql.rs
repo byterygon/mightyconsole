@@ -20,7 +20,9 @@ use url::Url;
 
 use super::build::{self, Refused, Target};
 
+pub mod changes;
 pub mod fits;
+pub mod introspect;
 pub mod schema;
 pub mod socket;
 

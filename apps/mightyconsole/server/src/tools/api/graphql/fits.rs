@@ -13,6 +13,9 @@ use async_graphql_parser::types::{
 };
 use async_graphql_parser::{Pos, Positioned};
 use async_graphql_value::{Name, Value as Given};
+use schemars::JsonSchema;
+use serde::Serialize;
+use ts_rs::TS;
 
 use super::schema::{Def, Field, Kind, Schema, base, find};
 use super::{MAX_DOCUMENT, at, scan};
@@ -34,7 +37,10 @@ pub struct Place {
 }
 
 /// What is wrong there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename = "ApiSchemaMisfitWhy")]
+#[schemars(rename = "ApiSchemaMisfitWhy")]
 pub enum Why {
     /// The schema has no such type, field, argument, value, directive or operation.
     Gone,

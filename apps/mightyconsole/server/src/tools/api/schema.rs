@@ -1,5 +1,6 @@
-//! `api.schema.*`: the schemas an API has beside its OpenAPI spec (DOC-41 §5.1, §8.1): today gRPC's,
-//! from server reflection or uploaded files, kept as its descriptor set. A schema follows the model
+//! `api.schema.*`: the schemas an API has beside its OpenAPI spec (DOC-41 §5.1, §8.1): gRPC's,
+//! from server reflection or uploaded files, kept as its descriptor set, and GraphQL's, from
+//! introspection or an uploaded file, kept as SDL. A schema follows the model
 //! of the spec copy ([`super::sync`]): shared by everyone who sees the API, the last 20 versions
 //! kept, synced on opening, on demand and by the background check, a failure keeps the copy.
 //!
@@ -22,7 +23,9 @@ use url::Url;
 
 use self::changes::{ApiSchemaChanges, is_own, method_name, types_below};
 use self::proto::{MAX_BYTES, MAX_FILES, Refused, Schema};
+use super::graphql;
 use super::grpc::reflect;
+use super::requests::{decode_all, mine_error};
 use super::sync::{ApiChangeCounts, ApiSyncOutcome, ApiSyncOutput, SPACING_MS, hex, lock_of};
 use super::uploads::Uploads;
 use super::{
@@ -39,6 +42,7 @@ pub mod proto;
 
 /// How a version came, as its row says it.
 const REFLECTION: &str = "reflection";
+const INTROSPECTION: &str = "introspection";
 const UPLOAD: &str = "upload";
 /// Two schemas are read at once in the whole server: each can take some hundred megabytes.
 static READING: Semaphore = Semaphore::const_new(2);
@@ -46,6 +50,8 @@ static READING: Semaphore = Semaphore::const_new(2);
 const MAX_METHODS: usize = 20_000;
 const MAX_TYPES: usize = 500;
 const MAX_ANSWER: usize = 4 * 1024 * 1024;
+/// Text of the saved queries checked against a schema at once at most.
+const MAX_DOCUMENTS: usize = 16 * 1024 * 1024;
 const MAX_IMPORT_PATHS: usize = 20;
 const MAX_PATH: usize = 1024;
 
@@ -54,12 +60,25 @@ const MAX_PATH: usize = 1024;
 #[serde(rename_all = "camelCase")]
 pub enum ApiSchemaKind {
     Grpc,
+    Graphql,
 }
 
 impl ApiSchemaKind {
     pub fn key(self) -> &'static str {
         match self {
             ApiSchemaKind::Grpc => "grpc",
+            ApiSchemaKind::Graphql => "graphql",
+        }
+    }
+
+    /// Every kind, in the order a sync by itself takes them.
+    pub const ALL: [ApiSchemaKind; 2] = [ApiSchemaKind::Grpc, ApiSchemaKind::Graphql];
+
+    /// As a message says it.
+    fn word(self) -> &'static str {
+        match self {
+            ApiSchemaKind::Grpc => "gRPC",
+            ApiSchemaKind::Graphql => "GraphQL",
         }
     }
 }
@@ -69,6 +88,7 @@ impl ApiSchemaKind {
 #[serde(rename_all = "camelCase")]
 pub enum ApiSchemaSource {
     Reflection,
+    Introspection,
     Upload,
 }
 
@@ -76,6 +96,7 @@ impl ApiSchemaSource {
     fn of(kept: &str) -> ApiSchemaSource {
         match kept {
             UPLOAD => ApiSchemaSource::Upload,
+            INTROSPECTION => ApiSchemaSource::Introspection,
             _ => ApiSchemaSource::Reflection,
         }
     }
@@ -121,7 +142,8 @@ pub struct ApiSchemaFileInput {
 pub struct ApiSchemaUploadInput {
     pub conn_id: String,
     pub kind: ApiSchemaKind,
-    /// `.proto` files, or one descriptor set under any other name.
+    /// `.proto` files, or one descriptor set under any other name. Of GraphQL one file: SDL, or the
+    /// JSON of an introspection.
     pub files: Vec<ApiSchemaFileInput>,
     /// The folders an import is looked for in, in order, after the importing file's own. Left out
     /// or empty: `.`, the top.
@@ -185,6 +207,10 @@ pub struct ApiSchemaGetInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub method: Option<String>,
+    /// Of GraphQL, whose schema comes in parts: where the next one starts, as `next` said.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub offset: Option<u32>,
 }
 
 #[derive(Debug, Clone, Deserialize, TS, JsonSchema)]
@@ -298,6 +324,47 @@ pub struct ApiSchemaView {
     pub types: Vec<ApiSchemaType>,
     /// Not everything fits in this answer.
     pub more: bool,
+    /// Of GraphQL: the schema as SDL, or the part of it from `offset`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sdl: Option<String>,
+    /// Where the next part starts; none after the last.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next: Option<u32>,
+}
+
+/// A saved request that no longer fits the schema.
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiSchemaMisfit {
+    /// The request's id.
+    pub request: String,
+    /// Where, in the order of its document.
+    pub places: Vec<ApiSchemaMisfitPlace>,
+    /// Why its document could not be checked; it has no places then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub unread: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiSchemaMisfitPlace {
+    pub line: u32,
+    pub column: u32,
+    /// What it names: `Order.total`, `Order.items(first)`, `State.NEW`, `$id`.
+    pub name: String,
+    pub why: graphql::fits::Why,
+}
+
+#[derive(Debug, Clone, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiSchemaMisfitsOutput {
+    pub version: u64,
+    pub requests: Vec<ApiSchemaMisfit>,
+    /// Not every request was looked at.
+    pub more: bool,
 }
 
 /// The descriptor pools read lately, as the documents of [`super::document_of`].
@@ -361,6 +428,116 @@ pub(super) async fn in_turn<T: Send + 'static>(
     .await
 }
 
+/// The kept text of a GraphQL schema. For a blocking thread.
+fn sdl_of(store: &Store, profile: &str, version: u64) -> Result<String, ToolError> {
+    let kind = ApiSchemaKind::Graphql.key();
+    let bytes = store
+        .api_schema_part(
+            profile,
+            kind,
+            version,
+            Part::Document,
+            graphql::schema::MAX_BYTES,
+        )
+        .map_err(store_error)?
+        .ok_or_else(|| {
+            let why = format!("version {version} of the schema is not kept");
+            ToolError::not_found(TOOL, "version", why)
+        })?;
+    String::from_utf8(bytes).map_err(store_error)
+}
+
+// shortcut: a kept schema is read again for each check and each comparison, keep the last ones as
+// POOLS does when that shows.
+fn graphql_of(
+    store: &Store,
+    profile: &str,
+    version: u64,
+) -> Result<graphql::schema::Schema, ToolError> {
+    let text = sdl_of(store, profile, version)?;
+    graphql::schema::from_sdl(&text).map_err(|e| {
+        let why = e.message;
+        store_error(format!(
+            "version {version} of the schema cannot be read: {why}"
+        ))
+    })
+}
+
+/// A schema of either kind, just read.
+enum Known {
+    Grpc(Schema),
+    Graphql { sdl: String, operations: u32 },
+}
+
+impl Known {
+    fn graphql(schema: &graphql::schema::Schema) -> Known {
+        Known::Graphql {
+            sdl: schema.sdl(),
+            operations: schema.operations(),
+        }
+    }
+
+    fn kind(&self) -> ApiSchemaKind {
+        match self {
+            Known::Grpc(_) => ApiSchemaKind::Grpc,
+            Known::Graphql { .. } => ApiSchemaKind::Graphql,
+        }
+    }
+
+    /// What is kept: the same schema gives the same bytes.
+    fn bytes(&self) -> &[u8] {
+        match self {
+            Known::Grpc(schema) => &schema.bytes,
+            Known::Graphql { sdl, .. } => sdl.as_bytes(),
+        }
+    }
+
+    /// The methods or operations a caller can start.
+    fn methods(&self) -> u32 {
+        match self {
+            Known::Grpc(schema) => {
+                let services = schema.pool.services().filter(|s| !is_own(s.full_name()));
+                services.map(|s| s.methods().len() as u32).sum()
+            }
+            Known::Graphql { operations, .. } => *operations,
+        }
+    }
+
+    /// What changed since `version`.
+    fn since(
+        &self,
+        store: &Store,
+        profile: &str,
+        version: u64,
+    ) -> Result<ApiSchemaChanges, ToolError> {
+        Ok(match self {
+            Known::Grpc(schema) => {
+                let before = pool_of(store, profile, version)?;
+                changes::changes(&before, &schema.pool)
+            }
+            Known::Graphql { sdl, .. } => {
+                let before = graphql_of(store, profile, version)?;
+                let now = graphql::schema::from_sdl(sdl).map_err(|e| store_error(e.message))?;
+                graphql::changes::changes(&before, &now)
+            }
+        })
+    }
+}
+
+/// The address of `kind` of an environment.
+fn address_of(kind: ApiSchemaKind, env: &ApiEnvironmentTarget) -> Result<Url, ToolError> {
+    if kind == ApiSchemaKind::Grpc {
+        return grpc_url(env);
+    }
+    let bad = |why: &str| ToolError::invalid(TOOL, "environment", format!("{}: {why}", env.name));
+    // Never the base URL in its place: the schema credential goes only where the editors said.
+    let text = env.graphql_url.as_deref().unwrap_or_default().trim();
+    if text.is_empty() {
+        return Err(bad("this environment has no GraphQL address"));
+    }
+    Url::parse(text).map_err(|_| bad("its GraphQL address is not an address"))
+}
+
 /// The gRPC address of an environment.
 pub(super) fn grpc_url(env: &ApiEnvironmentTarget) -> Result<Url, ToolError> {
     let bad = |why: &str| ToolError::invalid(TOOL, "environment", format!("{}: {why}", env.name));
@@ -374,6 +551,7 @@ pub(super) fn grpc_url(env: &ApiEnvironmentTarget) -> Result<Url, ToolError> {
 /// The environment to ask: `asked`, else the copy's own, else the first with an address. The flag
 /// says that the copy came from somewhere else.
 fn environment_for<'a>(
+    kind: ApiSchemaKind,
     profile: &'a ConnectApiProfile,
     row: &SpecRow,
     asked: Option<&str>,
@@ -385,7 +563,7 @@ fn environment_for<'a>(
                    takes it from an environment";
         return Err(ToolError::invalid(TOOL, "environment", why));
     }
-    let with_address = |e: &&ApiEnvironmentTarget| grpc_url(e).is_ok();
+    let with_address = |e: &&ApiEnvironmentTarget| address_of(kind, e).is_ok();
     let named = |id: &str| profile.environments.iter().find(|e| e.id == id);
     let env = match asked {
         Some(id) => named(id).ok_or_else(|| {
@@ -396,11 +574,13 @@ fn environment_for<'a>(
             .filter(with_address)
             .or_else(|| profile.environments.iter().find(with_address))
             .ok_or_else(|| {
-                let why = "no environment of this API has a gRPC address: its editors set it";
+                let word = kind.word();
+                let why =
+                    format!("no environment of this API has a {word} address: its editors set it");
                 ToolError::invalid(TOOL, "environment", why)
             })?,
     };
-    grpc_url(env)?;
+    address_of(kind, env)?;
     let other = row.current.is_some() && (uploaded || own != Some(&*env.id));
     Ok((env, asked.is_some() && other))
 }
@@ -414,15 +594,16 @@ pub struct Asker<'a> {
     pub editor: bool,
 }
 
-/// Syncs the gRPC schema of `profile_id` by reflection, one at a time for an API.
+/// Syncs the schema of `of` of `profile_id` by asking the API, one at a time for an API.
 pub async fn sync(
+    of: ApiSchemaKind,
     store: Arc<Store>,
     profile_id: &str,
     profile: &ConnectApiProfile,
     via: Via,
     asker: Asker<'_>,
 ) -> Result<ApiSchemaSyncOutput, ToolError> {
-    let kind = ApiSchemaKind::Grpc.key();
+    let kind = of.key();
     let lock = lock_of(&format!("{profile_id}\0{kind}"));
     let _held = lock.lock().await;
     let row = {
@@ -430,7 +611,7 @@ pub async fn sync(
         blocking(move || store.api_schema(&id, kind).map_err(store_error)).await?
     }
     .unwrap_or_default();
-    let (env, other) = environment_for(profile, &row, asker.environment)?;
+    let (env, other) = environment_for(of, profile, &row, asker.environment)?;
     if other && !asker.editor {
         let why = "everyone who uses this API reads this schema: only its editors take it from \
                    another environment";
@@ -445,7 +626,7 @@ pub async fn sync(
             undescribed: Vec::new(),
         });
     }
-    let url = grpc_url(env)?;
+    let url = address_of(of, env)?;
     let attempt = |outcome: &str, error: Option<String>| Attempt {
         at: now,
         by: asker.by.to_owned(),
@@ -453,6 +634,11 @@ pub async fn sync(
         error,
     };
     let found = async {
+        if of == ApiSchemaKind::Graphql {
+            let found = graphql::introspect::fetch(profile, via, &url).await?;
+            let read = in_turn(move || Ok(Known::graphql(&found))).await?;
+            return Ok((read, Vec::new()));
+        }
         let found = reflect::fetch(profile, via, &url).await?;
         let schema = in_turn(move || {
             proto::assemble(found.files).map_err(|e| {
@@ -464,7 +650,7 @@ pub async fn sync(
                 ToolError::new(ToolErrorKind::Remote, TOOL, text)
             })
         });
-        Ok::<_, ToolError>((schema.await?, found.undescribed))
+        Ok::<_, ToolError>((Known::Grpc(schema.await?), found.undescribed))
     };
     let (schema, undescribed) = match found.await {
         Ok(found) => found,
@@ -482,7 +668,10 @@ pub async fn sync(
     };
     let next = SpecRow {
         link: Some(env.id.clone()),
-        definition: Some(REFLECTION.into()),
+        definition: Some(match of {
+            ApiSchemaKind::Grpc => REFLECTION.into(),
+            ApiSchemaKind::Graphql => INTROSPECTION.into(),
+        }),
         resolved_url: Some(url.to_string()),
         ..row
     };
@@ -508,11 +697,11 @@ fn keep(
     store: &Store,
     profile: &str,
     mut row: SpecRow,
-    schema: &Schema,
+    read: &Known,
     kept: Kept,
 ) -> Result<ApiSyncOutput, ToolError> {
-    let kind = ApiSchemaKind::Grpc.key();
-    let sha256 = hex(&Sha256::digest(&schema.bytes));
+    let kind = read.kind().key();
+    let sha256 = hex(&Sha256::digest(read.bytes()));
     let current = row.current;
     let mut versions = row.versions.iter();
     let same = versions.any(|m| Some(m.version) == current && m.sha256 == sha256);
@@ -531,18 +720,16 @@ fn keep(
     }
     // The version before, read back to say what changed. One that cannot be read holds no new one
     // back, and the attempt says so.
-    let (before, error) = match current.map(|v| pool_of(store, profile, v)) {
-        Some(Ok(before)) => (Some(before), None),
+    let (found, error) = match current.map(|v| read.since(store, profile, v)) {
+        Some(Ok(found)) => (Some(found), None),
         Some(Err(e)) => (None, Some(format!("no list of changes: {}", e.message))),
         None => (None, None),
     };
-    let found = before.map(|before| changes::changes(&before, &schema.pool));
     let packed = |bytes: &[u8]| compress(bytes).map_err(store_error);
     let part = match &found {
         Some(c) => Some(packed(&serde_json::to_vec(c).map_err(store_error)?)?),
         None => None,
     };
-    let methods = schema.pool.services().filter(|s| !is_own(s.full_name()));
     let meta = VersionMeta {
         version: row.next_version(),
         fetched_at: kept.now,
@@ -551,18 +738,20 @@ fn keep(
         bytes: 0,
         title: row.definition.clone().unwrap_or_default(),
         info_version: String::new(),
-        endpoints: methods.map(|s| s.methods().len() as u32).sum(),
+        endpoints: read.methods(),
     };
     let version = meta.version;
     row.last_attempt = Some(Attempt {
         error: error.clone(),
         ..kept.new
     });
-    let parts = [Some(packed(&schema.bytes)?), None, part];
+    let parts = [Some(packed(read.bytes())?), None, part];
     store
         .put_api_schema_version(profile, kind, row, meta, parts)
         .map_err(store_error)?;
-    keep_pool(profile, version, &schema.pool);
+    if let Known::Grpc(schema) = read {
+        keep_pool(profile, version, &schema.pool);
+    }
     Ok(ApiSyncOutput {
         outcome: ApiSyncOutcome::New,
         version: Some(version),
@@ -580,8 +769,12 @@ fn keep(
 
 /// Whether a sync by itself (on opening, by the background check) has anything to ask: some
 /// environment has an address, and the copy was not uploaded.
-pub(super) fn syncs(profile: &ConnectApiProfile, row: Option<&SpecRow>) -> bool {
-    environment_for(profile, row.unwrap_or(&SpecRow::default()), None).is_ok()
+pub(super) fn syncs(
+    kind: ApiSchemaKind,
+    profile: &ConnectApiProfile,
+    row: Option<&SpecRow>,
+) -> bool {
+    environment_for(kind, profile, row.unwrap_or(&SpecRow::default()), None).is_ok()
 }
 
 fn field_of(field: &FieldDescriptor) -> ApiSchemaField {
@@ -722,6 +915,66 @@ fn view(
     Ok(out)
 }
 
+/// The part of `sdl` from `offset`, at most [`MAX_ANSWER`] of it.
+fn part_of(mut sdl: String, version: u64, offset: Option<u32>) -> Result<ApiSchemaView, ToolError> {
+    let from = offset.map_or(0, |o| o as usize);
+    if !sdl.is_char_boundary(from) {
+        let why = "not where a part of this schema starts";
+        return Err(ToolError::invalid(TOOL, "offset", why));
+    }
+    sdl.drain(..from);
+    let end = sdl.floor_char_boundary(MAX_ANSWER);
+    let more = end < sdl.len();
+    sdl.truncate(end);
+    Ok(ApiSchemaView {
+        version,
+        more,
+        sdl: Some(sdl),
+        next: u32::try_from(from + end).ok().filter(|_| more),
+        ..ApiSchemaView::default()
+    })
+}
+
+/// The saved GraphQL requests of `items` that do not fit `schema`. For a blocking thread.
+fn misfits(
+    schema: &graphql::schema::Schema,
+    items: &crate::store::api_mine::Items,
+) -> Result<(Vec<ApiSchemaMisfit>, bool), ToolError> {
+    let mut left = MAX_DOCUMENTS;
+    let mut out = Vec::new();
+    for (id, item) in decode_all(items).map_err(mine_error)? {
+        let Some(g) = item.body.and_then(|b| b.graphql) else {
+            continue;
+        };
+        if g.query.trim().is_empty() {
+            continue;
+        }
+        let Some(rest) = left.checked_sub(g.query.len()) else {
+            return Ok((out, true));
+        };
+        left = rest;
+        let (places, unread) = match graphql::fits::fits(schema, &g.query) {
+            Ok(places) => (places, None),
+            Err(why) => (Vec::new(), Some(why)),
+        };
+        if places.is_empty() && unread.is_none() {
+            continue;
+        }
+        let place = |p: graphql::fits::Place| ApiSchemaMisfitPlace {
+            line: p.line,
+            column: p.column,
+            name: p.name,
+            why: p.why,
+        };
+        out.push(ApiSchemaMisfit {
+            request: id,
+            places: places.into_iter().map(place).collect(),
+            unread,
+        });
+    }
+    Ok((out, false))
+}
+
 /// `api.schema.*`.
 pub struct ApiSchemaApi {
     hub: Arc<Hub>,
@@ -771,7 +1024,7 @@ impl ApiSchemaApi {
             force: input.force.unwrap_or(false),
             editor,
         };
-        let out = sync(Arc::clone(&store), &id, &profile, via, asker).await?;
+        let out = sync(input.kind, Arc::clone(&store), &id, &profile, via, asker).await?;
         self.hub
             .audit_notes()
             .add(&ctx, super::sync_notes(&out.sync));
@@ -779,7 +1032,7 @@ impl ApiSchemaApi {
         Ok(out)
     }
 
-    /// Makes a version from uploaded `.proto` files or a descriptor set, for everyone who uses the
+    /// Makes a version from uploaded `.proto` files or a descriptor set, or a GraphQL schema, for everyone who uses the
     /// API: only its editors may, as they change its profile. Nothing is fetched because a file
     /// names it.
     #[rpc::mutation(perm = "api.write", risk = Risk::Write, timeout_default = "2m")]
@@ -815,8 +1068,13 @@ impl ApiSchemaApi {
             let why = format!("at most {MAX_IMPORT_PATHS} folders");
             return Err(bad("importPaths", why).into());
         }
+        let of = input.kind;
+        if of == ApiSchemaKind::Graphql && (count != 1 || !import_paths.is_empty()) {
+            let why = "one file, without folders to look in";
+            return Err(bad("files", why.into()).into());
+        }
         let proto = |path: &str| path.to_ascii_lowercase().ends_with(".proto");
-        let set = count == 1 && !proto(&input.files[0].path);
+        let set = of == ApiSchemaKind::Graphql || (count == 1 && !proto(&input.files[0].path));
         let mut files = Vec::new();
         for (n, file) in input.files.iter().enumerate() {
             let ends = set || proto(&file.path);
@@ -831,8 +1089,12 @@ impl ApiSchemaApi {
                 .await?;
             files.push((file.path.clone(), ready));
         }
-        if files.iter().map(|(_, f)| f.size).sum::<u64>() > MAX_BYTES as u64 {
-            let why = format!("at most {} MiB together", MAX_BYTES >> 20);
+        let most = match of {
+            ApiSchemaKind::Grpc => MAX_BYTES,
+            ApiSchemaKind::Graphql => graphql::schema::MAX_BYTES,
+        };
+        if files.iter().map(|(_, f)| f.size).sum::<u64>() > most as u64 {
+            let why = format!("at most {} MiB together", most >> 20);
             return Err(bad("files", why).into());
         }
         let read = in_turn(move || {
@@ -842,8 +1104,8 @@ impl ApiSchemaApi {
                     let why = format!("reading an upload: {e}");
                     ToolError::new(ToolErrorKind::Remote, TOOL, why)
                 })?;
-                if set {
-                    return Ok(proto::from_set(&bytes));
+                if set && of == ApiSchemaKind::Grpc {
+                    return Ok(proto::from_set(&bytes).map(Known::Grpc));
                 }
                 let Ok(text) = String::from_utf8(bytes) else {
                     return Ok(Err(Refused::Bad {
@@ -852,14 +1114,21 @@ impl ApiSchemaApi {
                         message: "not UTF-8 text".into(),
                     }));
                 };
+                if of == ApiSchemaKind::Graphql {
+                    let read = graphql::schema::read(&text).map_err(|e| Refused::Bad {
+                        file: Some(path),
+                        line: e.line,
+                        message: e.message,
+                    });
+                    return Ok(read.map(|schema| Known::graphql(&schema)));
+                }
                 texts.push((path, text));
             }
-            Ok(proto::compile(texts, &import_paths))
+            Ok(proto::compile(texts, &import_paths).map(Known::Grpc))
         });
         let mut out = ApiSchemaUploadOutput::default();
         let schema = match read.await? {
-            Ok(schema) if schema.pool.services().any(|s| !is_own(s.full_name())) => schema,
-            Ok(_) => {
+            Ok(Known::Grpc(schema)) if !schema.pool.services().any(|s| !is_own(s.full_name())) => {
                 out.refused = Some(ApiSchemaRefused {
                     file: None,
                     line: None,
@@ -867,6 +1136,7 @@ impl ApiSchemaApi {
                 });
                 return Ok(out);
             }
+            Ok(schema) => schema,
             Err(Refused::Missing(names)) => {
                 let each = names.into_iter();
                 out.missing = each
@@ -922,7 +1192,8 @@ impl ApiSchemaApi {
         Ok(out)
     }
 
-    /// The services of the schema, or one method with the types of its messages.
+    /// The services of the schema, or one method with the types of its messages; of GraphQL its
+    /// SDL, in parts.
     #[rpc::query(perm = "api.read", risk = Risk::Read)]
     async fn get(&self, ctx: Ctx, input: ApiSchemaGetInput) -> ToolResult<ApiSchemaView> {
         let id = conn(&self.hub, &ctx, &input.conn_id)?
@@ -935,6 +1206,9 @@ impl ApiSchemaApi {
                 .api_schema(&id, input.kind.key())
                 .map_err(store_error)?;
             let (_, version) = version_in(row, input.version, "schema")?;
+            if input.kind == ApiSchemaKind::Graphql {
+                return part_of(sdl_of(&store, &id, version)?, version, input.offset);
+            }
             let pool = pool_of(&store, &id, version)?;
             view(&pool, version, input.method.as_deref())
         })
@@ -977,6 +1251,41 @@ impl ApiSchemaApi {
         })
     }
 
+    /// The caller's own saved queries that do not fit the current schema (DOC-41 §5.1), each with
+    /// its places. Nothing is sent and nothing is changed.
+    #[rpc::query(perm = "api.read", risk = Risk::Read)]
+    async fn misfits(
+        &self,
+        ctx: Ctx,
+        input: ApiSchemaKindInput,
+    ) -> ToolResult<ApiSchemaMisfitsOutput> {
+        let id = conn(&self.hub, &ctx, &input.conn_id)?
+            .value
+            .profile_id
+            .clone();
+        if input.kind != ApiSchemaKind::Graphql {
+            let why = "only GraphQL requests are checked";
+            return Err(ToolError::invalid(TOOL, "kind", why).into());
+        }
+        let store = store_of(&self.hub)?;
+        let who = ctx.principal().id.clone();
+        Ok(in_turn(move || {
+            let row = store
+                .api_schema(&id, input.kind.key())
+                .map_err(store_error)?;
+            let (_, version) = version_in(row, None, "schema")?;
+            let schema = graphql_of(&store, &id, version)?;
+            let items = store.api_items(&id, &who).map_err(mine_error)?;
+            let (requests, more) = misfits(&schema, &items)?;
+            Ok(ApiSchemaMisfitsOutput {
+                version,
+                requests,
+                more,
+            })
+        })
+        .await?)
+    }
+
     /// What changed from one kept version to another.
     #[rpc::query(perm = "api.read", risk = Risk::Read)]
     async fn changes(
@@ -1001,6 +1310,11 @@ impl ApiSchemaApi {
                     .map_err(store_error)?
             {
                 return serde_json::from_slice(&bytes).map_err(store_error);
+            }
+            if input.kind == ApiSchemaKind::Graphql {
+                let (before, after) =
+                    (graphql_of(&store, &id, from)?, graphql_of(&store, &id, to)?);
+                return Ok(graphql::changes::changes(&before, &after));
             }
             let (before, after) = (pool_of(&store, &id, from)?, pool_of(&store, &id, to)?);
             Ok(changes::changes(&before, &after))

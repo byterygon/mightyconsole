@@ -30,11 +30,19 @@ pub enum ApiSchemaChangeKind {
 pub enum ApiSchemaPart {
     Service,
     Method,
-    /// A message or an enumeration.
+    /// A message or an enumeration; any type of GraphQL.
     Type,
     Field,
     /// A value of an enumeration.
     Value,
+    /// Of GraphQL: the type of its queries, mutations or subscriptions.
+    Operation,
+    /// Of GraphQL: an argument of a field or a directive.
+    Argument,
+    /// Of GraphQL: a member of a union, or an interface a type has.
+    Member,
+    /// Of GraphQL.
+    Directive,
 }
 
 /// One change.
@@ -70,7 +78,7 @@ pub struct ApiSchemaChanges {
 }
 
 impl ApiSchemaChanges {
-    fn add(
+    pub fn add(
         &mut self,
         (kind, part, name): (ApiSchemaChangeKind, ApiSchemaPart, &str),
         (before, after): (Option<String>, Option<String>),
@@ -97,7 +105,7 @@ impl ApiSchemaChanges {
     }
 
     /// The parts of `was` and `now` by their key: gone, new, and both for `same`.
-    fn compare<K: Ord, T>(
+    pub fn compare<K: Ord, T>(
         &mut self,
         part: ApiSchemaPart,
         (was, now): (&BTreeMap<K, T>, &BTreeMap<K, T>),
