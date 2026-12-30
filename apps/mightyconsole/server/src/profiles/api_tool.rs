@@ -655,7 +655,7 @@ impl Unbound {
         }
         // The schema's credential goes to every environment's gRPC address.
         let known = |url: &&Value| grpc_was.values().any(|was| was == url);
-        if !grpc_now.values().all(|url| known(url)) || grpc_was.values().any(|url| other_tls(url)) {
+        if !grpc_now.values().all(known) || grpc_was.values().any(|url| other_tls(url)) {
             fields.insert("schema.secret".into());
         }
         let (was, sends) = (destinations(before), destinations(after));

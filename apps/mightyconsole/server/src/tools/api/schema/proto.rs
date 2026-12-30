@@ -241,6 +241,9 @@ fn count(kind: Kind, value: Option<&[u8]>, depth: usize, max: usize) -> Result<u
     Ok(n)
 }
 
+/// A field's number, and its bytes when it has a length.
+type Piece<'a> = (u64, Option<&'a [u8]>);
+
 /// The fields of a message on the wire: each one's number, and its bytes when it has a length.
 struct Wire<'a>(&'a [u8]);
 
@@ -256,7 +259,7 @@ impl<'a> Wire<'a> {
         Ok(head)
     }
 
-    fn next(&mut self) -> Result<Option<(u64, Option<&'a [u8]>)>, ()> {
+    fn next(&mut self) -> Result<Option<Piece<'a>>, ()> {
         if self.0.is_empty() {
             return Ok(None);
         }

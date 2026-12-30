@@ -112,7 +112,7 @@ pub async fn fetch(
             let mut talk = Talk::open(profile, via.clone(), url, version, &metadata).await?;
             match talk.all().await {
                 Err(Ended::Unimplemented) => continue,
-                Err(Ended::Failed(e)) => return Err(e),
+                Err(Ended::Failed(e)) => return Err(*e),
                 Ok(out) => return Ok(out),
             }
         }
@@ -175,12 +175,12 @@ fn credential(of: Option<&ApiSchemaCredential>) -> Result<HeaderMap, ToolError> 
 enum Ended {
     /// The API has no such service.
     Unimplemented,
-    Failed(ToolError),
+    Failed(Box<ToolError>),
 }
 
 impl From<ToolError> for Ended {
     fn from(e: ToolError) -> Ended {
-        Ended::Failed(e)
+        Ended::Failed(Box::new(e))
     }
 }
 
@@ -353,7 +353,7 @@ impl<'a> Talk<'a> {
                 reply.ok_or_else(|| self.nonsense().into())
             }
             Ok(Next::End { status, .. }) => Err(self.ended(status).await),
-            Err(Failure::Lost(e)) => Err(e.into()),
+            Err(Failure::Lost(e)) => Err(Ended::Failed(e)),
             Err(Failure::TooLarge) => {
                 Err(remote(self.url, "describes itself in more than 16 MiB").into())
             }

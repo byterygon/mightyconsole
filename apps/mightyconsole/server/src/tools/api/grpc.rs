@@ -136,12 +136,12 @@ pub enum Failure {
     /// Not the frames gRPC has.
     Unreadable(String),
     /// The connection is gone.
-    Lost(ToolError),
+    Lost(Box<ToolError>),
 }
 
 impl From<ToolError> for Failure {
     fn from(e: ToolError) -> Failure {
-        Failure::Lost(e)
+        Failure::Lost(Box::new(e))
     }
 }
 
@@ -445,7 +445,7 @@ impl Call {
             }
             let frame = match body.frame().await {
                 Some(Ok(frame)) => frame,
-                Some(Err(e)) => return Err(Failure::Lost(failed(&self.url, &e))),
+                Some(Err(e)) => return Err(failed(&self.url, &e).into()),
                 None if frames.held.is_empty() => {
                     return Ok(Next::End {
                         status: early,

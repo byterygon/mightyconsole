@@ -97,6 +97,8 @@ fn shop_files(more: &str) -> Vec<FileDescriptorProto> {
     ])
 }
 
+type Answers = Arc<dyn Fn(&Question) -> Option<Said> + Send + Sync>;
+
 /// What the API does with its reflection.
 #[derive(Clone, Default)]
 enum Reflects {
@@ -105,7 +107,7 @@ enum Reflects {
     /// The package it has it in, and the services it lists beside its files' own.
     On(&'static str, Vec<FileDescriptorProto>, Vec<String>),
     /// Any other answers, for each question.
-    With(Arc<dyn Fn(&Question) -> Option<Said> + Send + Sync>),
+    With(Answers),
     /// A web server: no gRPC.
     Web,
     /// Refuses whoever does not bring `authorization` with this text.
@@ -652,7 +654,7 @@ async fn a_hostile_reflection_is_refused_and_keeps_nothing() {
             service: service.collect(),
         }))
     };
-    let with = |f: Arc<dyn Fn(&Question) -> Option<Said> + Send + Sync>| Reflects::With(f);
+    let with = |f: Answers| Reflects::With(f);
     let one = move || listed(vec!["a.S".into()]);
     type Case = (&'static str, Reflects, &'static str);
     let cases: Vec<Case> = vec![

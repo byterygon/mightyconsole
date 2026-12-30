@@ -709,18 +709,6 @@ fn view(
     Ok(out)
 }
 
-/// The current version of an API's gRPC schema with its number. For a blocking thread.
-pub(super) fn current(
-    store: &Store,
-    profile: &str,
-) -> Result<Option<(DescriptorPool, u64)>, ToolError> {
-    let row = store.api_schema(profile, ApiSchemaKind::Grpc.key());
-    let Some(version) = row.map_err(store_error)?.and_then(|r| r.current) else {
-        return Ok(None);
-    };
-    Ok(Some((pool_of(store, profile, version)?, version)))
-}
-
 /// `api.schema.*`.
 pub struct ApiSchemaApi {
     hub: Arc<Hub>,
