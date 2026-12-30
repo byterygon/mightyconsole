@@ -14,10 +14,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use super::marks::{self, ApiFit};
+use super::marks::ApiFit;
 use super::requests::{
-    self, ApiAuthChoice, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, current_spec, decode_all,
-    mine_error,
+    self, ApiAuthChoice, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, ApiRequestProtocol, Known,
+    current_spec, decode_all, mine_error,
 };
 use super::{TOOL, blocking, conn, store_of};
 use crate::core::{Empty, Hub, ToolError, ToolResult, random_id};
@@ -71,6 +71,10 @@ pub struct ApiSampleSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub path: Option<String>,
+    /// HTTP when left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub protocol: Option<ApiRequestProtocol>,
     pub fit: ApiFit,
 }
 
@@ -298,6 +302,7 @@ pub fn copy_draft(sample: &ApiSample) -> ApiItemDraft {
         tags: None,
         from_sample: Some(true),
         wsdl: r.wsdl.clone(),
+        protocol: r.protocol,
     }
 }
 
@@ -310,7 +315,7 @@ fn display_name(store: &Store, user: &str) -> String {
     name.unwrap_or_default()
 }
 
-fn summary(sample: &ApiSample, spec: Option<&serde_json::Value>) -> ApiSampleSummary {
+fn summary(sample: &ApiSample, known: &Known) -> ApiSampleSummary {
     ApiSampleSummary {
         id: sample.id.clone(),
         name: sample.name.clone(),
@@ -321,7 +326,8 @@ fn summary(sample: &ApiSample, spec: Option<&serde_json::Value>) -> ApiSampleSum
         endpoint: sample.request.endpoint.clone(),
         method: sample.request.method.clone(),
         path: sample.request.path.clone(),
-        fit: marks::fit(spec, &sample.request),
+        protocol: sample.request.protocol,
+        fit: known.fit(&sample.request),
     }
 }
 
@@ -345,9 +351,9 @@ impl ApiSamplesApi {
         Ok(blocking(move || {
             let all = decode_samples(&store.api_samples(&profile).map_err(mine_error)?)
                 .map_err(mine_error)?;
-            let spec = current_spec(&store, &profile)?;
+            let known = Known::of(&store, &profile, all.values().map(|s| &s.request))?;
             Ok(ApiSamplesListOutput {
-                samples: all.values().map(|s| summary(s, spec.as_deref())).collect(),
+                samples: all.values().map(|s| summary(s, &known)).collect(),
             })
         })
         .await?)
@@ -368,9 +374,9 @@ impl ApiSamplesApi {
                 .ok_or_else(|| {
                     ToolError::not_found(TOOL, "sample", format!("no sample {}", input.id))
                 })?;
-            let spec = current_spec(&store, &profile)?;
+            let known = Known::of(&store, &profile, [&sample.request])?;
             Ok(ApiSampleDetail {
-                fit: marks::fit(spec.as_deref(), &sample.request),
+                fit: known.fit(&sample.request),
                 sample,
             })
         })
@@ -591,6 +597,7 @@ mod tests {
             tags: vec!["mine".into()],
             from_sample: None,
             wsdl: None,
+            protocol: None,
             position: Some(3),
             basis: None,
             etag: "e".into(),

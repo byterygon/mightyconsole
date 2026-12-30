@@ -103,6 +103,7 @@ fn draft() -> ApiItemDraft {
         tags: None,
         from_sample: None,
         wsdl: None,
+        protocol: None,
     }
 }
 
@@ -525,6 +526,7 @@ fn a_moved_endpoint_is_sent_to_its_new_path() {
         tags: Vec::new(),
         from_sample: None,
         wsdl: None,
+        protocol: None,
         position: None,
         basis: None,
         etag: String::new(),
@@ -647,6 +649,7 @@ fn the_headers_a_send_adds_are_told_masked_and_with_where_they_come_from() {
         tags: Vec::new(),
         from_sample: None,
         wsdl: None,
+        protocol: None,
         position: None,
         basis: None,
         etag: String::new(),

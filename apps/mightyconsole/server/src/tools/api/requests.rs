@@ -47,6 +47,16 @@ pub enum ApiItemKind {
     Folder,
 }
 
+/// How a request is sent when it is not plain HTTP (DOC-41 §10.2). Its `method` and `path` stay
+/// what goes over the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ApiRequestProtocol {
+    /// `POST /package.Service/Method` at the environment's gRPC address. The body's text is the
+    /// message as JSON, the headers are the metadata.
+    Grpc,
+}
+
 /// Where a parameter goes.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, TS, JsonSchema,
@@ -270,6 +280,10 @@ pub struct ApiRequestSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub reconnect: Option<bool>,
+    /// Compress the messages of a gRPC call with gzip; off by default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub compress_messages: Option<bool>,
 }
 
 /// The headers `leaveOut` may name. The rest are the credential's, or HTTP needs them.
@@ -345,6 +359,10 @@ pub struct ApiItemDraft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub wsdl: Option<super::wsdl::ApiWsdlOrigin>,
+    /// HTTP when left out. Kept once set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub protocol: Option<ApiRequestProtocol>,
 }
 
 /// A request or folder as kept.
@@ -406,6 +424,10 @@ pub struct ApiItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub wsdl: Option<super::wsdl::ApiWsdlOrigin>,
+    /// HTTP when left out. Kept once set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub protocol: Option<ApiRequestProtocol>,
     /// Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -472,7 +494,11 @@ pub struct ApiItemSummary {
     #[ts(optional, as = "Option<bool>")]
     pub scripts: bool,
     pub updated_at: u64,
-    /// How it fits the current spec.
+    /// HTTP when left out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub protocol: Option<ApiRequestProtocol>,
+    /// How it fits the current spec, or the current schema of its protocol.
     pub fit: ApiFit,
 }
 
@@ -724,7 +750,8 @@ pub(super) fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
                 || !draft.params.is_empty()
                 || draft.body.is_some()
                 || draft.timeout_ms.is_some()
-                || draft.settings.is_some();
+                || draft.settings.is_some()
+                || draft.protocol.is_some();
             if request_only {
                 return Err(invalid(
                     "request.kind",
@@ -767,7 +794,44 @@ pub(super) fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
                 ));
             }
             check_settings(draft.settings.as_ref())?;
+            if draft.protocol == Some(ApiRequestProtocol::Grpc) {
+                check_grpc(draft)?;
+            }
         }
+    }
+    Ok(())
+}
+
+/// What a gRPC request may hold, saved or sent unsaved: a method, metadata, one JSON text.
+pub(super) fn check_grpc(draft: &ApiItemDraft) -> Result<(), MineError> {
+    if draft.method.as_deref() != Some("POST") {
+        return Err(invalid("request.method", "gRPC is sent with POST"));
+    }
+    let path = draft.path.as_deref().unwrap_or_default();
+    let name = |part: &str| {
+        let of_a_name = |c: char| c == '_' || c == '.' || c.is_ascii_alphanumeric();
+        !part.is_empty() && part.len() <= 1024 && part.chars().all(of_a_name)
+    };
+    let mut parts = path.split('/');
+    let (first, service, method) = (parts.next(), parts.next(), parts.next());
+    let whole = first == Some("") && service.is_some_and(name) && method.is_some_and(name);
+    if !whole || parts.next().is_some() {
+        let why = "`/package.Service/Method`, with no variables in it";
+        return Err(invalid("request.path", why));
+    }
+    if draft.endpoint.is_some() {
+        let why = "a gRPC request is of the API's schema, not of an endpoint of its spec";
+        return Err(invalid("request.endpoint", why));
+    }
+    if !draft.params.is_empty() {
+        return Err(invalid(
+            "request.params",
+            "a gRPC request has metadata only",
+        ));
+    }
+    let other = |b: &ApiBody| !b.form.is_empty() || b.file.is_some() || b.graphql.is_some();
+    if draft.body.as_ref().is_some_and(other) {
+        return Err(invalid("request.body", "a gRPC message is written as JSON"));
     }
     Ok(())
 }
@@ -830,6 +894,7 @@ pub(super) fn draft_of(item: &ApiItem) -> ApiItemDraft {
         tags: (!item.tags.is_empty()).then(|| item.tags.clone()),
         from_sample: item.from_sample,
         wsdl: item.wsdl.clone(),
+        protocol: item.protocol,
     }
 }
 
@@ -843,8 +908,12 @@ pub fn save(
     now: u64,
     spec: Option<&Value>,
 ) -> Result<ApiItem, MineError> {
-    check_draft(&draft)?;
     let all = decode_all(items)?;
+    // Before the check: a page that does not know the field saves it as it was.
+    let mut draft = draft;
+    let stored = draft.id.as_ref().and_then(|id| all.get(id));
+    draft.protocol = draft.protocol.or(stored.and_then(|s| s.protocol));
+    check_draft(&draft)?;
     let before = match &draft.id {
         Some(id) => {
             let stored = all
@@ -899,6 +968,7 @@ pub fn save(
         wsdl: draft
             .wsdl
             .or_else(|| before.as_ref().and_then(|b| b.wsdl.clone())),
+        protocol: draft.protocol,
         position,
         basis: before.as_ref().and_then(|b| b.basis.clone()),
         etag: random_id(),
@@ -959,6 +1029,10 @@ pub fn attach(
     if item.kind != ApiItemKind::Request {
         return Err(invalid("id", "a folder has no endpoint"));
     }
+    if item.protocol.is_some() {
+        let why = "only an HTTP request has an endpoint of the spec";
+        return Err(invalid("id", why));
+    }
     let names = marks::params(spec, &op);
     for p in &mut item.params {
         let here = format!("{}:{}", p.location.as_str(), p.name);
@@ -994,7 +1068,39 @@ pub(super) fn current_spec(
     }
 }
 
-fn summary(item: &ApiItem, spec: Option<&Value>) -> ApiItemSummary {
+/// What requests are matched to: the current spec, and the gRPC schema when one of them needs it.
+pub(super) struct Known {
+    spec: Option<std::sync::Arc<Value>>,
+    grpc: Option<prost_reflect::DescriptorPool>,
+}
+
+impl Known {
+    /// For `items` of `profile`, on a blocking thread.
+    pub fn of<'a>(
+        store: &Store,
+        profile: &str,
+        items: impl IntoIterator<Item = &'a ApiItem>,
+    ) -> Result<Known, ToolError> {
+        let grpc = Some(ApiRequestProtocol::Grpc);
+        let asked = items.into_iter().any(|i| i.protocol == grpc);
+        Ok(Known {
+            spec: current_spec(store, profile)?,
+            grpc: match asked {
+                true => super::schema::current(store, profile)?.map(|(pool, _)| pool),
+                false => None,
+            },
+        })
+    }
+
+    pub fn fit(&self, item: &ApiItem) -> ApiFit {
+        match item.protocol {
+            Some(ApiRequestProtocol::Grpc) => super::schema::fit::fit(self.grpc.as_ref(), item),
+            None => marks::fit(self.spec.as_deref(), item),
+        }
+    }
+}
+
+fn summary(item: &ApiItem, known: &Known) -> ApiItemSummary {
     ApiItemSummary {
         id: item.id.clone(),
         kind: item.kind,
@@ -1008,7 +1114,8 @@ fn summary(item: &ApiItem, spec: Option<&Value>) -> ApiItemSummary {
         position: item.position,
         scripts: item.scripts.as_ref().is_some_and(|s| s.on && !s.is_empty()),
         updated_at: item.updated_at,
-        fit: marks::fit(spec, item),
+        protocol: item.protocol,
+        fit: known.fit(item),
     }
 }
 
@@ -1033,11 +1140,11 @@ impl ApiRequestsApi {
         Ok(blocking(move || {
             let all = decode_all(&store.api_items(&profile, &user).map_err(mine_error)?)
                 .map_err(mine_error)?;
-            let spec = current_spec(&store, &profile)?;
+            let known = Known::of(&store, &profile, all.values())?;
             Ok(ApiRequestsListOutput {
                 items: in_order(&all)
                     .into_iter()
-                    .map(|i| summary(i, spec.as_deref()))
+                    .map(|i| summary(i, &known))
                     .collect(),
             })
         })
@@ -1062,10 +1169,10 @@ impl ApiRequestsApi {
                     input.id
                 )))
             })?;
-            let spec = current_spec(&store, &profile)?;
+            let known = Known::of(&store, &profile, [&request])?;
             Ok(ApiRequestDetail {
                 inherited: inherited(&all, &request),
-                fit: marks::fit(spec.as_deref(), &request),
+                fit: known.fit(&request),
                 request,
             })
         })
@@ -1172,6 +1279,7 @@ pub(super) mod tests {
             tags: None,
             from_sample: None,
             wsdl: None,
+            protocol: None,
         }
     }
 

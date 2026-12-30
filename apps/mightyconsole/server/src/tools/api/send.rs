@@ -756,6 +756,7 @@ fn item_of(draft: &ApiItemDraft, mine: &Mine) -> ApiItem {
             .wsdl
             .clone()
             .or_else(|| stored.and_then(|s| s.wsdl.clone())),
+        protocol: draft.protocol,
         after: draft.after.clone().unwrap_or_default(),
         scripts: draft.scripts.clone(),
         notes: None,
