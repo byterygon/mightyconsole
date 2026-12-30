@@ -28,6 +28,7 @@ use url::Url;
 
 use super::auth::{self, Applied, Place};
 use super::build::{self, Piece, Refused};
+use super::graphql::{self, ApiGraphqlOperation};
 use super::prefs::EVERY_ENVIRONMENT;
 use super::requests::{
     self, ApiHeaderValue, ApiItem, ApiItemDraft, ApiItemKind, ApiParamIn, decode_all, mine_error,
@@ -530,6 +531,8 @@ fn used(draft: &ApiItemDraft, mine: &Mine) -> Variables {
             b.graphql.iter().for_each(|g| {
                 ask(&g.query);
                 ask(&g.variables);
+                ask(g.operation_name.as_deref().unwrap_or_default());
+                ask(g.init_payload.as_deref().unwrap_or_default());
             });
         }
         Some(b) if b.file.is_some() => {}
@@ -677,6 +680,10 @@ fn with_encoded(mut secrets: Vec<String>) -> Vec<String> {
                 build::encode_segment(s),
                 url::form_urlencoded::byte_serialize(s.as_bytes()).collect(),
                 build::as_typed(s),
+                // In the JSON of an answer.
+                serde_json::to_string(s)
+                    .map(|j| j[1..j.len() - 1].to_owned())
+                    .unwrap_or_default(),
             ]
         })
         .collect();
@@ -709,6 +716,12 @@ struct Built {
     ntlm: Option<super::ntlm::Ntlm>,
     /// The method of the credential, for the audit: `basic`, `awsSigV4`.
     auth: Option<String>,
+    /// The GraphQL parts, filled in: `body` or the query is made of them.
+    graphql: Option<graphql::Filled>,
+    /// It goes to the GraphQL address the API's editors set.
+    at_graphql: bool,
+    /// The query parameters that the API's own credential adds.
+    api_params: Vec<String>,
 }
 
 fn base_of(env: &super::ApiEnvironmentTarget) -> Result<Url, Refused> {
@@ -883,8 +896,28 @@ fn build_request(
         build::check_value(&at, &value)?;
         headers.push((h.name.clone(), value));
     }
+    // GraphQL goes to the address the API's editors set, whatever the request's path is, unless a
+    // script sent it elsewhere.
+    let is_graphql = draft.body.as_ref().is_some_and(|b| b.graphql.is_some());
+    let set = env
+        .graphql_url
+        .as_deref()
+        .filter(|_| is_graphql && scripted.path.is_none());
+    let set = match set {
+        Some(url) => Some(graphql::address(url).ok_or_else(|| Refused {
+            field: "environment".into(),
+            message: format!("{} has no usable GraphQL address", env.name),
+            names: Vec::new(),
+        })?),
+        None => None,
+    };
+    let (path, endpoint) = match &set {
+        Some((url, _)) => ("/".to_owned(), clip(url.path(), AUDIT_PATH_BYTES)),
+        None => (path, endpoint),
+    };
     // Variables in a path the person typed (§3.7, OQ 64); a spec's template has none.
     let path = match &op {
+        _ if set.is_some() => path,
         Some(_) if scripted.path.is_none() => path,
         _ => build::fill_path(&path, &mut vars, &mut path_values)?,
     };
@@ -901,26 +934,44 @@ fn build_request(
                 names: Vec::new(),
             })
     };
+    let method = scripted.method.as_deref().or(draft.method.as_deref());
+    let mut filled = None;
     let body: Option<(Vec<Piece>, String)> = match &draft.body {
         None => None,
         Some(b) if b.graphql.is_some() => {
             let g = b.graphql.as_ref().expect("checked");
-            let mut sent = serde_json::json!({ "query": vars.resolve(&g.query) });
-            let variables = vars.resolve(&g.variables);
-            if !variables.trim().is_empty() {
-                sent["variables"] = serde_json::from_str::<Value>(&variables)
-                    .ok()
-                    .filter(Value::is_object)
-                    .ok_or_else(|| Refused {
-                        field: "request.body.graphql.variables".into(),
-                        message: "a JSON object".into(),
-                        names: Vec::new(),
-                    })?;
+            let mut text = |t: &Option<String>| vars.resolve(t.as_deref().unwrap_or_default());
+            let (name, init) = (text(&g.operation_name), text(&g.init_payload));
+            let parts = graphql::Filled {
+                query: vars.resolve(&g.query),
+                variables: graphql::object(
+                    "request.body.graphql.variables",
+                    &vars.resolve(&g.variables),
+                )?,
+                operation_name: Some(name).filter(|n| !n.is_empty()),
+                init: graphql::object("request.body.graphql.initPayload", &init)?,
+            };
+            if init.len() > build::MAX_BODY {
+                return Err(Refused {
+                    field: "request.body.graphql.initPayload".into(),
+                    message: format!("at most {} KiB", build::MAX_BODY / 1024),
+                    names: Vec::new(),
+                });
             }
-            Some((
-                vec![Piece::Bytes(sent.to_string().into_bytes())],
-                "application/json".to_owned(),
-            ))
+            let body = match method {
+                Some("GET") => {
+                    let params = parts.params();
+                    query.retain(|(q, _)| !params.iter().any(|(p, _)| p == q));
+                    query.extend(params);
+                    None
+                }
+                _ => {
+                    let sent = parts.body().to_string().into_bytes();
+                    Some((vec![Piece::Bytes(sent)], graphql::JSON.to_owned()))
+                }
+            };
+            filled = Some(parts);
+            body
         }
         Some(b) if b.file.is_some() => {
             let f = file("request.body.file", b.file.as_ref().expect("checked"))?;
@@ -971,7 +1022,8 @@ fn build_request(
         (Vec::new(), None, None, None, None);
     let chosen = auth::chosen(&draft.auth, &inherited.auth, root, op.as_ref());
     let extra = chosen.as_deref().and_then(|name| mine.scheme(name, root));
-    let method = chosen.as_deref().map(|name| match &extra {
+    let own_method = matches!(extra, Some((_, true)));
+    let auth_method = chosen.as_deref().map(|name| match &extra {
         Some((scheme, _)) => scheme.kind(),
         None => auth::scheme(root, name).map_or_else(
             |_| String::new(),
@@ -1053,6 +1105,21 @@ fn build_request(
             applied
         }
     };
+    // What the API's editors or its spec named, not a method of the person's own.
+    let places = [
+        applied.place.as_ref().map(|(p, _)| p),
+        login.as_ref().map(|l: &Login| &l.place),
+    ];
+    let mut api_params: Vec<String> = places
+        .into_iter()
+        .flatten()
+        .filter_map(|p| match p {
+            Place::Query(name) if !own_method => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
+    let signs = sign.as_ref().map_or(&[][..], |s| s.query());
+    api_params.extend(signs.iter().map(|&name| name.to_owned()));
     let mut replaced = Vec::new();
     match &applied.place {
         Some((Place::Header(name), value)) => {
@@ -1094,7 +1161,17 @@ fn build_request(
         .as_ref()
         .and_then(|s| s.encode_url)
         .unwrap_or(true);
-    let url = build::url(&base, &path, &path_values, &query, encode)?;
+    // A document is no query as typed.
+    let encode = encode || filled.is_some();
+    let mut url = build::url(&base, &path, &path_values, &query, encode)?;
+    let at_graphql = set.is_some();
+    let base = match set {
+        Some((address, _)) => {
+            url = graphql::retarget(&url, &address);
+            address
+        }
+        None => base,
+    };
     if !cookies.is_empty() {
         let jar: Vec<String> = cookies.iter().map(|(n, v)| format!("{n}={v}")).collect();
         match headers
@@ -1140,6 +1217,13 @@ fn build_request(
             concat!("Mightyconsole/", env!("CARGO_PKG_VERSION")).into(),
         ));
     }
+    if filled.is_some()
+        && !headers
+            .iter()
+            .any(|(h, _)| h.eq_ignore_ascii_case("accept"))
+    {
+        headers.push(("Accept".into(), graphql::ACCEPT.into()));
+    }
     let settings = draft.settings.as_ref();
     if settings.and_then(|s| s.accept_compressed) == Some(true)
         && !headers
@@ -1170,7 +1254,10 @@ fn build_request(
         login,
         digest,
         ntlm,
-        auth: method,
+        auth: auth_method,
+        graphql: filled,
+        at_graphql,
+        api_params,
         url,
         headers,
         body: body_pieces,
@@ -1337,6 +1424,109 @@ fn replaced(list: &mut Vec<String>, name: &str) {
     if !list.iter().any(|n| n == name) {
         list.push(name.to_owned());
     }
+}
+
+/// How a GraphQL request goes out.
+struct Spoken {
+    method: String,
+    /// What is said on the WebSocket it asks for.
+    subscribe: Option<graphql::socket::Subscribe>,
+    /// The address and the body of a `POST` with `api.read` alone.
+    only: Option<(Url, Vec<u8>)>,
+}
+
+/// Decides who may send `filled`, whose operation is `operation`, and where (DOC-41 §1, questions
+/// 1 and 3; §5.3): a subscription is turned to its address, and to a WebSocket. `moved`: a script
+/// sent the request to a path of its own.
+fn speak(
+    built: &mut Built,
+    filled: &graphql::Filled,
+    operation: &Result<graphql::Operation, String>,
+    (env, moved): (&super::ApiEnvironmentTarget, bool),
+    method: &str,
+    write: bool,
+) -> Result<Spoken, ToolError> {
+    let kind = operation.as_ref().ok().map(|o| o.kind);
+    let mut out = Spoken {
+        method: method.to_owned(),
+        subscribe: None,
+        only: None,
+    };
+    if kind == Some(ApiGraphqlOperation::Subscription) {
+        let set = env.subscription_url.as_deref().filter(|_| !moved);
+        // Without an address of its own it is a WebSocket where the queries go.
+        let (address, socket) = match set {
+            None => (built.url.url(), true),
+            Some(set) => {
+                built.at_graphql = true;
+                graphql::address(set).ok_or_else(|| {
+                    let why = format!("{} has no usable subscription address", env.name);
+                    ToolError::invalid(TOOL, "environment", why)
+                })?
+            }
+        };
+        // Of a GET, the query holds the document.
+        let own = graphql::without(&built.url, &filled.params());
+        built.url = graphql::retarget(&own, &address);
+        built.base = address;
+        built.endpoint = clip(built.base.path(), AUDIT_PATH_BYTES);
+        built.headers.retain(|(h, _)| {
+            let h = h.to_ascii_lowercase();
+            h != "content-type" && h != "accept" && !h.starts_with("sec-websocket-")
+        });
+        let mut header = |name: &str, value: &str| {
+            built.headers.push((name.to_owned(), value.to_owned()));
+        };
+        let payload = filled.body();
+        if socket {
+            header("Sec-WebSocket-Protocol", graphql::socket::PROTOCOL);
+            built.body = Vec::new();
+            out.method = "GET".to_owned();
+            out.subscribe = Some(graphql::socket::Subscribe {
+                init: filled.init.clone(),
+                payload,
+            });
+        } else {
+            header("Accept", graphql::ACCEPT_EVENTS);
+            header("Content-Type", graphql::JSON);
+            built.body = vec![Piece::Bytes(payload.to_string().into_bytes())];
+            out.method = "POST".to_owned();
+        }
+    } else if build::READ_METHODS.contains(&method) {
+        let why = match operation {
+            _ if method != "GET" => "GraphQL goes by POST, or by GET for a query",
+            Ok(o) if o.kind == ApiGraphqlOperation::Query => "",
+            Ok(_) => "GET is for queries only: send a mutation with POST",
+            Err(why) => why,
+        };
+        if !why.is_empty() {
+            return Err(ToolError::invalid(TOOL, "request.method", why));
+        }
+        // Any GET below the base URL is a read, set address or not.
+        return Ok(out);
+    }
+    if !write {
+        let why = match operation {
+            Err(why) => why.as_str(),
+            Ok(o) if o.kind == ApiGraphqlOperation::Mutation => "it is a mutation",
+            Ok(_) if !built.at_graphql => {
+                "the API's editors set no GraphQL address for this environment"
+            }
+            Ok(_) => "",
+        };
+        if !why.is_empty() {
+            return Err(needs_write(why));
+        }
+        let body = filled.body().to_string().into_bytes();
+        out.only = Some((built.base.clone(), body));
+    }
+    Ok(out)
+}
+
+/// A send by `api.send.read` that only `api.send.write` may make.
+fn needs_write(why: &str) -> ToolError {
+    let message = format!("this GraphQL request needs the permission to write (api.write): {why}");
+    ToolError::invalid(TOOL, "request.body.graphql.query", message)
 }
 
 /// The field of the error that says the person has to sign in first: the screen offers it.
@@ -2089,7 +2279,12 @@ pub(super) async fn send_noted(
     }
     // A read goes through `api.send.write` too when its scripts are on, since they may write: known
     // once the folders are read (DOC-39 §1, question 6).
-    match write {
+    // A GraphQL POST may be a query: known once its document is filled in and read (DOC-41 §1).
+    let is_graphql = |draft: &ApiItemDraft, method: &str| {
+        method == "POST" && draft.body.as_ref().is_some_and(|b| b.graphql.is_some())
+    };
+    let late = !write && is_graphql(&draft, &method);
+    match write || late {
         true => build::check_method_name(&method),
         false => build::check_method(&method, write),
     }
@@ -2122,7 +2317,7 @@ pub(super) async fn send_noted(
     let answers = input.answers.unwrap_or_default();
     variables::check_answers(&answers).map_err(refused)?;
     mine.answers = Arc::new(answers);
-    if placed.is_empty() && run.is_none() {
+    if placed.is_empty() && run.is_none() && !late {
         build::check_method(&method, write).map_err(refused)?;
     }
     if reopen.is_some() && (env.protected || !placed.is_empty()) {
@@ -2271,7 +2466,44 @@ pub(super) async fn send_noted(
             .retain(|(h, _)| !h.eq_ignore_ascii_case("last-event-id"));
         built.headers.push(("Last-Event-ID".into(), id.to_owned()));
     }
-    let settings = draft.settings.clone().unwrap_or_default();
+    let mut settings = draft.settings.clone().unwrap_or_default();
+    let mut subscribe = None;
+    // What a POST with `api.read` alone has to be when it leaves: the address and the body.
+    let mut only = None;
+    let speaks_graphql = built.graphql.is_some();
+    if let Some(filled) = built.graphql.take() {
+        notes.retain(|(key, _)| *key != "protocol");
+        notes.push(("protocol", "graphql".to_owned()));
+        // The confirmation and the permission were for this address.
+        settings.follow_redirects = None;
+        let operation = filled.operation().await;
+        let kind = operation.as_ref().ok().map(|o| o.kind);
+        let said = kind.map_or("unknown", ApiGraphqlOperation::as_str);
+        notes.push(("operation", said.to_owned()));
+        let name = operation.as_ref().ok().and_then(|o| o.name.as_deref());
+        notes.extend(name.map(|n| ("operationName", clip(n, AUDIT_PATH_BYTES))));
+        if let (Some(run), Some(ApiGraphqlOperation::Subscription)) = (run, kind) {
+            let why = "a subscription stays open: open it by itself";
+            run.skip(why);
+            return Err(ToolError::new(ToolErrorKind::Conflict, TOOL, why).into());
+        }
+        let moved = mine.scripted.as_ref().is_some_and(|s| s.path.is_some());
+        let spoken = speak(
+            &mut built,
+            &filled,
+            &operation,
+            (&env, moved),
+            &method,
+            write,
+        )?;
+        (method, subscribe, only) = (spoken.method, spoken.subscribe, spoken.only);
+        notes.retain(|(key, _)| *key != "method");
+        notes.push(("method", clip(&method, build::MAX_METHOD)));
+    }
+    // A script may have changed the body to another kind.
+    if !write && !speaks_graphql && run.is_none() {
+        build::check_method(&method, write).map_err(refused)?;
+    }
     let use_jar = settings.cookies.unwrap_or(true);
     let sign = built.sign.take();
     notes.push(("endpoint", built.endpoint.clone()));
@@ -2447,6 +2679,19 @@ pub(super) async fn send_noted(
                 });
                 built.login = Some(login);
             }
+            // Right before it leaves: a script, a method of the person's own, a signature or the
+            // jar may have touched it.
+            if let Some((address, expected)) = &only
+                && !build::READ_METHODS.contains(&method.as_str())
+            {
+                let allowed: Vec<&str> = built.api_params.iter().map(String::as_str).collect();
+                let (url, headers, body) = (&built.url, &built.headers, &built.body);
+                match method == "POST" {
+                    true => graphql::only_reads(url, headers, body, address, &allowed, expected),
+                    false => Err(format!("it is sent with {method}")),
+                }
+                .map_err(|why| needs_write(&why))?;
+            }
             let request = request_of(&method, &built, bytes_out, streamed)?;
             if sent_at == 0 {
                 sent_at = u64::try_from(super::cookies::now_ms()).unwrap_or(0);
@@ -2457,10 +2702,16 @@ pub(super) async fn send_noted(
                 version: settings.http_version,
                 ntlm: built.ntlm.as_ref(),
                 streams: method != "HEAD",
+                subscribe: subscribe.as_ref(),
             };
             let url = built.url.url();
-            let mut got =
-                super::http::exchange(connector, tls.clone(), &url, request, left(), wire).await?;
+            let got =
+                super::http::exchange(connector, tls.clone(), &url, request, left(), wire).await;
+            // What an API says when it closes may repeat what it was sent.
+            let mut got = got.map_err(|mut e| {
+                e.message = mask(&e.message, &built.secrets);
+                e
+            })?;
             handshake.clear();
             if let Some(signed) = got.signed.take() {
                 handshake.extend([
@@ -2630,7 +2881,10 @@ pub(super) async fn send_noted(
     let response_id =
         (total > INLINE_BYTES && run.is_none()).then(|| value.responses.keep(Arc::clone(&body)));
     let shown = Shown::of(&method, &built, &answer.version);
-    let first = first.unwrap_or_else(|| shown.clone());
+    let mut first = first.unwrap_or_else(|| shown.clone());
+    if subscribe.is_some() {
+        first.url = first.url.replacen("http", "ws", 1);
+    }
     let mut out = ApiSendOutput {
         status: answer.status,
         reason: answer.reason.clone(),
@@ -2653,7 +2907,10 @@ pub(super) async fn send_noted(
             decoded: answer.decoded.clone(),
             response_id,
         },
-        url: shown.url,
+        url: match subscribe.is_some() {
+            true => shown.url.replacen("http", "ws", 1),
+            false => shown.url,
+        },
         environment: env.id.clone(),
         credential: ApiCredentialUsed {
             whose: built.applied.whose.as_str().to_owned(),
@@ -2893,15 +3150,20 @@ pub(super) async fn send_noted(
             .then(|| super::history::mask_bytes(&body, &hide));
         (headers, body)
     });
+    // A subscription sent with `api.send.write` goes on with that permission.
+    let reads = match speaks_graphql {
+        true => !write,
+        false => build::READ_METHODS.contains(&first_method.as_str()),
+    };
     let streamed = |rest, history| super::live::Streamed {
         rest,
-        write: !build::READ_METHODS.contains(&first_method.as_str()),
+        write: !reads,
         may_reopen: first_method == "GET" && !env.protected && placed.is_empty(),
         not_run: !built.rules.is_empty() || placed.iter().any(|p| p.runs_after()),
         secrets: hide,
         guard: crate::core::live::Guard {
             tool: TOOL,
-            perm: match build::READ_METHODS.contains(&first_method.as_str()) {
+            perm: match reads {
                 true => "api.read",
                 false => "api.write",
             },

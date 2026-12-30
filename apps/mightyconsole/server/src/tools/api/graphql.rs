@@ -16,6 +16,8 @@ use url::Url;
 
 use super::build::{self, Refused, Target};
 
+pub mod socket;
+
 /// A document read for its operation at most.
 pub const MAX_DOCUMENT: usize = 256 * 1024;
 /// Brackets in brackets, of any kind.
@@ -23,6 +25,7 @@ pub const MAX_DEPTH: usize = 64;
 
 /// What an answer to a query or a mutation may be (§5.2), and to a subscription over events.
 pub const ACCEPT: &str = "application/graphql-response+json, application/json;q=0.9";
+pub const JSON: &str = "application/json";
 pub const ACCEPT_EVENTS: &str = "text/event-stream";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
@@ -247,6 +250,24 @@ pub fn retarget(target: &Target, address: &Url) -> Target {
     }
 }
 
+/// `target` without the query parameters `names`.
+pub fn without(target: &Target, names: &[(String, String)]) -> Target {
+    let named = |pair: &str| {
+        let name = pair.split('=').next().unwrap_or_default();
+        names.iter().any(|(n, _)| n == name)
+    };
+    let query = target.query().unwrap_or_default().split('&');
+    let kept: Vec<&str> = query.filter(|p| !p.is_empty() && !named(p)).collect();
+    let path = target.path();
+    Target {
+        base: target.base.clone(),
+        path_query: match kept.is_empty() {
+            true => path.to_owned(),
+            false => format!("{path}?{}", kept.join("&")),
+        },
+    }
+}
+
 /// An address the API's editors set. A WebSocket is asked for over HTTP, so `ws` and `wss` read
 /// as `http` and `https`; the second value says that it was one.
 pub fn address(text: &str) -> Option<(Url, bool)> {
@@ -328,7 +349,7 @@ pub fn only_reads(
         }
         if name == "content-type" {
             json += 1;
-            if value != "application/json" {
+            if value != JSON {
                 return Err("its content type is not application/json".to_owned());
             }
         }

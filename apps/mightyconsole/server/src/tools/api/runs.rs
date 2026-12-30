@@ -507,8 +507,13 @@ impl RunSend {
             }
             _ => return Ok(()),
         };
-        lock(&self.left).skipped = Some(why.clone());
+        self.skip(&why);
         Err(why)
+    }
+
+    /// Lists the request as skipped, not as failed.
+    pub fn skip(&self, why: &str) {
+        lock(&self.left).skipped = Some(why.to_owned());
     }
 
     /// Puts the run's variables in place of the kept ones.

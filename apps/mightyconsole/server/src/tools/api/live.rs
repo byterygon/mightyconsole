@@ -23,7 +23,8 @@ use tokio::time::Instant;
 use ts_rs::TS;
 
 use super::ApiConn;
-use super::http::{Rest, ZSTD_WINDOW_LOG};
+use super::graphql::socket::Socket;
+use super::http::{Rest, Unread, ZSTD_WINDOW_LOG};
 use super::send::{ApiSendInput, ApiSendOutput, send_noted};
 use super::uploads::Uploads;
 use crate::audit::{Event, Note};
@@ -50,6 +51,8 @@ pub enum ApiLiveProtocol {
     Sse,
     /// `application/x-ndjson`, `application/jsonl`.
     Ndjson,
+    /// A GraphQL subscription over a WebSocket.
+    GraphqlTransportWs,
 }
 
 impl ApiLiveProtocol {
@@ -66,6 +69,7 @@ impl ApiLiveProtocol {
         match self {
             ApiLiveProtocol::Sse => "sse",
             ApiLiveProtocol::Ndjson => "ndjson",
+            ApiLiveProtocol::GraphqlTransportWs => "graphqlTransportWs",
         }
     }
 }
@@ -331,7 +335,7 @@ impl Parser {
     fn end(&mut self) -> Option<live::Message> {
         match self.protocol {
             ApiLiveProtocol::Ndjson => self.end_line(),
-            ApiLiveProtocol::Sse => None,
+            ApiLiveProtocol::Sse | ApiLiveProtocol::GraphqlTransportWs => None,
         }
     }
 }
@@ -425,7 +429,9 @@ impl Inflate {
 
 /// An answer that is read as it comes.
 struct Source {
-    body: Incoming,
+    /// A WebSocket gives whole messages; the rest is for a body.
+    socket: Option<Box<Socket>>,
+    body: Option<Incoming>,
     inflate: Option<Inflate>,
     /// Received, still compressed.
     left: Bytes,
@@ -437,9 +443,14 @@ struct Source {
 
 impl Source {
     fn new(rest: Rest, last_id: String) -> Source {
+        let (socket, body, encoding) = match rest.from {
+            Unread::Socket(socket) => (Some(socket), None, None),
+            Unread::Body(body, encoding) => (None, Some(body), encoding),
+        };
         Source {
-            inflate: rest.encoding.as_deref().and_then(Inflate::of),
-            body: rest.body,
+            inflate: encoding.as_deref().and_then(Inflate::of),
+            socket,
+            body,
             left: Bytes::new(),
             plain: Bytes::new(),
             parser: Parser::new(rest.protocol, last_id),
@@ -448,6 +459,9 @@ impl Source {
     }
 
     async fn next(&mut self) -> Result<live::Message, End> {
+        if let Some(socket) = &mut self.socket {
+            return socket.next().await;
+        }
         loop {
             if let Some(end) = &self.end {
                 return Err(end.clone());
@@ -465,7 +479,11 @@ impl Source {
                 // Bytes without a message may go on for long: closing it has its turn.
                 tokio::task::yield_now().await;
             } else if self.left.is_empty() {
-                match self.body.frame().await {
+                let frame = match &mut self.body {
+                    Some(body) => body.frame().await,
+                    None => None,
+                };
+                match frame {
                     None => {
                         self.end = Some((LiveEnd::Ended, None));
                         if let Some(message) = self.parser.end() {

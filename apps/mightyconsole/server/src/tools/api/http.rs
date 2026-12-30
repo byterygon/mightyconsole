@@ -21,6 +21,7 @@ use url::Url;
 
 use super::TOOL;
 use super::build::Piece;
+use super::graphql::socket::{self, Socket, Subscribe};
 use super::live::ApiLiveProtocol;
 use super::ntlm::Ntlm;
 use super::requests::ApiHttpVersion;
@@ -47,6 +48,8 @@ pub struct Wire<'a> {
     pub ntlm: Option<&'a Ntlm>,
     /// An answer that is a stream of events is given back unread, in [`Exchange::rest`].
     pub streams: bool,
+    /// The request asks for a WebSocket, and this is said on it.
+    pub subscribe: Option<&'a Subscribe>,
 }
 
 impl Wire<'_> {
@@ -55,6 +58,7 @@ impl Wire<'_> {
         version: Some(ApiHttpVersion::Http1),
         ntlm: None,
         streams: false,
+        subscribe: None,
     };
 }
 
@@ -96,12 +100,18 @@ pub struct Exchange {
     pub rest: Option<Rest>,
 }
 
-/// A body still to read, and its `Content-Encoding`.
+/// What goes on after the answer.
 #[derive(Debug)]
 pub struct Rest {
     pub protocol: ApiLiveProtocol,
-    pub body: Incoming,
-    pub encoding: Option<String>,
+    pub from: Unread,
+}
+
+#[derive(Debug)]
+pub enum Unread {
+    /// A body still to read, and its `Content-Encoding`.
+    Body(Incoming, Option<String>),
+    Socket(Box<Socket>),
 }
 
 pub(super) fn ms(since: Instant) -> u64 {
@@ -283,16 +293,17 @@ pub async fn exchange(
     mut connector: Connector,
     tls: Option<Arc<ClientConfig>>,
     url: &Url,
-    request: Request<SendBody>,
+    mut request: Request<SendBody>,
     deadline: Duration,
     wire: Wire<'_>,
 ) -> Result<Exchange, ToolError> {
     let started = Instant::now();
-    let version = match wire.ntlm {
-        // It signs in a connection, which HTTP/2 shares.
-        Some(_) => Some(ApiHttpVersion::Http1),
-        None => wire.version,
+    let version = match (wire.ntlm, wire.subscribe) {
+        (None, None) => wire.version,
+        // It signs in a connection, which HTTP/2 shares; a WebSocket is asked for over HTTP/1.1.
+        _ => Some(ApiHttpVersion::Http1),
     };
+    let key = wire.subscribe.map(|_| socket::ask(request.headers_mut()));
     let work = async {
         let link = connect(&mut connector, tls, url, version).await?;
         if version == Some(ApiHttpVersion::Http2) && !link.http2 {
@@ -330,7 +341,7 @@ pub async fn exchange(
                 .await
                 .map_err(failed)?;
             tokio::spawn(async move {
-                let _ = conn.await;
+                let _ = conn.with_upgrades().await;
             });
             match wire.ntlm {
                 Some(who) => {
@@ -365,6 +376,24 @@ pub async fn exchange(
                 )
             })
             .collect();
+        if let (Some(ask), Some(key), 101) = (wire.subscribe, &key, out.status) {
+            let said = |why: String| {
+                ToolError::new(
+                    ToolErrorKind::Remote,
+                    TOOL,
+                    format!("{}: {why}", where_(url)),
+                )
+            };
+            socket::agreed(response.headers(), key).map_err(said)?;
+            let io = hyper::upgrade::on(response).await.map_err(failed)?;
+            let socket = Socket::open(Box::new(TokioIo::new(io)), ask).await;
+            out.total_ms = ms(started);
+            out.rest = Some(Rest {
+                protocol: ApiLiveProtocol::GraphqlTransportWs,
+                from: Unread::Socket(Box::new(socket.map_err(said)?)),
+            });
+            return Ok(out);
+        }
         let encoding = response
             .headers()
             .get(hyper::header::CONTENT_ENCODING)
@@ -380,8 +409,7 @@ pub async fn exchange(
             out.total_ms = out.first_byte_ms;
             out.rest = Some(Rest {
                 protocol,
-                body,
-                encoding,
+                from: Unread::Body(body, encoding),
             });
             return Ok(out);
         }

@@ -1134,7 +1134,15 @@ impl<'a> Host<'a> {
         work.take(given, got, &self.scene.base, |name| {
             self.lookup(placed.theirs(), name)
         })?;
-        self.may_send(work.method())?;
+        // A GraphQL POST may be a query: the send reads its document after this and decides.
+        let graphql = work
+            .draft
+            .body
+            .as_ref()
+            .is_some_and(|b| b.graphql.is_some());
+        if !(graphql && work.method() == "POST") {
+            self.may_send(work.method())?;
+        }
         for (name, count) in work.uses(&secret) {
             if count > before.get(&name).copied().unwrap_or(0) {
                 return Err(format!(
