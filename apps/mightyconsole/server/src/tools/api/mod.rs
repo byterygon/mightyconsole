@@ -900,12 +900,21 @@ fn store_error(e: impl fmt::Display) -> ToolError {
 
 /// The row of an API and the version asked (the current one when none is).
 fn version_of(row: Option<SpecRow>, asked: Option<u64>) -> Result<(SpecRow, u64), ToolError> {
-    let row = row.ok_or_else(|| {
-        ToolError::not_found(TOOL, "spec", "this API has no spec copy yet: sync it")
-    })?;
-    let version = asked.or(row.current).ok_or_else(|| {
-        ToolError::not_found(TOOL, "spec", "this API has no spec copy yet: sync it")
-    })?;
+    version_in(row, asked, "spec")
+}
+
+/// [`version_of`] for the copies of `what`: `spec` or `schema`.
+fn version_in(
+    row: Option<SpecRow>,
+    asked: Option<u64>,
+    what: &str,
+) -> Result<(SpecRow, u64), ToolError> {
+    let none = || {
+        let why = format!("this API has no {what} copy yet: sync it");
+        ToolError::not_found(TOOL, what, why)
+    };
+    let row = row.ok_or_else(none)?;
+    let version = asked.or(row.current).ok_or_else(none)?;
     if !row.versions.iter().any(|v| v.version == version) {
         return Err(ToolError::not_found(
             TOOL,

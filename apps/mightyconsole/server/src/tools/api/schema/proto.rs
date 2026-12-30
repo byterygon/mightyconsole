@@ -10,6 +10,7 @@
 //! files given and Google's well-known types, which are always the built-in ones.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
 use prost::Message as _;
 use prost_reflect::DescriptorPool;
@@ -24,20 +25,37 @@ pub const MAX_FILES: usize = 2_000;
 /// The descriptor set at most, and the text of uploaded files together.
 pub const MAX_BYTES: usize = 16 * 1024 * 1024;
 /// Messages, fields, values, methods and the like of a schema at most.
-const MAX_ELEMENTS: usize = 500_000;
-/// Marks (`.`, `,`, `;`, `{`, `[`) in `.proto` text at most: each makes something in memory.
-const MAX_MARKS: usize = 2_000_000;
-/// All full names together: a long name counts once for everything declared inside it.
-const MAX_NAMES: usize = 64 * 1024 * 1024;
+const MAX_ELEMENTS: usize = 300_000;
+/// Marks in `.proto` text at most, comments left out: the parser keeps about 1 kB for two of them,
+/// or for one that is wrong.
+const MAX_MARKS: usize = 1_000_000;
+/// All full names together, with their file's: a long name counts once for everything declared
+/// inside it.
+const MAX_NAMES: usize = 96 * 1024 * 1024;
+/// A file's name.
+const MAX_NAME: usize = 1024;
 const MAX_PACKAGE: usize = 255;
-/// Fields times reserved ranges, and paths through public imports.
+/// Fields times reserved ranges.
 const MAX_STEPS: usize = 1_000_000;
+/// Numbers that are declared reserved and used, before the pool lists each.
+const MAX_CLASHES: usize = 10_000;
+/// Extensions times the ranges of a message: the pool may list a clash for each.
+const MAX_EXTENDED: usize = 100_000;
+/// Values moved while the pool sorts enumerations whose numbers do not ascend.
+const MAX_MOVED: usize = 1_000_000_000;
+/// Bytes of the names tried to find a type that is not written with its full name.
+const MAX_TRIED: usize = 1024 * 1024 * 1024;
+/// Names looked up along the imports.
+const MAX_WALKED: usize = 5_000_000;
+/// Bytes of `.proto` text that the parser copies for each range of an `extensions` statement.
+const MAX_COPIED: usize = 4 * 1024 * 1024;
 /// Missing imports listed.
 const MAX_MISSING: usize = 200;
 /// Google's own package: only the built-in files may declare it.
 const GOOGLE: &str = "google.protobuf";
 
-/// Why files make no schema.
+/// Why files make no schema. Its texts are as they came: [`shown`] makes them fit a message, once
+/// what must not show in them is masked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
     /// Files that others name and that were not given: the name, and who needs it.
@@ -52,9 +70,9 @@ pub enum Refused {
 impl Refused {
     fn bad(file: &str, message: impl Into<String>) -> Refused {
         Refused::Bad {
-            file: (!file.is_empty()).then(|| shown(file)),
+            file: (!file.is_empty()).then(|| file.to_owned()),
             line: None,
-            message: shown(&message.into()),
+            message: message.into(),
         }
     }
 }
@@ -82,19 +100,27 @@ pub fn compile(files: Vec<(String, String)>, import_paths: &[String]) -> Result<
     if files.iter().map(|(_, text)| text.len()).sum::<usize>() > MAX_BYTES {
         return Err(Refused::bad("", "the files are over 16 MiB together"));
     }
-    let marks = files.iter().flat_map(|(_, text)| text.bytes());
-    if marks.filter(|b| b".,;{[".contains(b)).count() > MAX_MARKS {
+    let (mut marks, mut copied) = (0, 0usize);
+    for (_, text) in &files {
+        let of_file = effort(text.as_bytes());
+        marks += of_file.0;
+        copied = copied.saturating_add(of_file.1);
+    }
+    if marks > MAX_MARKS || copied > MAX_COPIED {
         return Err(Refused::bad("", "the files declare too much"));
     }
+    let mut reader = Reader::default();
     let mut parsed: BTreeMap<String, FileDescriptorProto> = BTreeMap::new();
+    let mut texts: BTreeMap<String, String> = BTreeMap::new();
     for (path, text) in files {
         let path = join("", &path);
         let file = File::from_source(&path, &text).map_err(|e| in_source(&path, &text, &e))?;
-        let mut file = file.file_descriptor_proto().clone();
-        only_plain_options(&mut file);
+        // Within the same limits as one that came as bytes.
+        let file = reader.file(&file.file_descriptor_proto().encode_to_vec())?;
         if parsed.insert(path.clone(), file).is_some() {
             return Err(Refused::bad(&path, "this path was given twice"));
         }
+        texts.insert(path, text);
     }
     let here = [".".to_owned()];
     let roots = match import_paths {
@@ -107,6 +133,10 @@ pub fn compile(files: Vec<(String, String)>, import_paths: &[String]) -> Result<
         let known = &path[at..];
         ((at == 0 || path.as_bytes()[at - 1] == b'/') && built_in(known)).then(|| known.to_owned())
     };
+    let imports = parsed.values().map(|f| f.dependency.len()).sum::<usize>();
+    if imports * (roots.len() + 1) > MAX_STEPS {
+        return Err(Refused::bad("", "the files import too much"));
+    }
     let names: BTreeSet<String> = parsed.keys().cloned().collect();
     for (path, file) in &mut parsed {
         for import in &mut file.dependency {
@@ -120,7 +150,82 @@ pub fn compile(files: Vec<(String, String)>, import_paths: &[String]) -> Result<
         }
     }
     parsed.retain(|path, _| google(path).is_none());
-    assemble(parsed.into_values().collect())
+    // The positions are read again for a file that is wrong only: with them the pool would look
+    // through all of them for every option.
+    build(parsed.into_values().collect(), |file, path| {
+        let file = File::from_source(file, texts.get(file)?).ok()?;
+        let positions = file.file_descriptor_proto().source_code_info.as_ref()?;
+        let mut all = positions.location.iter();
+        let line = all.find(|l| l.path == path)?.span.first()?;
+        u32::try_from(line + 1).ok()
+    })
+}
+
+/// What the parser will do for a text: its marks (all but words, numbers, spaces and comments), and
+/// the bytes it copies because it gives each range of an `extensions` statement its own copy of
+/// the options that follow. Those are counted to the end of the file, which is more.
+fn effort(text: &[u8]) -> (usize, usize) {
+    let find = |from: usize, what: &[u8]| {
+        let rest = text.get(from..).unwrap_or_default();
+        let at = rest.windows(what.len()).position(|w| w == what);
+        at.map_or(text.len(), |at| from + at + what.len())
+    };
+    // The string being read, and the ranges of the statement being read.
+    let (mut quote, mut ranges) = (None, None);
+    // Off after an escape that the parser may read otherwise: what looks like a comment then
+    // counts.
+    let mut comments = true;
+    let (mut at, mut marks, mut copied) = (0, 0, 0usize);
+    while let Some(&b) = text.get(at) {
+        at += 1;
+        let next = text.get(at);
+        if let Some(end) = quote {
+            if b == end || b == b'\n' {
+                quote = None;
+            } else if b == b'\\' {
+                marks += 1;
+                match next {
+                    Some(b'\n') | None => {}
+                    Some(c) => {
+                        comments &= b"abfnrtv\\'\"?01234567".contains(c);
+                        at += 1;
+                    }
+                }
+            }
+            continue;
+        }
+        match b {
+            b'/' if comments && next == Some(&b'/') => {
+                at = find(at, b"\n");
+                continue;
+            }
+            b'/' if comments && next == Some(&b'*') => {
+                at = find(at + 1, b"*/");
+                continue;
+            }
+            b'_' | b'a'..=b'z' | b'A'..=b'Z' => {
+                let word = text[at..].iter();
+                let more = word.take_while(|c| **c == b'_' || c.is_ascii_alphanumeric());
+                let from = at - 1;
+                at += more.count();
+                if text[from..at] == *b"extensions" {
+                    ranges = Some(0usize);
+                }
+                continue;
+            }
+            b'0'..=b'9' | b' ' | b'\t' | b'\r' | b'\n' => continue,
+            b'"' | b'\'' => quote = Some(b),
+            b',' => ranges = ranges.map(|n| n + 1),
+            b'[' => {
+                let more = ranges.take().unwrap_or(0);
+                copied = copied.saturating_add(more.saturating_mul(text.len() - at));
+            }
+            b';' | b'{' | b'}' => ranges = None,
+            _ => {}
+        }
+        marks += 1;
+    }
+    (marks, copied)
 }
 
 /// Reads a descriptor set (`protoc --include_imports --descriptor_set_out`).
@@ -170,6 +275,7 @@ impl Reader {
         }
         let bad = |()| Refused::bad("", "a file descriptor that cannot be read");
         let mut kept = Vec::with_capacity(bytes.len());
+        let mut imports = 0;
         let mut at = Wire(bytes);
         loop {
             let from = at.0;
@@ -179,6 +285,15 @@ impl Reader {
             // `source_code_info`: comments and positions.
             if tag == 9 {
                 continue;
+            }
+            // Each is repeated for every service and import of the file.
+            imports += usize::from(tag == 3);
+            if (tag == 1 && value.is_some_and(|name| name.len() > MAX_NAME)) || imports > MAX_FILES
+            {
+                return Err(Refused::bad(
+                    "",
+                    "a file with too long a name or too many imports",
+                ));
             }
             kept.extend_from_slice(&from[..from.len() - at.0.len()]);
             let kind = match tag {
@@ -194,7 +309,7 @@ impl Reader {
             }
         }
         let mut file = FileDescriptorProto::decode(&*kept).map_err(|_| bad(()))?;
-        only_plain_options(&mut file);
+        only_what_is_read(&mut file);
         Ok(file)
     }
 }
@@ -226,6 +341,8 @@ fn count(kind: Kind, value: Option<&[u8]>, depth: usize, max: usize) -> Result<u
             (Err(()), _) => return Err(()),
         };
         let below = match (kind, tag) {
+            // An option of the text, which has the parts of its name.
+            (Kind::Options, 999) => Kind::Options,
             (Kind::Options, _) => {
                 n += 1;
                 continue;
@@ -272,7 +389,9 @@ impl<'a> Wire<'a> {
                 Some(self.skip(n)?)
             }
             5 => self.skip(4).map(|_| None)?,
-            // Groups: no descriptor has one.
+            // The start or the end of a group: no descriptor has one, and `prost` skips it. What
+            // lies in it counts as if it lay here.
+            3 | 4 => None,
             _ => return Err(()),
         };
         Ok(Some((key >> 3, value)))
@@ -280,8 +399,9 @@ impl<'a> Wire<'a> {
 }
 
 /// Keeps the options that are a name and a value (`deprecated = true`): the others belong to
-/// extensions, which nothing here reads, and their values can nest without an end.
-fn only_plain_options(file: &mut FileDescriptorProto) {
+/// extensions, which nothing here reads, and their values can nest without an end. Default values
+/// go too: the pool looks for one of an enumeration among all its values.
+fn only_what_is_read(file: &mut FileDescriptorProto) {
     fn plain(options: Option<&mut Vec<UninterpretedOption>>) {
         if let Some(options) = options {
             options.retain(|o| {
@@ -299,7 +419,10 @@ fn only_plain_options(file: &mut FileDescriptorProto) {
         e.value.iter_mut().for_each(|v| plain!(v));
     }
     fn fields(all: &mut [FieldDescriptorProto]) {
-        all.iter_mut().for_each(|f| plain!(f));
+        for f in all {
+            plain!(f);
+            f.default_value = None;
+        }
     }
     fn message(m: &mut DescriptorProto) {
         plain!(m);
@@ -341,6 +464,14 @@ fn built_in(name: &str) -> bool {
 
 /// The schema of `files`, whose imports are names among them or built in.
 pub fn assemble(files: Vec<FileDescriptorProto>) -> Result<Schema, Refused> {
+    build(files, |_, _| None)
+}
+
+/// [`assemble`]; `line` finds the line of what lies at a path in a file.
+fn build(
+    files: Vec<FileDescriptorProto>,
+    line: impl Fn(&str, &[i32]) -> Option<u32>,
+) -> Result<Schema, Refused> {
     let mut wait: BTreeMap<String, FileDescriptorProto> = BTreeMap::new();
     for file in files {
         let name = file.name().to_owned();
@@ -358,28 +489,30 @@ pub fn assemble(files: Vec<FileDescriptorProto>) -> Result<Schema, Refused> {
         wait.insert(name, file);
     }
     let google = GoogleFileResolver::new();
-    let mut missing = Vec::new();
-    let mut names: Vec<(String, String)> = Vec::new();
+    let mut missing = BTreeSet::new();
+    let mut names: Vec<(String, Rc<str>)> = Vec::new();
     for (by, file) in &wait {
-        names.extend(file.dependency.iter().map(|d| (d.clone(), by.clone())));
+        let by: Rc<str> = by.as_str().into();
+        names.extend(file.dependency.iter().map(|d| (d.clone(), Rc::clone(&by))));
     }
     while let Some((name, by)) = names.pop() {
         if wait.contains_key(&name) {
             continue;
         }
         let Ok(file) = google.open_file(&name) else {
-            missing.push((shown(&name), shown(&by)));
+            missing.insert((shown(&name), shown(&by)));
+            if missing.len() > MAX_MISSING {
+                missing.pop_last();
+            }
             continue;
         };
         let file = file.file_descriptor_proto().clone();
-        names.extend(file.dependency.iter().map(|d| (d.clone(), name.clone())));
+        let by: Rc<str> = name.as_str().into();
+        names.extend(file.dependency.iter().map(|d| (d.clone(), Rc::clone(&by))));
         wait.insert(name, file);
     }
     if !missing.is_empty() {
-        missing.sort();
-        missing.dedup();
-        missing.truncate(MAX_MISSING);
-        return Err(Refused::Missing(missing));
+        return Err(Refused::Missing(missing.into_iter().collect()));
     }
     if wait.len() > MAX_FILES {
         return Err(too_many());
@@ -389,16 +522,18 @@ pub fn assemble(files: Vec<FileDescriptorProto>) -> Result<Schema, Refused> {
     let mut pool = DescriptorPool::new();
     pool.add_file_descriptor_protos(files)
         .map_err(|e| Refused::Bad {
-            file: e.file().map(shown),
-            line: e.line().and_then(|n| u32::try_from(n + 1).ok()),
-            message: shown(&e.to_string()),
+            line: e
+                .file()
+                .zip(e.path())
+                .and_then(|(file, path)| line(file, path)),
+            file: e.file().map(str::to_owned),
+            message: e.to_string(),
         })?;
     // As the pool has them, with every type's full name: the same schema gives the same bytes,
     // from files, from a set and from reflection.
     let mut bytes = Vec::new();
     for file in pool.files() {
-        let mut file = file.file_descriptor_proto().clone();
-        file.source_code_info = None;
+        let file = file.file_descriptor_proto().clone();
         if bytes.len() + file.encoded_len() > MAX_BYTES {
             return Err(Refused::bad("", "the schema is over 16 MiB"));
         }
@@ -408,70 +543,158 @@ pub fn assemble(files: Vec<FileDescriptorProto>) -> Result<Schema, Refused> {
     Ok(Schema { pool, bytes })
 }
 
-/// Refuses what would make the pool take more memory or time than its size says.
-fn weigh<'a>(files: impl Iterator<Item = &'a FileDescriptorProto>) -> Result<(), Refused> {
-    #[derive(Default)]
-    struct Weight {
-        elements: usize,
-        names: usize,
-        steps: usize,
-        extensions: usize,
-        ranges: usize,
-    }
-    impl Weight {
-        fn name(&mut self, scope: usize, name: &str) -> usize {
-            self.elements += 1;
-            self.names += scope + 1 + name.len();
-            scope + 1 + name.len()
+/// A full name: its length and its dots.
+#[derive(Clone, Copy, Default)]
+struct Scope {
+    len: usize,
+    dots: usize,
+}
+
+impl Scope {
+    fn with(self, name: &str) -> Scope {
+        let dots = name.bytes().filter(|b| *b == b'.').count();
+        Scope {
+            len: self.len + 1 + name.len(),
+            dots: self.dots + 1 + dots,
         }
-        fn fields(&mut self, scope: usize, fields: &[FieldDescriptorProto]) {
-            for f in fields {
-                self.name(scope, f.name());
-                self.names += f.json_name().len() + f.type_name().len();
+    }
+}
+
+/// What the pool will keep and do for the files so far.
+#[derive(Default)]
+struct Weight {
+    /// The length of the name of the file being read, which every error repeats.
+    file: usize,
+    elements: usize,
+    names: usize,
+    tried: usize,
+    steps: usize,
+    clashes: usize,
+    moved: usize,
+    extensions: usize,
+    ranges: usize,
+}
+
+impl Weight {
+    fn name(&mut self, scope: Scope, name: &str) -> Scope {
+        let full = scope.with(name);
+        self.elements += 1;
+        self.names += self.file + full.len;
+        full
+    }
+
+    /// `name` stands for a type at `scope`: without a leading dot the pool tries it below each
+    /// part of the scope, and keeps the name it finds.
+    fn refers(&mut self, scope: Scope, name: &str) {
+        self.names += scope.len + name.len();
+        if !name.starts_with('.') && !name.is_empty() {
+            let each = (scope.dots + 2).saturating_mul(scope.len + name.len());
+            self.tried = self.tried.saturating_add(each);
+        }
+    }
+
+    fn fields(&mut self, scope: Scope, fields: &[FieldDescriptorProto]) {
+        for f in fields {
+            let at = self.name(scope, f.name());
+            self.names += f.json_name().len();
+            self.refers(at, f.type_name());
+            self.refers(at, f.extendee());
+        }
+    }
+
+    /// `numbers` against `ranges`, each with its first and its last number.
+    fn reserved(
+        &mut self,
+        numbers: impl ExactSizeIterator<Item = i32>,
+        ranges: &[impl Fn(i32) -> bool],
+    ) {
+        self.steps = self.steps.saturating_add(numbers.len() * ranges.len());
+        if self.steps <= MAX_STEPS {
+            for n in numbers {
+                self.clashes += ranges.iter().filter(|has| has(n)).count();
             }
         }
-        fn enumeration(&mut self, scope: usize, e: &EnumDescriptorProto) {
-            self.name(scope, e.name());
-            e.value.iter().for_each(|v| {
-                self.name(scope, v.name());
-            });
-            self.steps += e.value.len() * e.reserved_range.len();
+    }
+
+    fn enumeration(&mut self, scope: Scope, e: &EnumDescriptorProto) {
+        self.name(scope, e.name());
+        for v in &e.value {
+            self.name(scope, v.name());
         }
-        fn message(&mut self, scope: usize, m: &DescriptorProto) {
-            let scope = self.name(scope, m.name());
-            self.fields(scope, &m.field);
-            self.fields(scope, &m.extension);
-            let ranges = m.reserved_range.len() + m.extension_range.len();
-            self.steps += m.field.len() * ranges;
-            self.extensions += m.extension.len();
-            self.ranges = self.ranges.max(ranges);
-            m.oneof_decl.iter().for_each(|o| {
-                self.name(scope, o.name());
-            });
-            m.enum_type.iter().for_each(|e| self.enumeration(scope, e));
-            m.nested_type.iter().for_each(|m| self.message(scope, m));
-        }
-        fn service(&mut self, scope: usize, s: &ServiceDescriptorProto) {
-            let scope = self.name(scope, s.name());
-            s.method.iter().for_each(|m| {
-                self.name(scope, m.name());
-            });
+        let ranges: Vec<_> = e
+            .reserved_range
+            .iter()
+            .map(|r| move |n| r.start() <= n && n <= r.end())
+            .collect();
+        self.reserved(e.value.iter().map(|v| v.number()), &ranges);
+        if !e.value.is_sorted_by(|a, b| a.number() < b.number()) {
+            let moved = e.value.len().saturating_mul(e.value.len());
+            self.moved = self.moved.saturating_add(moved);
         }
     }
+
+    fn message(&mut self, scope: Scope, m: &DescriptorProto) {
+        let scope = self.name(scope, m.name());
+        self.fields(scope, &m.field);
+        self.fields(scope, &m.extension);
+        let ranges: Vec<_> = m
+            .reserved_range
+            .iter()
+            .map(|r| move |n| r.start() <= n && n < r.end())
+            .collect();
+        self.reserved(m.field.iter().map(|f| f.number()), &ranges);
+        self.steps = self
+            .steps
+            .saturating_add(m.field.len() * m.extension_range.len());
+        self.extensions += m.extension.len();
+        self.ranges = self.ranges.max(ranges.len() + m.extension_range.len());
+        for o in &m.oneof_decl {
+            self.name(scope, o.name());
+        }
+        m.enum_type.iter().for_each(|e| self.enumeration(scope, e));
+        m.nested_type.iter().for_each(|m| self.message(scope, m));
+    }
+
+    fn service(&mut self, scope: Scope, s: &ServiceDescriptorProto) {
+        let scope = self.name(scope, s.name());
+        for m in &s.method {
+            let at = self.name(scope, m.name());
+            self.refers(at, m.input_type());
+            self.refers(at, m.output_type());
+        }
+    }
+
+    fn too_much(&self) -> bool {
+        self.elements > MAX_ELEMENTS
+            || self.names > MAX_NAMES
+            || self.tried > MAX_TRIED
+            || self.steps > MAX_STEPS
+            || self.clashes > MAX_CLASHES
+            || self.moved > MAX_MOVED
+            || self.extensions.saturating_mul(self.ranges) > MAX_EXTENDED
+    }
+}
+
+/// Refuses what would make the pool take more memory or time than its size says.
+fn weigh<'a>(files: impl Iterator<Item = &'a FileDescriptorProto>) -> Result<(), Refused> {
     let mut w = Weight::default();
     for file in files {
-        let scope = file.package().len();
-        let imports = file.dependency.len().max(file.public_dependency.len());
-        if scope > MAX_PACKAGE || imports > MAX_FILES {
+        let lists = [
+            file.dependency.len(),
+            file.public_dependency.len(),
+            file.weak_dependency.len(),
+        ];
+        if file.package().len() > MAX_PACKAGE || lists.iter().any(|n| *n > MAX_FILES) {
             return Err(too_much(file.name()));
         }
+        w.file = file.name().len();
+        let scope = Scope::default().with(file.package());
         w.fields(scope, &file.extension);
         w.extensions += file.extension.len();
         file.enum_type.iter().for_each(|e| w.enumeration(scope, e));
         file.message_type.iter().for_each(|m| w.message(scope, m));
         file.service.iter().for_each(|s| w.service(scope, s));
-        let steps = w.steps.max(w.extensions.saturating_mul(w.ranges));
-        if w.elements > MAX_ELEMENTS || w.names > MAX_NAMES || steps > MAX_STEPS {
+        if w.too_much() {
             return Err(too_much(file.name()));
         }
     }
@@ -479,7 +702,8 @@ fn weigh<'a>(files: impl Iterator<Item = &'a FileDescriptorProto>) -> Result<(),
 }
 
 /// The files with every import before its importer, else by name. Refuses imports in a circle and
-/// more than [`MAX_STEPS`] paths through public imports, each of which the pool walks.
+/// more than [`MAX_WALKED`] names on the way: for each import of a file the pool looks up all the
+/// imports of the imported one, and goes on through its public ones, by every path.
 fn in_order(
     mut wait: BTreeMap<String, FileDescriptorProto>,
 ) -> Result<Vec<FileDescriptorProto>, Refused> {
@@ -512,14 +736,17 @@ fn in_order(
         }
         let file = wait.remove(&name).expect("a file is ready once");
         let of = |import: &String| paths.get(import).copied().unwrap_or(1);
+        let lists = file.dependency.len() * file.public_dependency.len();
+        let looked_up = file.dependency.iter().map(|d| 1 + d.len() / 64);
+        let looked_up = 1 + lists / 16 + looked_up.sum::<usize>();
         for import in &file.dependency {
             walked = walked.saturating_add(of(import));
         }
         let public = file.public_dependency.iter();
         let own = public
             .filter_map(|n| file.dependency.get(usize::try_from(*n).ok()?))
-            .fold(1usize, |sum, import| sum.saturating_add(of(import)));
-        if walked > MAX_STEPS || own > MAX_STEPS {
+            .fold(looked_up, |sum, import| sum.saturating_add(of(import)));
+        if walked > MAX_WALKED || own > MAX_WALKED {
             return Err(too_much(&name));
         }
         paths.insert(name, own);
@@ -541,9 +768,9 @@ fn in_source(path: &str, text: &str, e: &protox::Error) -> Refused {
     });
     let help = e.help().map_or(String::new(), |help| format!(": {help}"));
     Refused::Bad {
-        file: Some(shown(path)),
+        file: Some(path.to_owned()),
         line,
-        message: shown(&format!("{e}{help}")),
+        message: format!("{e}{help}"),
     }
 }
 

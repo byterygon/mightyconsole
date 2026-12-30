@@ -27,7 +27,7 @@ use super::sync::{ApiChangeCounts, ApiSyncOutcome, ApiSyncOutput, SPACING_MS, he
 use super::uploads::Uploads;
 use super::{
     ApiAttempt, ApiEnvironmentTarget, ConnectApiProfile, TOOL, announce_schema, blocking, conn,
-    store_error, store_of, version_of,
+    store_error, store_of, version_in,
 };
 use crate::core::route::Via;
 use crate::core::{Hub, ToolError, ToolErrorKind, ToolResult};
@@ -452,7 +452,7 @@ pub async fn sync(
         let schema = in_turn(move || {
             proto::assemble(found.files).map_err(|e| {
                 let why = match e {
-                    Refused::Bad { message, .. } => message,
+                    Refused::Bad { message, .. } => reflect::said(&message, &found.hide),
                     Refused::Missing(names) => format!("{} files are missing", names.len()),
                 };
                 let text = format!("the API's description of itself does not hold: {why}");
@@ -834,7 +834,7 @@ impl ApiSchemaApi {
                 }
                 let Ok(text) = String::from_utf8(bytes) else {
                     return Ok(Err(Refused::Bad {
-                        file: Some(proto::shown(&path)),
+                        file: Some(path),
                         line: None,
                         message: "not UTF-8 text".into(),
                     }));
@@ -867,9 +867,9 @@ impl ApiSchemaApi {
                 message,
             }) => {
                 out.refused = Some(ApiSchemaRefused {
-                    file,
+                    file: file.map(|f| proto::shown(&f)),
                     line,
-                    message,
+                    message: proto::shown(&message),
                 });
                 return Ok(out);
             }
@@ -921,7 +921,7 @@ impl ApiSchemaApi {
             let row = store
                 .api_schema(&id, input.kind.key())
                 .map_err(store_error)?;
-            let (_, version) = version_of(row, input.version)?;
+            let (_, version) = version_in(row, input.version, "schema")?;
             let pool = pool_of(&store, &id, version)?;
             view(&pool, version, input.method.as_deref())
         })
@@ -979,8 +979,8 @@ impl ApiSchemaApi {
         Ok(in_turn(move || {
             let kind = input.kind.key();
             let row = store.api_schema(&id, kind).map_err(store_error)?;
-            let (row, from) = version_of(row, Some(input.from))?;
-            let (_, to) = version_of(Some(row), Some(input.to))?;
+            let (row, from) = version_in(row, Some(input.from), "schema")?;
+            let (_, to) = version_in(Some(row), Some(input.to), "schema")?;
             // Consecutive versions: what the sync kept.
             if Some(to) == from.checked_add(1)
                 && let Some(bytes) = store

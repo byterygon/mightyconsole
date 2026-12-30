@@ -98,6 +98,8 @@ pub struct Reflected {
     pub files: Vec<FileDescriptorProto>,
     /// Services the API lists and does not describe.
     pub undescribed: Vec<String>,
+    /// The credential's texts, for [`said`].
+    pub hide: Vec<String>,
 }
 
 /// Asks the API at `url` for its services, with its own schema credential only.
@@ -138,6 +140,11 @@ pub async fn fetch(
 fn remote(url: &Url, what: &str) -> ToolError {
     let text = format!("{} {what}", where_(url));
     ToolError::new(ToolErrorKind::Remote, TOOL, text)
+}
+
+/// A text of the API's for a message, the credential masked before it is cut.
+pub fn said(text: &str, hide: &[String]) -> String {
+    shown(&mask(text, hide))
 }
 
 /// The credential as metadata; the value never shows in a debug text.
@@ -193,7 +200,8 @@ struct Talk<'a> {
     reader: Reader,
     bytes: usize,
     files: BTreeMap<String, FileDescriptorProto>,
-    /// The file of each service the API sent.
+    /// The services the API lists, and the file of each that it sent.
+    listed: BTreeSet<String>,
     declared: HashMap<String, String>,
 }
 
@@ -231,6 +239,7 @@ impl<'a> Talk<'a> {
             reader: Reader::default(),
             bytes: 0,
             files: BTreeMap::new(),
+            listed: BTreeSet::new(),
             declared: HashMap::new(),
         })
     }
@@ -249,6 +258,7 @@ impl<'a> Talk<'a> {
         if listed.len() > MAX_FILES || listed.iter().any(|name| name.len() > MAX_NAME) {
             return Err(remote(self.url, "lists too many services").into());
         }
+        self.listed.clone_from(&listed);
         let mut roots = Vec::new();
         let mut undescribed = Vec::new();
         for service in listed {
@@ -270,7 +280,11 @@ impl<'a> Talk<'a> {
             return Err(remote(self.url, "describes none of its services").into());
         }
         let files = self.needed(roots).await?;
-        Ok(Reflected { files, undescribed })
+        Ok(Reflected {
+            files,
+            undescribed,
+            hide: self.hide.clone(),
+        })
     }
 
     /// `roots` and everything they import, asked for by name when the API did not send it along.
@@ -313,7 +327,9 @@ impl<'a> Talk<'a> {
         let (reader, files) = read.await?;
         self.reader = reader;
         let files = files.map_err(|e| match e {
-            Refused::Bad { message, .. } => remote(self.url, &format!("sent {message}")),
+            Refused::Bad { message, .. } => {
+                remote(self.url, &format!("sent {}", self.said(&message)))
+            }
             Refused::Missing(_) => self.nonsense(),
         })?;
         for file in files {
@@ -328,7 +344,9 @@ impl<'a> Talk<'a> {
             for service in &file.service {
                 let dot = if file.package().is_empty() { "" } else { "." };
                 let full = format!("{}{dot}{}", file.package(), service.name());
-                self.declared.insert(full, name.clone());
+                if self.listed.contains(&full) {
+                    self.declared.insert(full, name.clone());
+                }
             }
             self.files.insert(name, file);
         }
@@ -349,7 +367,9 @@ impl<'a> Talk<'a> {
                 if self.bytes > MAX_BYTES {
                     return Err(remote(self.url, "describes itself in more than 16 MiB").into());
                 }
-                let reply = Reply::decode(message).ok().and_then(|r| r.said);
+                // Up to 16 MiB of small parts.
+                let reply = blocking(move || Ok(Reply::decode(message).ok()));
+                let reply = reply.await?.and_then(|r| r.said);
                 reply.ok_or_else(|| self.nonsense().into())
             }
             Ok(Next::End { status, .. }) => Err(self.ended(status).await),
@@ -399,9 +419,8 @@ impl<'a> Talk<'a> {
         )
     }
 
-    /// A text of the API's for a message, the credential masked before it is cut.
     fn said(&self, text: &str) -> String {
-        shown(&mask(text, &self.hide))
+        said(text, &self.hide)
     }
 
     fn nonsense(&self) -> ToolError {

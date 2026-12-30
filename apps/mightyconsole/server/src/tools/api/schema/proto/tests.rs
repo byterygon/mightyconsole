@@ -1,5 +1,8 @@
 use prost_types::field_descriptor_proto::{Label, Type};
-use prost_types::{MethodDescriptorProto, descriptor_proto::ReservedRange};
+use prost_types::{
+    EnumValueDescriptorProto, MethodDescriptorProto, descriptor_proto::ReservedRange,
+};
+use std::time::{Duration, Instant};
 
 use super::*;
 
@@ -24,7 +27,8 @@ fn why(result: Result<Schema, Refused>) -> String {
                 line.unwrap_or(0)
             )
         }
-        other => panic!("{other:?}"),
+        Err(missing) => panic!("{missing:?}"),
+        Ok(schema) => panic!("{} bytes were taken", schema.bytes.len()),
     }
 }
 
@@ -327,4 +331,228 @@ fn comments_are_left_out_and_a_repeated_file_counts_once() {
         one,
     ])));
     assert!(two.contains("two files have this name"), "{two}");
+}
+
+/// Runs `work`, which took minutes or gigabytes without its limit, within what a slow machine and
+/// a debug build need.
+fn soon<T>(what: &str, work: impl FnOnce() -> T) -> T {
+    let started = Instant::now();
+    let out = work();
+    let took = started.elapsed();
+    assert!(took < Duration::from_secs(60), "{what}: {took:?}");
+    out
+}
+
+fn message(name: &str, field: Vec<FieldDescriptorProto>) -> DescriptorProto {
+    DescriptorProto {
+        name: Some(name.into()),
+        field,
+        ..DescriptorProto::default()
+    }
+}
+
+fn int(n: i32) -> FieldDescriptorProto {
+    FieldDescriptorProto {
+        name: Some(format!("f{n}")),
+        number: Some(if n < 19_000 { n } else { n + 1_000 }),
+        label: Some(Label::Optional.into()),
+        r#type: Some(Type::Int32.into()),
+        ..FieldDescriptorProto::default()
+    }
+}
+
+fn enumeration(values: impl Iterator<Item = i32>) -> EnumDescriptorProto {
+    let value = |n| EnumValueDescriptorProto {
+        name: Some(format!("V{n}")),
+        number: Some(n),
+        options: None,
+    };
+    EnumDescriptorProto {
+        name: Some("E".into()),
+        value: values.map(value).collect(),
+        ..EnumDescriptorProto::default()
+    }
+}
+
+#[test]
+fn long_file_names_and_very_many_imports_are_refused() {
+    let long = "n".repeat(MAX_NAME + 1);
+    let of_set = why(from_set(&set(vec![named(&long)])));
+    assert!(of_set.contains("too long a name"), "{of_set}");
+    let of_text = why(compile(vec![file(&long, "message A {}")], &[]));
+    assert!(of_text.contains("too long a name"), "{of_text}");
+
+    let mut many = named("a.proto");
+    many.dependency = vec![String::new(); MAX_FILES + 1];
+    let of_set = why(from_set(&set(vec![many])));
+    assert!(of_set.contains("too many imports"), "{of_set}");
+    let imports = "import \"b.proto\";".repeat(MAX_FILES + 1);
+    let of_text = why(compile(vec![file("a.proto", &imports)], &[]));
+    assert!(of_text.contains("too many imports"), "{of_text}");
+
+    // Each import is looked for in every import path.
+    let paths: Vec<String> = (0..1_000).map(|n| n.to_string()).collect();
+    let imports: String = (0..1_500)
+        .map(|n| format!("import \"{n}.proto\";"))
+        .collect();
+    let refused = why(compile(vec![file("a.proto", &imports)], &paths));
+    assert!(refused.contains("import too much"), "{refused}");
+    // As many missing ones as there are places for.
+    let missing = compile(vec![file("a.proto", &imports)], &[]).unwrap_err();
+    assert!(
+        matches!(&missing, Refused::Missing(names) if names.len() == MAX_MISSING),
+        "{missing:?}"
+    );
+}
+
+#[test]
+fn many_options_in_text_are_read_soon_and_an_error_there_still_has_its_line() {
+    let fields = |of: &str| -> String {
+        let field = |n| format!("{of} f{n} = {n} [deprecated = true];\n");
+        (0..400)
+            .map(|m| {
+                let all: String = (1..=100).map(field).collect();
+                format!("message M{m} {{\n{all}}}\n")
+            })
+            .collect()
+    };
+    let good = soon("options", || {
+        compile(vec![file("a.proto", &fields("bool"))], &[])
+    });
+    assert_eq!(good.unwrap().pool.all_messages().count(), 400);
+    let bad = soon("options of unknown types", || {
+        why(compile(vec![file("a.proto", &fields("Nope"))], &[]))
+    });
+    assert!(
+        bad.starts_with("a.proto:3: ") && bad.contains("Nope"),
+        "{bad}"
+    );
+}
+
+#[test]
+fn what_the_pool_does_more_than_once_for_each_thing_is_limited() {
+    // A default is looked for among all values of its enumeration, and nothing here reads it.
+    let mut defaults = named("a.proto");
+    defaults.enum_type.push(enumeration(0..30_000));
+    let field = |n| FieldDescriptorProto {
+        r#type: Some(Type::Enum.into()),
+        type_name: Some(".E".into()),
+        default_value: Some("V29999".into()),
+        ..int(n)
+    };
+    let fields = (1..30_000).map(field).collect();
+    defaults.message_type.push(message("A", fields));
+    let read = soon("defaults", || from_set(&set(vec![defaults])).unwrap());
+    let a = read.pool.get_message_by_name("A").unwrap();
+    let kept = a.get_field_by_name("f1").unwrap();
+    assert_eq!(kept.field_descriptor_proto().default_value, None);
+
+    // Numbers that do not ascend are moved for each value.
+    let mut turned = named("a.proto");
+    turned.enum_type.push(enumeration((0..100_000).rev()));
+    // A name without a leading dot is tried below each part of its scope.
+    let mut dotted = named("a.proto");
+    let relative = |n| FieldDescriptorProto {
+        r#type: Some(Type::Message.into()),
+        type_name: Some("no.where".into()),
+        ..int(n)
+    };
+    let scope = vec!["a"; 2_000].join(".");
+    let fields = (1..1_000).map(relative).collect();
+    dotted.message_type.push(message(&scope, fields));
+    // A clash for every field and reserved range.
+    let mut clashes = message("A", (1..=900).map(int).collect());
+    clashes.reserved_range = vec![
+        ReservedRange {
+            start: Some(1),
+            end: Some(1_000),
+        };
+        900
+    ];
+    let mut reserved = named("a.proto");
+    reserved.message_type.push(clashes);
+    let mut weak = named("a.proto");
+    weak.weak_dependency = vec![9; MAX_FILES + 1];
+    for (what, bad) in [
+        ("values", turned),
+        ("scopes", dotted),
+        ("clashes", reserved),
+        ("weak imports", weak),
+    ] {
+        let refused = soon(what, || why(from_set(&set(vec![bad]))));
+        assert!(refused.contains("too much"), "{what}: {refused}");
+    }
+    // Every import of a file looks through the public ones of the same file.
+    let mut files: Vec<_> = (0..1_900).map(|n| named(&format!("{n}.proto"))).collect();
+    for n in 0..90 {
+        let mut all = named(&format!("all{n}.proto"));
+        all.dependency = (0..1_900).map(|n| format!("{n}.proto")).collect();
+        all.public_dependency = (0..1_900).collect();
+        files.push(all);
+    }
+    let refused = why(from_set(&set(files)));
+    assert!(refused.contains("too much"), "{refused}");
+}
+
+#[test]
+fn what_lies_in_or_after_a_group_counts() {
+    let nested = |tag: u8, inner: &[u8]| {
+        let mut out = vec![(tag << 3) | 2];
+        prost::encoding::encode_varint(inner.len() as u64, &mut out);
+        out.extend(inner);
+        out
+    };
+    let options = nested(8, &[0xba, 0x3e, 0x00].repeat(MAX_ELEMENTS + 1));
+    let group = |tag: u8| [(tag << 3) | 3, (tag << 3) | 4];
+    let after = [&group(15)[..], &options].concat();
+    let refused = why(from_set(&nested(1, &nested(4, &nested(2, &after)))));
+    assert!(refused.contains("too much"), "{refused}");
+    // An empty group alone does no harm.
+    let mut one = named("a.proto").encode_to_vec();
+    one.extend(group(15));
+    assert_eq!(names(&from_set(&nested(1, &one)).unwrap()), ["a.proto"]);
+    // The parts of an option's name.
+    let parts = vec!["a"; MAX_ELEMENTS + 1].join(".");
+    let text = format!("message A {{ int32 x = 1 [{parts} = 1]; }}");
+    assert!(why(compile(vec![file("a.proto", &text)], &[])).contains("too much"));
+}
+
+#[test]
+fn text_that_the_parser_multiplies_is_refused_before_it_is_parsed() {
+    let ranges: Vec<String> = (1..5_000).map(|n| format!("{n} to {n}")).collect();
+    let options = vec!["(a) = 1"; 1_000].join(",");
+    let text = |before: &str| {
+        format!(
+            "{before} message A {{ extensions {} [{options}]; }}",
+            ranges.join(",")
+        )
+    };
+    for before in [
+        "",
+        "// extensions 1;\n",
+        "option a = \"/*\";",
+        "option a = '\\'/*';",
+        "/* \" */",
+    ] {
+        let refused = why(compile(vec![file("a.proto", &text(before))], &[]));
+        assert!(refused.contains("too much"), "{before}: {refused}");
+    }
+    let few = "message A { extensions 100 to 200, 300 to 400 [(a) = 1, (b) = 2]; }";
+    let few = vec![("a.proto".to_owned(), format!("syntax = \"proto2\"; {few}"))];
+    compile(few, &[]).unwrap();
+
+    // Each wrong character is an error that the parser keeps, also behind a string that only
+    // looks as if it had ended before a comment.
+    for before in ["", "option a = \"\\x\" /*\n"] {
+        let junk = format!("{before}{}", "@".repeat(MAX_MARKS + 1));
+        let refused = why(compile(vec![file("a.proto", &junk)], &[]));
+        assert!(refused.contains("too much"), "{refused}");
+    }
+    // Comments cost nothing.
+    let comments = "// a, b; (c).\n/* d, e. */".repeat(300_000);
+    compile(
+        vec![file("a.proto", &format!("{comments}message A {{}}"))],
+        &[],
+    )
+    .unwrap();
 }

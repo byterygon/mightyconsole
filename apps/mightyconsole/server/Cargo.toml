@@ -84,6 +84,8 @@ net-route = { path = "../../../crates/net-route" }
 message-codecs = { path = "../../../crates/message-codecs", features = ["codegen"] }
 http-body-util = "0.1.5"
 hyper = { version = "1.12.0", default-features = false, features = ["client", "http1", "http2"] }
+# The reason of an error of `hyper`, without the text that the other side gave with it.
+h2 = "0.4.20"
 # The API client's response check (TSK-266): the version message-codecs pins, no HTTP or file
 # retriever.
 jsonschema = { version = "=0.61.2", default-features = false }

@@ -569,10 +569,22 @@ async fn the_schema_is_asked_for_with_its_own_credential_and_only_editors_change
     // A person's own credential of the environment is not used for it.
     let mut ed = person(&b.t, &mut b.admin, 11, "human:oidc:ed", "operator").await;
     let theirs = connect(&mut ed, 1, &id).await;
+    let own = json!({ "connId": theirs, "field": "environments.dev.schemes.bearerAuth",
+        "value": "eds-own-token" });
+    ed.call(3, "api.mine.secrets.set", own).await;
+    ed.result(3).await;
+    // Nor can they give one of their own for the schema.
+    let own = json!({ "connId": theirs, "field": "schema.secret", "value": "eds-own-token" });
+    ed.call(4, "api.mine.secrets.set", own).await;
+    ed.error(4, Code::InvalidArgument).await;
     let before = api.got().len();
     synced(&mut ed, 2, &theirs).await;
     let got = api.got();
     assert!(got.len() > before);
+    assert!(
+        got.iter()
+            .all(|g| !format!("{:?}", g.headers).contains("eds-own-token"))
+    );
     assert!(got.iter().all(|g| g.headers["authorization"] == *basic));
 
     // Another environment: v1alpha there. Only for who edits the API.
@@ -717,6 +729,30 @@ async fn a_hostile_reflection_is_refused_and_keeps_nothing() {
             "sent",
         ),
         (
+            "a long name for every service",
+            with(Arc::new(move |q| match q {
+                Question::Services(_) => one(),
+                _ => {
+                    let mut long = file("n".repeat(500_000), Vec::new(), true);
+                    let service = |n| prost_types::ServiceDescriptorProto {
+                        name: Some(format!("S{n}")),
+                        ..Default::default()
+                    };
+                    long.service.extend((0..20_000).map(service));
+                    files(vec![long])
+                }
+            })),
+            "too long a name",
+        ),
+        (
+            "an import for every byte",
+            with(Arc::new(move |q| match q {
+                Question::Services(_) => one(),
+                _ => files(vec![file("0".into(), vec![String::new(); 100_000], true)]),
+            })),
+            "too many imports",
+        ),
+        (
             "too many services",
             with(Arc::new(move |_| {
                 listed((0..3000).map(|n| format!("a.S{n}")).collect())
@@ -779,6 +815,10 @@ async fn files_make_a_schema_for_everyone_and_nothing_they_name_is_fetched() {
         why.contains("no environment of this API has a gRPC address"),
         "{why}"
     );
+    let get = json!({ "connId": bare, "kind": "grpc" });
+    b.admin.call(6, "api.schema.get", get).await;
+    let none = String::from_utf8_lossy(&b.admin.frame(6).await.payload).into_owned();
+    assert!(none.contains("no schema copy yet"), "{none}");
     let text = shop("");
     let out = uploaded(
         &mut b.admin,
@@ -942,4 +982,130 @@ async fn it_goes_through_the_line_the_policy_the_apis_ca_and_its_certificate() {
     let (_, conn) = b.api(560, f, more).await;
     let why = not_synced(&mut b.admin, 562, &conn).await;
     assert!(why.contains("does not offer HTTP/2"), "{why}");
+}
+
+/// An API that ends every connection with a text of its own.
+async fn going_away(why: &'static str) -> u16 {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut tcp, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                // The preface of HTTP/2; then its settings, and GOAWAY with ENHANCE_YOUR_CALM.
+                tcp.read_exact(&mut [0; 24]).await.unwrap();
+                let mut out = vec![0, 0, 0, 4, 0, 0, 0, 0, 0];
+                let length = u8::try_from(8 + why.len()).unwrap();
+                out.extend([0, 0, length, 7, 0, 0, 0, 0, 0]);
+                out.extend([0, 0, 0, 0, 0, 0, 0, 11]);
+                out.extend(why.as_bytes());
+                tcp.write_all(&out).await.unwrap();
+                let mut rest = Vec::new();
+                let _ = tcp.read_to_end(&mut rest).await;
+            });
+        }
+    });
+    port
+}
+
+#[tokio::test]
+async fn what_an_api_repeats_of_the_schema_credential_stays_out_of_answer_row_and_audit() {
+    let mut b = Bench::start().await;
+    let api = Api::start(None).await;
+    let port = going_away(SECRET).await;
+    // A type whose name is the credential: the schema does not hold, and the reason names it.
+    let bad = compiled(&[(
+        "a.proto",
+        "syntax = \"proto3\"; package a; message M { M m = 1; } service S { rpc G(M) returns (M); }"
+            .to_owned(),
+    )]);
+    let mut bad = bad[0].clone();
+    // Long before it, so that a text cut first would keep a part of it.
+    let long = format!(".{}{SECRET}", "x".repeat(282));
+    bad.message_type[0].field[0].type_name = Some(long);
+    api.reflects(Reflects::On("v1", vec![bad], Vec::new()));
+    for (n, port, why) in [
+        (100, port, "excessive load"),
+        (200, api.port, "does not hold"),
+    ] {
+        let mut f = fields(&format!("http://127.0.0.1:{port}"));
+        f["schema"] = json!({ "credential": "header", "headerName": "x-key" });
+        let secrets = json!({ "secrets": { "schema.secret": SECRET } });
+        let (id, conn) = b.api(n, f, secrets).await;
+        let said = not_synced(&mut b.admin, n + 2, &conn).await;
+        assert!(said.contains(why), "{said}");
+        let row = b.t.server.store().api_schema(&id, "grpc").unwrap().unwrap();
+        let kept = row.last_attempt.unwrap().error.unwrap();
+        assert_eq!(kept, said);
+        // Not a part of it either.
+        for text in [said, serde_json::to_string(&b.log.entries()).unwrap()] {
+            assert!(!text.contains(&SECRET[..8]), "{text}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_background_check_syncs_a_reflected_schema_reached_directly_only() {
+    let mut b = Bench::start().await;
+    let (api, other) = (Api::start(None).await, Api::start(None).await);
+    let basic = format!("Basic {}", BASE64.encode(format!("reader:{SECRET}")));
+    api.reflects(Reflects::Asks(basic.clone(), shop_files("")));
+    other.reflects(Reflects::On("v1", shop_files(""), Vec::new()));
+    let url = |api: &Api| format!("http://127.0.0.1:{}", api.port);
+    let mut f = fields(&url(&api));
+    f["schema"] = json!({ "credential": "basic", "username": "reader" });
+    let secrets = json!({ "secrets": { "schema.secret": SECRET } });
+    let (direct, conn) = b.api(1, f, secrets).await;
+    synced(&mut b.admin, 3, &conn).await;
+    let (uploads, conn) = b.api(10, fields(&url(&other)), json!({})).await;
+    synced(&mut b.admin, 12, &conn).await;
+    let set = prost_types::FileDescriptorSet {
+        file: shop_files("rpc Count(GetRequest) returns (Summary);"),
+    };
+    let set = set.encode_to_vec();
+    let out = uploaded(&mut b.admin, 20, &conn, &[("shop.binpb", &set)]).await;
+    assert_eq!(out["sync"]["version"], 2, "{out}");
+    let line = json!({ "from": { "kind": "server" }, "method": "command",
+        "program": "/bin/true", "args": [] });
+    let routed = json!({ "tool": "api", "name": "Routed", "owner": { "kind": "shared" },
+        "fields": fields(&url(&other)), "line": line });
+    b.admin.call(30, "profiles.create", routed).await;
+    let routed = b.admin.result(30).await["id"].as_str().unwrap().to_owned();
+    let store = b.t.server.store();
+    let now = security_types::unix_now_ms();
+    store
+        .note_api_opened(&routed, "human:oidc:vic", now)
+        .unwrap();
+
+    // Synced just now: left alone.
+    let check = mightyconsole_server::tools::api::background::check_due;
+    assert_eq!(check(b.t.server.hub(), now).await, 0);
+    // Later: the one that is reflected and reached directly.
+    for id in [&direct, &uploads] {
+        let mut row = store.api_schema(id, "grpc").unwrap().unwrap();
+        row.last_attempt.as_mut().unwrap().at = 0;
+        store.put_api_schema(id, "grpc", &row).unwrap();
+    }
+    let (before, elsewhere) = (api.got().len(), other.got().len());
+    assert_eq!(check(b.t.server.hub(), now).await, 1);
+    let got = api.got();
+    assert!(got.len() > before);
+    assert!(
+        got[before..]
+            .iter()
+            .all(|g| g.headers["authorization"] == *basic)
+    );
+    assert_eq!(other.got().len(), elsewhere);
+    assert!(store.api_schema(&routed, "grpc").unwrap().is_none());
+    let row = store.api_schema(&uploads, "grpc").unwrap().unwrap();
+    assert_eq!(row.current, Some(2));
+
+    let mut done = b.done("api.schema.sync");
+    done.retain(|e| e.principal_chain[0].id == "system:api-sync");
+    assert_eq!(done.len(), 1, "{done:?}");
+    let entry = serde_json::to_value(&done[0]).unwrap();
+    assert_eq!(entry["detail"]["trigger"], "background", "{entry}");
+    assert_eq!(entry["detail"]["protocol"], "grpc", "{entry}");
+    assert_eq!(entry["target"]["id"], *direct, "{entry}");
+    assert!(!entry.to_string().contains(SECRET));
 }
