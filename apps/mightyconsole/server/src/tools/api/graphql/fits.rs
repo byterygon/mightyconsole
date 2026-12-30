@@ -18,7 +18,7 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use super::schema::{Def, Field, Kind, Schema, base, find};
-use super::{MAX_DOCUMENT, at, scan};
+use super::{MAX_DOCUMENT, at, legible, plain, scan};
 use crate::tools::api::schema::proto::shown;
 
 /// Places told of one query at most.
@@ -57,7 +57,7 @@ pub fn fits(schema: &Schema, document: &str) -> Result<Vec<Place>, String> {
     }
     let document = stand_ins(document);
     scan(&document, None)?;
-    let read = async_graphql_parser::parse_query(&document)
+    let read = async_graphql_parser::parse_query(legible(&document, false)?)
         .map_err(|e| format!("the document is not valid: {}", at(&e)))?;
     let mut check = Check {
         schema,
@@ -81,6 +81,7 @@ pub fn fits(schema: &Schema, document: &str) -> Result<Vec<Place>, String> {
             let name = base(&v.node.var_type.node);
             let input = |t: &Def| matches!(t.kind, Kind::Scalar | Kind::Enum | Kind::Input);
             match schema.types.get(name) {
+                _ if stands_in(name) => {}
                 None if !schema.has(name) => check.say(v.node.var_type.pos, name, Why::Gone),
                 Some(t) if !input(t) => check.say(v.node.var_type.pos, name, Why::Type),
                 _ => {}
@@ -109,7 +110,8 @@ pub fn fits(schema: &Schema, document: &str) -> Result<Vec<Place>, String> {
 }
 
 /// `{{name}}` is filled in when the query is sent, so it stands for anything: a name of underscores
-/// of the same length, which leaves every place where it is.
+/// of the same length, which leaves every place where it is. The number or the braces of a value
+/// around it are part of it.
 fn stand_ins(document: &str) -> String {
     let mut out = String::with_capacity(document.len());
     let mut rest = document;
@@ -118,20 +120,33 @@ fn stand_ins(document: &str) -> String {
         let end = inner.find(['{', '}', '\n', '\r']);
         let end = end.filter(|end| *end > 0 && inner[*end..].starts_with("}}"));
         let Some(end) = end else {
-            out.push_str(&rest[..from + 2]);
-            rest = inner;
+            // The second brace may start one: `{{{name}}}`.
+            out.push_str(&rest[..=from]);
+            rest = &rest[from + 1..];
             continue;
         };
         out.push_str(&rest[..from]);
-        out.extend(std::iter::repeat_n('_', inner[..end].chars().count() + 4));
         rest = &inner[end + 2..];
+        let mut long = inner[..end].chars().count() + 4;
+        let whole = out.strip_suffix('{').map(str::trim_end);
+        if whole.is_some_and(|before| before.ends_with(':')) && rest.starts_with('}') {
+            (rest, long) = (&rest[1..], long + 2);
+            out.pop();
+        }
+        while out.ends_with(|c: char| c == '-' || c.is_ascii_digit())
+            || (out.ends_with('.') && out[..out.len() - 1].ends_with(|c: char| c.is_ascii_digit()))
+        {
+            long += 1;
+            out.pop();
+        }
+        out.extend(std::iter::repeat_n('_', long));
     }
     out.push_str(rest);
     out
 }
 
 fn stands_in(name: &str) -> bool {
-    name.len() > 4 && name.bytes().all(|b| b == b'_')
+    name.contains("_____")
 }
 
 struct Check<'a> {
@@ -348,8 +363,9 @@ impl<'a> Check<'a> {
                 return;
             };
             match all.get(v.as_str()) {
-                None if stands_in(v) => {}
+                _ if stands_in(v) => {}
                 None => self.say(pos, &format!("${v}"), Why::Gone),
+                Some(def) if stands_in(base(&def.var_type.node)) => {}
                 Some(def) => {
                     let own = &def.var_type.node;
                     let set = def.default_value.as_ref();
@@ -397,7 +413,8 @@ impl<'a> Check<'a> {
                 _ => false,
             },
             (Some(t), Given::Enum(n)) if t.kind == Kind::Enum => {
-                if find(&t.values, n).is_none() {
+                let n = plain(n);
+                if find(&t.values, &n).is_none() {
                     self.say(pos, &format!("{of}.{n}"), Why::Gone);
                 }
                 true
@@ -463,7 +480,7 @@ mod tests {
             interface Node { id: ID! }
             union Thing = Order | Item
             scalar Money
-            enum State { NEW OLD }
+            enum State { NEW OLD nullable }
             input Sort { up: Boolean! by: [Int] deep: Sort }
             directive @cached(for: Int!) on FIELD
             "#,
@@ -490,6 +507,12 @@ mod tests {
             // What is filled in later.
             "{ order(id: {{id}}, by: {{sort}}) { {{field}} ...{{more}} id } }",
             "query { order(id: \"{{id}}\") { items(state: {{ $state }}) { name } } }",
+            "query A($id: {{type}}, $s: [ {{a}} ]!) { order(id: $id, by: $s) { id_{{suffix}} } }",
+            "{ order(id: 1, first: {{n}}0) { id } a: order(id: -{{n}}, first: 1.{{n}}) { id } }",
+            "{ order(id: 1{{n}}, by: {{{sort}}}) {{{fields}}} node { ...{{more}} } }",
+            // What the parser does not take as it is.
+            "query A($s: State ! , $i: [ ID ! ] !) { find(ids: $i) { ... on Order { \
+             items(state: $s) { name } b: items(state: nullable) { name } } } }",
         ] {
             assert_eq!(places(document), [], "{document}");
         }
@@ -507,6 +530,11 @@ mod tests {
             (
                 "{ order(id: 1) {\n\n items(state: LATE) { name } } }",
                 "State.LATE",
+                Gone,
+            ),
+            (
+                "{ order(id: 1) {\n\n items(state: nulls) { name } } }",
+                "State.nulls",
                 Gone,
             ),
             (
