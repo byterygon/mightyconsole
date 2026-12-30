@@ -23,8 +23,6 @@ export interface Environment {
   id: string;
   name: string;
   baseUrl: string;
-  /** Its gRPC address (DOC-41 §8.1): the form does not show it yet, and keeps it. */
-  grpcUrl?: string;
   color?: string;
   protected?: boolean;
   variables?: Values;
@@ -32,6 +30,10 @@ export interface Environment {
   base?: string;
   /** The login requests: the form does not show them, and keeps them. */
   logins?: unknown;
+  /** Its other addresses (DOC-41 §1, question 3; §8.1): the form does not show them yet, and keeps them. */
+  graphqlUrl?: string;
+  subscriptionUrl?: string;
+  grpcUrl?: string;
 }
 
 /** An environment's colours (§3.17.2): status colours, so production reads as danger. */
@@ -77,6 +79,9 @@ export const withTls = (tls: Record<string, unknown>, patch: Record<string, stri
   return next.length > 0 ? Object.fromEntries(next) : null;
 };
 
+/** Addresses no form shows yet (DOC-41 §1, question 3): kept, so that a save does not take them and their secrets away. */
+const MORE_URLS = ["graphqlUrl", "subscriptionUrl", "grpcUrl"] as const;
+
 export function environmentsOf(fields: Record<string, unknown>): Environment[] {
   const all = Array.isArray(fields["environments"]) ? (fields["environments"] as unknown[]) : [];
   return all.map((e) => {
@@ -85,12 +90,12 @@ export function environmentsOf(fields: Record<string, unknown>): Environment[] {
       id: str(o["id"]),
       name: str(o["name"]),
       baseUrl: str(o["baseUrl"]),
-      ...(typeof o["grpcUrl"] === "string" ? { grpcUrl: o["grpcUrl"] } : {}),
       ...(typeof o["color"] === "string" ? { color: o["color"] } : {}),
       ...(o["protected"] === true ? { protected: true } : {}),
       ...(Object.keys(object(o["variables"])).length > 0 ? { variables: object(o["variables"]) as Values } : {}),
       ...(typeof o["base"] === "string" ? { base: o["base"] } : {}),
       ...(o["logins"] !== undefined ? { logins: o["logins"] } : {}),
+      ...Object.fromEntries(MORE_URLS.filter((name) => typeof o[name] === "string").map((name) => [name, o[name]])),
     };
   });
 }

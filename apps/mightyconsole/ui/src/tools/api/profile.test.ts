@@ -3,14 +3,15 @@ import { environmentsOf, extraSchemesOf, withExtraSchemes, withTls } from "./pro
 
 test("what the form does not show is kept when it saves", () => {
   const logins = { own: { path: "/login" } };
+  const more = { graphqlUrl: "https://a.example/graphql", subscriptionUrl: "wss://a.example/live", grpcUrl: "https://g.example" };
   const fields = {
-    environments: [{ id: "dev", name: "dev", baseUrl: "https://a.example", grpcUrl: "https://g.example", base: "live", logins }],
+    environments: [{ id: "dev", name: "dev", baseUrl: "https://a.example", base: "live", logins, ...more }],
     extraSchemes: [
       { type: "oauth2AuthorizationCode", name: "web" },
       { type: "digest", name: "d" },
     ],
   };
-  expect(environmentsOf(fields)[0]).toEqual({ id: "dev", name: "dev", baseUrl: "https://a.example", grpcUrl: "https://g.example", base: "live", logins });
+  expect(environmentsOf(fields)[0]).toEqual({ id: "dev", name: "dev", baseUrl: "https://a.example", base: "live", logins, ...more });
   const shown = extraSchemesOf(fields).map((x) => ({ ...x, name: "renamed" }));
   expect(withExtraSchemes(fields, shown)).toEqual([
     { type: "digest", name: "renamed" },
