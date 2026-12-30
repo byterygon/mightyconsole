@@ -3042,9 +3042,13 @@ pub(super) async fn send_noted(
             redirects: followed,
             handshake,
             bytes_out,
-            response_line: format!("{} {} {}", answer.version, answer.status, answer.reason)
-                .trim_end()
-                .to_owned(),
+            response_line: match answer.status {
+                // A gRPC call that streams: its headers are still to come.
+                0 => answer.version.clone(),
+                status => format!("{} {status} {}", answer.version, answer.reason)
+                    .trim_end()
+                    .to_owned(),
+            },
             timings: ApiTimings {
                 connect_ms: answer.connect_ms,
                 tls_ms: answer.tls_ms,

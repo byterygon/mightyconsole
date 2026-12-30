@@ -90,6 +90,15 @@ fn what_does_not_fit_is_refused_with_its_place() {
     }
     let deep = format!("{}1{}", r#"{"kid":"#.repeat(5000), "}".repeat(5000));
     assert!(written(&of, &deep).is_err());
+    // An `Any` is read again on each level: neither the stack nor the time runs out.
+    let level =
+        r#"{"any":{"@type":"x/a.All","text":""#.to_owned() + &"x".repeat(8000) + r#"","any":"#;
+    let inner = level.strip_prefix(r#"{"any":"#).unwrap();
+    let nested = |n: usize| format!("{level}{}{{}}{}", inner.repeat(n), "}".repeat(n + 2));
+    let begun = std::time::Instant::now();
+    assert!(written(&of, &nested(5000)).is_err());
+    let _ = written(&of, &nested(120));
+    assert!(begun.elapsed().as_secs() < 20, "{:?}", begun.elapsed());
 }
 
 #[test]

@@ -386,11 +386,8 @@ impl Ready {
             }
         };
         tokio::time::timeout(left, work).await.map_err(|_| {
-            let why = format!(
-                "{} did not answer within {} s",
-                where_(&url),
-                left.as_secs()
-            );
+            let seconds = left.as_secs_f64().ceil();
+            let why = format!("{} did not answer within {seconds} s", where_(&url));
             ToolError::new(ToolErrorKind::Connect, TOOL, why)
         })?
     }

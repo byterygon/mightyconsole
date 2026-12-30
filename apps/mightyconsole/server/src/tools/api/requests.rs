@@ -738,7 +738,7 @@ pub(super) fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
                 || draft.body.is_some()
                 || draft.timeout_ms.is_some()
                 || draft.settings.is_some()
-                || draft.protocol.is_some();
+                || draft.protocol.is_some_and(|p| !p.is_http());
             if request_only {
                 return Err(invalid(
                     "request.kind",
