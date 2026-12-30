@@ -203,7 +203,7 @@ async function check(tools: readonly Tool[]): Promise<number> {
   }
   if (tools.includes("routes")) {
     // The proxies answer on 127.0.0.1 and reach the internal targets; the targets publish nothing.
-    for (const port of [3128, 3129, 1080, 2223, 8090, 8091]) {
+    for (const port of [3128, 3129, 1080, 2223, 8090, 8091, 8092]) {
       try {
         await tcpOpen(port);
       } catch (e) {

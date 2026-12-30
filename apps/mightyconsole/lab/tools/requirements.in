@@ -8,3 +8,6 @@ temporalio==1.36.1
 cryptography==50.0.2
 bcrypt==5.0.0
 requests==2.34.2
+# The API stand-in: GraphQL and its subscriptions (TSK-424, DOC-41 section 12.2).
+graphql-core==3.3.2
+websockets==17.4
