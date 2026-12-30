@@ -85,6 +85,72 @@ fn the_operation_that_runs_decides() {
 }
 
 #[test]
+fn valid_documents_the_parser_refuses_are_read_and_stay_the_same_tokens() {
+    use ApiGraphqlOperation::{Mutation, Query};
+    let docs = [
+        (
+            "{ a(by: nulls_last, c: [trueish, falsePositive, true, null]) }",
+            None,
+            Query,
+        ),
+        (
+            "{ a(b: {c: nullable, nullable: {null_: true1}}) @d(e: nullable) }",
+            None,
+            Query,
+        ),
+        (
+            "query A($a: [ E ! ] ! @d(e: nullx) = [nullable], $b: E ! # c\n) { a }",
+            None,
+            Query,
+        ),
+        (
+            "query A($a: [ # é\n nullType,\n]\n!) { nullable: trueish ...falseF }\n\
+          fragment falseF on nullT { a(b: [$nullable]) }",
+            None,
+            Query,
+        ),
+        (
+            "query nullQ { a(b: nullQ) } mutation trueM { a(b: \"nullable\") }",
+            Some("trueM"),
+            Mutation,
+        ),
+        (
+            "query nullQ { a(b: nullQ) } mutation trueM { a }",
+            Some("nullQ"),
+            Query,
+        ),
+    ];
+    for (document, picked, kind) in docs {
+        let found = operation(document, picked).unwrap_or_else(|e| panic!("{document}: {e}"));
+        assert_eq!(found.kind, kind, "{document}");
+        assert!(
+            picked.is_none() || found.name.as_deref() == picked,
+            "{document}"
+        );
+        let of = |text: &str| -> Vec<String> {
+            let words = tokens(text).flatten().map(|(a, b)| text[a..b].to_owned());
+            words.filter(|w| !w.starts_with('#')).collect()
+        };
+        let read = legible(document).unwrap();
+        assert_eq!(read.len(), document.len());
+        assert_ne!(read, document);
+        let back: Vec<_> = of(&read).iter().map(|w| plain(w).into_owned()).collect();
+        assert_eq!(back, of(document));
+    }
+    // What stands for such a name is no name of a document's own.
+    for (document, picked) in [
+        ("{ a(b: nULlx) }", None),
+        ("query nullQ { a } mutation nULlQ { a }", Some("nullQ")),
+        ("query nullQ { a } mutation M { a }", Some("nULlQ")),
+        ("query A($a: Int !!) { a }", None),
+        ("query A($a: [Int) { a }", None),
+        ("query A($a: Int]) { a }", None),
+    ] {
+        assert!(operation(document, picked).is_err(), "{document}");
+    }
+}
+
+#[test]
 fn deep_and_large_documents_are_refused_before_the_parser() {
     for (open, close) in [
         ("{a", "}"),
@@ -126,6 +192,9 @@ fn hostile_documents_are_read_in_linear_time() {
         full(" "),
         full("fragment F on T{a} "),
         format!("query({}) {{a}}", full("$a:[[[[A]]]]=[[[1]]]")),
+        format!("query({}) {{a}}", full("$a:[ [ A # b\n ] ] ! ")),
+        format!("{{ a(b: [{}]) }}", full("nullable ")),
+        format!("query($a: {}", full("[ ")),
         format!("{}{}", nest("{...@a(b:1)"), full("a ")),
         format!("{{a(b:{}{}", nest("["), full("a ")),
     ] {

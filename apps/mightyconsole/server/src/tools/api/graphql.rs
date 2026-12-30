@@ -5,7 +5,10 @@
 //! The parser goes down a document by recursion and checks its own depth only when it is done, so
 //! [`scan`] bounds the nesting first, in one pass. It also refuses what two parsers may read in
 //! two ways: characters some of them take for a line's end, and definitions that do not start with
-//! a whole keyword. What cannot be read clearly is not an error: it needs `api.write`.
+//! a whole keyword. The parser refuses some valid documents, so it is given another writing of the
+//! same tokens ([`legible`]); what is sent stays the text itself. What cannot be read clearly is not an error: it needs `api.write`.
+
+use std::borrow::Cow;
 
 use async_graphql_parser::types::{DocumentOperations, OperationType};
 use schemars::JsonSchema;
@@ -128,7 +131,7 @@ pub fn operation(document: &str, picked: Option<&str>) -> Result<Operation, Stri
     }
     let starts = ["query", "mutation", "subscription", "fragment"];
     scan(document, Some(&starts))?;
-    let read = async_graphql_parser::parse_query(document)
+    let read = async_graphql_parser::parse_query(legible(document)?)
         .map_err(|e| format!("the document is not valid: {}", at(&e)))?;
     let (name, found) = match &read.operations {
         DocumentOperations::Single(one) => match picked {
@@ -278,6 +281,121 @@ pub fn scan(text: &str, starts: Option<&[&str]>) -> Result<usize, String> {
         }
     }
     Ok(words)
+}
+
+// What the parser does not take ------------------------------------------------------------------
+
+/// Names the parser takes for the word they start with, and what stands for that start: of the
+/// same length, so every place stays.
+const SPARED: [(&str, &str); 3] = [("null", "nULl"), ("true", "tRUe"), ("false", "fALSe")];
+
+/// What a bracket holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum In {
+    /// Names with their types.
+    Declared,
+    /// Names with their values: arguments.
+    Given,
+    /// The same as one value.
+    Object,
+    /// Values.
+    List,
+    Other,
+}
+
+/// `text`, which [`scan`] accepted, as the parser takes it: that refuses a space inside a type and
+/// a value whose name starts with `null`, `true` or `false`. What stands between the tokens of a
+/// type goes after it, and such a value is written as [`SPARED`] says until [`plain`] gives it
+/// back. The tokens and their order stay, and so do all other names: those of operations too.
+pub fn legible(text: &str) -> Result<Cow<'_, str>, String> {
+    let bytes = text.as_bytes();
+    let all = tokens(text).flatten();
+    let all: Vec<(usize, usize)> = all.filter(|(from, _)| bytes[*from] != b'#').collect();
+    let word = |n: usize| all.get(n).map_or(&b""[..], |(from, to)| &bytes[*from..*to]);
+    let mut within: Vec<In> = Vec::new();
+    let (mut out, mut done) = (Vec::new(), 0);
+    for (n, &(from, to)) in all.iter().enumerate() {
+        let before = |back: usize| n.checked_sub(back).map_or(&b""[..], word);
+        let top = within.last().copied();
+        let value = match before(1) {
+            b":" => matches!(top, Some(In::Given | In::Object)),
+            b"=" => top.is_some(),
+            b"$" => false,
+            _ => top == Some(In::List),
+        };
+        match bytes[from] {
+            b'(' => within.push(match top.is_none() && before(2) != b"@" {
+                true => In::Declared,
+                false => In::Given,
+            }),
+            b'{' => within.push(if value { In::Object } else { In::Other }),
+            b'[' => within.push(if value { In::List } else { In::Other }),
+            b')' | b'}' | b']' => drop(within.pop()),
+            b':' if top == Some(In::Declared) => {
+                let Some(end) = type_end(&word, n + 1) else {
+                    continue;
+                };
+                let ty = &all[n + 1..end];
+                out.extend_from_slice(&bytes[done..ty[0].0]);
+                ty.iter()
+                    .for_each(|t| out.extend_from_slice(&bytes[t.0..t.1]));
+                let gaps = ty.windows(2).map(|two| &bytes[two[0].1..two[1].0]);
+                gaps.for_each(|gap| out.extend_from_slice(gap));
+                done = ty[ty.len() - 1].1;
+            }
+            b if in_name(b) => {
+                let name = &text[from..to];
+                if SPARED.iter().any(|(_, spared)| name.starts_with(spared)) {
+                    return Err("a name starts with nULl, tRUe or fALSe".to_owned());
+                }
+                let longer = |word: &str| name.len() > word.len() && name.starts_with(word);
+                if let Some((word, spared)) = SPARED.iter().find(|(word, _)| longer(word))
+                    && value
+                {
+                    out.extend_from_slice(&bytes[done..from]);
+                    out.extend_from_slice(spared.as_bytes());
+                    done = from + word.len();
+                }
+            }
+            _ => {}
+        }
+    }
+    if done == 0 {
+        return Ok(Cow::Borrowed(text));
+    }
+    out.extend_from_slice(&bytes[done..]);
+    String::from_utf8(out)
+        .map(Cow::Owned)
+        .map_err(|_| "the document is not text".to_owned())
+}
+
+/// Where the type that starts at the token `n` ends.
+fn type_end<'a>(word: &dyn Fn(usize) -> &'a [u8], mut n: usize) -> Option<usize> {
+    let mut deep = 0;
+    while word(n) == b"[" {
+        (n, deep) = (n + 1, deep + 1);
+    }
+    word(n).first().filter(|b| in_name(**b))?;
+    n += 1;
+    loop {
+        n += usize::from(word(n) == b"!");
+        if deep == 0 {
+            return Some(n);
+        }
+        if word(n) != b"]" {
+            return None;
+        }
+        (n, deep) = (n + 1, deep - 1);
+    }
+}
+
+/// The name of a value of a document that [`legible`] wrote.
+pub fn plain(name: &str) -> Cow<'_, str> {
+    let found = SPARED.iter().find_map(|(word, spared)| {
+        let rest = name.strip_prefix(spared)?;
+        Some(format!("{word}{rest}"))
+    });
+    found.map_or(Cow::Borrowed(name), Cow::Owned)
 }
 
 // Where it goes ----------------------------------------------------------------------------------
