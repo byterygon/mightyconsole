@@ -189,6 +189,15 @@ async fn a_viewer_sends_queries_to_the_graphql_address_and_nothing_else() {
                 json!({ "query": two, "operationName": "C" }),
             ),
         ),
+        (
+            "a mutation for a server from before block strings",
+            sends(
+                &conn,
+                "POST",
+                "/x",
+                json!({ "query": r##"query A{f(x:[""" "])} mutation Q{drop} query B{f(x:["""])} query Q{a(x:["])} #"])}"##, "operationName": "Q" }),
+            ),
+        ),
         ("no document", doc("")),
         ("one that is not read", doc("{ a ")),
         ("a deep one", doc(&"{a".repeat(5_000))),

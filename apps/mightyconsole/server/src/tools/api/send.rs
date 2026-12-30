@@ -1509,6 +1509,9 @@ fn speak(
         let why = match operation {
             Err(why) => why.as_str(),
             Ok(o) if o.kind == ApiGraphqlOperation::Mutation => "it is a mutation",
+            Ok(o) if o.two_ways => {
+                "a block string holds a \", and an older server ends it there: write it as \"…\""
+            }
             Ok(_) if !built.at_graphql => {
                 "the API's editors set no GraphQL address for this environment"
             }

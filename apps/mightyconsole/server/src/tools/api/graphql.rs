@@ -20,6 +20,8 @@ pub mod socket;
 
 /// A document read for its operation at most.
 pub const MAX_DOCUMENT: usize = 256 * 1024;
+/// A name at most: some texts repeat it for everything below it.
+const MAX_NAME: usize = 512;
 /// Brackets in brackets, of any kind.
 pub const MAX_DEPTH: usize = 64;
 
@@ -51,6 +53,8 @@ impl ApiGraphqlOperation {
 pub struct Operation {
     pub kind: ApiGraphqlOperation,
     pub name: Option<String>,
+    /// A server older than block strings may read another operation ([`quote_in_block`]).
+    pub two_ways: bool,
 }
 
 /// A request's GraphQL parts with everything filled in.
@@ -149,6 +153,17 @@ pub fn operation(document: &str, picked: Option<&str>) -> Result<Operation, Stri
             OperationType::Subscription => ApiGraphqlOperation::Subscription,
         },
         name,
+        two_ways: quote_in_block(document),
+    })
+}
+
+/// Whether a block string of `text` holds a `"`, escaped or not. A server from before block
+/// strings reads `"""` as an empty string and the start of another one, which ends at that `"`:
+/// what is text here is an operation there. Without one both read the strings to the same end.
+fn quote_in_block(text: &str) -> bool {
+    tokens(text).flatten().any(|(from, to)| {
+        let token = &text.as_bytes()[from..to];
+        token.starts_with(b"\"\"\"") && token[3..token.len() - 3].contains(&b'"')
     })
 }
 
@@ -161,24 +176,19 @@ pub fn at(e: &async_graphql_parser::Error) -> String {
     }
 }
 
-/// Bounds the nesting of `text` in one pass, over strings and comments as GraphQL has them.
-/// `starts`: the names a definition may start with, when that is checked.
-pub fn scan(text: &str, starts: Option<&[&str]>) -> Result<(), String> {
-    // A byte order mark, and what is a line's end for some readers and not for others.
-    let odd = |c: char| {
-        matches!(c, '\u{feff}' | '\u{85}' | '\u{2028}' | '\u{2029}')
-            || (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
-    };
-    if text.contains(odd) {
-        return Err("the document has control characters".to_owned());
-    }
+/// The tokens of `text` as `(from, to)`, comments too: a string is one, a mark and each byte that
+/// is not ASCII are one each. `None` for a string without its end.
+fn tokens(text: &str) -> impl Iterator<Item = Option<(usize, usize)>> + '_ {
     let bytes = text.as_bytes();
-    let open = || Err("the document has a string without its end".to_owned());
-    let (mut n, mut depth, mut start) = (0, 0usize, true);
-    while n < bytes.len() {
+    let mut n = 0;
+    std::iter::from_fn(move || {
+        while matches!(bytes.get(n), Some(b' ' | b',' | b'\t' | b'\n' | b'\r')) {
+            n += 1;
+        }
         let from = n;
+        let first = *bytes.get(n)?;
         n += 1;
-        match bytes[from] {
+        match first {
             b'#' => {
                 while n < bytes.len() && !matches!(bytes[n], b'\n' | b'\r') {
                     n += 1;
@@ -188,7 +198,7 @@ pub fn scan(text: &str, starts: Option<&[&str]>) -> Result<(), String> {
                 n += 2;
                 loop {
                     match bytes.get(n) {
-                        None => return open(),
+                        None => return Some(None),
                         Some(b'\\') if bytes[n + 1..].starts_with(b"\"\"\"") => n += 4,
                         Some(b'"') if bytes[n + 1..].starts_with(b"\"\"") => {
                             n += 3;
@@ -200,7 +210,7 @@ pub fn scan(text: &str, starts: Option<&[&str]>) -> Result<(), String> {
             }
             b'"' => loop {
                 match bytes.get(n) {
-                    None | Some(b'\n' | b'\r') => return open(),
+                    None | Some(b'\n' | b'\r') => return Some(None),
                     Some(b'\\') => n += 2,
                     Some(b'"') => {
                         n += 1;
@@ -209,6 +219,39 @@ pub fn scan(text: &str, starts: Option<&[&str]>) -> Result<(), String> {
                     Some(_) => n += 1,
                 }
             },
+            b if in_name(b) => {
+                while n < bytes.len() && in_name(bytes[n]) {
+                    n += 1;
+                }
+            }
+            _ => {}
+        }
+        Some(Some((from, n)))
+    })
+}
+
+fn in_name(b: u8) -> bool {
+    b == b'_' || b.is_ascii_alphanumeric()
+}
+
+/// Bounds the nesting of `text` in one pass, over strings and comments as GraphQL has them.
+/// `starts`: the names a definition may start with, when that is checked: a document that decides
+/// who may send it. Answers how many words, strings and marks there are.
+pub fn scan(text: &str, starts: Option<&[&str]>) -> Result<usize, String> {
+    // A byte order mark, and what is a line's end for some readers and not for others.
+    let odd = |c: char| {
+        matches!(c, '\u{feff}' | '\u{85}' | '\u{2028}' | '\u{2029}')
+            || (c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    };
+    if starts.is_some() && text.contains(odd) {
+        return Err("the document has control characters".to_owned());
+    }
+    let (mut depth, mut start, mut words) = (0usize, true, 0);
+    for token in tokens(text) {
+        let (from, to) =
+            token.ok_or_else(|| "the document has a string without its end".to_owned())?;
+        words += 1;
+        match text.as_bytes()[from] {
             b'{' | b'[' | b'(' => {
                 (depth, start) = (depth + 1, false);
                 if depth > MAX_DEPTH {
@@ -221,11 +264,11 @@ pub fn scan(text: &str, starts: Option<&[&str]>) -> Result<(), String> {
                     .ok_or_else(|| "the document closes a bracket it did not open".to_owned())?;
                 start |= depth == 0 && b == b'}';
             }
-            b if b == b'_' || b.is_ascii_alphanumeric() => {
-                while n < bytes.len() && (bytes[n] == b'_' || bytes[n].is_ascii_alphanumeric()) {
-                    n += 1;
+            b if in_name(b) => {
+                if to - from > MAX_NAME {
+                    return Err(format!("a name is over {MAX_NAME} long"));
                 }
-                let known = |starts: &[&str]| starts.contains(&&text[from..n]);
+                let known = |starts: &[&str]| starts.contains(&&text[from..to]);
                 if std::mem::take(&mut start) && !starts.is_none_or(known) {
                     return Err("a definition starts with an unknown word".to_owned());
                 }
@@ -233,7 +276,7 @@ pub fn scan(text: &str, starts: Option<&[&str]>) -> Result<(), String> {
             _ => {}
         }
     }
-    Ok(())
+    Ok(words)
 }
 
 // Where it goes ----------------------------------------------------------------------------------

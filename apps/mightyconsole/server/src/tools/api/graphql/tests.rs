@@ -7,6 +7,10 @@ fn kind(document: &str, picked: Option<&str>) -> Option<ApiGraphqlOperation> {
     operation(document, picked).ok().map(|o| o.kind)
 }
 
+/// Of its operations `Q` reads, and drops for a server from before block strings.
+const OLDER: &str =
+    r##"query A{f(x:[""" "])} mutation Q{drop} query B{f(x:["""])} query Q{a(x:["])} #"])}"##;
+
 #[test]
 fn the_operation_that_runs_decides() {
     use ApiGraphqlOperation::{Mutation, Query, Subscription};
@@ -21,11 +25,13 @@ fn the_operation_that_runs_decides() {
             None,
             Some(Query),
         ),
-        (
-            "{ a(b: \"\"\"} mutation { c \\\"\"\" \"\"\") }",
-            None,
-            Some(Query),
-        ),
+        // What the two generations write differently is refused: `\u{…}`, a number before a name,
+        // a description, and what only a schema has.
+        ("{ a(b: \"\\u{41}\") }", None, None),
+        ("{ a(b: [1x]) }", None, None),
+        ("\"about\" query { a }", None, None),
+        ("query { a } type A implements B & C { a: Int }", None, None),
+        ("directive @a repeatable on FIELD query { a }", None, None),
         ("query A { a } mutation B { b }", Some("A"), Some(Query)),
         ("query A { a } mutation B { b }", Some("B"), Some(Mutation)),
         ("fragment F on T { a } query A { ...F }", None, Some(Query)),
@@ -53,6 +59,22 @@ fn the_operation_that_runs_decides() {
         ("\u{feff}{ a }", None, None),
     ] {
         assert_eq!(kind(document, picked), found, "{document:?} {picked:?}");
+    }
+    // For a server from before block strings a `"` in one ends it: what is text here is a mutation
+    // there. Not for the permission to read, and still a query for who may write.
+    for (document, two_ways) in [
+        (OLDER, true),
+        ("{ a(b: \"\"\"} mutation { c \\\"\"\" \"\"\") }", true),
+        ("{ a(b: \"\"\"\"\" x\"\"\") }", true),
+        (
+            "{ a(b: \"\"\"x # y\nz\"\"\", c: \"\"\"\"\"\", d: \"\\\"\") }",
+            false,
+        ),
+        ("{ a } # \"\"\" \" \"\"\"", false),
+    ] {
+        let found = operation(document, Some("Q").filter(|_| document == OLDER)).unwrap();
+        assert_eq!(found.kind, Query, "{document}");
+        assert_eq!(found.two_ways, two_ways, "{document}");
     }
     // A CR ends a comment, so this holds a mutation.
     assert_eq!(kind("query A { a } #\rmutation B { b }", None), None);
