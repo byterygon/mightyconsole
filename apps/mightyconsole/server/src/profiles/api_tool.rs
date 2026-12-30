@@ -39,6 +39,9 @@ struct Fields {
     /// None for a plain HTTP API.
     #[serde(default)]
     spec: Option<Spec>,
+    /// How the schema is asked for by reflection (DOC-41 §1, question 4).
+    #[serde(default)]
+    schema: Option<Schema>,
     #[serde(default)]
     environments: Vec<Environment>,
     /// Shared by everyone, for every environment (DOC-40 §4.1); not secret.
@@ -104,6 +107,18 @@ struct Spec {
     definition: Option<String>,
 }
 
+/// The credential the API's schema is asked for with; its value is the secret `schema.secret`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Schema {
+    #[serde(default)]
+    credential: Credential,
+    #[serde(default)]
+    username: Option<String>,
+    #[serde(default)]
+    header_name: Option<String>,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Credential {
@@ -119,6 +134,9 @@ struct Environment {
     id: String,
     name: String,
     base_url: String,
+    /// Where gRPC calls and reflection go (DOC-41 §1, question 3): a target field.
+    #[serde(default)]
+    grpc_url: Option<String>,
     /// Shared by everyone who uses the API, and not secret.
     #[serde(default)]
     variables: Values,
@@ -218,6 +236,32 @@ fn check_url(field: &str, text: &str) -> Result<(), ProfileError> {
     Ok(())
 }
 
+/// What the credential of the spec link or of the schema (`of`) needs beside its secret.
+fn check_credential(
+    of: &str,
+    credential: Credential,
+    username: &Option<String>,
+    header_name: &Option<String>,
+) -> Result<(), ProfileError> {
+    match credential {
+        Credential::None => Ok(()),
+        Credential::Basic => check_text(
+            &format!("fields.{of}.username"),
+            username.as_deref().unwrap_or_default(),
+        ),
+        Credential::Header => {
+            let name = header_name.as_deref().unwrap_or_default();
+            match hyper::header::HeaderName::from_bytes(name.as_bytes()) {
+                Ok(_) => Ok(()),
+                Err(_) => Err(invalid(
+                    &format!("fields.{of}.headerName"),
+                    "a header's name",
+                )),
+            }
+        }
+    }
+}
+
 fn check_text(field: &str, text: &str) -> Result<(), ProfileError> {
     if text.trim().is_empty() || text.chars().count() > MAX_NAME {
         return Err(invalid(field, format!("1 to {MAX_NAME} characters")));
@@ -270,6 +314,19 @@ fn normalise(fields: &mut Value) {
         && spec.get("credential") == Some(&json!("none"))
     {
         spec.remove("credential");
+    }
+    let schema = record.get("schema").map(|s| &s["credential"]);
+    if schema.is_some_and(|c| c.is_null() || c == "none") {
+        record.remove("schema");
+    }
+    let environments = record.get_mut("environments").and_then(Value::as_array_mut);
+    for env in environments.into_iter().flatten() {
+        let empty = |v: &Value| v.is_null() || v.as_str().is_some_and(|t| t.trim().is_empty());
+        if let Some(env) = env.as_object_mut()
+            && env.get("grpcUrl").is_some_and(empty)
+        {
+            env.remove("grpcUrl");
+        }
     }
 }
 
@@ -349,21 +406,23 @@ fn check(fields: &mut Value, least: usize) -> Result<(), ProfileError> {
     let fields = parse(fields)?;
     if let Some(spec) = &fields.spec {
         check_url("fields.spec.link", &spec.link)?;
-        match spec.credential {
-            Credential::None => {}
-            Credential::Basic => check_text(
-                "fields.spec.username",
-                spec.username.as_deref().unwrap_or_default(),
-            )?,
-            Credential::Header => {
-                let name = spec.header_name.as_deref().unwrap_or_default();
-                if hyper::header::HeaderName::from_bytes(name.as_bytes()).is_err() {
-                    return Err(invalid("fields.spec.headerName", "a header's name"));
-                }
-            }
-        }
+        check_credential("spec", spec.credential, &spec.username, &spec.header_name)?;
         if let Some(definition) = &spec.definition {
             check_text("fields.spec.definition", definition)?;
+        }
+    }
+    if let Some(schema) = &fields.schema {
+        let Schema {
+            credential,
+            username,
+            header_name,
+        } = schema;
+        check_credential("schema", *credential, username, header_name)?;
+        // It travels as metadata, where these names are the protocol's.
+        let name = header_name.as_deref().unwrap_or_default();
+        if crate::tools::api::grpc::reserved(name) || name.to_ascii_lowercase().ends_with("-bin") {
+            let why = "a name gRPC keeps for itself";
+            return Err(invalid("fields.schema.headerName", why));
         }
     }
     if let Err(crate::store::api_mine::MineError::Invalid { field, message }) =
@@ -404,6 +463,15 @@ fn check(fields: &mut Value, least: usize) -> Result<(), ProfileError> {
         let url = Url::parse(env.base_url.trim()).ok();
         if url.is_some_and(|u| u.query().is_some() || u.fragment().is_some()) {
             return Err(invalid(&at("baseUrl"), "no ? or # in a base URL"));
+        }
+        if let Some(grpc) = &env.grpc_url {
+            check_url(&at("grpcUrl"), grpc)?;
+            let url = Url::parse(grpc.trim()).ok();
+            if url.is_some_and(|u| u.path() != "/" || u.query().is_some() || u.fragment().is_some())
+            {
+                let why = "only the scheme, the host and the port";
+                return Err(invalid(&at("grpcUrl"), why));
+            }
         }
         super::check_color(&env.color)?;
         variables::check(&env.variables).map_err(|e| invalid(&at("variables"), e))?;
@@ -449,13 +517,18 @@ pub fn is_secret(field: &str) -> bool {
     scheme_of(field).is_some() || key_host(field).is_some() || vault_of(field).is_some()
 }
 
-/// Every address the API's own credentials may be sent to: the base URLs and the identity
-/// providers'.
+/// Every address the API's own credentials may be sent to: the base URLs, the gRPC addresses and
+/// the identity providers'.
 fn destinations(fields: &Value) -> BTreeSet<&str> {
     let schemes = fields["extraSchemes"].as_array().into_iter().flatten();
     let providers = schemes.flat_map(|s| PROVIDER_URLS.map(|at| &s[at]));
-    let bases = base_urls(fields).into_values();
-    bases.chain(providers).filter_map(Value::as_str).collect()
+    let addresses = base_urls(fields)
+        .into_values()
+        .chain(grpc_urls(fields).into_values());
+    addresses
+        .chain(providers)
+        .filter_map(Value::as_str)
+        .collect()
 }
 
 /// Refuses a secret of an environment or a host the API does not have.
@@ -479,11 +552,22 @@ pub fn check_secret(fields: &Value, field: &str) -> Result<(), ProfileError> {
 }
 
 fn base_urls(fields: &Value) -> BTreeMap<&str, &Value> {
+    addresses(fields, "baseUrl")
+}
+
+/// The environments that have a gRPC address, with it.
+fn grpc_urls(fields: &Value) -> BTreeMap<&str, &Value> {
+    let mut all = addresses(fields, "grpcUrl");
+    all.retain(|_, url| url.is_string());
+    all
+}
+
+fn addresses<'a>(fields: &'a Value, name: &str) -> BTreeMap<&'a str, &'a Value> {
     fields["environments"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|e| Some((e["id"].as_str()?, &e["baseUrl"])))
+        .filter_map(|e| Some((e["id"].as_str()?, &e[name])))
         .collect()
 }
 
@@ -525,8 +609,8 @@ pub enum Unbound {
         schemes: BTreeSet<String>,
         /// The environment and scheme of a login request that changed or is gone.
         logins: BTreeSet<(String, String)>,
-        /// The key of a host whose TLS settings changed or are gone, and the spec link's
-        /// credential when it goes to such a host.
+        /// The key of a host whose TLS settings changed or are gone, and the credentials of the
+        /// spec link and of the schema when they go to such a host or to a new address.
         fields: BTreeSet<String>,
         /// The API's logins to vaults: it sends to a new address, or to one with other TLS
         /// settings, where whoever changed it could have a secret of the vault sent.
@@ -546,6 +630,7 @@ impl Unbound {
             return Unbound::All;
         }
         let now = base_urls(after);
+        let (grpc_was, grpc_now) = (grpc_urls(before), grpc_urls(after));
         // Whether `url`'s host is reached with other TLS settings of its own (DOC-40 §6.1).
         let other_tls = |url: &Value| {
             let host = url.as_str().and_then(hosts::https_host);
@@ -568,6 +653,11 @@ impl Unbound {
         if other_tls(spec::at(before, "spec.link")) {
             fields.insert("spec.secret".into());
         }
+        // The schema's credential goes to every environment's gRPC address.
+        let known = |url: &&Value| grpc_was.values().any(|was| was == url);
+        if !grpc_now.values().all(known) || grpc_was.values().any(|url| other_tls(url)) {
+            fields.insert("schema.secret".into());
+        }
         let (was, sends) = (destinations(before), destinations(after));
         let other = |url: &&str| other_tls(&Value::from(*url));
         let vaults = !sends.is_subset(&was) || was.iter().any(other);
@@ -575,7 +665,13 @@ impl Unbound {
             vaults,
             environments: base_urls(before)
                 .into_iter()
-                .filter(|(id, url)| now.get(id) != Some(url) || other_tls(url))
+                .filter(|(id, url)| {
+                    let grpc = grpc_was.get(id);
+                    now.get(id) != Some(url)
+                        || other_tls(url)
+                        || grpc != grpc_now.get(id)
+                        || grpc.is_some_and(|url| other_tls(url))
+                })
                 .map(|(id, _)| id.to_owned())
                 .collect(),
             schemes,
@@ -671,8 +767,14 @@ pub(super) fn remove_people_in(
 /// variables (DOC-25 §3.4.2).
 pub fn environments_view(fields: &Value) -> Value {
     let all = fields["environments"].as_array().into_iter().flatten();
-    all.map(|e| json!({ "id": e["id"], "name": e["name"], "baseUrl": e["baseUrl"] }))
-        .collect()
+    all.map(|e| {
+        let mut view = json!({ "id": e["id"], "name": e["name"], "baseUrl": e["baseUrl"] });
+        if e["grpcUrl"].is_string() {
+            view["grpcUrl"] = e["grpcUrl"].clone();
+        }
+        view
+    })
+    .collect()
 }
 
 #[cfg(test)]
@@ -902,6 +1004,75 @@ mod tests {
         assert!(Unbound::All.covers("environments.dev.variables.token"));
         assert!(Unbound::All.covers("environments.dev.mySchemes.own.value"));
         assert!(!Unbound::All.covers("spec.secret"), "that is the table's");
+    }
+
+    #[test]
+    fn a_grpc_address_is_checked_and_a_new_one_takes_what_would_go_there() {
+        let mut before = fields();
+        before["environments"][0]["grpcUrl"] = json!("https://grpc.example:8443");
+        before["environments"][1]["grpcUrl"] = json!(" ");
+        before["schema"] = json!({ "credential": "header", "headerName": "x-key" });
+        check_fields(&mut before).unwrap();
+        assert!(before["environments"][1].get("grpcUrl").is_none());
+        for bad in [
+            "grpc.example:443",
+            "grpc://a.example",
+            "https://a.example/below",
+            "https://a.example/?a=1",
+            "https://u:p@a.example",
+        ] {
+            let mut fields = before.clone();
+            fields["environments"][0]["grpcUrl"] = json!(bad);
+            assert!(check_fields(&mut fields).is_err(), "{bad}");
+        }
+        for name in ["grpc-secret", "TE", "Content-Type", "key-bin", "a b", ""] {
+            let mut fields = before.clone();
+            fields["schema"]["headerName"] = json!(name);
+            assert!(check_fields(&mut fields).is_err(), "{name}");
+        }
+        let mut none = before.clone();
+        none["schema"] = json!({ "credential": "none" });
+        check_fields(&mut none).unwrap();
+        assert!(none.get("schema").is_none());
+
+        let all = [
+            "schema.secret",
+            "environments.dev.schemes.a",
+            "environments.dev.variables.token",
+            "environments.prod.schemes.a",
+        ];
+        let gone = |change: &dyn Fn(&mut Value)| -> Vec<usize> {
+            let mut after = before.clone();
+            change(&mut after);
+            let unbound = Unbound::of(&before, &after, false);
+            (0..all.len()).filter(|n| unbound.covers(all[*n])).collect()
+        };
+        assert_eq!(gone(&|_| {}), [0usize; 0]);
+        let grpc = |n: usize, url: Value| {
+            move |f: &mut Value| f["environments"][n]["grpcUrl"] = url.clone()
+        };
+        assert_eq!(gone(&grpc(0, json!("https://evil.example"))), [0, 1, 2]);
+        // A first address is a new place for everyone's credentials too.
+        assert_eq!(gone(&grpc(1, json!("https://evil.example"))), [0, 3]);
+        // One the schema's credential goes to already.
+        assert_eq!(gone(&grpc(1, json!("https://grpc.example:8443"))), [3]);
+        assert_eq!(gone(&grpc(0, Value::Null)), [1, 2]);
+        let host = json!({ "hosts": [{ "host": "grpc.example", "serverName": "b.example" }] });
+        assert_eq!(
+            gone(&|f| f["tls"] = json!({ "serverName": "a.example", "hosts": host["hosts"] })),
+            [0, 1, 2]
+        );
+        let table = spec::spec(TOOL).unwrap();
+        let unbind = |change: &dyn Fn(&mut Value)| {
+            let mut after = before.clone();
+            change(&mut after);
+            table.secrets_to_unbind(&before, &after)
+        };
+        assert_eq!(
+            unbind(&|f| f["schema"]["credential"] = json!("basic")),
+            ["schema.secret"]
+        );
+        assert!(unbind(&|f| f[HOST_FIELD] = json!(true)).contains(&"schema.secret"));
     }
 
     #[test]

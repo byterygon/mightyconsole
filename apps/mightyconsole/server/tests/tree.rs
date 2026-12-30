@@ -42,7 +42,7 @@ async fn with_role(t: &TestServer, admin: &mut Tab, id: u32, user: &str, role: &
 }
 
 /// An HTTP CONNECT proxy that answers every CONNECT with `status` (and reads nothing more).
-async fn refusing_proxy(status: u16) -> u16 {
+pub(crate) async fn refusing_proxy(status: u16) -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {

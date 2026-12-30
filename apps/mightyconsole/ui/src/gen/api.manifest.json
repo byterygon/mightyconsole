@@ -7224,6 +7224,235 @@
       ],
       "type": "object"
     },
+    "ApiSchemaChange": {
+      "description": "One change.",
+      "properties": {
+        "after": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "before": {
+          "description": "What it was, for a change: `int32 price = 2`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "breaking": {
+          "description": "A caller of the older version can fail.",
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/ApiSchemaChangeKind"
+        },
+        "name": {
+          "description": "Its full name: `shop.v1.Shop/Get`, `shop.v1.Item.price`.",
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/ApiSchemaPart"
+        }
+      },
+      "required": [
+        "kind",
+        "part",
+        "name",
+        "breaking"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaChangeKind": {
+      "enum": [
+        "added",
+        "removed",
+        "changed"
+      ],
+      "type": "string"
+    },
+    "ApiSchemaChanges": {
+      "description": "What changed, in the order services, types.",
+      "properties": {
+        "added": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "breaking": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "changed": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/ApiSchemaChange"
+          },
+          "type": "array"
+        },
+        "more": {
+          "description": "There are more than are listed.",
+          "type": "boolean"
+        },
+        "removed": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "changes",
+        "added",
+        "removed",
+        "changed",
+        "breaking",
+        "more"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaChangesInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "from": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/ApiSchemaKind"
+        },
+        "to": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "connId",
+        "kind",
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaField": {
+      "properties": {
+        "deprecated": {
+          "type": "boolean"
+        },
+        "mapKey": {
+          "description": "The type of a map's keys.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "As JSON writes it.",
+          "type": "string"
+        },
+        "number": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "oneof": {
+          "description": "The group of fields of which only one may be set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "protoName": {
+          "description": "As the file writes it, which JSON may too.",
+          "type": "string"
+        },
+        "repeated": {
+          "type": "boolean"
+        },
+        "required": {
+          "type": "boolean"
+        },
+        "type": {
+          "description": "`string`, `int64`, `message`, `enum`; of a map, the type of its values.",
+          "type": "string"
+        },
+        "typeName": {
+          "description": "The full name of the message or the enumeration.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "protoName",
+        "number",
+        "type",
+        "repeated",
+        "required",
+        "deprecated"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaFileInput": {
+      "properties": {
+        "path": {
+          "description": "Its path with its folders, as other files import it: `shop/v1/shop.proto`.",
+          "type": "string"
+        },
+        "uploadId": {
+          "description": "From `api.uploads.finish`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "uploadId",
+        "path"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaGetInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ApiSchemaKind"
+        },
+        "method": {
+          "default": null,
+          "description": "`package.Service/Method`: that method alone, with the types of its messages. Left out:\nevery service, without types.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "default": null,
+          "description": "The current version when left out.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "connId",
+        "kind"
+      ],
+      "type": "object"
+    },
     "ApiSchemaInput": {
       "properties": {
         "connId": {
@@ -7246,6 +7475,455 @@
       "required": [
         "connId",
         "ref"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaKind": {
+      "description": "A kind of schema.",
+      "enum": [
+        "grpc"
+      ],
+      "type": "string"
+    },
+    "ApiSchemaKindInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ApiSchemaKind"
+        }
+      },
+      "required": [
+        "connId",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaMethod": {
+      "properties": {
+        "clientStreaming": {
+          "description": "The caller sends several messages.",
+          "type": "boolean"
+        },
+        "deprecated": {
+          "type": "boolean"
+        },
+        "input": {
+          "description": "The full names of its messages.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "serverStreaming": {
+          "description": "The API answers with several.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "input",
+        "output",
+        "clientStreaming",
+        "serverStreaming",
+        "deprecated"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaMissing": {
+      "description": "A file that another one imports and that was not given.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "neededBy": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "neededBy"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaPart": {
+      "oneOf": [
+        {
+          "enum": [
+            "service",
+            "method",
+            "field"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "type",
+          "description": "A message or an enumeration.",
+          "type": "string"
+        },
+        {
+          "const": "value",
+          "description": "A value of an enumeration.",
+          "type": "string"
+        }
+      ]
+    },
+    "ApiSchemaRefused": {
+      "description": "A file that is not read.",
+      "properties": {
+        "file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaService": {
+      "properties": {
+        "methods": {
+          "items": {
+            "$ref": "#/$defs/ApiSchemaMethod"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "methods"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaSource": {
+      "description": "How a schema came.",
+      "enum": [
+        "reflection",
+        "upload"
+      ],
+      "type": "string"
+    },
+    "ApiSchemaSyncInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "environment": {
+          "default": null,
+          "description": "The environment whose API is asked. Left out: the one the copy came from, else the first\nthat has an address for this kind. Another one than the copy's, or any after an upload, is\nfor the API's editors.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "force": {
+          "default": null,
+          "description": "Ask even within 30 s of the last attempt.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/ApiSchemaKind"
+        }
+      },
+      "required": [
+        "connId",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaSyncOutput": {
+      "description": "What a sync did.",
+      "properties": {
+        "at": {
+          "description": "When the attempt was made (Unix ms).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "counts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiChangeCounts"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Endpoints added, removed, moved and changed by a new version."
+        },
+        "error": {
+          "description": "Why it failed (the current copy stays).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "$ref": "#/$defs/ApiSyncOutcome"
+        },
+        "undescribed": {
+          "description": "Services the API lists without saying what they are: they are not in the schema.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "version": {
+          "description": "The current version after it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "outcome",
+        "at",
+        "undescribed"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaType": {
+      "description": "A message with its fields, or an enumeration with its values.",
+      "properties": {
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/ApiSchemaField"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "$ref": "#/$defs/ApiSchemaValue"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "fields",
+        "values"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaUploadInput": {
+      "properties": {
+        "connId": {
+          "type": "string"
+        },
+        "files": {
+          "description": "`.proto` files, or one descriptor set under any other name.",
+          "items": {
+            "$ref": "#/$defs/ApiSchemaFileInput"
+          },
+          "type": "array"
+        },
+        "importPaths": {
+          "default": null,
+          "description": "The folders an import is looked for in, in order, after the importing file's own. Left out\nor empty: `.`, the top.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/ApiSchemaKind"
+        }
+      },
+      "required": [
+        "connId",
+        "kind",
+        "files"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaUploadOutput": {
+      "description": "What an upload did. Nothing is kept unless `sync` is there.",
+      "properties": {
+        "missing": {
+          "items": {
+            "$ref": "#/$defs/ApiSchemaMissing"
+          },
+          "type": "array"
+        },
+        "refused": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiSchemaRefused"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sync": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiSyncOutput"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "missing"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaValue": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "number": {
+          "format": "int32",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "number"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaVersion": {
+      "description": "One kept version.",
+      "properties": {
+        "fetchedAt": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fetchedBy": {
+          "type": "string"
+        },
+        "methods": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/ApiSchemaSource"
+        },
+        "version": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "fetchedAt",
+        "fetchedBy",
+        "source",
+        "methods"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaVersionsOutput": {
+      "properties": {
+        "current": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "environment": {
+          "description": "The environment the copy came from; none for an uploaded one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastAttempt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiAttempt"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "versions": {
+          "description": "Oldest first.",
+          "items": {
+            "$ref": "#/$defs/ApiSchemaVersion"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "versions"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaView": {
+      "properties": {
+        "more": {
+          "description": "Not everything fits in this answer.",
+          "type": "boolean"
+        },
+        "services": {
+          "items": {
+            "$ref": "#/$defs/ApiSchemaService"
+          },
+          "type": "array"
+        },
+        "types": {
+          "description": "The types a method's messages are made of, without Google's well-known ones.",
+          "items": {
+            "$ref": "#/$defs/ApiSchemaType"
+          },
+          "type": "array"
+        },
+        "version": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "services",
+        "types",
+        "more"
       ],
       "type": "object"
     },
@@ -9108,6 +9786,39 @@
           "required": [
             "kind",
             "profile",
+            "version",
+            "breaking"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The same of a schema of an API (DOC-41 §5.1): `schema` is its kind, `grpc`.",
+          "properties": {
+            "breaking": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "kind": {
+              "const": "ApiSchemaChanged",
+              "type": "string"
+            },
+            "profile": {
+              "type": "string"
+            },
+            "schema": {
+              "type": "string"
+            },
+            "version": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "profile",
+            "schema",
             "version",
             "breaking"
           ],
@@ -40467,6 +41178,112 @@
         "$ref": "#/$defs/ToolError"
       },
       "input": {
+        "$ref": "#/$defs/ApiSchemaChangesInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.schema.changes",
+      "output": {
+        "$ref": "#/$defs/ApiSchemaChanges"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSchemaGetInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.schema.get",
+      "output": {
+        "$ref": "#/$defs/ApiSchemaView"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "audit": "always",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSchemaSyncInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.schema.sync",
+      "output": {
+        "$ref": "#/$defs/ApiSchemaSyncOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 120000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSchemaUploadInput"
+      },
+      "kind": "mutation",
+      "log_input": false,
+      "name": "api.schema.upload",
+      "output": {
+        "$ref": "#/$defs/ApiSchemaUploadOutput"
+      },
+      "perm": "api.write",
+      "redact": [],
+      "risk": "Write",
+      "timeout_default_ms": 120000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSchemaKindInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.schema.versions",
+      "output": {
+        "$ref": "#/$defs/ApiSchemaVersionsOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
         "$ref": "#/$defs/ApiMineSchemeNameInput"
       },
       "kind": "mutation",
@@ -49371,5 +50188,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:7201cda88b8348d8f90e8384cba9d50e5c83395b40c975210dbc29b99006fdf6"
+  "schema_hash": "sha256:391f75a4bc700a19144d96955f7e9eddcb7eea1618ffa1c13438d715adfbbe75"
 }

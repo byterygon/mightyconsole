@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:7201cda88b8348d8f90e8384cba9d50e5c83395b40c975210dbc29b99006fdf6";
+export const SCHEMA_HASH = "sha256:391f75a4bc700a19144d96955f7e9eddcb7eea1618ffa1c13438d715adfbbe75";
 
 // ---- Types
 
@@ -1983,11 +1983,210 @@ leftOut: Array<string>,
  */
 external: Array<string>, };
 
+/**
+ * One change.
+ */
+export type ApiSchemaChange = { kind: ApiSchemaChangeKind, part: ApiSchemaPart, 
+/**
+ * Its full name: `shop.v1.Shop/Get`, `shop.v1.Item.price`.
+ */
+name: string, 
+/**
+ * What it was, for a change: `int32 price = 2`.
+ */
+before?: string, after?: string, 
+/**
+ * A caller of the older version can fail.
+ */
+breaking: boolean, };
+
+export type ApiSchemaChangeKind = "added" | "removed" | "changed";
+
+/**
+ * What changed, in the order services, types.
+ */
+export type ApiSchemaChanges = { changes: Array<ApiSchemaChange>, added: number, removed: number, changed: number, breaking: number, 
+/**
+ * There are more than are listed.
+ */
+more: boolean, };
+
+export type ApiSchemaChangesInput = { connId: string, kind: ApiSchemaKind, from: number, to: number, };
+
+export type ApiSchemaField = { 
+/**
+ * As JSON writes it.
+ */
+name: string, 
+/**
+ * As the file writes it, which JSON may too.
+ */
+protoName: string, number: number, 
+/**
+ * `string`, `int64`, `message`, `enum`; of a map, the type of its values.
+ */
+type: string, 
+/**
+ * The full name of the message or the enumeration.
+ */
+typeName?: string, repeated: boolean, 
+/**
+ * The type of a map's keys.
+ */
+mapKey?: string, required: boolean, 
+/**
+ * The group of fields of which only one may be set.
+ */
+oneof?: string, deprecated: boolean, };
+
+export type ApiSchemaFileInput = { 
+/**
+ * From `api.uploads.finish`.
+ */
+uploadId: string, 
+/**
+ * Its path with its folders, as other files import it: `shop/v1/shop.proto`.
+ */
+path: string, };
+
+export type ApiSchemaGetInput = { connId: string, kind: ApiSchemaKind, 
+/**
+ * The current version when left out.
+ */
+version?: number | null, 
+/**
+ * `package.Service/Method`: that method alone, with the types of its messages. Left out:
+ * every service, without types.
+ */
+method?: string | null, };
+
 export type ApiSchemaInput = { connId: string, 
 /**
  * An internal reference, `#/components/schemas/User`.
  */
 ref: string, version?: number | null, };
+
+/**
+ * A kind of schema.
+ */
+export type ApiSchemaKind = "grpc";
+
+export type ApiSchemaKindInput = { connId: string, kind: ApiSchemaKind, };
+
+export type ApiSchemaMethod = { name: string, 
+/**
+ * The full names of its messages.
+ */
+input: string, output: string, 
+/**
+ * The caller sends several messages.
+ */
+clientStreaming: boolean, 
+/**
+ * The API answers with several.
+ */
+serverStreaming: boolean, deprecated: boolean, };
+
+/**
+ * A file that another one imports and that was not given.
+ */
+export type ApiSchemaMissing = { name: string, neededBy: string, };
+
+export type ApiSchemaPart = "service" | "method" | "type" | "field" | "value";
+
+/**
+ * A file that is not read.
+ */
+export type ApiSchemaRefused = { file?: string, line?: number, message: string, };
+
+export type ApiSchemaService = { name: string, methods: Array<ApiSchemaMethod>, };
+
+/**
+ * How a schema came.
+ */
+export type ApiSchemaSource = "reflection" | "upload";
+
+export type ApiSchemaSyncInput = { connId: string, kind: ApiSchemaKind, 
+/**
+ * The environment whose API is asked. Left out: the one the copy came from, else the first
+ * that has an address for this kind. Another one than the copy's, or any after an upload, is
+ * for the API's editors.
+ */
+environment?: string | null, 
+/**
+ * Ask even within 30 s of the last attempt.
+ */
+force?: boolean | null, };
+
+export type ApiSchemaSyncOutput = { 
+/**
+ * Services the API lists without saying what they are: they are not in the schema.
+ */
+undescribed: Array<string>, outcome: ApiSyncOutcome, 
+/**
+ * The current version after it.
+ */
+version?: number, 
+/**
+ * When the attempt was made (Unix ms).
+ */
+at: number, 
+/**
+ * Why it failed (the current copy stays).
+ */
+error?: string, 
+/**
+ * Endpoints added, removed, moved and changed by a new version.
+ */
+counts?: ApiChangeCounts, };
+
+/**
+ * A message with its fields, or an enumeration with its values.
+ */
+export type ApiSchemaType = { name: string, fields: Array<ApiSchemaField>, values: Array<ApiSchemaValue>, };
+
+export type ApiSchemaUploadInput = { connId: string, kind: ApiSchemaKind, 
+/**
+ * `.proto` files, or one descriptor set under any other name.
+ */
+files: Array<ApiSchemaFileInput>, 
+/**
+ * The folders an import is looked for in, in order, after the importing file's own. Left out
+ * or empty: `.`, the top.
+ */
+importPaths?: Array<string> | null, };
+
+/**
+ * What an upload did. Nothing is kept unless `sync` is there.
+ */
+export type ApiSchemaUploadOutput = { refused?: ApiSchemaRefused, missing: Array<ApiSchemaMissing>, sync?: ApiSyncOutput, };
+
+export type ApiSchemaValue = { name: string, number: number, };
+
+/**
+ * One kept version.
+ */
+export type ApiSchemaVersion = { version: number, fetchedAt: number, fetchedBy: string, source: ApiSchemaSource, methods: number, };
+
+export type ApiSchemaVersionsOutput = { current?: number, 
+/**
+ * The environment the copy came from; none for an uploaded one.
+ */
+environment?: string, 
+/**
+ * Oldest first.
+ */
+versions: Array<ApiSchemaVersion>, lastAttempt?: ApiAttempt, };
+
+export type ApiSchemaView = { version: number, services: Array<ApiSchemaService>, 
+/**
+ * The types a method's messages are made of, without Google's well-known ones.
+ */
+types: Array<ApiSchemaType>, 
+/**
+ * Not everything fits in this answer.
+ */
+more: boolean, };
 
 /**
  * A security scheme of the spec, as the add form lists it.
@@ -2540,7 +2739,7 @@ done: boolean, } | { "kind": "ProfileChanged", id: string, tool: string, } | { "
 /**
  * Endpoints that break.
  */
-breaking: number, } | { "kind": "SshHostChanged", id: string, } | { "kind": "RouteChanged", id: string, } | { "kind": "LinkChanged", id: string, } | { "kind": "ProxyChanged", id: string, } | { "kind": "TerminalExit", terminalId: string, exitCode?: number, reason: string, };
+breaking: number, } | { "kind": "ApiSchemaChanged", profile: string, schema: string, version: number, breaking: number, } | { "kind": "SshHostChanged", id: string, } | { "kind": "RouteChanged", id: string, } | { "kind": "LinkChanged", id: string, } | { "kind": "ProxyChanged", id: string, } | { "kind": "TerminalExit", terminalId: string, exitCode?: number, reason: string, };
 
 /**
  * Output of `app.info`.
@@ -11220,6 +11419,11 @@ export interface Procedures {
   readonly "api.samples.get": ProcedureDef<"query", ApiSampleIdInput, ApiSampleDetail, ToolError>;
   readonly "api.samples.list": ProcedureDef<"query", ApiConnIdInput, ApiSamplesListOutput, ToolError>;
   readonly "api.samples.publish": ProcedureDef<"mutation", ApiSamplePublishInput, ApiSamplePublishOutput, ToolError>;
+  readonly "api.schema.changes": ProcedureDef<"query", ApiSchemaChangesInput, ApiSchemaChanges, ToolError>;
+  readonly "api.schema.get": ProcedureDef<"query", ApiSchemaGetInput, ApiSchemaView, ToolError>;
+  readonly "api.schema.sync": ProcedureDef<"mutation", ApiSchemaSyncInput, ApiSchemaSyncOutput, ToolError>;
+  readonly "api.schema.upload": ProcedureDef<"mutation", ApiSchemaUploadInput, ApiSchemaUploadOutput, ToolError>;
+  readonly "api.schema.versions": ProcedureDef<"query", ApiSchemaKindInput, ApiSchemaVersionsOutput, ToolError>;
   readonly "api.schemes.mine.delete": ProcedureDef<"mutation", ApiMineSchemeNameInput, ApiMineSchemesOutput, ToolError>;
   readonly "api.schemes.mine.importNetrc": ProcedureDef<"query", ApiDroppedFileInput, ApiNetrcFile, ToolError>;
   readonly "api.schemes.mine.save": ProcedureDef<"mutation", ApiMineSchemeSaveInput, ApiMineSchemesOutput, ToolError>;
@@ -11760,6 +11964,13 @@ export interface Api {
       readonly get: Procedures["api.samples.get"];
       readonly list: Procedures["api.samples.list"];
       readonly publish: Procedures["api.samples.publish"];
+    };
+    readonly schema: {
+      readonly changes: Procedures["api.schema.changes"];
+      readonly get: Procedures["api.schema.get"];
+      readonly sync: Procedures["api.schema.sync"];
+      readonly upload: Procedures["api.schema.upload"];
+      readonly versions: Procedures["api.schema.versions"];
     };
     readonly schemes: {
       readonly mine: {
@@ -13270,6 +13481,58 @@ export const procedures: Api = {
         kind: "mutation",
         perm: "api.write",
         risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+    },
+    schema: {
+      changes: {
+        name: "api.schema.changes",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      get: {
+        name: "api.schema.get",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      sync: {
+        name: "api.schema.sync",
+        kind: "mutation",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 120000,
+        timeoutMaxMs: 300000,
+      },
+      upload: {
+        name: "api.schema.upload",
+        kind: "mutation",
+        perm: "api.write",
+        risk: "Write",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 120000,
+        timeoutMaxMs: 300000,
+      },
+      versions: {
+        name: "api.schema.versions",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
         agent: "hidden",
         deprecated: false,
         timeoutDefaultMs: 30000,

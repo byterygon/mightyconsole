@@ -128,6 +128,16 @@ fn api(v: &View<'_>) -> Value {
     } else {
         Value::Null
     };
+    let schema = v.field("schema");
+    let schema = match text(&schema["credential"]) {
+        credential @ ("basic" | "header") => json!({
+            "credential": credential,
+            "username": trimmed(&schema["username"]),
+            "headerName": trimmed(&schema["headerName"]),
+            "secret": v.secret("schema.secret"),
+        }),
+        _ => Value::Null,
+    };
     let environments: Vec<Value> = v
         .field("environments")
         .as_array()
@@ -148,6 +158,7 @@ fn api(v: &View<'_>) -> Value {
                 "id": e["id"],
                 "name": e["name"],
                 "baseUrl": text(&e["baseUrl"]).trim(),
+                "grpcUrl": trimmed(&e["grpcUrl"]),
                 "protected": e["protected"] == Value::Bool(true),
                 "variables": if e["variables"].is_object() { e["variables"].clone() } else { json!({}) },
                 "base": e["base"],
@@ -170,6 +181,7 @@ fn api(v: &View<'_>) -> Value {
     json!({
         "name": v.name,
         "spec": spec,
+        "schema": schema,
         "environments": environments,
         "variables": if v.field("variables").is_object() { v.field("variables").clone() } else { json!({}) },
         "tls": {
@@ -1205,7 +1217,10 @@ impl StoredProfiles for ProfileService {
             .open_secrets(profile_id)
             .map_err(|e| tool_error("api", e))?
             .into_iter()
-            .filter(|(field, _)| field == "spec.secret" || field.starts_with("tls."))
+            .filter(|(field, _)| {
+                matches!(field.as_str(), "spec.secret" | "schema.secret")
+                    || field.starts_with("tls.")
+            })
             .collect();
         let view = View {
             id: Some(&profile.id),

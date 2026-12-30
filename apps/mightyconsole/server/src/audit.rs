@@ -509,6 +509,8 @@ pub enum Event {
     /// the background check (§3.17.6): `system:api-sync`, no parent, trigger `background`.
     /// `fields`: identifiers and counts (`version`, `changed`); `error` when it failed.
     ApiSync {
+        /// `api.spec.sync`, or `api.schema.sync` (DOC-41 §5.1).
+        name: &'static str,
         principal: Principal,
         target: Option<security_types::TargetRef>,
         parent: String,
@@ -631,7 +633,7 @@ impl Event {
                 ..
             } => "command.start",
             Event::HostCommand { .. } => "command.end",
-            Event::ApiSync { .. } => "api.spec.sync",
+            Event::ApiSync { name, .. } => name,
             Event::ApiLogin { .. } => "api.send.login",
             Event::ApiSignIn { .. } => "api.signIn.done",
             Event::VaultRead { .. } => "vaults.read",
@@ -1175,12 +1177,7 @@ impl Event {
                 ..
             } => format!(
                 "{} by {}: {}{}",
-                match self {
-                    Event::ApiLogin { .. } => "api.send.login",
-                    Event::ApiSignIn { .. } => "api.signIn.done",
-                    Event::VaultRead { .. } => "vaults.read",
-                    _ => "api.spec.sync (on connect)",
-                },
+                self.name(),
                 principal.id,
                 fields
                     .iter()

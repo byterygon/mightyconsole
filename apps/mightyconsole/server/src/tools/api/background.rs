@@ -1,4 +1,5 @@
-//! The background check (DOC-30 §3.17.6): every 15 minutes the server syncs the spec of every API
+//! The background check (DOC-30 §3.17.6): every 15 minutes the server syncs the spec, and the
+//! gRPC schema (DOC-41 §5.1), of every API
 //! someone opened in the last 14 days, as `system:api-sync` with the spec link's credential,
 //! audited as `api.spec.sync` (trigger `background`). A version that breaks callers is announced
 //! as a sync on open is.
@@ -12,7 +13,10 @@ use std::time::Duration;
 
 use security_types::{Principal, PrincipalKind, SessionId, TenantId};
 
-use super::{ConnectApiProfile, OPENED_WINDOW_MS, TOOL, announce, is_fresh, sync, sync_notes};
+use super::{
+    ConnectApiProfile, OPENED_WINDOW_MS, Recorded, SPEC_SYNC, TOOL, announce, stale, sync,
+    sync_schema,
+};
 use crate::core::Hub;
 use crate::core::route::Via;
 
@@ -44,49 +48,46 @@ pub async fn check_due(hub: &Arc<Hub>, now: u64) -> usize {
         else {
             continue;
         };
-        if profile.spec.is_none() {
-            continue;
-        }
-        let row = {
-            let (store, id) = (Arc::clone(&store), id.clone());
-            tokio::task::spawn_blocking(move || store.api_spec(&id)).await
+        let profile = Arc::new(profile);
+        let found = {
+            let (store, id, profile) = (Arc::clone(&store), id.clone(), Arc::clone(&profile));
+            tokio::task::spawn_blocking(move || stale(&store, &id, &profile, now)).await
         };
-        if matches!(&row, Ok(Ok(r)) if is_fresh(r.as_ref(), now)) {
-            continue;
-        }
-        let done = tokio::time::timeout(
-            SYNC_DEADLINE,
-            sync::sync(
+        let (spec, schema) = found.unwrap_or_default();
+        let recorded = || Recorded {
+            principal: principal(),
+            target: target.clone(),
+            parent: String::new(),
+        };
+        if spec {
+            let work = sync::sync(
                 Arc::clone(&store),
                 &id,
                 &profile,
                 Via::Direct,
                 PRINCIPAL,
                 false,
-            ),
-        )
-        .await
-        .unwrap_or_else(|_| {
-            Err(crate::core::ToolError::new(
-                crate::core::ToolErrorKind::Remote,
-                TOOL,
-                "the sync took more than 2 minutes",
-            ))
-        });
-        let (fields, error) = match &done {
-            Ok(out) => (sync_notes(out), None),
-            Err(e) => (vec![("profile", id.clone())], Some(e.message.clone())),
-        };
-        hub.audit_event(&crate::audit::Event::ApiSync {
-            principal: principal(),
-            target: Some(target),
-            parent: String::new(),
-            fields,
-            error,
-        });
-        if let Ok(out) = &done {
-            synced += 1;
-            announce(hub, Arc::clone(&store), id, out).await;
+            );
+            let done = tokio::time::timeout(SYNC_DEADLINE, work)
+                .await
+                .unwrap_or_else(|_| {
+                    Err(crate::core::ToolError::new(
+                        crate::core::ToolErrorKind::Remote,
+                        TOOL,
+                        "the sync took more than 2 minutes",
+                    ))
+                });
+            recorded().write(hub, SPEC_SYNC, &id, done.as_ref());
+            if let Ok(out) = &done {
+                synced += 1;
+                announce(hub, Arc::clone(&store), id.clone(), out).await;
+            }
+        }
+        // It has a deadline of its own.
+        if schema {
+            let store = Arc::clone(&store);
+            let done = sync_schema(hub, store, id, &profile, Via::Direct, recorded()).await;
+            synced += usize::from(done);
         }
     }
     synced

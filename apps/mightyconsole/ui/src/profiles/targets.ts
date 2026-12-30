@@ -35,7 +35,8 @@ export const TARGET_GROUPS: Readonly<Record<string, readonly TargetGroup[]>> = {
   // An environment's own secrets follow its base URL (`server/src/profiles/api_tool.rs`).
   api: [
     { targets: ["spec.link", "spec.credential"], secrets: ["spec.secret"] },
-    { targets: ["tls.caPem", "tls.serverName", "onServerHost"], secrets: ["spec.secret", "tls.clientKeyPem"] },
+    { targets: ["schema.credential"], secrets: ["schema.secret"] },
+    { targets: ["tls.caPem", "tls.serverName", "onServerHost"], secrets: ["spec.secret", "schema.secret", "tls.clientKeyPem"] },
   ],
   // Databases (DOC-33): the database and the user are on the same server, so not targets.
   db: [

@@ -98,7 +98,7 @@ impl ApiChangeCounts {
 static LOCKS: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> =
     LazyLock::new(Mutex::default);
 
-fn lock_of(profile: &str) -> Arc<tokio::sync::Mutex<()>> {
+pub(super) fn lock_of(profile: &str) -> Arc<tokio::sync::Mutex<()>> {
     let mut locks = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
     // Entries only this map holds are unused.
     locks.retain(|_, l| Arc::strong_count(l) > 1);
@@ -129,7 +129,7 @@ enum Fetched {
 }
 
 /// The current copy's row and the output of the last attempt, for a recent one.
-fn recent(row: &SpecRow) -> ApiSyncOutput {
+pub(super) fn recent(row: &SpecRow) -> ApiSyncOutput {
     let attempt = row.last_attempt.clone();
     ApiSyncOutput {
         outcome: ApiSyncOutcome::Recent,
@@ -377,6 +377,6 @@ fn keep(
     })
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

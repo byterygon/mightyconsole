@@ -97,6 +97,12 @@ fn general_config(profile: &ConnectApiProfile) -> Result<rustls::ClientConfig, T
     let link = profile.spec.iter().map(|s| s.link.as_str());
     let used = link
         .chain(profile.environments.iter().map(|e| e.base_url.as_str()))
+        .chain(
+            profile
+                .environments
+                .iter()
+                .filter_map(|e| e.grpc_url.as_deref()),
+        )
         .filter_map(hosts::https_host)
         .any(|host| profile.tls_of(&host).0 == "tls");
     if !used {

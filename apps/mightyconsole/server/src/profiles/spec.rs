@@ -217,15 +217,19 @@ pub const SPECS: [ToolSpec; 10] = [
     ToolSpec {
         tool: "api",
         version: 1,
-        secrets: &["spec.secret", "tls.clientKeyPem"],
+        secrets: &["spec.secret", "schema.secret", "tls.clientKeyPem"],
         groups: &[
             TargetGroup {
                 targets: &["spec.link", "spec.credential"],
                 secrets: &["spec.secret"],
             },
             TargetGroup {
+                targets: &["schema.credential"],
+                secrets: &["schema.secret"],
+            },
+            TargetGroup {
                 targets: &["tls.caPem", "tls.serverName", "onServerHost"],
-                secrets: &["spec.secret", "tls.clientKeyPem"],
+                secrets: &["spec.secret", "schema.secret", "tls.clientKeyPem"],
             },
         ],
         host_access: &[HostAccess {

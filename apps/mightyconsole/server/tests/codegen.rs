@@ -533,6 +533,41 @@ fn the_procedures_of_the_spec() {
             defaults,
         ),
         (
+            "api.schema.changes",
+            Query,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        ("api.schema.get", Query, "api.read", Risk::Read, defaults),
+        (
+            "api.schema.sync",
+            Mutation,
+            "api.read",
+            Risk::Read,
+            (
+                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
+        (
+            "api.schema.upload",
+            Mutation,
+            "api.write",
+            Risk::Write,
+            (
+                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(300)),
+            ),
+        ),
+        (
+            "api.schema.versions",
+            Query,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
             "api.schemes.mine.delete",
             Mutation,
             "api.read",
@@ -3224,7 +3259,9 @@ fn every_secret_field_goes_through_the_secret_store() {
                 json!({ "auth": "privateKey" }),
                 json!({ "auth": "password" }),
             ],
-            "api" => vec![json!({ "spec": { "link": "https://a/docs", "credential": "basic" } })],
+            "api" => vec![
+                json!({ "spec": { "link": "https://a/docs", "credential": "basic" }, "schema": { "credential": "basic" } }),
+            ],
             "db" => vec![
                 json!({ "tls": { "enabled": true } }),
                 json!({ "kind": "map" }),

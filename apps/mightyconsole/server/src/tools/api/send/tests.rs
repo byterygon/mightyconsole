@@ -34,6 +34,7 @@ fn env() -> ApiEnvironmentTarget {
         id: "staging".into(),
         name: "Staging".into(),
         base_url: "https://api.example/v1".into(),
+        grpc_url: None,
         protected: false,
         variables: [("user".to_owned(), json!("shared-user"))].into(),
         base: None,

@@ -251,6 +251,8 @@ fn the_sensitive_reads_are_the_ones_the_spec_names() {
             // (DOC-39 §9.1, TSK-407).
             "api.runs.export",
             "api.runs.startRead",
+            // A schema is asked for with the API's stored credential (DOC-41 §8.1, TSK-428).
+            "api.schema.sync",
             // A send that reads is recorded too (DOC-30 §3.9.4, TSK-266); one that writes is by
             // its risk.
             "api.send.read",
