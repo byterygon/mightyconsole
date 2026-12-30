@@ -209,24 +209,22 @@ async fn an_api_that_does_not_say_keeps_the_copy_and_its_words_show_no_credentia
     api.say(&schema_of("a")).await;
     assert_eq!(eve.result(10).await["version"], 1);
 
-    // Introspection is off: both questions are asked, and what the API says is masked.
+    // Introspection is off: every question is asked, and what the API says is masked.
     let said = json!({ "errors": [{ "message": format!("no {SECRET} here") }] }).to_string();
     let mut api = asks_schema(&mut b, &mut eve, 11, &conn).await;
-    assert!(
-        body(&mut api).await["query"]
-            .as_str()
-            .unwrap()
-            .contains("isOneOf")
-    );
-    api.say(&answer("400 Bad Request", &said)).await;
-    let mut api = b.site.next().await;
-    assert!(
-        !body(&mut api).await["query"]
-            .as_str()
-            .unwrap()
-            .contains("isOneOf")
-    );
-    api.say(&answer("200 OK", &said)).await;
+    for (last, has) in [
+        (false, [true, true]),
+        (false, [false, true]),
+        (true, [false, false]),
+    ] {
+        let asked = body(&mut api).await["query"].as_str().unwrap().to_owned();
+        let parts = ["isOneOf", "args(includeDeprecated: true)"];
+        assert_eq!(parts.map(|part| asked.contains(part)), has, "{asked}");
+        api.say(&answer("400 Bad Request", &said)).await;
+        if !last {
+            api = b.site.next().await;
+        }
+    }
     let text = why(&mut eve, 11).await;
     assert!(
         text.contains("upload the schema") && text.contains("no ••• here"),
@@ -234,7 +232,7 @@ async fn an_api_that_does_not_say_keeps_the_copy_and_its_words_show_no_credentia
     );
     assert!(!text.contains("only"), "{text}");
 
-    // An API that knows the plain question only.
+    // An API of the specification before `isOneOf` tells its deprecated arguments all the same.
     let mut api = asks_schema(&mut b, &mut eve, 12, &conn).await;
     api.say(&answer(
         "400 Bad Request",
@@ -242,6 +240,8 @@ async fn an_api_that_does_not_say_keeps_the_copy_and_its_words_show_no_credentia
     ))
     .await;
     let mut api = b.site.next().await;
+    let asked = body(&mut api).await["query"].as_str().unwrap().to_owned();
+    assert!(asked.contains("inputFields(includeDeprecated: true)"));
     api.say(&schema_of("a")).await;
     assert_eq!(eve.result(12).await["outcome"], "unchanged");
 
@@ -260,6 +260,7 @@ async fn an_api_that_does_not_say_keeps_the_copy_and_its_words_show_no_credentia
         let text = format!("HTTP/1.1 {status}\r\n{more}content-length: 4\r\n\r\nnope");
         api.say(&text).await;
         if status == "200 OK" {
+            b.site.next().await.say(&text).await;
             b.site.next().await.say(&text).await;
         }
         let text = why(&mut eve, n).await;
@@ -363,4 +364,47 @@ async fn a_file_makes_the_schema_for_everyone_and_only_editors_give_one() {
     b.admin.call(214, "api.schema.sync", of(&conn, back)).await;
     b.site.next().await.say(&schema_of("a")).await;
     assert_eq!(b.admin.result(214).await["version"], 3);
+}
+
+#[tokio::test]
+async fn a_kept_version_that_cannot_be_read_is_said_and_holds_no_new_one_back() {
+    let mut b = bench().await;
+    let id = b.api["id"].as_str().unwrap().to_owned();
+    let (mut eve, conn) = b.person(2, "eve", "viewer").await;
+    let mut api = asks_schema(&mut b, &mut eve, 10, &conn).await;
+    api.say(&schema_of("a")).await;
+    assert_eq!(eve.result(10).await["version"], 1);
+    let store = std::sync::Arc::clone(b.t.server.store());
+    let row = store.api_schema(&id, "graphql").unwrap().unwrap();
+    let meta = mightyconsole_server::store::api_specs::VersionMeta {
+        version: 2,
+        fetched_at: 1,
+        fetched_by: "x".into(),
+        sha256: "x".into(),
+        bytes: 0,
+        title: "upload".into(),
+        info_version: String::new(),
+        endpoints: 1,
+    };
+    let broken = mightyconsole_server::store::api_specs::compress(b"type Query {").unwrap();
+    let parts = [Some(broken), None, None];
+    store
+        .put_api_schema_version(&id, "graphql", row, meta, parts)
+        .unwrap();
+    let says = "version 2 of the schema cannot be read";
+    eve.call(11, "api.schema.misfits", of(&conn, json!({})))
+        .await;
+    let text = why(&mut eve, 11).await;
+    assert!(text.contains(says), "{text}");
+    let mut api = asks_schema(&mut b, &mut eve, 12, &conn).await;
+    api.say(&schema_of("a c")).await;
+    let out = eve.result(12).await;
+    assert_eq!(
+        (&out["outcome"], &out["version"]),
+        (&json!("new"), &json!(3)),
+        "{out}"
+    );
+    assert!(out["error"].as_str().unwrap().contains(says), "{out}");
+    let row = store.api_schema(&id, "graphql").unwrap().unwrap();
+    assert!(row.last_attempt.unwrap().error.unwrap().contains(says));
 }

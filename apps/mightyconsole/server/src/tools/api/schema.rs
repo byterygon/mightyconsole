@@ -44,7 +44,8 @@ pub mod proto;
 const REFLECTION: &str = "reflection";
 const INTROSPECTION: &str = "introspection";
 const UPLOAD: &str = "upload";
-/// Two schemas are read at once in the whole server: each can take some hundred megabytes.
+/// Two schemas are read at once in the whole server: a hostile one near its limits can take some
+/// 750 MB, so 1.5 GB for both.
 static READING: Semaphore = Semaphore::const_new(2);
 /// Methods and types of one answer at most, and about how many bytes of names.
 const MAX_METHODS: usize = 20_000;
@@ -207,7 +208,8 @@ pub struct ApiSchemaGetInput {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub method: Option<String>,
-    /// Of GraphQL, whose schema comes in parts: where the next one starts, as `next` said.
+    /// Of GraphQL, whose schema comes in parts: where the next one starts, as `next` said. Ask for
+    /// it with the `version` the first part came with, or a sync between them mixes two schemas.
     #[serde(default)]
     #[ts(optional = nullable)]
     pub offset: Option<u32>,
