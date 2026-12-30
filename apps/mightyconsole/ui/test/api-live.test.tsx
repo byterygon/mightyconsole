@@ -735,6 +735,72 @@ describe("a request whose answer goes on", () => {
       expect(status()).toBe("202 New");
     });
 
+    test("until the other request has loaded, neither Send nor its keys send the old one again", async () => {
+      const p = page({ method: "POST" });
+      const sends = held(p);
+      const at = await shown(p, { endpoint: "POST /events" });
+      const endpoint = p.client.api.spec.endpoint;
+      let load = () => {};
+      p.client.api.spec.endpoint = async (input) => {
+        await new Promise<void>((r) => (load = r));
+        return endpoint(input);
+      };
+      await press("Send");
+      await at.step({ endpoint: "POST /other" });
+      await act(async () => void (document.querySelector("h2 input") ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true })));
+      const early = named("Send");
+      if (early) await click(early);
+      expect(sends).toHaveLength(1);
+      load();
+      await settle(8);
+      await press("Send");
+      expect(sends).toHaveLength(2);
+      expect(sends[1]!.input["request"]).toMatchObject({ endpoint: "POST /other" });
+    });
+
+    test("back at the request, its History lists the send once the answer that is not shown has come", async () => {
+      const history: object[] = [];
+      const p = page({ method: "POST", history });
+      const sends = held(p);
+      const at = await shown(p, { endpoint: "POST /events" });
+      // An earlier answer, so that the History part can be open.
+      await press("Send");
+      sends[0]!.answer(ORDINARY);
+      await rest();
+      await press("Send");
+      await at.step({ endpoint: "POST /other" });
+      await settle(8);
+      await at.step({ endpoint: "POST /events" });
+      await settle(8);
+      await part("History");
+      await settle(4);
+      expect(document.body.textContent).not.toContain("201 Created");
+      history.push({ id: "h1", at: AT, method: "POST", url: "https://pay.example/v1/events", environment: "staging", endpoint: "POST /events", status: 201, reason: "Created", totalMs: 12, bytesIn: 0, hasResponse: false });
+      sends[1]!.answer({ ...ORDINARY, status: 201, reason: "Created" });
+      await rest();
+      expect(document.body.textContent).toContain("201 Created");
+    });
+
+    test("Send and save to a file, then a step: the next plain send saves nothing", async () => {
+      const p = page();
+      const sends = held(p);
+      const at = await shown(p);
+      await click(button("More ways to send"));
+      await settle(4);
+      await click([...document.querySelectorAll("[role=menuitem]")].find((e) => e.textContent?.includes("to a file")) ?? null);
+      await settle(4);
+      expect(sends).toHaveLength(1);
+      await at.step({ endpoint: "GET /other" });
+      await settle(8);
+      await press("Send");
+      sends[1]!.answer(ORDINARY);
+      await rest();
+      expect(status()).toBe("200 OK");
+      sends[0]!.answer(ORDINARY);
+      await rest();
+      expect(saved).toEqual([]);
+    });
+
     test("closing the tab still aborts it", async () => {
       const p = page();
       const sends = held(p);

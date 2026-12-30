@@ -263,6 +263,8 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     if (wasAt.current === place) return;
     wasAt.current = place;
     if (params.request !== undefined && params.request === justSaved.current) return;
+    // Until the other request is there, nothing can send this one again.
+    setDraft(null);
     sending.current = null;
     toFile.current = false;
     stops.cancel();
@@ -473,6 +475,8 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     const sentFrom = { tab: tab.id, name: what.name };
     const before = shown;
     const go = () => setShown({ kind: "sending", since: Date.now(), env });
+    // The answer is not shown, but History lists the send: a new object makes it read again. A send under way does so at its end.
+    const reread = () => setShown((now) => (now.kind === "sending" ? now : { ...now }));
     go();
     const { etag: _etag, ...request } = withoutBlank(what);
     try {
@@ -484,10 +488,11 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       });
       if (out === null) return false;
       if (!current() || controller.signal.aborted) {
-        // Nobody will read what it opened.
-        if (out.live?.liveId) void client.api.live.close({ connId, liveId: out.live.liveId }).catch(() => undefined);
+        // Nobody will read what it opened. History has it a moment after it closed.
+        if (out.live?.liveId) void client.api.live.close({ connId, liveId: out.live.liveId }).catch(() => undefined).then(() => setTimeout(reread, 1000));
         record(connId, sentFrom, linesOf(out, what.method ?? "GET"));
         if (current()) setShown({ kind: "none" });
+        else reread();
         return false;
       }
       const rules = { api: afterOf(profile.fields), request: what.after ?? [] };
@@ -509,6 +514,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     } catch (e) {
       const error = controller.signal.aborted ? null : note(e);
       if (current()) setShown(error ? { kind: "error", error, env } : { kind: "none" });
+      else reread();
       if (error) record(connId, sentFrom, [{ kind: "error", text: `${what.method ?? "GET"} ${what.path ?? ""} · ${error.title}` }]);
     } finally {
       if (current()) {
