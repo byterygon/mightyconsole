@@ -28,6 +28,7 @@ use crate::api_send::{echoed, person};
 use crate::support::*;
 
 const TOKEN: &str = "grpc-token-1234";
+const PIN: &str = "s3cret-pin";
 
 static POOL: LazyLock<DescriptorPool> = LazyLock::new(|| {
     // With the well-known types, which the files do not hold.
@@ -493,7 +494,7 @@ async fn what_does_not_fit_is_refused_before_anything_leaves() {
     // A protected environment asks first.
     let prod = json!({ "environment": "prod" });
     b.admin.call(62, "api.send.write", get(prod)).await;
-    b.admin.error(62, Code::FailedPrecondition).await;
+    b.admin.error(62, Code::InvalidArgument).await;
     assert_eq!(api.got().len(), before);
     let yes = json!({ "environment": "prod", "protectedConfirmed": true });
     assert_eq!(
@@ -744,6 +745,9 @@ async fn calls_that_stream_go_on_as_an_open_connection() {
     assert_eq!(sent_ids, ["m-0", "m-1", "m-2"]);
 
     // Both ways, a secret in a message masked when it comes back, and what is not a message.
+    let pin = json!({ "connId": conn, "field": "environments.dev.variables.pin", "value": PIN });
+    b.admin.call(49, "api.mine.secrets.set", pin).await;
+    b.admin.result(49).await;
     let (_, id, mut lines) = streamed(
         &mut b.admin,
         50,
@@ -764,6 +768,13 @@ async fn calls_that_stream_go_on_as_an_open_connection() {
         let back: Value = serde_json::from_str(line["text"].as_str().unwrap()).unwrap();
         assert_eq!(back, text);
     }
+    let secret = says(&conn, &id, json!({ "id": "{{pin}}" }));
+    b.admin.call(58, "api.live.message", secret).await;
+    b.admin.result(58).await;
+    let line = message(&mut b.admin, &mut lines).await;
+    assert_eq!(line["text"], "{\"id\":\"•••\"}", "{line}");
+    let got = api.calls.sent.lock().unwrap().last().unwrap().clone();
+    assert_eq!(id_of("Item", &got), PIN);
     let before = b.done("api.live.message").len();
     for (n, text) in [
         json!({ "idd": 1 }),
@@ -791,7 +802,7 @@ async fn calls_that_stream_go_on_as_an_open_connection() {
     b.admin.result(70).await;
     let last = lines.next(&mut b.admin).await;
     assert_eq!(last["answer"]["grpc"]["status"]["code"], 0, "{last}");
-    assert_eq!(lines.end(&mut b.admin).await["messagesOut"], 2);
+    assert_eq!(lines.end(&mut b.admin).await["messagesOut"], 3);
 
     // The entry of the end says which protocol and status, none what was said.
     until("the ends in the audit", || {
@@ -806,7 +817,7 @@ async fn calls_that_stream_go_on_as_an_open_connection() {
         "{detail}"
     );
     let all = serde_json::to_string(&b.log.entries()).unwrap();
-    assert!(!all.contains("m-0") && !all.contains("\"one\""));
+    assert!(!all.contains("m-0") && !all.contains(PIN) && !all.contains("\"one\""));
 }
 
 #[tokio::test]
@@ -898,9 +909,10 @@ async fn a_slow_page_stops_the_reading_and_loses_nothing() {
     let out = sent(&mut b.admin, 10, input).await;
     let at = json!({ "connId": conn, "liveId": out["live"]["liveId"] });
     b.admin.call(11, "api.live.openWrite", at).await;
-    let mut before = 0;
+    let (mut before, begun) = (0, std::time::Instant::now());
     // Written until all between is full: the same count for a second.
     loop {
+        assert!(begun.elapsed() < Duration::from_secs(60), "nothing came");
         tokio::time::sleep(Duration::from_secs(1)).await;
         let wrote = api.calls.wrote.load(Ordering::SeqCst);
         if wrote == before && wrote > 0 {
