@@ -23,6 +23,8 @@ export interface Environment {
   id: string;
   name: string;
   baseUrl: string;
+  /** Its gRPC address (DOC-41 §8.1): the form does not show it yet, and keeps it. */
+  grpcUrl?: string;
   color?: string;
   protected?: boolean;
   variables?: Values;
@@ -83,6 +85,7 @@ export function environmentsOf(fields: Record<string, unknown>): Environment[] {
       id: str(o["id"]),
       name: str(o["name"]),
       baseUrl: str(o["baseUrl"]),
+      ...(typeof o["grpcUrl"] === "string" ? { grpcUrl: o["grpcUrl"] } : {}),
       ...(typeof o["color"] === "string" ? { color: o["color"] } : {}),
       ...(o["protected"] === true ? { protected: true } : {}),
       ...(Object.keys(object(o["variables"])).length > 0 ? { variables: object(o["variables"]) as Values } : {}),
