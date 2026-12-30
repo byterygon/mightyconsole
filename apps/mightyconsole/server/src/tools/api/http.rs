@@ -435,9 +435,22 @@ fn no_answer(url: &Url, e: &hyper::Error) -> ToolError {
             ),
         );
     }
-    // HTTP/2's own words are in the source: which side ended the stream, and why.
-    let why = std::error::Error::source(e).map_or(String::new(), |s| format!(": {s}"));
-    connect_error(format!("{} did not answer: {e}{why}", where_(url)))
+    connect_error(format!("{} did not answer: {}", where_(url), cause(e)))
+}
+
+/// Why a connection failed, without the text that the API may give for its end over HTTP/2: it can
+/// repeat a header.
+pub fn cause(e: &hyper::Error) -> String {
+    let source = std::error::Error::source(e);
+    let why = source.map_or(String::new(), |source| {
+        let http2 = source.downcast_ref::<h2::Error>();
+        let goes = http2.filter(|e| e.is_go_away());
+        match goes.and_then(h2::Error::reason) {
+            Some(reason) => format!(": {}", reason.description()),
+            None => format!(": {source}"),
+        }
+    });
+    format!("{e}{why}")
 }
 
 /// `request` as HTTP/2 takes it: the whole address, and no `Host`, which the address says.

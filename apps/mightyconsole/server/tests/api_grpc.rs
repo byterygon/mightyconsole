@@ -1045,6 +1045,33 @@ async fn what_an_api_repeats_of_the_schema_credential_stays_out_of_answer_row_an
 }
 
 #[tokio::test]
+async fn what_an_api_repeats_of_a_sent_header_stays_out_of_the_error_and_the_audit() {
+    let mut b = Bench::start().await;
+    let port = going_away(SECRET).await;
+    let mut f = fields("http://127.0.0.1:9");
+    f["environments"][0]["baseUrl"] = json!(format!("http://127.0.0.1:{port}"));
+    let (id, conn) = b.api(100, f, json!({})).await;
+    let request = json!({ "kind": "request", "name": "r", "method": "GET", "path": "/", "params": [],
+        "headers": [{ "name": "x-key", "value": SECRET }], "auth": { "kind": "none" },
+        "variables": {}, "settings": { "httpVersion": "2" } });
+    let input = json!({ "connId": conn, "environment": "dev", "request": request });
+    b.admin.call(102, "api.send.read", input).await;
+    let e: Value = serde_json::from_slice(&b.admin.frame(102).await.payload).unwrap();
+    let said = e["message"].as_str().unwrap();
+    assert!(said.contains("excessive load"), "{said}");
+    let user = b.t.server.store().account_by_username("admin").unwrap();
+    let user = user.unwrap().principal_id();
+    let kept = b.t.server.store().api_history(&id, &user, 0).unwrap();
+    assert!(
+        kept.is_empty(),
+        "a send without an answer is not in history"
+    );
+    for text in [said, &serde_json::to_string(&b.log.entries()).unwrap()] {
+        assert!(!text.contains(&SECRET[..8]), "{text}");
+    }
+}
+
+#[tokio::test]
 async fn the_background_check_syncs_a_reflected_schema_reached_directly_only() {
     let mut b = Bench::start().await;
     let (api, other) = (Api::start(None).await, Api::start(None).await);

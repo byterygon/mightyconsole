@@ -311,20 +311,9 @@ fn no_http2(url: &Url) -> ToolError {
     )
 }
 
-/// Without the text that the API may give for an end of the connection: it can repeat a header.
 fn failed(url: &Url, e: &hyper::Error) -> ToolError {
-    let why = std::error::Error::source(e).map_or(String::new(), |source| {
-        let http2 = source.downcast_ref::<h2::Error>();
-        match http2.and_then(h2::Error::reason) {
-            Some(reason) => format!(": {}", reason.description()),
-            None => format!(": {source}"),
-        }
-    });
-    ToolError::new(
-        ToolErrorKind::Connect,
-        TOOL,
-        format!("{}: {e}{why}", where_(url)),
-    )
+    let why = format!("{}: {}", where_(url), super::http::cause(e));
+    ToolError::new(ToolErrorKind::Connect, TOOL, why)
 }
 
 impl Call {
