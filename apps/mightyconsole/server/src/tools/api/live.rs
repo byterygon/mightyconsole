@@ -27,7 +27,9 @@ use super::http::{Rest, ZSTD_WINDOW_LOG};
 use super::send::{ApiSendInput, ApiSendOutput, send_noted};
 use super::uploads::Uploads;
 use crate::audit::{Event, Note};
-use crate::core::live::{self, End, Guard, LiveClosed, LiveEnd, LiveSent, MAX_RECEIVED, Step};
+use crate::core::live::{
+    self, End, Guard, LiveClosed, LiveEnd, LiveFull, LiveSent, MAX_RECEIVED, Step,
+};
 use crate::core::types::Empty;
 use crate::core::{Hub, ToolResult, mask};
 
@@ -87,6 +89,10 @@ pub struct ApiLiveOffer {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub refused: Option<String>,
+    /// The limit that `refused` is about.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub full: Option<LiveFull>,
 }
 
 /// What a send leaves of an answer that goes on.
@@ -126,6 +132,7 @@ pub(super) fn offer(
         reconnects: again.is_some(),
         not_run: streamed.not_run,
         refused: None,
+        full: None,
     };
     let source = Source::new(streamed.rest, String::new());
     let (guard, at, files) = (streamed.guard.clone(), Arc::clone(hub), Arc::clone(uploads));
@@ -176,8 +183,9 @@ pub(super) fn offer(
             live_id: Some(id),
             ..result
         },
-        Err(why) => ApiLiveOffer {
+        Err(live::NotKept { why, full }) => ApiLiveOffer {
             refused: Some(why),
+            full,
             ..result
         },
     }

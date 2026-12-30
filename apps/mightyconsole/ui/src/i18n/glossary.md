@@ -140,6 +140,7 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | reclaimable (disk) | thu hồi được |
 | unused | không dùng |
 | follow (a stream) | theo dõi |
+| stream (an API's events or lines; a NATS stream stays "stream") | luồng |
 | replica | bản sao (a count in a sentence); Replica elsewhere |
 | subscribe | đăng ký |
 | upload / download | tải lên / tải xuống |

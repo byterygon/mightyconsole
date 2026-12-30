@@ -670,9 +670,7 @@ mod tests {
         }
         // Results that arrived before the deadline are kept (a deadline that leaves the worker
         // time to start and print them).
-        let out = on(&engine, "1, 2, last(range(1e18))", Duration::from_secs(5))
-            .await
-            .unwrap();
+        let out = on(&engine, "1, 2, last(range(1e18))", LONG).await.unwrap();
         assert_eq!(out.results, ints(&[1, 2]));
         assert_eq!(out.stopped, Some(Stopped::Deadline));
         // The slot is free again: the engine still answers.

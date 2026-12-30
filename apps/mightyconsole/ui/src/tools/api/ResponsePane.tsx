@@ -22,12 +22,14 @@ import type { DescribedError } from "../types";
 import { BodyView } from "./BodyView";
 import { ConsolePanel } from "./ConsolePanel";
 import { CookieJar, CookieName } from "./CookieJar";
+import type { Followed } from "./live";
+import { LiveFacts, LivePane, useWent } from "./LiveParts";
 import { scriptName } from "./scripts";
 import { toneOf } from "./send";
 import { type SentRules, TestsPanel, scriptRows, testsOf } from "./TestsPanel";
 
 /** What the pane shows; `env` is the environment it went to, which stays when the active one changes. */
-export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string } | { kind: "done"; out: ApiSendOutput; rules: SentRules } | { kind: "kept"; detail: ApiHistoryDetail };
+export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string } | { kind: "done"; out: ApiSendOutput; rules: SentRules; /** The connection its answer goes on as. */ live?: Followed; toFile?: boolean; /** Refused for my number of connections: how many of them this window did not have. */ elsewhere?: number } | { kind: "kept"; detail: ApiHistoryDetail };
 
 /** What a send in history kept, as the pane shows a response; `body` is null when none was kept. */
 const keptOut = ({ entry, responseHeaders, bodyBase64 }: ApiHistoryDetail) => ({
@@ -76,7 +78,7 @@ function ScriptStopped({ failure, notSent, owner, onScript, onWithoutScripts }: 
   );
 }
 
-export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, refusal, onClear, scriptOwner, onScript, onWithoutScripts, onAddTest, tab, history }: {
+export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, refusal, onClear, scriptOwner, onScript, onWithoutScripts, onAddTest, tab, active, onOpenConnections, history }: {
   /** Beside the request; else below it. */
   beside: boolean;
   onBeside(beside: boolean): void;
@@ -100,6 +102,9 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
   onAddTest(what: "rules" | "after"): void;
   /** The workspace tab, whose lines the console shows first. */
   tab: string;
+  /** The tab is shown. */
+  active: boolean;
+  onOpenConnections(): void;
   /** Sends the request with its scripts off; undefined while a folder or the API has some too. */
   onWithoutScripts?: (() => void) | undefined;
   /** The request's sends, on the History part. */
@@ -109,6 +114,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
   const size = (n: number) => new Intl.NumberFormat(i18n.language, { style: "unit", unit: n >= 1_048_576 ? "megabyte" : n >= 1024 ? "kilobyte" : "byte", unitDisplay: "narrow", maximumFractionDigits: 1 }).format(n >= 1_048_576 ? n / 1_048_576 : n >= 1024 ? n / 1024 : n);
   const ms = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)} s` : `${Math.round(n)} ms`);
 
+  const went = useWent();
   const [part, setPart] = useState("body");
   useEffect(() => {
     if (shown.kind === "sending") setPart("body");
@@ -196,6 +202,9 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
     );
 
   const out = shown.kind === "done" ? shown.out : null;
+  // An answer that goes on: its messages in place of a body, and nothing was tested.
+  const offer = out?.live;
+  const live = shown.kind === "done" ? shown.live : undefined;
   const { status, reason, headers, totalMs, bytes } = kept ?? { ...out!, totalMs: out!.timeline.timings.totalMs, bytes: out!.body.bytes };
   const tone = toneOf(status);
   const tests = shown.kind === "kept" ? scriptRows(shown.detail.tests) : shown.kind === "done" ? testsOf(shown.out, shown.rules) : [];
@@ -213,7 +222,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
         {/* Beside the request the pane is narrow: the status takes a line of its own, above the tabs. */}
         <div className={`flex min-w-0 gap-inline-md px-inset-lg pt-stack-xs ${beside ? "flex-col-reverse" : "items-center"}`}>
           <TabsList aria-label={t(($) => $.response.parts)} className="min-w-0 flex-1">
-            <TabsTrigger value="body">{t(($) => $.response.body)}</TabsTrigger>
+            <TabsTrigger value="body">{offer ? t(($) => $.live.messages) : t(($) => $.response.body)}</TabsTrigger>
             <TabsTrigger value="headers" count={headers.length}>
               {t(($) => $.response.headers)}
             </TabsTrigger>
@@ -222,7 +231,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
               {t(($) => $.response.cookies)}
             </TabsTrigger>
             ) : null}
-            {out || tests.length > 0 ? (
+            {(out && !offer) || tests.length > 0 ? (
             <TabsTrigger value="tests">
               {t(($) => $.tests.title)}
               {tests.length > 0 ? (
@@ -241,11 +250,19 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
             <TabsTrigger value="history">{t(($) => $.history.tab)}</TabsTrigger>
           </TabsList>
           <span className="flex min-w-0 shrink-0 items-center gap-inline-md whitespace-nowrap">
+            {offer && tone === "success" ? null : (
             <span className={`max-w-panel-xs truncate text-body-1-strong ${TONE_TEXT[tone]}`} title={`${status} ${reason}`} data-testid="response-status">
               {status} {reason}
             </span>
+            )}
+            {offer ? (
+              live ? <LiveFacts feed={live.feed} active={active} failed={tone !== "success"} /> : <span className="text-body-1-strong text-danger-fg">{t(($) => $.live.refusedTitle)}</span>
+            ) : (
+              <>
             <span className="font-mono text-body-1 text-fg-muted">{ms(totalMs)}</span>
             <span className="font-mono text-body-1 text-fg-muted">{size(bytes)}</span>
+              </>
+            )}
             <span className="ms-auto flex">
               <DropdownMenu>
                 <DropdownMenuTrigger render={<IconButton size="small" appearance="subtle" aria-label={t(($) => $.response.more)} />}>
@@ -263,7 +280,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
             </span>
           </span>
         </div>
-        <TabsContent value="body" className="flex min-h-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-lg">
+        <TabsContent value="body" keepMounted={live !== undefined} className={`flex min-h-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-lg data-hidden:hidden ${offer ? "py-stack-sm" : ""}`}>
           {kept && shown.kind === "kept" ? (
             <p className="text-caption-1 text-fg-muted" data-testid="kept-response">
               {t(($) => $.response.keptLine, { when: new Date(shown.detail.entry.at).toLocaleString(i18n.language, { dateStyle: "short", timeStyle: "medium" }) })}
@@ -294,10 +311,12 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
               <AlertDescription>{t(($) => $.response.cutLine)}</AlertDescription>
             </Alert>
           ) : null}
-          {out || kept?.source ? (
+          {out && offer ? (
+            <LivePane key={offer.liveId} out={out} live={live} toFile={shown.kind === "done" && shown.toFile === true} active={active && part === "body"} client={client} connId={connId} query={query} onOpenConnections={onOpenConnections} />
+          ) : out || kept?.source ? (
             <BodyView out={out ?? kept!.source!} client={client} connId={connId} query={query} />
           ) : (
-            <p className="text-body-1 text-fg-muted">{shown.kind === "kept" && shown.detail.entry.hasResponse ? t(($) => $.response.bodyTooLarge) : t(($) => $.response.notKept)}</p>
+            <p className="text-body-1 text-fg-muted">{shown.kind === "kept" && shown.detail.entry.live ? `${went(shown.detail.entry.live)}. ${t(($) => $.live.notKept)}` : shown.kind === "kept" && shown.detail.entry.hasResponse ? t(($) => $.response.bodyTooLarge) : t(($) => $.response.notKept)}</p>
           )}
         </TabsContent>
         <TabsContent value="headers" className="overflow-auto p-inset-lg">

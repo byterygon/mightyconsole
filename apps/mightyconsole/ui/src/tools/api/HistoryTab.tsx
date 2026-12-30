@@ -15,8 +15,10 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { ApiHistoryEntry } from "@/gen/api";
+import { useFormat } from "@/i18n/format";
 import { ArrowClockwise, Delete, Open, Send } from "@/lib/icons";
 import type { TabProps } from "../types";
+import { useWent } from "./LiveParts";
 import { environmentsOf } from "./profile";
 import { toneOf } from "./send";
 import { setHistoryBodies, useApiState } from "./state";
@@ -31,6 +33,8 @@ const pathOf = (url: string) => url.replace(/^https?:\/\/[^/]+/, "") || "/";
 export function HistoryTab({ profile, connId, client, note, openTab, tab, active }: TabProps) {
   const { t, i18n } = useTranslation("api");
   const state = useApiState(connId);
+  const went = useWent();
+  const fmt = useFormat();
   const [entries, setEntries] = useState<ApiHistoryEntry[] | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [search, setSearch] = useState("");
@@ -130,8 +134,13 @@ export function HistoryTab({ profile, connId, client, note, openTab, tab, active
                   <TableCell>{envName(e.environment)}</TableCell>
                   <TableCell className={TONE_TEXT[toneOf(e.status)]}>
                     {e.status} {e.reason}
+                    {e.live ? (
+                      <span className="block max-w-panel-sm truncate text-caption-1 text-fg-muted" title={went(e.live)}>
+                        {went(e.live)}
+                      </span>
+                    ) : null}
                   </TableCell>
-                  <TableCell className="text-end font-mono">{Math.round(e.totalMs)} ms</TableCell>
+                  <TableCell className="text-end font-mono">{e.live ? fmt.duration(e.live.durationMs) : `${Math.round(e.totalMs)} ms`}</TableCell>
                   <TableCell className="text-end whitespace-nowrap">
                     <IconButton size="small" appearance="subtle" aria-label={t(($) => $.history.open, { what: `${e.method} ${pathIn(e)}` })} onClick={() => open(e, false)}>
                       <Icon icon={Open} />

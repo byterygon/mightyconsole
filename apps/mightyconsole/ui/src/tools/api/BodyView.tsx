@@ -1,7 +1,7 @@
 // The body of a response (mockup s-format, s-html): shown in the format found or the one the person
 // chooses, with Copy and Save on every one. HTML and images have a Preview, off until it is chosen
 // and not remembered (security, DOC-30 OQ 92).
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MightyClient } from "@/app/client";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -31,7 +31,7 @@ export interface BodySource {
   environment: string;
 }
 
-export function BodyView({ out, client, connId, query }: { out: BodySource; client: MightyClient; connId: string; query: ValueQuery }) {
+export function BodyView({ out, client, connId, query, about }: { out: BodySource; client: MightyClient; connId: string; query: ValueQuery; /** More about it, on the row of the format. */ about?: ReactNode }) {
   const { t } = useTranslation("api");
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -111,7 +111,7 @@ export function BodyView({ out, client, connId, query }: { out: BodySource; clie
             <Icon icon={Eye} /> {t(($) => $.response.preview)}
           </ToggleButton>
         ) : null}
-        <span className="flex-1" />
+        <span className="min-w-0 flex-1 truncate text-caption-1 text-fg-muted">{about}</span>
         <span role="status" className={`text-caption-1 ${copied === "failed" ? "text-danger-fg" : "text-fg-muted"}`}>
           {copied === "done" ? t(($) => $.response.copied) : copied === "failed" ? t(($) => $.response.copyFailed) : null}
         </span>

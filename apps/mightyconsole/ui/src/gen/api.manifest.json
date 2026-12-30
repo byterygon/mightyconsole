@@ -4355,6 +4355,17 @@
     "ApiLiveOffer": {
       "description": "The answer of a send goes on as an open connection.",
       "properties": {
+        "full": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiveFull"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The limit that `refused` is about."
+        },
         "liveId": {
           "description": "What `api.live.*` takes, within 30 seconds; none when it was closed at once.",
           "type": [
@@ -21050,6 +21061,26 @@
           "type": "string"
         }
       ]
+    },
+    "LiveFull": {
+      "description": "The limit of open connections that was reached.",
+      "properties": {
+        "mine": {
+          "description": "The person's own limit, else the server's.",
+          "type": "boolean"
+        },
+        "most": {
+          "description": "How many may be open.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "mine",
+        "most"
+      ],
+      "type": "object"
     },
     "LiveSent": {
       "description": "A message sent: its number on the connection, from 1.",
@@ -49340,5 +49371,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:d860690d939959a6a7f424b929bfe4b45411614b6bd6a2ef6e61f82cc8367937"
+  "schema_hash": "sha256:7201cda88b8348d8f90e8384cba9d50e5c83395b40c975210dbc29b99006fdf6"
 }
