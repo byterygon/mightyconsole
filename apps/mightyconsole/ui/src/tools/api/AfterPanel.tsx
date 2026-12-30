@@ -18,7 +18,8 @@ export const OPS: readonly ApiAssertOp[] = ["equals", "notEquals", "contains", "
 /** At most this many rules on one request, folder or API (the server's limit is checked on save). */
 export const MAX_RULES = 50;
 
-export const newRule = (kind: ApiAfterRule["kind"]): ApiAfterRule => (kind === "setVariable" ? { kind, name: "", expression: ".body", secret: false } : { kind, expression: ".status", op: "equals", value: "" });
+// "No GraphQL errors" is kept and run, and gets its row with the GraphQL page (TSK-425).
+export const newRule = (kind: "setVariable" | "assert"): ApiAfterRule => (kind === "setVariable" ? { kind, name: "", expression: ".body", secret: false } : { kind, expression: ".status", op: "equals", value: "" });
 
 /** An assertion's operator in words. */
 export const opLabel = (op: ApiAssertOp): string => {
@@ -62,7 +63,7 @@ export function AfterPanel({ rules, onChange, inherited = 0, disabled }: { rules
               items={kinds}
               value={r.kind}
               disabled={disabled}
-              onValueChange={(v) => v !== r.kind && set(n, newRule(v as ApiAfterRule["kind"]))}
+              onValueChange={(v) => v !== r.kind && set(n, newRule(v as "setVariable" | "assert"))}
             >
               {kinds.map((k) => (
                 <SelectItem key={k.value} value={k.value}>
@@ -80,7 +81,7 @@ export function AfterPanel({ rules, onChange, inherited = 0, disabled }: { rules
                   {t(($) => $.after.secretShort)}
                 </label>
               </>
-            ) : (
+            ) : r.kind === "noGraphqlErrors" ? null : (
               <>
                 <Input size="small" aria-label={t(($) => $.after.expression, { n: n + 1 })} className="min-w-0 flex-1 font-mono" value={r.expression} disabled={disabled} onValueChange={(expression) => set(n, { ...r, expression })} />
                 <Select size="small" className="w-field shrink-0" aria-label={t(($) => $.after.op, { n: n + 1 })} items={OPS.map((op) => ({ value: op, label: opLabel(op) }))} value={r.op} disabled={disabled} onValueChange={(op) => set(n, { ...r, op: op as ApiAssertOp })}>
