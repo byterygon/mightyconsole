@@ -553,9 +553,12 @@ fn the_procedures_of_the_spec() {
         (
             "api.schema.upload",
             Mutation,
-            "profiles.personal",
+            "api.write",
             Risk::Write,
-            (Some(Duration::from_secs(120)), None),
+            (
+                Some(Duration::from_secs(120)),
+                Some(Duration::from_secs(300)),
+            ),
         ),
         (
             "api.schema.versions",
@@ -3256,7 +3259,9 @@ fn every_secret_field_goes_through_the_secret_store() {
                 json!({ "auth": "privateKey" }),
                 json!({ "auth": "password" }),
             ],
-            "api" => vec![json!({ "spec": { "link": "https://a/docs", "credential": "basic" } })],
+            "api" => vec![
+                json!({ "spec": { "link": "https://a/docs", "credential": "basic" }, "schema": { "credential": "basic" } }),
+            ],
             "db" => vec![
                 json!({ "tls": { "enabled": true } }),
                 json!({ "kind": "map" }),

@@ -779,8 +779,9 @@ impl ApiSchemaApi {
     }
 
     /// Makes a version from uploaded `.proto` files or a descriptor set, for everyone who uses the
-    /// API: for its editors, as changing its profile is. Nothing is fetched because a file names it.
-    #[rpc::mutation(perm = "profiles.personal", risk = Risk::Write, timeout_default = "2m")]
+    /// API: only its editors may, as they change its profile. Nothing is fetched because a file
+    /// names it.
+    #[rpc::mutation(perm = "api.write", risk = Risk::Write, timeout_default = "2m")]
     async fn upload(
         &self,
         ctx: Ctx,

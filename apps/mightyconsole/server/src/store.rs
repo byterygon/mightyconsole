@@ -2556,7 +2556,7 @@ mod tests {
         let message = e.to_string();
         assert!(matches!(e, OpenError::Other { .. }), "{message}");
         assert!(
-            message.contains("store version 1 to 5") && message.contains("Free some space"),
+            message.contains("store version 1 to 6") && message.contains("Free some space"),
             "{message}"
         );
         assert_eq!(version_and_tables(&store_path(data)), before);
@@ -2576,7 +2576,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path();
         drop(Store::open(data).unwrap());
-        rewrite_version(data, "6", &["api_usage"]);
+        rewrite_version(data, "7", &["api_usage"]);
         let before = version_and_tables(&store_path(data));
 
         let e = Store::open(data).unwrap_err();
@@ -2586,18 +2586,18 @@ mod tests {
             "{message}"
         );
         assert!(
-            message.contains("is store version 6, written by a newer release")
-                && message.contains("reads store version 5 and older")
+            message.contains("is store version 7, written by a newer release")
+                && message.contains("reads store version 6 and older")
                 && message.contains("restore a backup made by this release"),
             "{message}"
         );
         assert_eq!(version_and_tables(&store_path(data)), before);
 
         // With the copy of an upgrade beside it, the way back is that copy.
-        fs::write(data.join("store-v5.redb"), b"").unwrap();
+        fs::write(data.join("store-v6.redb"), b"").unwrap();
         let message = Store::open(data).unwrap_err().to_string();
         assert!(
-            message.contains("store-v5.redb in place of store.redb")
+            message.contains("store-v6.redb in place of store.redb")
                 && message.contains("Every change made since the upgrade is lost"),
             "{message}"
         );
