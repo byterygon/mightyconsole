@@ -25,7 +25,7 @@ use self::changes::{ApiSchemaChanges, is_own, method_name, types_below};
 use self::proto::{MAX_BYTES, MAX_FILES, Refused, Schema};
 use super::graphql;
 use super::grpc::reflect;
-use super::requests::{decode_all, mine_error};
+use super::requests::{decode, mine_error};
 use super::sync::{ApiChangeCounts, ApiSyncOutcome, ApiSyncOutput, SPACING_MS, hex, lock_of};
 use super::uploads::Uploads;
 use super::{
@@ -596,7 +596,25 @@ pub struct Asker<'a> {
     pub editor: bool,
 }
 
-/// Syncs the schema of `of` of `profile_id` by asking the API, one at a time for an API.
+/// Changes what is kept of a schema, one at a time: `work` gets the row as it is by then. The lock
+/// goes with the work, which goes on when the caller has gone.
+async fn changing<T: Send + 'static>(
+    store: Arc<Store>,
+    id: String,
+    kind: &'static str,
+    work: impl FnOnce(&Store, &str, SpecRow) -> Result<T, ToolError> + Send + 'static,
+) -> Result<T, ToolError> {
+    let held = lock_of(&format!("{id}\0{kind}")).lock_owned().await;
+    in_turn(move || {
+        let _held = held;
+        let row = store.api_schema(&id, kind).map_err(store_error)?;
+        work(&store, &id, row.unwrap_or_default())
+    })
+    .await
+}
+
+/// Syncs the schema of `of` of `profile_id` by asking the API, one at a time for an API. An upload
+/// does not wait for that, and one that came in meanwhile stays the current schema, whoever asked.
 pub async fn sync(
     of: ApiSchemaKind,
     store: Arc<Store>,
@@ -606,8 +624,9 @@ pub async fn sync(
     asker: Asker<'_>,
 ) -> Result<ApiSchemaSyncOutput, ToolError> {
     let kind = of.key();
-    let lock = lock_of(&format!("{profile_id}\0{kind}"));
-    let _held = lock.lock().await;
+    // Another lock than that of `changing`: the API may take a minute to answer.
+    let asking = lock_of(&format!("{profile_id}\0{kind}\0asking"));
+    let _asking = asking.lock().await;
     let row = {
         let (store, id) = (Arc::clone(&store), profile_id.to_owned());
         blocking(move || store.api_schema(&id, kind).map_err(store_error)).await?
@@ -654,37 +673,56 @@ pub async fn sync(
         });
         Ok::<_, ToolError>((Known::Grpc(schema.await?), found.undescribed))
     };
-    let (schema, undescribed) = match found.await {
+    let found = found.await;
+    // Only an upload writes the row while this one asks.
+    let uploaded = move |now: &SpecRow| {
+        now.definition.as_deref() == Some(UPLOAD) && now.last_attempt != row.last_attempt
+    };
+    let (id, link) = (profile_id.to_owned(), Some(env.id.clone()));
+    let (schema, undescribed) = match found {
         Ok(found) => found,
         Err(e) => {
-            let mut next = row.clone();
-            next.last_attempt = Some(attempt("failed", Some(e.message.clone())));
-            // The copy keeps its own source; without a copy, the next sync asks here again.
-            if next.current.is_none() {
-                next.link = Some(env.id.clone());
-            }
-            let id = profile_id.to_owned();
-            blocking(move || store.put_api_schema(&id, kind, &next).map_err(store_error)).await?;
+            let failed = attempt("failed", Some(e.message.clone()));
+            changing(store, id, kind, move |store, id, mut row| {
+                if uploaded(&row) {
+                    return Ok(());
+                }
+                row.last_attempt = Some(failed);
+                // The copy keeps its own source; without a copy, the next sync asks here again.
+                if row.current.is_none() {
+                    row.link = link;
+                }
+                store.put_api_schema(id, kind, &row).map_err(store_error)
+            })
+            .await?;
             return Err(e);
         }
-    };
-    let next = SpecRow {
-        link: Some(env.id.clone()),
-        definition: Some(match of {
-            ApiSchemaKind::Grpc => REFLECTION.into(),
-            ApiSchemaKind::Graphql => INTROSPECTION.into(),
-        }),
-        resolved_url: Some(url.to_string()),
-        ..row
     };
     let kept = Kept {
         now,
         new: attempt("new", None),
         unchanged: attempt("unchanged", None),
     };
-    let id = profile_id.to_owned();
-    let sync = in_turn(move || keep(&store, &id, next, &schema, kept)).await?;
-    Ok(ApiSchemaSyncOutput { sync, undescribed })
+    changing(store, id, kind, move |store, id, row| {
+        if uploaded(&row) {
+            return Ok(ApiSchemaSyncOutput {
+                sync: super::sync::recent(&row),
+                undescribed: Vec::new(),
+            });
+        }
+        let next = SpecRow {
+            link,
+            definition: Some(match of {
+                ApiSchemaKind::Grpc => REFLECTION.into(),
+                ApiSchemaKind::Graphql => INTROSPECTION.into(),
+            }),
+            resolved_url: Some(url.to_string()),
+            ..row
+        };
+        let sync = keep(store, id, next, &schema, kept)?;
+        Ok(ApiSchemaSyncOutput { sync, undescribed })
+    })
+    .await
 }
 
 /// The attempt to keep with a schema.
@@ -944,7 +982,17 @@ fn misfits(
 ) -> Result<(Vec<ApiSchemaMisfit>, bool), ToolError> {
     let mut left = MAX_DOCUMENTS;
     let mut out = Vec::new();
-    for (id, item) in decode_all(items).map_err(mine_error)? {
+    for (id, bytes) in items {
+        let id = id.clone();
+        let Ok(item) = decode(&id, bytes) else {
+            // The others are checked all the same.
+            out.push(ApiSchemaMisfit {
+                request: id,
+                places: Vec::new(),
+                unread: Some("the saved request is damaged".into()),
+            });
+            continue;
+        };
         let Some(g) = item.body.and_then(|b| b.graphql) else {
             continue;
         };
@@ -1160,34 +1208,28 @@ impl ApiSchemaApi {
             }
         };
         let by = ctx.principal().id.clone();
-        let lock = lock_of(&format!("{id}\0{kind}"));
-        let _held = lock.lock().await;
-        let sync = {
-            let (store, id) = (Arc::clone(&store), id.clone());
-            in_turn(move || {
-                let row = store.api_schema(&id, kind).map_err(store_error)?;
-                let row = SpecRow {
-                    link: None,
-                    resolved_url: None,
-                    definition: Some(UPLOAD.into()),
-                    ..row.unwrap_or_default()
-                };
-                let now = security_types::unix_now_ms();
-                let attempt = |outcome: &str| Attempt {
-                    at: now,
-                    by: by.clone(),
-                    outcome: outcome.into(),
-                    error: None,
-                };
-                let kept = Kept {
-                    now,
-                    new: attempt("new"),
-                    unchanged: attempt("unchanged"),
-                };
-                keep(&store, &id, row, &schema, kept)
-            })
-            .await?
+        let keeps = move |store: &Store, id: &str, row: SpecRow| {
+            let row = SpecRow {
+                link: None,
+                resolved_url: None,
+                definition: Some(UPLOAD.into()),
+                ..row
+            };
+            let now = security_types::unix_now_ms();
+            let attempt = |outcome: &str| Attempt {
+                at: now,
+                by: by.clone(),
+                outcome: outcome.into(),
+                error: None,
+            };
+            let kept = Kept {
+                now,
+                new: attempt("new"),
+                unchanged: attempt("unchanged"),
+            };
+            keep(store, id, row, &schema, kept)
         };
+        let sync = changing(Arc::clone(&store), id.clone(), kind, keeps).await?;
         self.hub.audit_notes().add(&ctx, super::sync_notes(&sync));
         announce_schema(&self.hub, store, id, input.kind, &sync).await;
         out.sync = Some(sync);

@@ -133,6 +133,31 @@ async fn a_schema_is_asked_for_kept_by_version_and_checked_against_my_saved_quer
             [{ "line": 3, "column": 2, "name": "Query.b", "why": "gone" }] }]),
         "{out}"
     );
+    // One that is damaged is said, and the others are checked all the same.
+    let own = |change: &'static str| {
+        let (store, id) = (std::sync::Arc::clone(&store), id.clone());
+        store
+            .change_api_items(&id, "human:oidc:eve", |items| {
+                match change {
+                    "" => items.remove("damaged"),
+                    text => items.insert("damaged".into(), text.into()),
+                };
+                Ok(())
+            })
+            .unwrap();
+    };
+    own("{");
+    eve.call(20, "api.schema.misfits", of(&conn, json!({})))
+        .await;
+    let both = eve.result(20).await["requests"].clone();
+    let both = both.as_array().unwrap();
+    let damaged = json!({ "request": "damaged", "places": [],
+        "unread": "the saved request is damaged" });
+    assert!(
+        both.contains(&damaged) && both.contains(&out["requests"][0]),
+        "{both:?}"
+    );
+    own("");
     // Another person has none, and the query is as it was.
     let (mut op, theirs) = b.person(4, "op", "operator").await;
     op.call(10, "api.schema.misfits", of(&theirs, json!({})))
@@ -213,12 +238,13 @@ async fn an_api_that_does_not_say_keeps_the_copy_and_its_words_show_no_credentia
     let said = json!({ "errors": [{ "message": format!("no {SECRET} here") }] }).to_string();
     let mut api = asks_schema(&mut b, &mut eve, 11, &conn).await;
     for (last, has) in [
-        (false, [true, true]),
-        (false, [false, true]),
-        (true, [false, false]),
+        (false, [true, true, true]),
+        (false, [false, true, true]),
+        (false, [false, false, true]),
+        (true, [false, false, false]),
     ] {
         let asked = body(&mut api).await["query"].as_str().unwrap().to_owned();
-        let parts = ["isOneOf", "args(includeDeprecated: true)"];
+        let parts = ["isOneOf", "specifiedByURL", "args(includeDeprecated: true)"];
         assert_eq!(parts.map(|part| asked.contains(part)), has, "{asked}");
         api.say(&answer("400 Bad Request", &said)).await;
         if !last {
@@ -260,8 +286,9 @@ async fn an_api_that_does_not_say_keeps_the_copy_and_its_words_show_no_credentia
         let text = format!("HTTP/1.1 {status}\r\n{more}content-length: 4\r\n\r\nnope");
         api.say(&text).await;
         if status == "200 OK" {
-            b.site.next().await.say(&text).await;
-            b.site.next().await.say(&text).await;
+            for _ in 0..3 {
+                b.site.next().await.say(&text).await;
+            }
         }
         let text = why(&mut eve, n).await;
         assert!(text.contains(says), "{status}: {text}");
@@ -407,4 +434,84 @@ async fn a_kept_version_that_cannot_be_read_is_said_and_holds_no_new_one_back() 
     assert!(out["error"].as_str().unwrap().contains(says), "{out}");
     let row = store.api_schema(&id, "graphql").unwrap().unwrap();
     assert!(row.last_attempt.unwrap().error.unwrap().contains(says));
+}
+
+/// An API that does not answer holds no upload back, and its answer does not replace one.
+#[tokio::test]
+async fn an_upload_does_not_wait_for_an_api_and_stays_current() {
+    let mut b = bench().await;
+    let profile = json!({ "profileId": b.api["id"] });
+    b.admin.call(10, "api.connect", profile).await;
+    let conn = b.admin.result(10).await["connId"].clone();
+    let (mut eve, theirs) = b.person(2, "eve", "viewer").await;
+    let mut first = asks_schema(&mut b, &mut eve, 10, &theirs).await;
+    first.say(&schema_of("a")).await;
+    assert_eq!(eve.result(10).await["version"], 1);
+
+    let good = schema_of("a b");
+    let bad = answer("401 Unauthorized", "");
+    let named = json!({ "force": true, "environment": "dev" });
+    // Whoever asks, naming the environment or not, and whatever the API says at last.
+    for (n, editor, input, says) in [
+        (20, false, json!({ "force": true }), &good),
+        (40, false, named.clone(), &good),
+        (60, true, named.clone(), &good),
+        (80, false, json!({ "force": true }), &bad),
+    ] {
+        // From the environment again: an upload is not synced by itself.
+        b.admin
+            .call(n, "api.schema.sync", of(&conn, named.clone()))
+            .await;
+        b.site.next().await.say(&schema_of("a")).await;
+        b.admin.result(n).await;
+
+        let (who, at) = match editor {
+            true => (&mut b.admin, &conn),
+            false => (&mut eve, &theirs),
+        };
+        who.call(n + 1, "api.schema.sync", of(at, input)).await;
+        let mut silent = b.site.next().await;
+        body(&mut silent).await;
+        let file = uploaded(&mut b.admin, n + 2, &conn, "type Query { up: Int }").await;
+        let files = of(&conn, json!({ "files": [file] }));
+        b.admin.call(n + 5, "api.schema.upload", files).await;
+        let up = b.admin.result(n + 5).await["sync"].clone();
+        assert_eq!(up["outcome"], "new", "{up}");
+
+        silent.say(says).await;
+        let who = if editor { &mut b.admin } else { &mut eve };
+        if says == &bad {
+            assert!(why(who, n + 1).await.contains("schema credential"));
+        } else {
+            let out = who.result(n + 1).await;
+            assert_eq!(out["outcome"], "recent", "{n}: {out}");
+            assert_eq!(out["version"], up["version"], "{n}: {out}");
+        }
+        b.admin
+            .call(n + 6, "api.schema.versions", of(&conn, json!({})))
+            .await;
+        let kept = b.admin.result(n + 6).await;
+        assert_eq!(kept["current"], up["version"], "{n}: {kept}");
+        assert_eq!(kept["lastAttempt"]["outcome"], "new", "{n}: {kept}");
+        b.admin
+            .call(n + 7, "api.schema.get", of(&conn, json!({})))
+            .await;
+        let sdl = b.admin.result(n + 7).await["sdl"].clone();
+        assert!(sdl.as_str().unwrap().contains("up: Int"), "{n}: {sdl}");
+    }
+}
+
+#[tokio::test]
+async fn two_syncs_ask_the_api_one_after_the_other() {
+    let mut b = bench().await;
+    let (mut eve, conn) = b.person(2, "eve", "viewer").await;
+    let (mut op, theirs) = b.person(3, "op", "operator").await;
+    let mut first = asks_schema(&mut b, &mut eve, 10, &conn).await;
+    op.call(10, "api.schema.sync", of(&theirs, json!({ "force": true })))
+        .await;
+    b.site.quiet().await;
+    first.say(&schema_of("a")).await;
+    b.site.next().await.say(&schema_of("a b")).await;
+    assert_eq!(eve.result(10).await["version"], 1);
+    assert_eq!(op.result(10).await["version"], 2);
 }

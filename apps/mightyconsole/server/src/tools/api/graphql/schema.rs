@@ -652,15 +652,15 @@ fn arguments(out: &mut String, args: &[Field]) {
 // Introspection ----------------------------------------------------------------------------------
 
 /// What an API is asked. The first has everything of today's specification; an API that does not
-/// know all of it is asked the next. The last hides arguments and input fields that are deprecated,
-/// so what is newer than asking for them is left out alone before.
-pub fn questions() -> [String; 3] {
-    let ask = |more: bool, one: bool| {
-        let on = |text: &'static str| if more { text } else { "" };
-        let old = on("(includeDeprecated: true)");
-        let was = on(" isDeprecated deprecationReason");
-        let (again, by) = (on(" isRepeatable"), on(" specifiedByURL"));
-        let one = if one { " isOneOf" } else { "" };
+/// know all of it is asked the next: without `isOneOf`, then without all that came after asking for
+/// deprecated arguments and input fields. The last hides those.
+pub fn questions() -> [String; 4] {
+    let ask = |hidden: bool, more: bool, one: bool| {
+        let on = |yes: bool, text: &'static str| if yes { text } else { "" };
+        let old = on(hidden, "(includeDeprecated: true)");
+        let was = on(hidden, " isDeprecated deprecationReason");
+        let (again, by) = (on(more, " isRepeatable"), on(more, " specifiedByURL"));
+        let one = on(one, " isOneOf");
         let deep = "kind name ofType { ".repeat(9) + "kind name" + &" }".repeat(9);
         format!(
             "query IntrospectionQuery {{ __schema {{ queryType {{ name }} mutationType {{ name }} \
@@ -674,7 +674,12 @@ pub fn questions() -> [String; 3] {
              fragment T on __Type {{ {deep} }}"
         )
     };
-    [ask(true, true), ask(true, false), ask(false, false)]
+    [
+        ask(true, true, true),
+        ask(true, true, false),
+        ask(true, false, false),
+        ask(false, false, false),
+    ]
 }
 
 /// A name, checked as it is read: it is written into SDL.

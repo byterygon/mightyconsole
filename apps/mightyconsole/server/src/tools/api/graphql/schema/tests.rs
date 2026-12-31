@@ -295,10 +295,8 @@ fn an_introspection_gives_the_same_as_its_sdl() {
         r#","fields":[{{"name":"a","args":[{}],"type":{int}}}]"#,
         args.join(",")
     );
-    let from = Instant::now();
     let many = why(&introspection(&told("OBJECT", "Query", &more)));
     assert!(many.1.contains("declares too much"));
-    println!("defaults: {:?}", from.elapsed());
     // A name that is no name does not get through.
     let more = format!(r#","fields":[{{"name":"a: Int }} type X {{ b","type":{int}}}]"#);
     let named = introspection(&told("OBJECT", "Query", &more));
@@ -308,11 +306,14 @@ fn an_introspection_gives_the_same_as_its_sdl() {
 #[test]
 fn the_questions_are_valid_and_a_deep_or_large_answer_is_refused() {
     // Only the last leaves out what would hide a deprecated argument.
-    let [all, before, last] = questions();
+    let [all, before, older, last] = questions();
     assert_eq!(before, all.replace(" isOneOf", ""));
     assert_ne!(before, all);
-    assert!(before.contains("args(includeDeprecated: true)"));
-    assert!(before.contains("inputFields(includeDeprecated: true)"));
+    let newer = [" specifiedByURL", " isRepeatable"];
+    assert!(newer.iter().all(|part| before.contains(part)));
+    assert_eq!(older, before.replace(newer[0], "").replace(newer[1], ""));
+    assert!(older.contains("args(includeDeprecated: true)"));
+    assert!(older.contains("inputFields(includeDeprecated: true)"));
     assert!(!last.contains("args(") && !last.contains("inputFields("));
     for ask in questions() {
         let found = super::super::operation(&ask, None).unwrap();

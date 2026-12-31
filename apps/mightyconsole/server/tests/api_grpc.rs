@@ -106,6 +106,8 @@ enum Reflects {
     Off,
     /// The package it has it in, and the services it lists beside its files' own.
     On(&'static str, Vec<FileDescriptorProto>, Vec<String>),
+    /// The same as v1, one call for each permit.
+    Held(Arc<tokio::sync::Semaphore>, Vec<FileDescriptorProto>),
     /// Any other answers, for each question.
     With(Answers),
     /// A web server: no gRPC.
@@ -267,6 +269,10 @@ async fn reflect(how: Reflects, path: String, headers: HeaderMap, mut asked: Ask
     let (files, extra) = match (&how, version) {
         (Reflects::On(v, files, extra), Some(version)) if *v == version => {
             (files.clone(), extra.clone())
+        }
+        (Reflects::Held(gate, files), Some("v1")) => {
+            gate.acquire().await.unwrap().forget();
+            (files.clone(), Vec::new())
         }
         (Reflects::Asks(wanted, files), Some(_)) => {
             if headers.get("authorization").and_then(|v| v.to_str().ok()) != Some(wanted) {
@@ -1185,4 +1191,74 @@ async fn the_background_check_syncs_a_reflected_schema_reached_directly_only() {
     assert_eq!(entry["detail"]["protocol"], "grpc", "{entry}");
     assert_eq!(entry["target"]["id"], *direct, "{entry}");
     assert!(!entry.to_string().contains(SECRET));
+}
+
+/// An API that does not answer holds no upload back, its answer does not replace one, and it is
+/// asked once at a time.
+#[tokio::test]
+async fn an_upload_does_not_wait_for_an_api_and_stays_current() {
+    let mut b = Bench::start().await;
+    let api = Api::start(None).await;
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    api.reflects(Reflects::Held(Arc::clone(&gate), shop_files("")));
+    let url = format!("http://127.0.0.1:{}", api.port);
+    let (id, conn) = b.api(1, fields(&url), json!({})).await;
+    let mut vic = person(&b.t, &mut b.admin, 5, "human:oidc:vic", "viewer").await;
+    let theirs = connect(&mut vic, 1, &id).await;
+    let calls = |n: usize| {
+        let api = api.clone();
+        async move { crate::api_live::until("a call", || api.got().len() >= n).await }
+    };
+
+    // Opening the API asks for it.
+    calls(1).await;
+    gate.add_permits(1);
+    let store = Arc::clone(b.t.server.store());
+    crate::api_live::until("the sync on open", || {
+        let row = store.api_schema(&id, "grpc").unwrap();
+        row.is_some_and(|r| r.current == Some(1))
+    })
+    .await;
+
+    let start = api.got().len();
+    vic.call(10, "api.schema.sync", asks(&theirs, json!({})))
+        .await;
+    calls(start + 1).await;
+    b.admin
+        .call(10, "api.schema.sync", asks(&conn, json!({})))
+        .await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(api.got().len(), start + 1, "asked twice at once");
+    gate.add_permits(1);
+    assert_eq!(vic.result(10).await["outcome"], "unchanged");
+    calls(start + 2).await;
+    gate.add_permits(1);
+    assert_eq!(b.admin.result(10).await["outcome"], "unchanged");
+
+    for (n, input) in [(20, json!({})), (40, json!({ "environment": "dev" }))] {
+        let before = api.got().len();
+        vic.call(n, "api.schema.sync", asks(&theirs, input)).await;
+        calls(before + 1).await;
+        let text = shop(&format!("rpc Up{n}(GetRequest) returns (Item);"));
+        let files: [(&str, &[u8]); 2] = [
+            ("shop/v1/item.proto", ITEM.as_bytes()),
+            ("shop/v1/shop.proto", text.as_bytes()),
+        ];
+        let up = uploaded(&mut b.admin, n, &conn, &files).await["sync"].clone();
+        assert_eq!(up["outcome"], "new", "{up}");
+        gate.add_permits(1);
+        let out = vic.result(n).await;
+        assert_eq!(out["outcome"], "recent", "{out}");
+        assert_eq!(out["version"], up["version"], "{out}");
+        let row = store.api_schema(&id, "grpc").unwrap().unwrap();
+        assert_eq!(json!(row.current), up["version"]);
+        assert_eq!(row.definition.as_deref(), Some("upload"));
+        // From the environment again.
+        let before = api.got().len();
+        let back = asks(&conn, json!({ "environment": "dev" }));
+        b.admin.call(n + 10, "api.schema.sync", back).await;
+        calls(before + 1).await;
+        gate.add_permits(1);
+        assert_eq!(b.admin.result(n + 10).await["outcome"], "new");
+    }
 }
