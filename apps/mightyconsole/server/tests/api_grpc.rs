@@ -360,7 +360,11 @@ impl Bench {
             audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
             ..mightyconsole_server::StartOptions::default()
         };
-        let t = start_with(None, options).await;
+        // Open connections look soon whether the right is still there.
+        let soon = |c: &mut mightyconsole_server::ServeConfig| {
+            c.api_live.check_every = std::time::Duration::from_millis(200);
+        };
+        let t = start_configured(None, options, soon).await;
         let id = t.server.store().account_by_username("admin").unwrap();
         let id = id.unwrap().principal_id();
         let admin = t.tab(&t.browser_as(&id, &[]).await).await;

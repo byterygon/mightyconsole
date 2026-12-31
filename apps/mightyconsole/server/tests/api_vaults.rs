@@ -409,3 +409,82 @@ async fn a_sample_and_a_run_ask_before_a_vault_is_read() {
     assert!(!page.to_string().contains("pw+tok"), "{page}");
     assert_eq!(seen.lock().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_confirmed_reference_is_asked_for_again_for_another_grpc_address() {
+    use crate::api_grpc::{Api, Reflects, shop_files, synced};
+    let (settings, seen) = vault().await;
+    let options = mightyconsole_server::StartOptions::default();
+    let t = start_configured(None, options, |c| c.vaults = vec![settings]).await;
+    let port = echo_site().await;
+    let admin = t.server.store().account_by_username("admin").unwrap();
+    let admin = admin.unwrap().principal_id();
+    let mut tab = t.tab(&t.browser_as(&admin, &[]).await).await;
+    let (api, other) = (Api::start(None).await, Api::start(None).await);
+    api.reflects(Reflects::On("v1", shop_files(""), Vec::new()));
+    let at = |api: &Api| json!(format!("http://127.0.0.1:{}", api.port));
+    let mut fields = json!({ "onServerHost": true,
+        "environments": [{ "id": "dev", "name": "dev", "grpcUrl": at(&api),
+            "baseUrl": format!("http://127.0.0.1:{port}/v1"),
+            "variables": { "shared": format!("{{{{{PASSWORD}}}}}") } }] });
+    let new =
+        json!({ "tool": "api", "name": "x", "owner": { "kind": "shared" }, "fields": fields });
+    tab.call(1, "profiles.create", new).await;
+    let made = tab.result(1).await;
+    tab.call(2, "api.connect", json!({ "profileId": made["id"] }))
+        .await;
+    let conn = tab.result(2).await["connId"].clone();
+    let login = json!({ "vault": "corp", "token": "tok-ann" });
+    tab.call(3, "vaults.login.set", login).await;
+    tab.result(3).await;
+    synced(&mut tab, 4, &conn).await;
+
+    let none = json!({ "kind": "none" });
+    let http = sending(&conn, &request("{{shared}}", none.clone()));
+    let mut grpc = http.clone();
+    grpc["request"] = json!({ "kind": "request", "name": "g", "protocol": "grpc", "method": "POST",
+        "path": "/shop.v1.Shop/Get", "params": [], "auth": none, "variables": {},
+        "headers": [{ "name": "x-from", "value": "{{shared}}" }],
+        "body": { "mediaType": "application/json", "text": "{\"id\":\"a\"}", "form": [] } });
+    let confirmed = |input: &Value| {
+        let mut input = input.clone();
+        input["acceptedReferences"] = json!([PASSWORD]);
+        input
+    };
+    tab.call(5, "api.send.read", confirmed(&http)).await;
+    tab.result(5).await;
+    let got = |api: &Api| {
+        let calls = api
+            .got()
+            .into_iter()
+            .filter(|g| g.path == "/shop.v1.Shop/Get");
+        calls
+            .map(|g| g.headers["x-from"].clone())
+            .collect::<Vec<_>>()
+    };
+    // The gRPC address is another place than the base URL, and each new one another again.
+    for (n, api) in [(10, &api), (20, &other)] {
+        if n == 20 {
+            fields["environments"][0]["grpcUrl"] = at(api);
+            tab.call(21, "profiles.get", json!({ "id": made["id"] }))
+                .await;
+            let etag = tab.result(21).await["etag"].clone();
+            let change = json!({ "id": made["id"], "etag": etag, "fields": fields });
+            tab.call(22, "profiles.update", change).await;
+            tab.result(22).await;
+        }
+        let asked = seen.lock().unwrap().len();
+        tab.call(n + 3, "api.send.write", grpc.clone()).await;
+        let e = tab.error(n + 3, Code::InvalidArgument).await;
+        let details = e.details.as_ref().unwrap();
+        assert_eq!(details["field"], "acceptedReferences", "{details}");
+        assert!(got(api).is_empty());
+        assert_eq!(seen.lock().unwrap().len(), asked);
+        for (n, input) in [(n + 4, confirmed(&grpc)), (n + 5, grpc.clone())] {
+            tab.call(n, "api.send.write", input).await;
+            let out = tab.result(n).await;
+            assert_eq!(out["grpc"]["status"]["code"], 0, "{out}");
+        }
+        assert_eq!(got(api), ["pw+tok-ann", "pw+tok-ann"]);
+    }
+}

@@ -686,7 +686,7 @@ pub(super) fn with_encoded(mut secrets: Vec<String>) -> Vec<String> {
                 build::encode_segment(s),
                 url::form_urlencoded::byte_serialize(s.as_bytes()).collect(),
                 build::as_typed(s),
-                // In the JSON of an answer.
+                // In the JSON of an answer, or of a gRPC message.
                 serde_json::to_string(s)
                     .map(|j| j[1..j.len() - 1].to_owned())
                     .unwrap_or_default(),

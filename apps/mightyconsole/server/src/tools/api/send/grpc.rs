@@ -27,6 +27,8 @@ use crate::tools::api::schema;
 
 /// Read on the way in: a message up to this size takes no time worth a thread.
 const INLINE: usize = 32 * 1024;
+/// The JSON of a status's details together; the others stay bytes.
+const MAX_DETAILS: usize = 1024 * 1024;
 const UNAUTHENTICATED: u32 = 16;
 
 /// How a gRPC call ended (DOC-41 §8.2). A message is in the answer's `body`, as JSON.
@@ -244,7 +246,8 @@ fn holds(bytes: &[u8], secrets: &[String]) -> bool {
     mask(&text, secrets) != text
 }
 
-/// Headers or trailers of the API, secrets masked. The details of the status are shown apart.
+/// Headers or trailers of the API, secrets masked. The message and the details of the status are
+/// shown apart: as they come, they are encoded.
 fn listed(headers: &HeaderMap, secrets: &[String]) -> Vec<ApiHeaderValue> {
     let value = |name: &HeaderName, v: &HeaderValue| {
         let text = String::from_utf8_lossy(v.as_bytes());
@@ -257,7 +260,7 @@ fn listed(headers: &HeaderMap, secrets: &[String]) -> Vec<ApiHeaderValue> {
     };
     headers
         .iter()
-        .filter(|(name, _)| name.as_str() != "grpc-status-details-bin")
+        .filter(|(name, _)| !matches!(name.as_str(), "grpc-status-details-bin" | "grpc-message"))
         .map(|(name, v)| ApiHeaderValue {
             name: name.as_str().to_owned(),
             value: value(name, v),
@@ -266,12 +269,17 @@ fn listed(headers: &HeaderMap, secrets: &[String]) -> Vec<ApiHeaderValue> {
         .collect()
 }
 
-/// `status` for the page, its details as far as `pool` has their types, secrets masked.
-fn status_of(status: Status, pool: &DescriptorPool, secrets: &[String]) -> ApiGrpcStatus {
-    let details = status.details.into_iter().map(|any| {
+/// `all` for the page as far as `pool` has their types, secrets masked.
+fn details_of(
+    all: Vec<prost_types::Any>,
+    pool: &DescriptorPool,
+    secrets: &[String],
+) -> Vec<ApiGrpcDetail> {
+    let mut left = MAX_DETAILS;
+    let details = all.into_iter().map(|any| {
         let name = any.type_url.rsplit('/').next().unwrap_or_default();
         let of = pool.get_message_by_name(name);
-        let json = of.and_then(|of| json::shown(&of, &any.value).ok());
+        let json = of.and_then(|of| json::shown_within(&of, &any.value, &mut left).ok());
         ApiGrpcDetail {
             base64: json.is_none().then(|| match holds(&any.value, secrets) {
                 true => MASK.to_owned(),
@@ -281,12 +289,25 @@ fn status_of(status: Status, pool: &DescriptorPool, secrets: &[String]) -> ApiGr
             url: mask(&any.type_url, secrets),
         }
     });
-    ApiGrpcStatus {
-        details: details.collect(),
+    details.collect()
+}
+
+/// `status` for the page, its details read off the async threads.
+async fn status_of(
+    status: Status,
+    pool: &DescriptorPool,
+    secrets: &[String],
+) -> Result<ApiGrpcStatus, ToolError> {
+    let (all, pool, hide) = (status.details, pool.clone(), secrets.to_vec());
+    Ok(ApiGrpcStatus {
+        details: match all.is_empty() {
+            true => Vec::new(),
+            false => schema::in_turn(move || Ok(details_of(all, &pool, &hide))).await?,
+        },
         code: status.code,
         name: status_name(status.code).to_owned(),
         message: mask(&status.message, secrets),
-    }
+    })
 }
 
 /// Why an answer without a gRPC status is none.
@@ -464,8 +485,9 @@ impl Ready {
                 (_, None) if ok => Some("the API said OK and sent no message".to_owned()),
                 _ => None,
             };
-            let pool = self.method.parent_pool().clone();
-            out.status = status.map(|s| status_of(s, &pool, secrets));
+            if let Some(status) = status {
+                out.status = Some(status_of(status, self.method.parent_pool(), secrets).await?);
+            }
         }
         if let Some(message) = message.filter(|_| out.problem.is_none()) {
             match decoded(&self.method.output(), message).await? {
@@ -616,7 +638,10 @@ impl Reader {
             None => self.call.head().await.ok().map(no_status),
         };
         let name = status.as_ref().map(|s| audited(s.code));
-        out.status = status.map(|s| status_of(s, self.of.parent_pool(), &self.secrets));
+        if let Some(status) = status {
+            let status = status_of(status, self.of.parent_pool(), &self.secrets).await;
+            out.status = Some(status.map_err(|e| (LiveEnd::Lost, Some(e.message)))?);
+        }
         if out.status.is_none() {
             out.problem.clone_from(&why);
         }
@@ -633,4 +658,25 @@ pub(super) fn audited(code: u32) -> String {
     format!("{code} {}", status_name(code))
         .trim_end()
         .to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_details_of_a_status_share_one_limit() {
+        let long = "n".repeat(300_000);
+        let text = format!("syntax = \"proto3\"; message A {{ int32 {long} = 1; }}");
+        let schema = schema::proto::compile(vec![("a.proto".into(), text)], &[]).unwrap();
+        let detail = prost_types::Any {
+            type_url: "x/A".into(),
+            value: vec![8, 1],
+        };
+        let out = details_of(vec![detail; 2_000], &schema.pool, &[]);
+        assert_eq!(out.len(), 2_000);
+        let json = out.iter().filter_map(|d| d.json.as_ref());
+        assert_eq!(json.map(String::len).sum::<usize>(), 3 * (300_000 + 6));
+        assert!(out[3..].iter().all(|d| d.base64.as_deref() == Some("CAE=")));
+    }
 }

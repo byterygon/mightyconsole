@@ -109,7 +109,12 @@ impl Reading<'_> {
         let mut open: Vec<String> = Vec::new();
         for draft in drafts {
             let wanted = used(draft, mine).wanted;
-            let place = |name: &str| (env.base_url.trim().to_owned(), name.to_owned());
+            // Where the value goes: a gRPC call has an address of its own.
+            let address = match super::grpc::is_grpc(draft) {
+                true => env.grpc_url.as_deref().unwrap_or_default(),
+                false => &env.base_url,
+            };
+            let place = |name: &str| (address.trim().to_owned(), name.to_owned());
             for (name, _) in wanted.iter().filter(|(_, shared)| **shared) {
                 let known = self.conn.accepted().contains(&place(name));
                 if !known && !accepted.contains(name) && !open.contains(name) {

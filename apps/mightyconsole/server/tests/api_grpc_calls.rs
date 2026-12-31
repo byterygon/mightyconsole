@@ -73,6 +73,7 @@ fn zipped_frame(message: &[u8]) -> Bytes {
 enum Part {
     Data(Bytes),
     Trailers(u32),
+    End(HeaderMap),
 }
 
 type Headers = &'static [(&'static str, &'static str)];
@@ -161,6 +162,7 @@ impl Calls {
                         let part = match part {
                             Part::Data(bytes) => Frame::data(bytes),
                             Part::Trailers(code) => status(code, ""),
+                            Part::End(trailers) => Frame::trailers(trailers),
                         };
                         if to.send(part).await.is_err() {
                             return;
@@ -254,9 +256,7 @@ fn not_found() -> Frame<Bytes> {
         any("other.Thing", vec![1, 2]),
         any("other.Thing", format!("\u{1}{TOKEN}").into_bytes()),
     ] {
-        let any = any.encode_to_vec();
-        details.extend([0x1a, u8::try_from(any.len()).unwrap()]);
-        details.extend(any);
+        prost::encoding::message::encode(3, &any, &mut details);
     }
     let mut frame = status(5, &format!("no%20such item {TOKEN}"))
         .into_trailers()
@@ -1149,4 +1149,175 @@ async fn a_saved_call_stays_one_and_is_marked_against_the_schema() {
     bad["path"] = json!("/shop");
     b.admin.call(15, "api.requests.save", saves(bad)).await;
     b.admin.error(15, Code::InvalidArgument).await;
+}
+
+/// A secret that changes its looks in JSON and in a status message.
+const ODD: &str = "\"qu\"ote\\pin %x\"";
+
+/// Trailers of `NOT_FOUND` whose message, metadata and detail hold [`ODD`].
+fn odd_end() -> Part {
+    let mut text = Vec::new();
+    let detail = prost_types::Any {
+        type_url: "x/shop.v1.Item".into(),
+        value: bytes("Item", json!({ "id": ODD })),
+    };
+    prost::encoding::message::encode(3, &detail, &mut text);
+    let mut end = status(5, "gone: \"qu\"ote\\pin%20%25x\"")
+        .into_trailers()
+        .unwrap();
+    let details = BASE64.encode(text).parse().unwrap();
+    end.insert("grpc-status-details-bin", details);
+    Part::End(end)
+}
+
+/// Whether [`ODD`] is in `out` in any of its forms.
+fn shows_odd(out: &Value) -> bool {
+    // As the page gets it, each text is JSON once more.
+    let mut texts = vec![out];
+    while let Some(value) = texts.pop() {
+        match value {
+            Value::String(t) if ["ote\\", "pin %", "pin%20"].iter().any(|p| t.contains(p)) => {
+                return true;
+            }
+            Value::Array(all) => texts.extend(all),
+            Value::Object(all) => texts.extend(all.values()),
+            _ => {}
+        }
+    }
+    false
+}
+
+#[tokio::test]
+async fn a_secret_that_json_or_the_status_writes_in_another_way_is_masked() {
+    let (mut b, api, _, conn) = ready().await;
+    let pin = json!({ "connId": conn, "field": "environments.dev.variables.pin", "value": ODD });
+    b.admin.call(10, "api.mine.secrets.set", pin).await;
+    b.admin.result(10).await;
+    let more = json!({ "headers": [{ "name": "x-pin", "value": "{{pin}}" }] });
+    api.calls.says(&[], vec![odd_end()]);
+    let input = call(&conn, "Get", json!({ "id": "a" }), more.clone());
+    let out = sent(&mut b.admin, 11, input).await;
+    assert_eq!(api.got().pop().unwrap().headers["x-pin"], ODD);
+    let grpc = &out["grpc"];
+    assert_eq!(grpc["status"]["message"], "gone: •••", "{out}");
+    let detail = &grpc["status"]["details"][0];
+    assert_eq!(detail["json"], r#"{"id":"•••"}"#, "{out}");
+    assert!(!shows_odd(&out), "{out}");
+    // The status says it already.
+    assert!(!grpc["trailers"].to_string().contains("grpc-message"));
+
+    // The same on an open connection, in its messages too.
+    let item = Part::Data(frame(&bytes("Item", json!({ "id": ODD }))));
+    api.calls.says(&[], vec![item, odd_end()]);
+    let input = call(&conn, "Watch", json!({ "id": "1x1" }), more);
+    let (out, _, mut lines) = streamed(&mut b.admin, 20, &conn, input).await;
+    assert!(!shows_odd(&out), "{out}");
+    let line = message(&mut b.admin, &mut lines).await;
+    assert_eq!(line["text"], r#"{"id":"•••"}"#, "{line}");
+    let last = lines.next(&mut b.admin).await;
+    let detail = &last["answer"]["grpc"]["status"]["details"][0];
+    assert_eq!(detail["json"], r#"{"id":"•••"}"#, "{last}");
+    assert!(!shows_odd(&last), "{last}");
+    assert!(!last.to_string().contains("grpc-message"), "{last}");
+    let end = lines.end(&mut b.admin).await;
+    assert!(!shows_odd(&end), "{end}");
+}
+
+#[tokio::test]
+async fn a_streaming_call_asks_first_in_a_protected_environment_and_ends_with_the_right() {
+    let (mut b, api, id, _) = ready().await;
+    let mut op = person(&b.t, &mut b.admin, 10, "human:oidc:op", "operator").await;
+    let conn = connect(&mut op, 1, id.as_str().unwrap()).await;
+    let before = api.got().len();
+    let talk = |more: Value| call(&conn, "Talk", json!({}), more);
+    let prod = json!({ "environment": "prod" });
+    op.call(2, "api.send.write", talk(prod)).await;
+    let e = op.error(2, Code::InvalidArgument).await;
+    assert_eq!(e.details.as_ref().unwrap()["field"], "protectedConfirmed");
+    assert_eq!(api.got().len(), before);
+    let yes = json!({ "environment": "prod", "protectedConfirmed": true });
+    let (_, live, mut lines) = streamed(&mut op, 3, &conn, talk(yes)).await;
+    assert_eq!(lines.next(&mut op).await["event"], "answered");
+    assert_eq!(api.calls.open(), 1);
+
+    // Another role, the sign-in stays.
+    b.t.server.policy().update(|p| {
+        let roles = p.direct.get_mut("human:oidc:op").unwrap();
+        "viewer".clone_into(&mut roles[0].role);
+    });
+    let end = lines.end(&mut op).await;
+    assert_eq!(end["ended"], "access", "{end}");
+    until("the API's call is over", || api.calls.open() == 0).await;
+    let text = says(&conn, &live, json!({ "id": "late" }));
+    op.call(9, "api.live.message", text).await;
+    assert!(op.frame(9).await.payload.starts_with(b"{\"code\""));
+    assert!(api.calls.sent.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn another_grpc_address_alone_takes_the_stored_secrets_along() {
+    let (mut b, api, id, conn) = ready().await;
+    for (n, field) in [
+        (10, "environments.dev.schemes.bearerAuth"),
+        (11, "environments.dev.variables.pin"),
+    ] {
+        let own = json!({ "connId": conn, "field": field, "value": "my-own-secret" });
+        b.admin.call(n, "api.mine.secrets.set", own).await;
+        b.admin.result(n).await;
+    }
+    let owner = json!({ "owner": { "kind": "profile", "id": id } });
+    b.admin.call(12, "secrets.status", owner.clone()).await;
+    let shared = b.admin.result(12).await.to_string();
+    assert!(shared.contains("environments.dev.schemes.bearerAuth"));
+    let status = json!({ "connId": conn });
+    b.admin
+        .call(13, "api.mine.secrets.status", status.clone())
+        .await;
+    let mine = b.admin.result(13).await.to_string();
+    assert!(mine.contains("bearerAuth") && mine.contains("variables.pin"));
+
+    b.admin.call(14, "profiles.get", json!({ "id": id })).await;
+    let kept = b.admin.result(14).await;
+    let mut f = kept["fields"].clone();
+    let elsewhere = crate::api_grpc::Api::start(None).await;
+    f["environments"][0]["grpcUrl"] = json!(format!("http://127.0.0.1:{}", elsewhere.port));
+    let change = json!({ "id": id, "etag": kept["etag"], "fields": f });
+    b.admin.call(15, "profiles.update", change).await;
+    b.admin.result(15).await;
+
+    b.admin.call(16, "secrets.status", owner).await;
+    let shared = b.admin.result(16).await.to_string();
+    assert!(!shared.contains("environments.dev"), "{shared}");
+    b.admin.call(17, "api.mine.secrets.status", status).await;
+    let mine = b.admin.result(17).await.to_string();
+    assert!(!mine.contains("environments.dev"), "{mine}");
+    // Nothing of them reaches the new address.
+    let auth = json!({ "auth": { "kind": "scheme", "scheme": "bearerAuth" } });
+    let input = call(&conn, "Get", json!({ "id": "a" }), auth);
+    sent(&mut b.admin, 18, input).await;
+    let got = elsewhere.got().pop().unwrap();
+    assert!(!got.headers.contains_key("authorization"), "{got:?}");
+    assert!(!api.got().is_empty());
+}
+
+#[tokio::test]
+async fn a_schema_that_cannot_be_read_leaves_the_list_of_requests() {
+    let (mut b, _api, id, conn) = ready().await;
+    let request = call(&conn, "Get", json!({ "id": "a" }), json!({}))["request"].clone();
+    crate::api_runs::save(&mut b.admin, 10, &conn, "g", request, Value::Null).await;
+    let store = b.t.server.store();
+    let id = id.as_str().unwrap();
+    let mut row = store.api_schema(id, "grpc").unwrap().unwrap();
+    row.current = Some(99);
+    store.put_api_schema(id, "grpc", &row).unwrap();
+    b.admin
+        .call(20, "api.requests.list", json!({ "connId": conn }))
+        .await;
+    let list = b.admin.result(20).await;
+    assert!(list.to_string().contains("notInSpec"), "{list}");
+    // A send says what is wrong.
+    let input = call(&conn, "Get", json!({ "id": "a" }), json!({}));
+    b.admin.call(21, "api.send.write", input).await;
+    let e: Value = serde_json::from_slice(&b.admin.frame(21).await.payload).unwrap();
+    assert!(e.to_string().contains("version 99"), "{e}");
 }
