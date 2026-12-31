@@ -1,0 +1,20 @@
+// The gRPC service of the lab's `api` stand-in that its reflection leaves out: upload this file,
+// with lab/common/money.proto. labtools/api_grpc.py builds the same descriptors.
+syntax = "proto3";
+
+package lab.ledger.v1;
+
+import "lab/common/money.proto";
+
+service Ledger {
+  rpc GetBalance(GetBalanceRequest) returns (Balance);
+}
+
+message GetBalanceRequest {
+  string account = 1;
+}
+
+message Balance {
+  string account = 1;
+  lab.common.Money amount = 2;
+}

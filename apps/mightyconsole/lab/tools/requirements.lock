@@ -534,6 +534,15 @@ graphql-core==3.3.2 \
     --hash=sha256:15d6eee7d4364fbc202833bc6bd0d504004d8ae7c0aaf620fa884d8e437622f2 \
     --hash=sha256:d83f49ee18d2db89fb575dab6ffefa8aa1bf5f60dff8a6781db6f63420041348
     # via -r requirements.in
+grpcio==1.86.1 \
+    --hash=sha256:97486fc0edbdb0eaf772cc48b9d202753f4cc6d5f0256f8f709183daa18f998c \
+    --hash=sha256:9c0c24336610a4a02607336b73ddd12d8751cbff6fb1d6e3ba937ef30a3bffb5
+    # via
+    #   -r requirements.in
+    #   grpcio-reflection
+grpcio-reflection==1.86.1 \
+    --hash=sha256:c698845d883fed3daf767425a59e27bb97f118f69780749ddf4a1f98aa0b8934
+    # via -r requirements.in
 h11==0.16.0 ; sys_platform != 'emscripten' \
     --hash=sha256:4e35b956cf45792e4caa5885e69fba00bdbc6ffafbfa020300e549b208ee5ff1 \
     --hash=sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86
@@ -585,6 +594,7 @@ protobuf==7.36.2 \
     #   -r requirements.in
     #   confluent-kafka
     #   googleapis-common-protos
+    #   grpcio-reflection
     #   temporalio
 pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy' \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
@@ -648,6 +658,7 @@ typing-extensions==4.16.0 \
     --hash=sha256:dc983d19a509c94dba722ee6abd33940f7c05a89e243c47e907eb4db6f1a43e5
     # via
     #   anyio
+    #   grpcio
     #   httpx2
     #   nexus-rpc
     #   temporalio

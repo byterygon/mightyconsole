@@ -2,7 +2,8 @@
 //! each captured Swagger UI page, a spec behind an SSH jump host synced to its second version, and a
 //! send through that jump host to the stand-in's echo (TSK-266).
 //! Its event stream that drops goes on after the last event (TSK-422). Its SOAP service gives its
-//! WSDL, an answer and a fault (TSK-426).
+//! WSDL, an answer and a fault (TSK-426). Its gRPC port gives its schema and answers each type of
+//! call (TSK-428).
 //! Needs `lab up routes`; run with
 //! `cargo test -p mightyconsole-server --features lab-tests --test integration api_lab`. The lab's
 //! files come from `lab/.generated` (or `MIGHTYCONSOLE_LAB_GENERATED`).
@@ -366,4 +367,116 @@ async fn a_wsdl_read_from_its_address_gives_requests_the_service_answers() {
             n += 1;
         }
     }
+}
+
+#[tokio::test]
+async fn its_grpc_services_give_a_schema_and_answer_each_type_of_call() {
+    let t = start().await;
+    let mut tab = admin_tab(&t).await;
+    let environment = json!({ "id": "lab", "name": "lab", "baseUrl": format!("http://{HERE}:8090/v1"),
+        "grpcUrl": format!("http://{HERE}:8093") });
+    let new = json!({ "tool": "api", "name": "gRPC", "owner": { "kind": "personal" },
+        "fields": { "onServerHost": true, "environments": [environment] } });
+    tab.call(1, "profiles.create", new).await;
+    let id = tab.result(1).await["id"].clone();
+    tab.call(2, "api.connect", json!({ "profileId": id })).await;
+    let conn = tab.result(2).await["connId"].clone();
+    // Every method of the service that the reflection lists; the other one is not there.
+    let synced = crate::api_grpc::synced(&mut tab, 3, &conn).await;
+    assert_eq!(synced["version"], 1, "{synced}");
+
+    let call = |path: &str, message: Value| {
+        json!({ "connId": conn, "environment": "lab", "request": { "kind": "request", "name": "g",
+            "protocol": "grpc", "method": "POST", "path": path, "params": [], "headers": [],
+            "auth": { "kind": "none" }, "variables": {}, "body": { "mediaType": "application/json",
+                "text": message.to_string(), "form": [] } } })
+    };
+    let payments = |method: &str| format!("/lab.payments.v1.Payments/{method}");
+    let body = |out: &Value| -> Value {
+        let body = BASE64.decode(out["body"]["base64"].as_str().unwrap());
+        serde_json::from_slice(&body.unwrap()).unwrap()
+    };
+    let get = call(&payments("GetPayment"), json!({ "id": "p-1" }));
+    tab.call(4, "api.send.write", get).await;
+    let out = tab.result(4).await;
+    let paid = json!({ "currency": "EUR", "units": "250" });
+    assert_eq!(body(&out), json!({ "id": "p-1", "amount": paid }));
+    assert_eq!(out["grpc"]["status"]["name"], "OK");
+    assert!(out["headers"].to_string().contains("x-lab-server"));
+    let trailers = out["grpc"]["trailers"].to_string();
+    assert!(trailers.contains("x-lab-call") && trailers.contains("AAE"));
+
+    let locked = call(&payments("GetPayment"), json!({ "id": "locked" }));
+    tab.call(5, "api.send.write", locked).await;
+    let status = tab.result(5).await["grpc"]["status"].clone();
+    assert_eq!(status["name"], "FAILED_PRECONDITION", "{status}");
+    let details = &status["details"];
+    let refusal = r#"{"field":"id","reason":"the period is closed"}"#;
+    assert_eq!(details[0]["json"], refusal, "{status}");
+    assert!(details[1]["base64"].is_string(), "{status}");
+
+    for (n, method, takes) in [
+        (10, "WatchPayments", 0),
+        (20, "ImportPayments", 2),
+        (30, "Talk", 2),
+    ] {
+        let message = match takes {
+            0 => json!({ "count": 2, "ms": 10 }),
+            _ => json!({}),
+        };
+        tab.call(n, "api.send.write", call(&payments(method), message))
+            .await;
+        let live = tab.result(n).await["live"]["liveId"].clone();
+        let at = json!({ "connId": conn, "liveId": live });
+        let mut lines = Lines::open(&mut tab, n + 1, "api.live.openWrite", at.clone()).await;
+        for m in 0..takes {
+            let text = match method {
+                "Talk" => json!({ "text": format!("n-{m}") }),
+                _ => json!({ "id": format!("p-{m}") }),
+            };
+            let mut said = at.clone();
+            said["text"] = json!(text.to_string());
+            tab.call(n + 2 + m, "api.live.message", said).await;
+            tab.result(n + 2 + m).await;
+        }
+        if takes > 0 {
+            tab.call(n + 5, "api.live.endSending", at).await;
+            tab.result(n + 5).await;
+        }
+        let mut got = Vec::new();
+        let status = loop {
+            let line = lines.next(&mut tab).await;
+            match line["event"].as_str() {
+                Some("message") => got.push(line["text"].as_str().unwrap().to_owned()),
+                _ if line["answer"]["grpc"].is_object() => {
+                    break line["answer"]["grpc"]["status"]["name"].clone();
+                }
+                _ => {}
+            }
+        };
+        assert_eq!(status, "OK", "{method}");
+        let count = if method == "ImportPayments" { 1 } else { 2 };
+        assert_eq!(got.len(), count, "{method}: {got:?}");
+        if method == "ImportPayments" {
+            assert_eq!(got, [r#"{"count":2}"#]);
+        }
+        assert_eq!(lines.end(&mut tab).await["ended"], "ended");
+    }
+
+    // The service without reflection: from its files.
+    let balance = call(
+        "/lab.ledger.v1.Ledger/GetBalance",
+        json!({ "account": "a" }),
+    );
+    tab.call(40, "api.send.write", balance.clone()).await;
+    tab.error(40, Code::InvalidArgument).await;
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../lab/schemas");
+    let read = |path: &str| std::fs::read(dir.join(path)).unwrap();
+    let files = ["lab/ledger/ledger.proto", "lab/common/money.proto"];
+    let (ledger, money) = (read(files[0]), read(files[1]));
+    let files = [(files[0], &*ledger), (files[1], &*money)];
+    crate::api_grpc::uploaded(&mut tab, 50, &conn, &files).await;
+    tab.call(60, "api.send.write", balance).await;
+    let out = tab.result(60).await;
+    assert_eq!(body(&out)["amount"]["units"], "1000", "{out}");
 }

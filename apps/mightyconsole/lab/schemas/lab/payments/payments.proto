@@ -1,0 +1,45 @@
+// The gRPC service of the lab's `api` stand-in (TSK-428), listed by its reflection.
+// labtools/api_grpc.py builds the same descriptors.
+syntax = "proto3";
+
+package lab.payments.v1;
+
+import "lab/common/money.proto";
+
+service Payments {
+  // `none` is NOT_FOUND, `locked` FAILED_PRECONDITION with two details: a Refusal, and a
+  // google.rpc.ErrorInfo, which this schema does not have.
+  rpc GetPayment(GetPaymentRequest) returns (Payment);
+  // One every `ms` (default 1000), `count` of them; 0 is without end.
+  rpc WatchPayments(WatchPaymentsRequest) returns (stream Payment);
+  rpc ImportPayments(stream Payment) returns (ImportSummary);
+  // Each note comes back.
+  rpc Talk(stream Note) returns (stream Note);
+}
+
+message GetPaymentRequest {
+  string id = 1;
+}
+
+message WatchPaymentsRequest {
+  int32 count = 1;
+  int32 ms = 2;
+}
+
+message Payment {
+  string id = 1;
+  lab.common.Money amount = 2;
+}
+
+message ImportSummary {
+  int32 count = 1;
+}
+
+message Note {
+  string text = 1;
+}
+
+message Refusal {
+  string field = 1;
+  string reason = 2;
+}
