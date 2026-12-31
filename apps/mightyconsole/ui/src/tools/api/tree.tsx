@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import type { ApiEndpoint, ApiItemSummary } from "@/gen/api";
 import type { MightyClient } from "@/app/client";
 import { i18n } from "@/i18n/i18n";
-import { ArrowClockwise, ArrowDown, ArrowImport, ArrowSort, ArrowUp, BoxMultiple, Clock, Code, Copy, Document, Edit, Folder, FolderOpen, Info, Search, Send, Star, Warning } from "@/lib/icons";
+import { ArrowClockwise, ArrowDown, ArrowImport, ArrowSort, ArrowUp, BookOpen, BoxMultiple, Clock, Code, Copy, Document, Edit, Folder, FolderOpen, Info, Search, Send, Star, Warning } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceAction, ResourceNode } from "../types";
 import { FOLDERS, deleteAction, moveBeside, neighbour, neverInSpec, requestsAmong, runAction } from "./arrange";
@@ -28,6 +28,7 @@ const t = i18n.t;
 /** The node ids under a profile; the tabs map back to them (`nodeOfTab`). */
 export const node = {
   spec: (p: string) => `${p}/overview`,
+  graphql: (p: string) => `${p}/graphql`,
   tag: (p: string, tag: string) => `${p}/tag/${tag}`,
   endpoint: (p: string, key: string) => `${p}/ep/${key}`,
   request: (p: string, id: string) => `${p}/rq/${id}`,
@@ -94,6 +95,14 @@ function specNode(p: ProfileRecord, connId: string): ResourceNode {
     open: { kind: "api.overview", params: {}, title: t(($) => $.tree.overview, { ns: "api" }) },
     actions: [{ label: t(($) => $.spec.syncNow, { ns: "api" }), run: sync }],
   };
+}
+
+/** The schema's own row: only for an API that has GraphQL (mockup g-schema). */
+function graphqlNode(p: ProfileRecord, connId: string): ResourceNode[] {
+  const { versions } = stateOf(connId).graphql;
+  if (versions?.current === undefined && !environmentsOf(p.fields).some((e) => e.graphqlUrl)) return [];
+  const title = t(($) => $.graphql.page, { ns: "api" });
+  return [{ id: node.graphql(p.id), label: title, icon: <Icon icon={BookOpen} />, ...(versions?.current === undefined ? {} : { meta: <span className="text-caption-1 text-fg-muted">{`v${versions.current}`}</span> }), open: { kind: "api.graphql", params: {}, title } }];
 }
 
 const named = (v: string) => (v.trim() === "" ? t(($) => $.tree.nameRequired, { ns: "api" }) : null);
@@ -301,11 +310,13 @@ export function placeName(place: string): string {
 const requestNode = (p: ProfileRecord, item: ApiItemSummary, connId: string, listed?: string): ResourceNode => {
   // Among the favourites and the recent ones it would be the same find twice.
   const found = listed ? {} : foundIn(connId, item);
+  const misfit = stateOf(connId).graphql.misfits?.requests.some((m) => m.request === item.id && m.places.length > 0);
   return {
     id: listed ?? node.request(p.id, item.id),
     label: item.name,
     icon: item.protocol === "graphql" ? <Method method="GQL" /> : item.endpoint || !item.method ? <Icon icon={Document} /> : <Method method={item.method} />,
     ...(item.fit.marks.length > 0 ? { meta: <Icon icon={Warning} size="sm" className="text-warning-fg" aria-label={t(($) => $.tree.marks, { ns: "api", count: item.fit.marks.length })} /> } : {}),
+    ...(misfit ? { meta: <Icon icon={Warning} size="sm" className="text-warning-fg" aria-label={t(($) => $.graphql.misfitTitle, { ns: "api" })} /> } : {}),
     ...found,
     keywords: [item.method, item.path, found.keywords].filter(Boolean).join(" "),
     open: openRequest(item),
@@ -319,7 +330,7 @@ const requestNode = (p: ProfileRecord, item: ApiItemSummary, connId: string, lis
 export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
   const { index, items, samples, prefs, changes, loading, error } = stateOf(connId);
   const marks = treeMarks(changes);
-  const rows: ResourceNode[] = [specNode(p, connId)];
+  const rows: ResourceNode[] = [specNode(p, connId), ...graphqlNode(p, connId)];
   if (!index && (loading || error)) return rows;
   // An API without a spec has my folders and requests all the same.
   const every = index?.endpoints ?? [];

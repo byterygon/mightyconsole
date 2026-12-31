@@ -28,6 +28,7 @@ import { loadProfiles, recordStatesOf } from "@/profiles/migrate";
 import { browserKey, deleteProfile as deleteServerProfile, importRecord, listProfiles as listServerProfiles, saveProfile as saveServerProfile, updateRecord as updateServerRecord } from "@/profiles/server";
 import type { ProfileRecord } from "@/profiles/record";
 import { applyImport, exportFile, exportFileName, type ImportPlan, planImport, remapHop, importedLine, parentsFirst } from "@/profiles/transfer";
+import { schemaChanged } from "@/tools/api/graphql-schema";
 import { announce } from "@/tools/api/state";
 import { TOOLS, toolById, toolCategory, toolIcon, sourcesOf } from "@/tools/registry";
 import type { DescribedError, LiveState, ResourceNode, TabActionHandlers, TabEntry, TabPlace, TabProps, TabRecord, ToolModule } from "@/tools/types";
@@ -518,6 +519,21 @@ function Shell({ tools, routerConfig }: { tools: readonly ToolModule[]; routerCo
         type: "warning",
         timeout: 0,
         actionProps: { children: i18n.t(($) => $.banner.see, { ns: "api" }), onClick: () => openTabOf(event.profile, { kind: "api.changes", params: {}, title: i18n.t(($) => $.changes.tab, { ns: "api" }) }) },
+      });
+      return;
+    }
+    // Only for a version that breaks callers (DOC-41 §5.1). The gRPC schema has no page yet.
+    if (event.kind === "ApiSchemaChanged") {
+      if (event.schema !== "graphql") return;
+      const conn = connOf(event.profile);
+      if (conn.connId) schemaChanged(conn.connId);
+      const name = profileById(event.profile)?.name ?? "";
+      const title = i18n.t(($) => $.graphql.page, { ns: "api" });
+      toast.add({
+        title: i18n.t(($) => $.graphql.toast, { ns: "api", name, count: event.breaking, version: event.version }),
+        type: "warning",
+        timeout: 0,
+        actionProps: { children: i18n.t(($) => $.banner.see, { ns: "api" }), onClick: () => openTabOf(event.profile, { kind: "api.graphql", params: { version: event.version }, title }) },
       });
       return;
     }

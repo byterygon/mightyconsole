@@ -3,6 +3,7 @@
 //   overview                         the API's page
 //   changes                          the change log
 //   history                          my sends
+//   graphql                          the GraphQL schema and what changed in it
 //   docs                             the spec read like Swagger UI
 //   drift                            where responses differed from the spec
 //   cleanup                          my requests to clean up
@@ -28,6 +29,7 @@ export const apiHrefs: Record<string, (params: Record<string, unknown>) => Place
   "api.overview": () => ({ path: "overview" }),
   "api.history": () => ({ path: "history" }),
   "api.changes": () => ({ path: "changes" }),
+  "api.graphql": () => ({ path: "graphql" }),
   "api.docs": () => ({ path: "docs" }),
   "api.drift": () => ({ path: "drift" }),
   "api.cleanup": () => ({ path: "cleanup" }),
@@ -54,6 +56,7 @@ export function apiRoutes(parent: AnyRoute): AnyRoute[] {
         placeRoute(level, "samples", () => t(($) => $.sample.title, { ns: "api" }), (p) => ({ kind: "api.samples", params: { endpoint: keyOf(p) } })),
       ]),
     ]),
+    placeRoute(parent, "graphql", () => t(($) => $.graphql.page, { ns: "api" }), () => ({ kind: "api.graphql", params: {} })),
     placeRoute(parent, "docs", () => t(($) => $.docs.tab, { ns: "api" }), () => ({ kind: "api.docs", params: {} })),
     placeRoute(parent, "drift", () => t(($) => $.drift.tab, { ns: "api" }), () => ({ kind: "api.drift", params: {} })),
     placeRoute(parent, "cleanup", () => t(($) => $.cleanup.tab, { ns: "api" }), () => ({ kind: "api.cleanup", params: {} })),

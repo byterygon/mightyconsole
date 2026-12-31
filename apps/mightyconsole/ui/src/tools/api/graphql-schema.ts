@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { MightyClient } from "@/app/client";
 import { describeError } from "@/app/messages";
 import type { ApiSchemaVersionsOutput } from "@/gen/api";
+import type { Environment } from "./profile";
 import { type GraphqlState, clientOf, set, stateOf } from "./state";
 
 type Module = typeof import("./graphql");
@@ -46,17 +47,35 @@ export async function openSchema(client: MightyClient, connId: string, asked: bo
 }
 
 /** Asks the API for its schema. A sync that failed stays in the versions; one that was refused is `error`. */
-export async function syncSchema(client: MightyClient, connId: string, force = true): Promise<void> {
+export async function syncSchema(client: MightyClient, connId: string, force = true, environment: string | null = null): Promise<void> {
   if (stateOf(connId).graphql.syncing) return;
   put(client, connId, { syncing: true, error: null });
   try {
-    await client.api.schema.sync({ connId, kind: "graphql", environment: null, force });
+    await client.api.schema.sync({ connId, kind: "graphql", environment, force });
     await readVersions(client, connId);
   } catch (e) {
     put(client, connId, { error: describeError(e) });
   } finally {
     put(client, connId, { syncing: false });
   }
+}
+
+/** Where the copy came from, and whether the API can be asked again: an uploaded one stays until an editor takes it from an environment. */
+export function schemaSource(versions: ApiSchemaVersionsOutput | null, envs: readonly Environment[]): { environment: Environment | undefined; mayAsk: boolean } {
+  const uploaded = versions?.current !== undefined && versions.environment === undefined;
+  return { environment: envs.find((e) => e.id === versions?.environment), mayAsk: !uploaded && envs.some((e) => e.graphqlUrl) };
+}
+
+/** The newest version that changed one of `names`; undefined when none of the kept ones did. */
+export async function versionThatChanged(client: MightyClient, connId: string, names: readonly string[]): Promise<number | undefined> {
+  const all = (stateOf(connId).graphql.versions?.versions ?? []).map((v) => v.version).sort((a, b) => b - a);
+  for (const [n, to] of all.entries()) {
+    const from = all[n + 1];
+    if (from === undefined) break;
+    const found = await client.api.schema.changes({ connId, kind: "graphql", from, to }).catch(() => null);
+    if (found?.changes.some((c) => names.includes(c.name))) return to;
+  }
+  return undefined;
 }
 
 /** A version came in elsewhere, or from an upload here. */
