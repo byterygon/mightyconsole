@@ -146,6 +146,12 @@ pub enum Step {
         secrets: Vec<String>,
     },
     Message(Message),
+    /// More of the answer than [`Step::Opened`] had: its headers when they come later, or how it
+    /// ended. `note` goes with the entry of its end in the audit.
+    Answered {
+        answer: Value,
+        note: Option<Note>,
+    },
     Reconnecting {
         attempt: u32,
         wait: Duration,
@@ -161,6 +167,8 @@ pub type End = (LiveEnd, Option<String>);
 #[derive(Debug, PartialEq, Eq)]
 pub enum Out {
     Message(String),
+    /// What [`Offer::encode`] made of a message.
+    Encoded(Vec<u8>),
     End,
 }
 
@@ -173,6 +181,9 @@ pub enum Out {
 )]
 enum Line {
     Opened {
+        answer: Value,
+    },
+    Answered {
         answer: Value,
     },
     Message {
@@ -224,6 +235,9 @@ impl Guard {
 /// Reads the connection for the call that took it.
 type Incoming = Box<dyn FnOnce(Ctx) -> BoxStream<'static, Step> + Send>;
 type OnClosed = Box<dyn FnOnce(LiveClosed) + Send>;
+/// Makes a message of the page into its bytes: those, and the secrets that went into them, which
+/// are masked from then on.
+pub type Encode = dyn Fn(&str) -> Result<(Vec<u8>, Vec<String>), ToolError> + Send + Sync;
 
 /// An open connection as its protocol hands it over.
 pub struct Offer {
@@ -234,6 +248,9 @@ pub struct Offer {
     pub incoming: Incoming,
     /// Where messages go; none when the protocol takes none.
     pub outgoing: Option<mpsc::Sender<Out>>,
+    /// Runs for each message off the async threads, before it is recorded; none when they leave as
+    /// they are.
+    pub encode: Option<Arc<Encode>>,
     /// Identifiers for its audit entries.
     pub notes: Vec<Note>,
     /// Runs once when it closed, off the async threads.
@@ -268,11 +285,32 @@ struct Shared {
     tally: Mutex<Tally>,
     /// The page's call, the parent of what is recorded about the connection.
     call: OnceLock<String>,
+    encode: Option<Arc<Encode>>,
+    /// What is masked in everything that comes, the longest first.
+    secrets: Mutex<Arc<Vec<String>>>,
+    /// Notes that came with [`Step::Answered`].
+    answered: Mutex<Vec<Note>>,
 }
 
 impl Shared {
     fn tally(&self) -> MutexGuard<'_, Tally> {
         self.tally.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn secrets(&self) -> Arc<Vec<String>> {
+        let held = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(&held)
+    }
+
+    fn hide(&self, more: Vec<String>) {
+        let mut held = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = Arc::make_mut(&mut held);
+        for secret in more {
+            if !all.contains(&secret) {
+                all.push(secret);
+            }
+        }
+        all.sort_by_key(|s| std::cmp::Reverse(s.len()));
     }
 
     fn stop(&self, end: End) {
@@ -416,6 +454,8 @@ impl Drop for Finish {
                 let mut notes = vec![("tool", self.shared.guard.tool.to_owned())];
                 notes.extend(self.shared.notes.iter().cloned());
                 notes.push(("protocol", self.shared.protocol.to_owned()));
+                let answered = self.shared.answered.lock();
+                notes.append(&mut answered.unwrap_or_else(PoisonError::into_inner));
                 notes.extend(counts);
                 self.hub.audit_notes().add(ctx, notes);
             }
@@ -502,6 +542,9 @@ pub fn park<T: Send + Sync + 'static>(
             sent_at: Instant::now(),
         }),
         call: OnceLock::new(),
+        encode: offer.encode,
+        secrets: Mutex::default(),
+        answered: Mutex::default(),
     });
     let live_id = random_id();
     {
@@ -639,7 +682,6 @@ async fn pump(
     idle: Duration,
 ) -> End {
     const PAGE: End = (LiveEnd::Page, None);
-    let mut secrets = Vec::new();
     let mut quiet_since = shared.opened;
     loop {
         // Nothing is read while the page has no room, and that time is not the API's silence.
@@ -659,6 +701,8 @@ async fn pump(
         };
         let mut lines = Vec::new();
         let end = loop {
+            // Each time: a message sent meanwhile may have had one.
+            let secrets = shared.secrets();
             let line = match step {
                 None => break Some((LiveEnd::Ended, None)),
                 Some(Step::End((end, why))) => {
@@ -668,7 +712,7 @@ async fn pump(
                     answer,
                     secrets: now,
                 }) => {
-                    secrets = now;
+                    shared.hide(now);
                     Line::Opened { answer }
                 }
                 Some(Step::Reconnecting { attempt, wait, why }) => {
@@ -678,6 +722,13 @@ async fn pump(
                         wait_ms: u64::try_from(wait.as_millis()).unwrap_or(u64::MAX),
                         why: mask(&why, &secrets),
                     }
+                }
+                Some(Step::Answered { mut answer, note }) => {
+                    quiet_since = Instant::now();
+                    mask_all(&mut answer, &secrets);
+                    let held = shared.answered.lock();
+                    held.unwrap_or_else(PoisonError::into_inner).extend(note);
+                    Line::Answered { answer }
                 }
                 Some(Step::Message(m)) => {
                     quiet_since = Instant::now();
@@ -722,6 +773,16 @@ async fn pump(
     }
 }
 
+/// Masks every text in `value`, which this server made: it is not deep.
+fn mask_all(value: &mut Value, secrets: &[String]) {
+    match value {
+        Value::String(text) => *text = mask(text, secrets),
+        Value::Array(all) => all.iter_mut().for_each(|v| mask_all(v, secrets)),
+        Value::Object(all) => all.values_mut().for_each(|v| mask_all(v, secrets)),
+        _ => {}
+    }
+}
+
 /// Sends `text` on the caller's connection `live_id`, recorded before it leaves.
 pub async fn message(
     hub: &Hub,
@@ -737,7 +798,24 @@ pub async fn message(
     }
     let out = shared.out.lock().await;
     let to = sending(hub, ctx, &shared, out.as_ref()).await?;
-    let bytes = text.len() as u64;
+    let text = match &shared.encode {
+        None => Out::Message(text),
+        Some(encode) => {
+            let encode = Arc::clone(encode);
+            let tool = shared.guard.tool;
+            let made = tokio::task::spawn_blocking(move || encode(&text)).await;
+            let made =
+                made.map_err(|e| ToolError::new(ToolErrorKind::Remote, tool, e.to_string()))?;
+            let (bytes, secrets) = made?;
+            shared.hide(secrets);
+            Out::Encoded(bytes)
+        }
+    };
+    let bytes = match &text {
+        Out::Message(text) => text.len(),
+        Out::Encoded(bytes) => bytes.len(),
+        Out::End => 0,
+    } as u64;
     let number = shared.tally().messages_out + 1;
     let notes = vec![("number", number.to_string()), ("bytes", bytes.to_string())];
     let event = shared.event("api.live.message", Risk::Write, Outcome::Success, notes);
@@ -745,7 +823,7 @@ pub async fn message(
         let why = "the audit log could not be written: the message was not sent";
         return Err(RpcError::new(Code::Unavailable, why));
     }
-    to.send(Out::Message(text));
+    to.send(text);
     let mut tally = shared.tally();
     tally.messages_out = number;
     tally.bytes_out += bytes;

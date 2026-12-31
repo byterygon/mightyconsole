@@ -149,7 +149,7 @@ export function RunSheet({ client, connId, profile, name, folder, among, preset,
     setError(null);
     try {
       const input = { environment: envId, name, folder: folder ?? null, requests: chosen, iterations: repeats, data, delayMs: delay, stopOnFailure: stop, keepBodies: bodies, keepVariables: variables };
-      const run = await stops.through((said) => startRun(client, connId, { ...input, ...said }, { items, fields: profile.fields, mayWrite: writeRefused === null }));
+      const run = await stops.through((said) => startRun(client, connId, { ...input, ...said }, { items, fields: profile.fields, mayWrite: writeRefused === null }), stops.hostsOf(chosen));
       if (run === null) return setBusy(false);
       onStarted(run);
       onClose();

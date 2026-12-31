@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::proto::shown;
+use crate::tools::api::document::clip;
 
 /// Changes listed at most; all of them count.
 const MAX_LISTED: usize = 2_000;
@@ -186,11 +187,11 @@ pub fn types_below(from: impl IntoIterator<Item = MessageDescriptor>, max: usize
     ((messages, enums), false)
 }
 
-/// The type of a field as a `.proto` file writes it.
-pub fn type_text(field: &FieldDescriptor) -> String {
+/// The type of a field as a `.proto` file writes it, a name cut at `max` characters.
+pub fn type_text(field: &FieldDescriptor, max: usize) -> String {
     let one = |kind: Kind| match kind {
-        Kind::Message(m) => m.full_name().to_owned(),
-        Kind::Enum(e) => e.full_name().to_owned(),
+        Kind::Message(m) => clip(m.full_name(), max),
+        Kind::Enum(e) => clip(e.full_name(), max),
         other => format!("{other:?}").to_ascii_lowercase(),
     };
     if field.is_map()
@@ -234,7 +235,7 @@ fn moved(
 fn field_text(field: &FieldDescriptor) -> String {
     format!(
         "{} {} = {}",
-        type_text(field),
+        type_text(field, usize::MAX),
         field.json_name(),
         field.number()
     )

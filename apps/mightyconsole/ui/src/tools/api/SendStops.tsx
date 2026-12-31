@@ -16,11 +16,13 @@ import { Field, FieldLabel } from "@/components/ui/field";
 import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { PasswordInput } from "@/components/ui/password-input";
-import type { ApiAnswer } from "@/gen/api";
+import type { ApiAnswer, ApiRequestProtocol } from "@/gen/api";
+import { useFormat } from "@/i18n/format";
 import { ArrowClockwise, Key, LockClosed, Person, Send, Shield } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { DescribedError } from "../types";
-import { environmentsOf, sharedOf } from "./profile";
+import { type Environment, environmentsOf, sharedOf } from "./profile";
+import { running } from "./scripts";
 import { useApiState } from "./state";
 import { referenceOf, referencesIn, useVaultWords, VaultLoginDialog, vaultWhy } from "./VaultDialogs";
 import { type Given, isSecretName, variablesOf } from "./variables";
@@ -31,8 +33,16 @@ export interface Said {
   acceptedReferences?: string[];
 }
 
-/** The host of a base URL, as the person knows it. */
-export const hostOf = (baseUrl: string | undefined): string => (baseUrl && URL.canParse(baseUrl) ? new URL(baseUrl).host : (baseUrl ?? ""));
+/**
+ * The hosts a request of `protocol` may go to in `env`, as the person knows them; the server asks for
+ * the same ones (`send/vaults.rs`). A GraphQL document may be a subscription, which has an address of
+ * its own, and a script (`scripted`) may send a request below the base URL or make GraphQL of it.
+ */
+export const hostsOf = (env: Environment | undefined, protocol?: ApiRequestProtocol | null, scripted = false): string[] => {
+  const { baseUrl, graphqlUrl, subscriptionUrl, grpcUrl } = env ?? {};
+  const urls = protocol === "grpc" ? [grpcUrl] : scripted ? [baseUrl, graphqlUrl, subscriptionUrl] : protocol === "graphql" ? [graphqlUrl || baseUrl, subscriptionUrl] : [baseUrl];
+  return [...new Set(urls.flatMap((url) => (url ? [URL.canParse(url) ? new URL(url).host : url] : [])))];
+};
 
 /** The variable whose value holds a reference, for the words about it. */
 const holderOf = (variables: readonly Given[], reference: string) => variables.find((g) => referencesIn(g.value ?? "").includes(reference))?.name;
@@ -130,17 +140,17 @@ function ReferencesDialog({ references, variables, host, run, onAnswer }: { refe
   );
 }
 
-type Open = { kind: "answers" | "references"; names: string[]; done(said: Said | null): void };
+type Open = { kind: "answers" | "references"; names: string[]; host: string; done(said: Said | null): void };
 
 /**
- * `through(call)` calls, asks what a refusal needs and calls again; null when the person cancels, and
- * any other refusal is thrown. `waiting` is told while a dialog is open, and with false nothing is
+ * `through(call, host)` calls, asks what a refusal needs and calls again; null when the person cancels,
+ * and any other refusal is thrown. `host`: where the call sends to, for the question. `waiting` is told while a dialog is open, and with false nothing is
  * asked. `cancel` ends an open question unanswered. Put `dialog` on the screen.
  */
-export function useSendStops({ variables, host, run = false }: { variables: readonly Given[]; /** Where the request goes. */ host: string; run?: boolean }): { through<T>(call: (said: Said) => Promise<T>, waiting?: (open: boolean) => boolean): Promise<T | null>; cancel(): void; dialog: ReactNode } {
+export function useSendStops({ variables, run = false }: { variables: readonly Given[]; run?: boolean }): { through<T>(call: (said: Said) => Promise<T>, host: string, waiting?: (open: boolean) => boolean): Promise<T | null>; cancel(): void; dialog: ReactNode } {
   const [open, setOpen] = useState<Open | null>(null);
   const asking = useRef(0);
-  const through = async <T,>(call: (said: Said) => Promise<T>, waiting?: (open: boolean) => boolean): Promise<T | null> => {
+  const through = async <T,>(call: (said: Said) => Promise<T>, host: string, waiting?: (open: boolean) => boolean): Promise<T | null> => {
     const said: Said = {};
     for (;;) {
       try {
@@ -153,7 +163,7 @@ export function useSendStops({ variables, host, run = false }: { variables: read
         if (kind === null || names.length === 0 || names.every((n) => known.includes(n))) throw e;
         if (waiting?.(true) === false) return null;
         asking.current++;
-        const more = await new Promise<Said | null>((done) => setOpen({ kind, names, done }));
+        const more = await new Promise<Said | null>((done) => setOpen({ kind, names, host, done }));
         setOpen(null);
         if (more === null) return null;
         waiting?.(false);
@@ -166,7 +176,7 @@ export function useSendStops({ variables, host, run = false }: { variables: read
     open === null ? null : open.kind === "answers" ? (
       <AskDialog key={asking.current} questions={open.names} run={run} onAnswer={(answers) => open.done(answers && { answers })} />
     ) : (
-      <ReferencesDialog key={asking.current} references={open.names} variables={variables} host={host} run={run} onAnswer={(yes) => open.done(yes ? { acceptedReferences: open.names } : null)} />
+      <ReferencesDialog key={asking.current} references={open.names} variables={variables} host={open.host} run={run} onAnswer={(yes) => open.done(yes ? { acceptedReferences: open.names } : null)} />
     );
   return { through, cancel: () => open?.done(null), dialog };
 }
@@ -262,10 +272,23 @@ export function NotSent({ error, client, variables, onShow, onMakeMine, onAgain 
   return alert(error.title, error.description, null, null);
 }
 
-/** The stops of a run of this API in `envId`, with the variables its values are named by. */
+/**
+ * The stops of a run of this API in `envId`, with the variables its values are named by.
+ * `hostsOf(requests)`: where my requests with these ids go; without any, a contract run.
+ */
 export function useRunStops(connId: string | null, profile: ProfileRecord, envId: string | undefined) {
-  const { prefs, allApis } = useApiState(connId);
+  const fmt = useFormat();
+  const { prefs, allApis, items } = useApiState(connId);
   const envs = environmentsOf(profile.fields);
   const variables = variablesOf({ envs, env: envId, mine: prefs?.variables ?? {}, api: sharedOf(profile.fields), allApis, mineSecrets: [], storedSecrets: [] });
-  return { ...useSendStops({ variables, host: hostOf(envs.find((e) => e.id === envId)?.baseUrl), run: true }), variables };
+  const env = envs.find((e) => e.id === envId);
+  const runHosts = (requests: readonly string[] = []) => {
+    const hosts = requests.flatMap((id) => {
+      const item = items.find((i) => i.id === id);
+      const scripted = item !== undefined && (item.scripts === true || running({ parent: item.parent ?? null, scripts: null }, items, profile.fields).above);
+      return hostsOf(env, item?.protocol, scripted);
+    });
+    return fmt.list([...new Set(requests.length > 0 ? hosts : hostsOf(env))]);
+  };
+  return { ...useSendStops({ variables, run: true }), variables, hostsOf: runHosts };
 }

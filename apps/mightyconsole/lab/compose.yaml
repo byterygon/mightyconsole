@@ -343,7 +343,7 @@ services:
     networks:
       default: {}
       routes-internal: { aliases: [api.routes.internal] }
-    ports: ["127.0.0.1:8090:8090", "127.0.0.1:8091:8091", "127.0.0.1:8092:8092"]
+    ports: ["127.0.0.1:8090:8090", "127.0.0.1:8091:8091", "127.0.0.1:8092:8092", "127.0.0.1:8093:8093"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/_lab/version')"]
       interval: 2s

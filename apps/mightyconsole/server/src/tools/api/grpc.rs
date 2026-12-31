@@ -29,6 +29,7 @@ use super::requests::ApiHttpVersion;
 use crate::core::outbound::Connector;
 use crate::core::{ToolError, ToolErrorKind};
 
+pub mod json;
 pub mod reflect;
 
 /// One message from the API at most, compressed or not (§3.2).
@@ -40,6 +41,11 @@ const BASE64: base64::engine::GeneralPurpose = base64::engine::GeneralPurpose::n
     base64::engine::GeneralPurposeConfig::new()
         .with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent),
 );
+
+/// The bytes of `text` in Base64, as the value of a `-bin` name has to be (§8.2).
+pub fn base64(text: &str) -> Option<Vec<u8>> {
+    BASE64.decode(text).ok()
+}
 
 /// Whether a metadata name is the protocol's: the server sets it, a person does not (§8.2).
 pub fn reserved(name: &str) -> bool {
@@ -86,6 +92,12 @@ pub fn status_name(code: u32) -> &'static str {
     at.and_then(|at| NAMES.get(at)).copied().unwrap_or("")
 }
 
+/// The text of a `grpc-message`.
+pub fn message_text(raw: &[u8]) -> String {
+    let text = percent_encoding::percent_decode(raw);
+    text.decode_utf8_lossy().into_owned()
+}
+
 /// How a call ended, in the API's words.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Status {
@@ -96,7 +108,7 @@ pub struct Status {
 
 impl Status {
     /// The status in `headers`; `None` when it has none that is a number.
-    fn of(headers: &HeaderMap) -> Option<Status> {
+    pub fn of(headers: &HeaderMap) -> Option<Status> {
         /// `google.rpc.Status`, of which only the details are new.
         #[derive(Clone, PartialEq, prost::Message)]
         struct Rich {
@@ -105,12 +117,11 @@ impl Status {
         }
         let code = headers.get("grpc-status")?.to_str().ok()?;
         let message = headers.get("grpc-message").map(HeaderValue::as_bytes);
-        let message = percent_encoding::percent_decode(message.unwrap_or_default());
         let details = headers.get("grpc-status-details-bin");
         let details = details.and_then(|v| BASE64.decode(v.as_bytes()).ok());
         Some(Status {
             code: code.trim().parse().ok()?,
-            message: message.decode_utf8_lossy().into_owned(),
+            message: message_text(message.unwrap_or_default()),
             details: details
                 .and_then(|bytes| Rich::decode(&*bytes).ok())
                 .map(|rich| rich.details)
@@ -271,8 +282,7 @@ impl<F: Future<Output = ()> + Send + 'static> hyper::rt::Executor<F> for Tied {
 /// One call on a connection of its own.
 pub struct Call {
     url: Url,
-    to: Option<mpsc::Sender<Bytes>>,
-    gzip: bool,
+    to: Option<Outgoing>,
     max: usize,
     answer: Option<Answer>,
     head: Option<Head>,
@@ -283,6 +293,19 @@ pub struct Call {
     pub tls_ms: Option<u64>,
     pub tls: Option<TlsFacts>,
     _tasks: DropGuard,
+}
+
+/// Where the messages of a call go, apart from what comes back. Dropped, no more come.
+pub struct Outgoing {
+    to: mpsc::Sender<Bytes>,
+    gzip: bool,
+}
+
+impl Outgoing {
+    /// Sends a message, once the API has room for it. `false`: it takes no more.
+    pub async fn send(&self, message: &[u8]) -> bool {
+        self.to.send(framed(message, self.gzip)).await.is_ok()
+    }
 }
 
 /// Opens an HTTP/2 connection to `url`: agreed on in TLS, or without asking when it is `http`.
@@ -366,8 +389,10 @@ impl Call {
         let answer: Answer = Box::pin(sender.send_request(request));
         Ok(Call {
             url: url.clone(),
-            to: Some(to),
-            gzip: opening.gzip,
+            to: Some(Outgoing {
+                to,
+                gzip: opening.gzip,
+            }),
             max: opening.max,
             answer: Some(answer),
             head: None,
@@ -382,11 +407,15 @@ impl Call {
 
     /// Sends a message, once the API has room for it. `false`: it takes no more.
     pub async fn send(&mut self, message: &[u8]) -> bool {
-        let frame = framed(message, self.gzip);
-        let Some(to) = &self.to else {
-            return false;
-        };
-        to.send(frame).await.is_ok()
+        match &self.to {
+            Some(to) => to.send(message).await,
+            None => false,
+        }
+    }
+
+    /// The sending side alone; none when it ended or was taken.
+    pub fn sending(&mut self) -> Option<Outgoing> {
+        self.to.take()
     }
 
     /// No more messages come.

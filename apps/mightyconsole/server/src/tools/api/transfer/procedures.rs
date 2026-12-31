@@ -17,12 +17,16 @@ use ts_rs::TS;
 use super::super::mine_secrets;
 use super::super::prefs::{self, Prefs};
 use super::super::requests::{
-    ApiAuthChoice, ApiItem, ApiItemDraft, ApiItemKind, current_spec, decode_all, mine_error,
+    ApiAuthChoice, ApiItem, ApiItemDraft, ApiItemKind, ApiRequestProtocol, current_spec,
+    decode_all, mine_error,
 };
 use super::super::send::INLINE_BYTES;
 use super::super::variables::{Own, Values, shared};
 use super::super::{ApiEnvironmentTarget, TOOL, blocking, conn, store_of};
-use super::export::{ApiExportFile, ApiExportInput, ApiExportOutput, Export};
+use super::export::{
+    ApiExportDropped, ApiExportDroppedWhat, ApiExportFile, ApiExportFormat, ApiExportInput,
+    ApiExportOutput, Export,
+};
 use super::{ApiCurlInput, ApiImportOutput, Destination, Imported, MAX_FILE};
 use crate::core::{Hub, ToolError, ToolErrorKind, ToolResult};
 use crate::store::Store;
@@ -294,17 +298,39 @@ fn write_export(
             Some((env.to_owned(), name.to_owned()))
         })
         .collect();
+    let format = input.format.unwrap_or_default();
+    let mut items = exported_items(store, profile, user, input.samples == Some(true))?;
+    let mut dropped = Vec::new();
+    if format == ApiExportFormat::Postman {
+        items.retain(|_, item| {
+            let kept = item.protocol != ApiRequestProtocol::Grpc;
+            let graphql = item.body.as_mut().and_then(|b| b.graphql.as_mut());
+            // Taken out: nothing asks about a secret in what is not written.
+            let payload = graphql.and_then(|g| g.init_payload.take());
+            let what = match payload.is_some_and(|p| !p.trim().is_empty()) {
+                _ if !kept => Some(ApiExportDroppedWhat::Grpc),
+                true => Some(ApiExportDroppedWhat::InitPayload),
+                false => None,
+            };
+            dropped.extend(what.map(|what| ApiExportDropped {
+                id: item.id.clone(),
+                name: item.name.clone(),
+                what,
+            }));
+            kept
+        });
+        dropped.sort_by(|a, b| a.name.cmp(&b.name));
+    }
     let export = Export {
         api: &api.name,
         environments: &api.environments,
         shared: api.shared(at.as_deref()),
         environment: at.as_deref(),
-        items: exported_items(store, profile, user, input.samples == Some(true))?,
+        items,
         variables: &prefs.variables,
         as_is: prefs.as_is.clone().unwrap_or_default(),
         secrets,
     };
-    let format = input.format.unwrap_or_default();
     let kept = input.kept.unwrap_or_default();
     let (kept, open): (Vec<_>, Vec<_>) = export
         .findings(format)
@@ -322,6 +348,7 @@ fn write_export(
     let out = ApiExportOutput {
         findings: open,
         files: Vec::new(),
+        dropped,
     };
     Ok((out, files, kept))
 }

@@ -29,9 +29,9 @@ use tokio_rustls::TlsAcceptor;
 use crate::api_send::person;
 use crate::support::*;
 
-const SECRET: &str = "schema-only-secret";
+pub const SECRET: &str = "schema-only-secret";
 
-const ITEM: &str = r#"syntax = "proto3";
+pub const ITEM: &str = r#"syntax = "proto3";
 package shop.v1;
 enum Size { SIZE_UNKNOWN = 0; SMALL = 1; }
 message Item {
@@ -43,7 +43,7 @@ message Item {
 "#;
 
 /// The shop's service; `more` goes into it.
-fn shop(more: &str) -> String {
+pub fn shop(more: &str) -> String {
     format!(
         r#"syntax = "proto3";
 package shop.v1;
@@ -90,7 +90,7 @@ fn compiled(files: &[(&str, String)]) -> Vec<FileDescriptorProto> {
     compiler.file_descriptor_set().file
 }
 
-fn shop_files(more: &str) -> Vec<FileDescriptorProto> {
+pub fn shop_files(more: &str) -> Vec<FileDescriptorProto> {
     compiled(&[
         ("shop/v1/item.proto", ITEM.to_owned()),
         ("shop/v1/shop.proto", shop(more)),
@@ -101,7 +101,7 @@ type Answers = Arc<dyn Fn(&Question) -> Option<Said> + Send + Sync>;
 
 /// What the API does with its reflection.
 #[derive(Clone, Default)]
-enum Reflects {
+pub enum Reflects {
     #[default]
     Off,
     /// The package it has it in, and the services it lists beside its files' own.
@@ -116,27 +116,34 @@ enum Reflects {
     Asks(String, Vec<FileDescriptorProto>),
 }
 
-type Out = mpsc::Sender<Frame<Bytes>>;
+pub type Out = mpsc::Sender<Frame<Bytes>>;
 
 /// A call the site got.
 #[derive(Clone, Debug)]
-struct Got {
-    path: String,
-    headers: HeaderMap,
+pub struct Got {
+    pub path: String,
+    pub headers: HeaderMap,
     /// Whether the client showed a certificate.
-    certificate: bool,
+    pub certificate: bool,
+    /// When it came.
+    #[expect(dead_code, reason = "a failed count prints it")]
+    pub at: std::time::SystemTime,
 }
 
 /// A gRPC API.
 #[derive(Clone)]
-struct Api {
-    port: u16,
+pub struct Api {
+    pub port: u16,
     reflects: Arc<Mutex<Reflects>>,
     got: Arc<Mutex<Vec<Got>>>,
+    /// Its answers to the calls of its own services.
+    pub calls: crate::api_grpc_calls::Calls,
+    /// Ends its connections as they are.
+    pub cut: Arc<tokio::sync::Notify>,
 }
 
 /// `message` in its frame, as it is.
-fn frame(message: &[u8]) -> Bytes {
+pub fn frame(message: &[u8]) -> Bytes {
     let mut out = vec![0];
     out.extend_from_slice(&u32::try_from(message.len()).unwrap().to_be_bytes());
     out.extend_from_slice(message);
@@ -144,13 +151,13 @@ fn frame(message: &[u8]) -> Bytes {
 }
 
 /// The messages of a request, one after the other.
-struct Asked {
+pub struct Asked {
     body: Incoming,
     held: BytesMut,
 }
 
 impl Asked {
-    async fn next(&mut self) -> Option<Vec<u8>> {
+    pub async fn next(&mut self) -> Option<Vec<u8>> {
         loop {
             if let Some((head, rest)) = self.held.split_first_chunk::<5>() {
                 let length = u32::from_be_bytes([head[1], head[2], head[3], head[4]]) as usize;
@@ -165,7 +172,7 @@ impl Asked {
     }
 }
 
-fn status(code: u32, message: &str) -> Frame<Bytes> {
+pub fn status(code: u32, message: &str) -> Frame<Bytes> {
     let mut trailers = HeaderMap::new();
     trailers.insert("grpc-status", code.into());
     trailers.insert("grpc-message", message.parse().unwrap());
@@ -173,7 +180,7 @@ fn status(code: u32, message: &str) -> Frame<Bytes> {
 }
 
 impl Api {
-    async fn start(tls: Option<TlsAcceptor>) -> Api {
+    pub async fn start(tls: Option<TlsAcceptor>) -> Api {
         let tls = tls.map(|a| {
             let mut config = (**a.config()).clone();
             config.alpn_protocols = vec![b"h2".to_vec()];
@@ -184,6 +191,8 @@ impl Api {
             port: listener.local_addr().unwrap().port(),
             reflects: Arc::default(),
             got: Arc::default(),
+            calls: crate::api_grpc_calls::Calls::default(),
+            cut: Arc::default(),
         };
         let own = api.clone();
         tokio::spawn(async move {
@@ -209,21 +218,33 @@ impl Api {
     where
         S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
+        let cut = Arc::clone(&self.cut);
         let service = hyper::service::service_fn(move |request| {
             let own = self.clone();
             async move { Ok::<_, std::convert::Infallible>(own.answer(request, certificate)) }
         });
-        let _ = hyper::server::conn::http2::Builder::new(TokioExecutor::new())
-            .serve_connection(TokioIo::new(stream), service)
-            .await;
+        let served = hyper::server::conn::http2::Builder::new(TokioExecutor::new())
+            .serve_connection(TokioIo::new(stream), service);
+        tokio::select! {
+            _ = served => {}
+            () = cut.notified() => {}
+        }
     }
 
-    fn reflects(&self, how: Reflects) {
+    pub fn reflects(&self, how: Reflects) {
         *self.reflects.lock().unwrap() = how;
     }
 
-    fn got(&self) -> Vec<Got> {
+    pub fn got(&self) -> Vec<Got> {
         self.got.lock().unwrap().clone()
+    }
+
+    /// The calls without those to its reflection: opening an API asks for its schema by itself,
+    /// at any time beside a test's own calls.
+    pub fn called(&self) -> Vec<Got> {
+        let mut all = self.got();
+        all.retain(|g| !g.path.starts_with("/grpc.reflection."));
+        all
     }
 
     fn answer(
@@ -237,6 +258,7 @@ impl Api {
             path: path.clone(),
             headers: head.headers.clone(),
             certificate,
+            at: std::time::SystemTime::now(),
         });
         let (to, from) = mpsc::channel(1);
         let frames = futures_util::stream::unfold(from, |mut from: mpsc::Receiver<_>| async {
@@ -254,7 +276,10 @@ impl Api {
             body,
             held: BytesMut::new(),
         };
-        if !web {
+        if path.starts_with("/shop.v1.") {
+            self.calls
+                .answer(&path, &head.headers, asked, to, answer.headers_mut());
+        } else if !web {
             tokio::spawn(reflect(how, path, head.headers, asked, to));
         }
         answer
@@ -334,20 +359,24 @@ async fn reflect(how: Reflects, path: String, headers: HeaderMap, mut asked: Ask
     let _ = to.send(status(0, "")).await;
 }
 
-struct Bench {
-    t: TestServer,
-    log: Arc<MemoryAuditLog>,
-    admin: Tab,
+pub struct Bench {
+    pub t: TestServer,
+    pub log: Arc<MemoryAuditLog>,
+    pub admin: Tab,
 }
 
 impl Bench {
-    async fn start() -> Bench {
+    pub async fn start() -> Bench {
         let log = Arc::new(MemoryAuditLog::new());
         let options = mightyconsole_server::StartOptions {
             audit_sink: Some(Arc::clone(&log) as Arc<dyn security_types::AuditSink>),
             ..mightyconsole_server::StartOptions::default()
         };
-        let t = start_with(None, options).await;
+        // Open connections look soon whether the right is still there.
+        let soon = |c: &mut mightyconsole_server::ServeConfig| {
+            c.api_live.check_every = std::time::Duration::from_millis(200);
+        };
+        let t = start_configured(None, options, soon).await;
         let id = t.server.store().account_by_username("admin").unwrap();
         let id = id.unwrap().principal_id();
         let admin = t.tab(&t.browser_as(&id, &[]).await).await;
@@ -355,7 +384,7 @@ impl Bench {
     }
 
     /// Makes an API of `fields` and opens it: its id and the connection.
-    async fn api(&mut self, n: u32, fields: Value, more: Value) -> (String, Value) {
+    pub async fn api(&mut self, n: u32, fields: Value, more: Value) -> (String, Value) {
         let mut profile = json!({ "tool": "api", "name": format!("Shop {n}"),
             "owner": { "kind": "shared" }, "fields": fields });
         for (k, v) in more.as_object().unwrap() {
@@ -370,19 +399,19 @@ impl Bench {
         (id, conn)
     }
 
-    fn done(&self, name: &str) -> Vec<AuditEntry> {
+    pub fn done(&self, name: &str) -> Vec<AuditEntry> {
         let all = self.log.entries().into_iter();
         all.filter(|e| e.action.name == name && e.outcome != Outcome::Started)
             .collect()
     }
 }
 
-async fn connect(tab: &mut Tab, n: u32, id: &str) -> Value {
+pub async fn connect(tab: &mut Tab, n: u32, id: &str) -> Value {
     tab.call(n, "api.connect", json!({ "profileId": id })).await;
     tab.result(n).await["connId"].clone()
 }
 
-fn fields(url: &str) -> Value {
+pub fn fields(url: &str) -> Value {
     json!({ "environments": [
         { "id": "dev", "name": "dev", "baseUrl": "http://127.0.0.1:9", "grpcUrl": url }],
         "onServerHost": true })
@@ -396,7 +425,7 @@ fn asks(conn: &Value, more: Value) -> Value {
     input
 }
 
-async fn synced(tab: &mut Tab, n: u32, conn: &Value) -> Value {
+pub async fn synced(tab: &mut Tab, n: u32, conn: &Value) -> Value {
     tab.call(n, "api.schema.sync", asks(conn, json!({}))).await;
     tab.result(n).await
 }
@@ -423,7 +452,7 @@ async fn upload(tab: &mut Tab, n: u32, conn: &Value, bytes: &[u8]) -> Value {
 }
 
 /// Uploads `files` as a schema.
-async fn uploaded(tab: &mut Tab, n: u32, conn: &Value, files: &[(&str, &[u8])]) -> Value {
+pub async fn uploaded(tab: &mut Tab, n: u32, conn: &Value, files: &[(&str, &[u8])]) -> Value {
     let mut given = Vec::new();
     for (at, (path, bytes)) in files.iter().enumerate() {
         let id = upload(tab, n + 1 + 3 * at as u32, conn, bytes).await;

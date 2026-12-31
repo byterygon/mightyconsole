@@ -37,6 +37,33 @@ fn replaced_in(text: &str, values: &BTreeMap<String, String>) -> String {
     out
 }
 
+/// The addresses the values of `draft` may go to, each confirmed on its own; the page names their
+/// hosts. A GraphQL document may turn out a subscription once it is filled in, and a script
+/// (`scripted`) may send a request below the base URL or make a GraphQL one of it.
+fn addresses<'a>(
+    draft: &ApiItemDraft,
+    scripted: bool,
+    env: &'a super::super::ApiEnvironmentTarget,
+) -> Vec<&'a str> {
+    let set = |url: &'a Option<String>| url.as_deref().map(str::trim).filter(|u| !u.is_empty());
+    if super::grpc::is_grpc(draft) {
+        return vec![set(&env.grpc_url).unwrap_or_default()];
+    }
+    let (base, graphql) = (env.base_url.trim(), set(&env.graphql_url));
+    let is_graphql = draft.body.as_ref().is_some_and(|b| b.graphql.is_some());
+    let mut out = match is_graphql && !scripted {
+        true => vec![graphql.unwrap_or(base)],
+        false => vec![base],
+    };
+    if scripted {
+        out.extend(graphql);
+    }
+    if scripted || is_graphql {
+        out.extend(set(&env.subscription_url));
+    }
+    out
+}
+
 /// What reads the references of a send.
 pub(in super::super) struct Reading<'a> {
     pub hub: &'a Arc<Hub>,
@@ -96,10 +123,11 @@ impl Reading<'_> {
 
     /// Reads what `drafts` name in a request, a variable or a method of the person's into `mine`.
     /// One that a shared variable or a sample names is asked about the first time on a connection
-    /// (`accepted`: the ones the person now confirms).
+    /// (`accepted`: the ones the person now confirms). With each draft: whether scripts run
+    /// before it.
     pub async fn values(
         &self,
-        drafts: &[&ApiItemDraft],
+        drafts: &[(&ApiItemDraft, bool)],
         env: &super::super::ApiEnvironmentTarget,
         accepted: &[String],
         mine: &mut Mine,
@@ -107,11 +135,17 @@ impl Reading<'_> {
         let me = Reader::Person(self.ctx.principal().id.clone());
         let mut found = Vec::new();
         let mut open: Vec<String> = Vec::new();
-        for draft in drafts {
+        for &(draft, scripted) in drafts {
             let wanted = used(draft, mine).wanted;
-            let place = |name: &str| (env.base_url.trim().to_owned(), name.to_owned());
+            let addresses = addresses(draft, scripted, env);
+            let places = |name: &str| {
+                let place = |address: &&str| ((*address).to_owned(), name.to_owned());
+                addresses.iter().map(place).collect::<Vec<_>>()
+            };
             for (name, _) in wanted.iter().filter(|(_, shared)| **shared) {
-                let known = self.conn.accepted().contains(&place(name));
+                let known = places(name)
+                    .iter()
+                    .all(|p| self.conn.accepted().contains(p));
                 if !known && !accepted.contains(name) && !open.contains(name) {
                     open.push(name.clone());
                 }
@@ -119,7 +153,7 @@ impl Reading<'_> {
             let confirmed: Vec<_> = wanted
                 .iter()
                 .filter(|(name, shared)| **shared && accepted.contains(name))
-                .map(|(name, _)| place(name))
+                .flat_map(|(name, _)| places(name))
                 .collect();
             found.extend(self.with_logins(&me, wanted.into_keys().collect()).await?);
             self.conn.accepted().extend(confirmed);

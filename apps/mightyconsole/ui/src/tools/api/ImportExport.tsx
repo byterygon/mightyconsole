@@ -18,7 +18,7 @@ import { Icon } from "@/components/ui/icon";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectItem } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import type { ApiExportFinding, ApiExportFormat, ApiImportOutput } from "@/gen/api";
+import type { ApiExportDropped, ApiExportFinding, ApiExportFormat, ApiImportOutput } from "@/gen/api";
 import { ArrowExport, ArrowImport, Checkmark, LockClosed } from "@/lib/icons";
 import type { Environment } from "./profile";
 import { reloadItems } from "./state";
@@ -291,12 +291,13 @@ export function ImportResult({ out }: { out: ApiImportOutput }) {
   );
 }
 
-export function ExportDialog({ open, onOpenChange, client, connId, name, active }: { open: boolean; onOpenChange: (open: boolean) => void; client: MightyClient; connId: string; name: string; active: string | undefined }) {
+export function ExportDialog({ onClose, client, connId, name, active }: { onClose: () => void; client: MightyClient; connId: string; name: string; active: string | undefined }) {
   const { t } = useTranslation("api");
   const [format, setFormat] = useState<ApiExportFormat>("postman");
   const [samples, setSamples] = useState(false);
   const [findings, setFindings] = useState<ApiExportFinding[]>([]);
   const [kept, setKept] = useState<string[]>([]);
+  const [dropped, setDropped] = useState<ApiExportDropped[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const open_ = findings.filter((f) => !kept.includes(f.key));
@@ -314,12 +315,21 @@ export function ExportDialog({ open, onOpenChange, client, connId, name, active 
         return t(($) => $.finding.random);
     }
   };
+  const droppedLine = (what: ApiExportDropped["what"]) => {
+    switch (what) {
+      case "grpc":
+        return t(($) => $.exportDialog.dropped.grpc);
+      case "initPayload":
+        return t(($) => $.exportDialog.dropped.initPayload);
+    }
+  };
   const run = async (keep: string[]) => {
     setBusy(true);
     setError(null);
     try {
       const out = await client.api.requests.export({ connId, format, samples, environment: active ?? null, kept: keep.length > 0 ? keep : null });
       setFindings(out.findings);
+      setDropped(out.dropped);
       if (out.findings.length > 0 && out.files.length === 0) return;
       for (const f of out.files) {
         const parts = [fromBase64(f.base64)];
@@ -333,7 +343,8 @@ export function ExportDialog({ open, onOpenChange, client, connId, name, active 
         }
         saveBytes(f.name, parts);
       }
-      onOpenChange(false);
+      // What the file does not hold is read before the dialog goes.
+      if (out.dropped.length === 0) onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -341,13 +352,13 @@ export function ExportDialog({ open, onOpenChange, client, connId, name, active 
     }
   };
   return (
-    <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t(($) => $.exportDialog.title)}</DialogTitle>
         </DialogHeader>
         <DialogBody>
-          <RadioGroup aria-label={t(($) => $.import.format)} value={format} onValueChange={(v) => (setFormat(v as ApiExportFormat), setFindings([]), setKept([]))} className="gap-stack-sm">
+          <RadioGroup aria-label={t(($) => $.import.format)} value={format} onValueChange={(v) => (setFormat(v as ApiExportFormat), setFindings([]), setKept([]), setDropped([]))} className="gap-stack-sm">
             <label className="flex items-start gap-inline-sm">
               <RadioGroupItem value="postman" />
               <span className="flex flex-col">
@@ -388,6 +399,25 @@ export function ExportDialog({ open, onOpenChange, client, connId, name, active 
               </AlertDescription>
             </Alert>
           ) : null}
+          {dropped.length > 0 ? (
+            <Alert intent="warning" data-testid="export-dropped">
+              <AlertTitle>{t(($) => $.exportDialog.droppedTitle)}</AlertTitle>
+              <AlertDescription>
+                {[...new Set(dropped.map((d) => d.what))].map((what) => (
+                  <div key={what}>
+                    <p>{droppedLine(what)}</p>
+                    <ul className="list-disc ps-inset-lg">
+                      {dropped.filter((d) => d.what === what).map((d) => (
+                        <li key={d.id} className="wrap-anywhere">
+                          {d.name}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {error ? (
             <p role="alert" className="text-body-1 text-danger-fg">
               {error}
@@ -395,8 +425,8 @@ export function ExportDialog({ open, onOpenChange, client, connId, name, active 
           ) : null}
         </DialogBody>
         <DialogFooter>
-          <Button appearance="subtle" disabled={busy} onClick={() => onOpenChange(false)}>
-            {t(($) => $.auth.cancel)}
+          <Button appearance="subtle" disabled={busy} onClick={onClose}>
+            {dropped.length > 0 && findings.length === 0 ? t(($) => $.import.close) : t(($) => $.auth.cancel)}
           </Button>
           <Button appearance="primary" loading={busy} disabled={open_.length > 0} onClick={() => void run(kept)}>
             <Icon icon={ArrowExport} /> {t(($) => $.exportDialog.submit)}

@@ -245,7 +245,7 @@ export function ApiPage(props: TabProps) {
       {starting ? <RunSheet client={client} connId={connId} profile={profile} name={profile.name} among={null} onClose={() => setStarting(false)} onStarted={(run) => openTab(openRun(run, profile.name))} /> : null}
       {contracting ? <ContractSheet client={client} connId={connId} profile={profile} onClose={() => setContracting(false)} onStarted={(run) => openTab(openRun(run, profile.name, true))} /> : null}
       {replacing ? <ReplaceDialog client={client} connId={connId} onClose={() => setReplacing(false)} /> : null}
-      <ExportDialog open={exporting} onOpenChange={setExporting} client={client} connId={connId} name={profile.name} active={state.prefs?.activeEnvironment} />
+      {exporting ? <ExportDialog onClose={() => setExporting(false)} client={client} connId={connId} name={profile.name} active={state.prefs?.activeEnvironment} /> : null}
     </Page>
   );
 }

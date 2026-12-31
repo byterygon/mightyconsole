@@ -409,3 +409,221 @@ async fn a_sample_and_a_run_ask_before_a_vault_is_read() {
     assert!(!page.to_string().contains("pw+tok"), "{page}");
     assert_eq!(seen.lock().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_confirmed_reference_is_asked_for_again_for_another_grpc_address() {
+    use crate::api_grpc::{Api, Reflects, shop_files, synced};
+    let (settings, seen) = vault().await;
+    let options = mightyconsole_server::StartOptions::default();
+    let t = start_configured(None, options, |c| c.vaults = vec![settings]).await;
+    let port = echo_site().await;
+    let admin = t.server.store().account_by_username("admin").unwrap();
+    let admin = admin.unwrap().principal_id();
+    let mut tab = t.tab(&t.browser_as(&admin, &[]).await).await;
+    let (api, other) = (Api::start(None).await, Api::start(None).await);
+    api.reflects(Reflects::On("v1", shop_files(""), Vec::new()));
+    let at = |api: &Api| json!(format!("http://127.0.0.1:{}", api.port));
+    let mut fields = json!({ "onServerHost": true,
+        "environments": [{ "id": "dev", "name": "dev", "grpcUrl": at(&api),
+            "baseUrl": format!("http://127.0.0.1:{port}/v1"),
+            "variables": { "shared": format!("{{{{{PASSWORD}}}}}") } }] });
+    let new =
+        json!({ "tool": "api", "name": "x", "owner": { "kind": "shared" }, "fields": fields });
+    tab.call(1, "profiles.create", new).await;
+    let made = tab.result(1).await;
+    tab.call(2, "api.connect", json!({ "profileId": made["id"] }))
+        .await;
+    let conn = tab.result(2).await["connId"].clone();
+    let login = json!({ "vault": "corp", "token": "tok-ann" });
+    tab.call(3, "vaults.login.set", login).await;
+    tab.result(3).await;
+    synced(&mut tab, 4, &conn).await;
+
+    let none = json!({ "kind": "none" });
+    let http = sending(&conn, &request("{{shared}}", none.clone()));
+    let mut grpc = http.clone();
+    grpc["request"] = json!({ "kind": "request", "name": "g", "protocol": "grpc", "method": "POST",
+        "path": "/shop.v1.Shop/Get", "params": [], "auth": none, "variables": {},
+        "headers": [{ "name": "x-from", "value": "{{shared}}" }],
+        "body": { "mediaType": "application/json", "text": "{\"id\":\"a\"}", "form": [] } });
+    let confirmed = |input: &Value| {
+        let mut input = input.clone();
+        input["acceptedReferences"] = json!([PASSWORD]);
+        input
+    };
+    tab.call(5, "api.send.read", confirmed(&http)).await;
+    tab.result(5).await;
+    let got = |api: &Api| {
+        let calls = api
+            .got()
+            .into_iter()
+            .filter(|g| g.path == "/shop.v1.Shop/Get");
+        calls
+            .map(|g| g.headers["x-from"].clone())
+            .collect::<Vec<_>>()
+    };
+    // The gRPC address is another place than the base URL, and each new one another again.
+    for (n, api) in [(10, &api), (20, &other)] {
+        if n == 20 {
+            fields["environments"][0]["grpcUrl"] = at(api);
+            tab.call(21, "profiles.get", json!({ "id": made["id"] }))
+                .await;
+            let etag = tab.result(21).await["etag"].clone();
+            let change = json!({ "id": made["id"], "etag": etag, "fields": fields });
+            tab.call(22, "profiles.update", change).await;
+            tab.result(22).await;
+        }
+        let asked = seen.lock().unwrap().len();
+        tab.call(n + 3, "api.send.write", grpc.clone()).await;
+        let e = tab.error(n + 3, Code::InvalidArgument).await;
+        let details = e.details.as_ref().unwrap();
+        assert_eq!(details["field"], "acceptedReferences", "{details}");
+        assert!(got(api).is_empty());
+        assert_eq!(seen.lock().unwrap().len(), asked);
+        for (n, input) in [(n + 4, confirmed(&grpc)), (n + 5, grpc.clone())] {
+            tab.call(n, "api.send.write", input).await;
+            let out = tab.result(n).await;
+            assert_eq!(out["grpc"]["status"]["code"], 0, "{out}");
+        }
+        assert_eq!(got(api), ["pw+tok-ann", "pw+tok-ann"]);
+    }
+}
+
+#[tokio::test]
+async fn a_confirmed_reference_is_asked_for_again_for_each_address_of_graphql() {
+    let (settings, seen) = vault().await;
+    let options = mightyconsole_server::StartOptions::default();
+    let t = start_configured(None, options, |c| c.vaults = vec![settings]).await;
+    let mut sites = Vec::new();
+    for _ in 0..7 {
+        sites.push(format!("http://127.0.0.1:{}", echo_site().await));
+    }
+    let admin = t.server.store().account_by_username("admin").unwrap();
+    let admin = admin.unwrap().principal_id();
+    let mut tab = t.tab(&t.browser_as(&admin, &[]).await).await;
+    let mut fields = json!({ "onServerHost": true,
+        "environments": [{ "id": "dev", "name": "dev", "baseUrl": sites[0],
+            "variables": { "shared": format!("{{{{{PASSWORD}}}}}") } }] });
+    let new =
+        json!({ "tool": "api", "name": "x", "owner": { "kind": "shared" }, "fields": fields });
+    tab.call(1, "profiles.create", new).await;
+    let made = tab.result(1).await;
+    tab.call(2, "api.connect", json!({ "profileId": made["id"] }))
+        .await;
+    let conn = tab.result(2).await["connId"].clone();
+    let login = json!({ "vault": "corp", "token": "tok-ann" });
+    tab.call(3, "vaults.login.set", login).await;
+    tab.result(3).await;
+
+    let http = sending(&conn, &request("{{shared}}", json!({ "kind": "none" })));
+    let mut query = http.clone();
+    query["request"]["method"] = json!("POST");
+    query["request"]["body"] = json!({ "mediaType": "application/json", "text": "", "form": [],
+        "graphql": { "query": "{ a }", "variables": "" } });
+    let mut scripted = query.clone();
+    scripted["request"]["scripts"] = json!({ "on": true, "after": "", "before": "1;" });
+    let mut turned = http.clone();
+    turned["request"]["scripts"] = scripted["request"]["scripts"].clone();
+
+    // What changes, what is sent then, whether it is asked about, and where it goes.
+    let steps = [
+        ("baseUrl", 0, &http, true, 0),
+        // Without an address of its own GraphQL goes to the base URL.
+        ("baseUrl", 0, &query, false, 0),
+        ("graphqlUrl", 1, &query, true, 1),
+        ("graphqlUrl", 2, &query, true, 2),
+        ("graphqlUrl", 2, &http, false, 0),
+        // The document may turn into a subscription.
+        ("subscriptionUrl", 3, &query, true, 2),
+        // A script may send it below the base URL, or make a GraphQL request of another.
+        ("baseUrl", 4, &query, false, 2),
+        ("baseUrl", 4, &scripted, true, 2),
+        ("graphqlUrl", 1, &query, false, 1),
+        ("graphqlUrl", 5, &http, false, 4),
+        ("graphqlUrl", 5, &turned, true, 4),
+        // The last one stays for the run below: a new base URL, which GraphQL does not go to.
+        ("baseUrl", 6, &query, false, 5),
+    ];
+    for (n, (field, site, input, asks, goes)) in (1u32..).zip(steps) {
+        let (n, at) = (n * 10, format!("step {n}: {field} {site}"));
+        fields["environments"][0][field] = json!(sites[site]);
+        tab.call(n, "profiles.get", json!({ "id": made["id"] }))
+            .await;
+        let etag = tab.result(n).await["etag"].clone();
+        let change = json!({ "id": made["id"], "etag": etag, "fields": fields });
+        tab.call(n + 1, "profiles.update", change).await;
+        tab.result(n + 1).await;
+        let send = match std::ptr::eq(input, &http) {
+            true => "api.send.read",
+            false => "api.send.write",
+        };
+        let mut input = input.clone();
+        if asks {
+            let read = seen.lock().unwrap().len();
+            tab.call(n + 2, send, input.clone()).await;
+            let e = tab.error(n + 2, Code::InvalidArgument).await;
+            let details = e.details.as_ref().unwrap();
+            assert_eq!(details["field"], "acceptedReferences", "{at}: {details}");
+            assert_eq!(seen.lock().unwrap().len(), read, "{at}");
+            input["acceptedReferences"] = json!([PASSWORD]);
+        }
+        for n in [n + 3, n + 4] {
+            tab.call(n, send, input.clone()).await;
+            let out = tab.result(n).await;
+            assert_eq!(header(&echoed(&out), "x-from"), Some("pw+tok-ann"), "{at}");
+            let url = out["url"].as_str().unwrap();
+            assert!(url.starts_with(&sites[goes]), "{at}: {url}");
+            input.as_object_mut().unwrap().remove("acceptedReferences");
+        }
+    }
+
+    let save = json!({ "connId": conn, "request": query["request"] });
+    tab.call(900, "api.requests.save", save).await;
+    let saved = tab.result(900).await;
+    let id = saved.get("item").unwrap_or(&saved)["id"].clone();
+    let run = json!({ "connId": conn, "environment": "dev", "name": "r", "requests": [id],
+        "stopOnFailure": false, "keepBodies": false, "keepVariables": false });
+    let started = crate::api_runs::start_run(&mut tab, 901, "api.runs.startWrite", run).await;
+    let page = crate::api_runs::ended(&mut tab, 910, &conn, &started).await;
+    assert_eq!(page["run"]["failed"], 0, "{page}");
+    assert_eq!(page["run"]["passed"], 1, "{page}");
+}
+
+#[tokio::test]
+async fn a_stream_with_a_confirmed_reference_opens_again() {
+    use crate::api_live::{Lines, SSE, Site, at};
+    let (settings, _) = vault().await;
+    let options = mightyconsole_server::StartOptions::default();
+    let t = start_configured(None, options, |c| c.vaults = vec![settings]).await;
+    let mut site = Site::start(None).await;
+    let admin = t.server.store().account_by_username("admin").unwrap();
+    let admin = admin.unwrap().principal_id();
+    let mut tab = t.tab(&t.browser_as(&admin, &[]).await).await;
+    let fields = json!({ "onServerHost": true, "environments": [{ "id": "dev", "name": "dev",
+        "baseUrl": format!("http://127.0.0.1:{}", site.port),
+        "variables": { "shared": format!("{{{{{PASSWORD}}}}}") } }] });
+    let new =
+        json!({ "tool": "api", "name": "x", "owner": { "kind": "shared" }, "fields": fields });
+    tab.call(1, "profiles.create", new).await;
+    let made = tab.result(1).await;
+    tab.call(2, "api.connect", json!({ "profileId": made["id"] }))
+        .await;
+    let conn = tab.result(2).await["connId"].clone();
+    let login = json!({ "vault": "corp", "token": "tok-ann" });
+    tab.call(3, "vaults.login.set", login).await;
+    tab.result(3).await;
+
+    let mut input = sending(&conn, &request("{{shared}}", json!({ "kind": "none" })));
+    input["request"]["settings"] = json!({ "reconnect": true });
+    input["acceptedReferences"] = json!([PASSWORD]);
+    let (out, api) = crate::api_live::opened(&mut site, &mut tab, 4, input, SSE).await;
+    assert_eq!(api.header("x-from"), Some("pw+tok-ann"));
+    let id = &out["live"]["liveId"];
+    let mut lines = Lines::open(&mut tab, 5, "api.live.openRead", at(&conn, id)).await;
+    drop(api);
+    assert_eq!(lines.next(&mut tab).await["event"], "reconnecting");
+    let mut api = site.next().await;
+    assert_eq!(api.header("x-from"), Some("pw+tok-ann"));
+    api.say(SSE).await;
+    assert_eq!(lines.next(&mut tab).await["event"], "opened");
+}

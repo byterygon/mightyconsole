@@ -733,6 +733,11 @@ export default interface Resources {
     },
     "exportDialog": {
       "button": "Export…",
+      "dropped": {
+        "grpc": "Postman files hold no gRPC requests:",
+        "initPayload": "Without their init payload, which Postman files do not hold:"
+      },
+      "droppedTitle": "Not in the Postman file",
       "findingsLine": "Keep each on purpose, or move it to a secret variable and export again.",
       "findingsTitle": "{{count}} value looks like a secret" | "{{count}} values look like a secret",
       "mightyconsoleLine": "For another Mightyconsole server",

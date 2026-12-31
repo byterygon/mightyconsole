@@ -103,6 +103,7 @@ fn draft() -> ApiItemDraft {
         tags: None,
         from_sample: None,
         wsdl: None,
+        protocol: None,
     }
 }
 
@@ -791,4 +792,20 @@ fn a_question_is_found_wherever_a_send_would_ask_it() {
     // An answer is text, and masked when the person hides it.
     assert_eq!(header(&built, "x-who"), Some("{{user}}"));
     assert!(built.secrets.contains(&"{{user}}".to_owned()));
+}
+
+#[test]
+fn a_reconnect_confirms_no_vault_reference() {
+    let input = |reconnect: bool| -> ApiSendInput {
+        serde_json::from_value(json!({ "connId": "c", "environment": "dev",
+            "acceptedReferences": ["vault:corp/a#b"], "answers": { "q": { "value": "v", "hide": true } },
+            "request": { "kind": "request", "name": "r", "method": "GET", "path": "/", "params": [],
+                "headers": [], "auth": { "kind": "none" }, "variables": {},
+                "settings": { "reconnect": reconnect } } }))
+        .unwrap()
+    };
+    assert!(to_reopen(&input(false)).is_none());
+    let again = to_reopen(&input(true)).unwrap();
+    assert_eq!(again.accepted_references, None);
+    assert!(again.answers.is_some());
 }

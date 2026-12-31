@@ -23,6 +23,7 @@ mod api_discovery;
 mod api_graphql;
 mod api_graphql_schema;
 mod api_grpc;
+mod api_grpc_calls;
 mod api_http;
 mod api_lab;
 mod api_live;

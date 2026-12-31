@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:7a34801edcebaa516dbe7b82b2d83dac518006db499c0fccef69e4fd44d72efc";
+export const SCHEMA_HASH = "sha256:96ec1d53140f321bdc52e8a7f9d01d5ea764c77b3c0de888121a9d5058c306b8";
 
 // ---- Types
 
@@ -504,6 +504,17 @@ status?: number,
  */
 error?: string, };
 
+/**
+ * A request that an export leaves out, or leaves a part of out.
+ */
+export type ApiExportDropped = { id: string, 
+/**
+ * The request's name.
+ */
+name: string, what: ApiExportDroppedWhat, };
+
+export type ApiExportDroppedWhat = "grpc" | "initPayload";
+
 export type ApiExportFile = { name: string, total: number, 
 /**
  * The first 1 MiB, base64.
@@ -548,7 +559,11 @@ export type ApiExportOutput = {
 /**
  * Not yet moved or kept: while any is listed, `files` is empty.
  */
-findings: Array<ApiExportFinding>, files: Array<ApiExportFile>, };
+findings: Array<ApiExportFinding>, files: Array<ApiExportFile>, 
+/**
+ * What the format has no place for: it is in no file.
+ */
+dropped: Array<ApiExportDropped>, };
 
 export type ApiExtraScheme = { "type": "basic", name: string, encoding?: ApiBasicEncoding, } | { "type": "bearer", name: string, 
 /**
@@ -710,6 +725,50 @@ operationName?: string | null,
  */
 initPayload?: string | null, };
 
+/**
+ * How a gRPC call ended (DOC-41 §8.2). A message is in the answer's `body`, as JSON.
+ */
+export type ApiGrpcAnswer = { 
+/**
+ * None: the API gave no gRPC status, and `problem` says so.
+ */
+status?: ApiGrpcStatus, trailers: Array<ApiHeaderValue>, 
+/**
+ * The message has fields or types the schema does not know: they are shown as such.
+ */
+unknown: boolean, 
+/**
+ * Why there is no message, or no status.
+ */
+problem?: string, 
+/**
+ * Scripts or rules were set, and do not run for gRPC.
+ */
+notRun: boolean, };
+
+/**
+ * One of a status's details.
+ */
+export type ApiGrpcDetail = { 
+/**
+ * As the API names it: `type.googleapis.com/google.rpc.BadRequest`.
+ */
+type: string, 
+/**
+ * The message as JSON; none when the schema does not have its type.
+ */
+json?: string, 
+/**
+ * Its bytes when there is no JSON.
+ */
+base64?: string, };
+
+export type ApiGrpcStatus = { code: number, 
+/**
+ * `NOT_FOUND`; empty for a code gRPC does not have.
+ */
+name: string, message: string, details: Array<ApiGrpcDetail>, };
+
 export type ApiHawkHash = "sha256" | "sha1";
 
 /**
@@ -747,7 +806,8 @@ request: ApiItemDraft, requestLine: string, requestHeaders: Array<ApiHeaderValue
  */
 tests: Array<ApiScriptTest>, 
 /**
- * The kept response's headers; none when the response is not kept.
+ * The kept response's headers, a gRPC call's trailers after them; none when the response is
+ * not kept.
  */
 responseHeaders: Array<ApiHeaderValue>, 
 /**
@@ -770,7 +830,11 @@ url: string, endpoint?: string,
 /**
  * My saved request it was sent from; none when it was not saved.
  */
-request?: string, status: number, reason: string, totalMs: number, bytesOut: number, bytesIn: number, credential: ApiCredentialUsed, 
+request?: string, status: number, reason: string, 
+/**
+ * How a gRPC call ended: `5 NOT_FOUND`. A streaming one has it in `live.why`.
+ */
+grpcStatus?: string, totalMs: number, bytesOut: number, bytesIn: number, credential: ApiCredentialUsed, 
 /**
  * Whether its response is kept.
  */
@@ -1007,7 +1071,11 @@ fromSample?: boolean | null,
 /**
  * The WSDL operation it was made from (DOC-41 §6). Kept once set.
  */
-wsdl?: ApiWsdlOrigin | null, };
+wsdl?: ApiWsdlOrigin | null, 
+/**
+ * Left out: as it is stored. Unless it is `grpc`, the body decides.
+ */
+protocol?: ApiRequestProtocol | null, };
 
 export type ApiItemKind = "request" | "folder";
 
@@ -1024,7 +1092,7 @@ position?: number,
  */
 scripts?: boolean, updatedAt: number, 
 /**
- * How it fits the current spec.
+ * How it fits the current spec, or the current schema of its protocol.
  */
 fit: ApiFit, };
 
@@ -1054,6 +1122,10 @@ liveId?: string, protocol: ApiLiveProtocol,
  */
 write: boolean, 
 /**
+ * It takes messages with `api.live.message`, until `api.live.endSending`.
+ */
+takesMessages: boolean, 
+/**
  * It reconnects by itself when it drops.
  */
 reconnects: boolean, 
@@ -1073,7 +1145,7 @@ full?: LiveFull, };
 /**
  * The formats of an answer that goes on.
  */
-export type ApiLiveProtocol = "sse" | "ndjson" | "graphqlTransportWs";
+export type ApiLiveProtocol = "sse" | "ndjson" | "graphqlTransportWs" | "grpc";
 
 export type ApiLogLevel = "debug" | "log" | "info" | "warn" | "error";
 
@@ -1538,10 +1610,10 @@ export type ApiRequestIdsInput = { connId: string,
 ids: Array<string>, };
 
 /**
- * What a request speaks (DOC-41 §10.2, there `kind`). Left out: `http`. A save sets it from the
- * body.
+ * What a request speaks (DOC-41 §10.2, there `kind`). Left out: `http`. Its `method` and `path`
+ * stay what goes over the wire. A save tells `graphql` from the body.
  */
-export type ApiRequestProtocol = "http" | "graphql";
+export type ApiRequestProtocol = "http" | "grpc" | "graphql";
 
 export type ApiRequestSaveInput = { connId: string, request: ApiItemDraft, 
 /**
@@ -1585,7 +1657,11 @@ acceptCompressed?: boolean | null,
  * Open an event stream again when it drops (DOC-41 §4): a `GET` without scripts, to an
  * environment that is not protected; off by default.
  */
-reconnect?: boolean | null, };
+reconnect?: boolean | null, 
+/**
+ * Compress the messages of a gRPC call with gzip; off by default.
+ */
+compressMessages?: boolean | null, };
 
 export type ApiRequestsListOutput = { items: Array<ApiItemSummary>, };
 
@@ -1872,7 +1948,11 @@ request: string, name: string, method: string,
 /**
  * The URL sent to, secrets masked; empty when it was not sent.
  */
-url: string, outcome: ApiRunOutcome, status?: number, totalMs?: number, bytesIn?: number, 
+url: string, outcome: ApiRunOutcome, status?: number, 
+/**
+ * How a gRPC call ended: `5 NOT_FOUND`.
+ */
+grpcStatus?: string, totalMs?: number, bytesIn?: number, 
 /**
  * Checks that passed, and all of them that were not skipped.
  */
@@ -1944,7 +2024,7 @@ leftOut: Array<string>, };
 /**
  * A sample in a list: no values.
  */
-export type ApiSampleSummary = { id: string, name: string, description: string, author: string, authorName: string, publishedAt: number, endpoint?: string, method?: string, path?: string, fit: ApiFit, };
+export type ApiSampleSummary = { id: string, name: string, description: string, author: string, authorName: string, publishedAt: number, endpoint?: string, method?: string, path?: string, protocol?: ApiRequestProtocol, fit: ApiFit, };
 
 export type ApiSamplesListOutput = { samples: Array<ApiSampleSummary>, };
 
@@ -2425,7 +2505,12 @@ scripts?: ApiScriptsRun,
 /**
  * The answer goes on: the page takes it with `api.live.*`, and `body` is empty (DOC-41 §4).
  */
-live?: ApiLiveOffer, timeline: ApiTimeline, };
+live?: ApiLiveOffer, 
+/**
+ * How a gRPC call ended; none for one that streams, which says it on its connection
+ * (DOC-41 §8.2). `body` is then the message as JSON.
+ */
+grpc?: ApiGrpcAnswer, timeline: ApiTimeline, };
 
 export type ApiSendPreview = { 
 /**

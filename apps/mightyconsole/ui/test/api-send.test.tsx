@@ -3,6 +3,7 @@
 // once, a viewer's POST off and GET sent, the body as JSON or hex and read in parts, Follow only
 // where the server allows it, and a failed send that keeps the request.
 import type { ReactNode } from "react";
+import { RpcError } from "@byterygon/ambidex";
 import { afterEach, describe, expect, test } from "vitest";
 import { AccessProvider } from "@/app/access-ui";
 import { Toast } from "@/components/ui/toast";
@@ -93,6 +94,33 @@ const part = async (name: string) => {
   await settle(2);
 };
 const sendButton = () => [...document.querySelectorAll("button")].find((b) => /^(Send|Gửi)$/.test(b.textContent?.trim() ?? "") && !b.closest("[role=alertdialog]")) ?? null;
+
+const GRAPHQL = { body: { mediaType: "application/json", text: "", form: [], graphql: { query: "{ a }", variables: "" } } };
+const [GQL, LIVE] = [{ graphqlUrl: "https://gql.staging.example/graphql" }, { subscriptionUrl: "wss://live.staging.example/graphql" }];
+test.each([
+  ["gRPC", { protocol: "grpc" }, { ...GQL, ...LIVE }, "grpc.staging.example:8443"],
+  ["HTTP", {}, { ...GQL, ...LIVE }, "payments.staging.example"],
+  ["GraphQL", GRAPHQL, GQL, "gql.staging.example"],
+  ["GraphQL when it was saved, JSON now", { protocol: "graphql", body: { mediaType: "application/json", text: "{}", form: [] } }, { ...GQL, ...LIVE }, "payments.staging.example"],
+  ["GraphQL without an address", GRAPHQL, {}, "payments.staging.example"],
+  ["GraphQL, which may be a subscription", GRAPHQL, { ...GQL, ...LIVE }, "gql.staging.example or live.staging.example"],
+  ["with a script", { scripts: { on: true, before: "1;", after: "" } }, GQL, "payments.staging.example or gql.staging.example"],
+] as const)("the question about a vault names the host the request goes to: %s", async (_, over, urls, host) => {
+  const [base] = profileWith("staging");
+  const p = { ...base, fields: { ...base.fields, environments: [{ ...STAGING, grpcUrl: "https://grpc.staging.example:8443", ...urls }] } };
+  const { client } = fakeClient("staging");
+  const request = { id: "g1", kind: "request", name: "Imported", method: "POST", path: "/shop.v1.Shop/Get", params: [], headers: [], auth: { kind: "none" }, variables: {}, after: [], etag: "e", createdAt: 1, updatedAt: 1, ...over };
+  Object.assign(client.api.requests, { get: async () => ({ request, inherited: {}, fit: { match: { state: "notInSpec" }, marks: [], more: false } }) });
+  client.api.send.write = async () => Promise.reject(new RpcError("InvalidArgument", "not confirmed", { details: { kind: "Invalid", field: "acceptedReferences", names: ["vault:corp/secret/data/pay#pw"] } }));
+  apiTreeData.load({ profile: p, connId: "c1", client: client as never });
+  await settle(8);
+  const props = { profile: p, connId: "c1", client, tab: { params: { request: "g1" } }, note: (e: unknown) => ({ title: String(e) }), navigate: () => undefined };
+  render(<RequestTab {...(props as unknown as Parameters<typeof RequestTab>[0])} />);
+  await settle(8);
+  await click(sendButton());
+  await settle(5);
+  expect(document.querySelector("[data-reference]")?.textContent).toContain(`This request reads this with my login and sends it to ${host}.`);
+});
 
 describe("what a send is", () => {
   test("GET, HEAD and OPTIONS read; POST, PUT, PATCH and DELETE write", () => {

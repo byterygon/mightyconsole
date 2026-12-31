@@ -13,12 +13,13 @@ answer's X-Lab-Token says which one arrived), the answers follow the spec's vers
 `?fail=1` answer what the spec does not allow, to drive the spec check and the drift report.
 /v1/services/invoices is a SOAP service (TSK-426): a GET gives its fixed WSDL, a POST of GetInvoice an
 answer, or a fault for the number 2026-9999. /v1/graphql and the WebSocket on 8092 are graphql_standin.py's
-(TSK-424). Two ports, as two frameworks share a path (/docs, /swagger-ui.html, /swagger/index.js):
+(TSK-424). Two HTTP ports, as two frameworks share a path (/docs, /swagger-ui.html, /swagger/index.js):
 
   8090  FastAPI (/docs), Swashbuckle with one document (/swagger), springdoc (/swagger-ui.html)
   8091  NestJS (/docs, its spec inline), Swashbuckle with two (/swagger), springdoc groups
+  8093  gRPC (TSK-428): api_grpc.py
 
-Both are on routes-internal as api.routes.internal, behind the lab's SSH jump hosts."""
+All are on routes-internal as api.routes.internal, behind the lab's SSH jump hosts."""
 
 import base64
 import gzip
@@ -32,7 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape, quoteattr
 
-from . import graphql_standin
+from . import api_grpc, graphql_standin
 from .common import log
 
 PAGES = os.path.join(os.path.dirname(__file__), "api_pages")
@@ -431,5 +432,6 @@ def main():
     second = ThreadingHTTPServer(("0.0.0.0", 8091), handler(SECOND))
     threading.Thread(target=second.serve_forever, daemon=True).start()
     threading.Thread(target=graphql_standin.start, args=(lambda: VERSION["current"],), daemon=True).start()
-    log("api-standin: 8090 (FastAPI, Swashbuckle, springdoc) and 8091 (NestJS, Swashbuckle two, springdoc groups), 8092 (GraphQL subscriptions)")
+    rpc = api_grpc.start()  # noqa: F841 - it ends when nothing holds it
+    log("api-standin: 8090 (FastAPI, Swashbuckle, springdoc) and 8091 (NestJS, Swashbuckle two, springdoc groups), 8092 (GraphQL subscriptions), 8093 (gRPC)")
     ThreadingHTTPServer(("0.0.0.0", 8090), handler(FIRST)).serve_forever()

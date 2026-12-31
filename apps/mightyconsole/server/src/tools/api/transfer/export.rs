@@ -80,6 +80,27 @@ pub struct ApiExportOutput {
     /// Not yet moved or kept: while any is listed, `files` is empty.
     pub findings: Vec<ApiExportFinding>,
     pub files: Vec<ApiExportFile>,
+    /// What the format has no place for: it is in no file.
+    pub dropped: Vec<ApiExportDropped>,
+}
+
+/// A request that an export leaves out, or leaves a part of out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiExportDropped {
+    pub id: String,
+    /// The request's name.
+    pub name: String,
+    pub what: ApiExportDroppedWhat,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ApiExportDroppedWhat {
+    /// All of it: a Postman collection holds no gRPC.
+    Grpc,
+    /// What the `connection_init` of a GraphQL subscription carries; the rest is in the file.
+    InitPayload,
 }
 
 /// What an export holds, gathered from the store.

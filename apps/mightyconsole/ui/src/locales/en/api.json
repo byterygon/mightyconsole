@@ -351,6 +351,11 @@
   },
   "exportDialog": {
     "button": "Export…",
+    "dropped": {
+      "grpc": "Postman files hold no gRPC requests:",
+      "initPayload": "Without their init payload, which Postman files do not hold:"
+    },
+    "droppedTitle": "Not in the Postman file",
     "findingsLine": "Keep each on purpose, or move it to a secret variable and export again.",
     "findingsTitle_one": "{{count}} value looks like a secret",
     "findingsTitle_other": "{{count}} values look like a secret",

@@ -26,6 +26,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiAuthChoice, ApiMineSecret, ApiEndpointDetail, ApiFinding, ApiFit, ApiHistoryEntry, ApiInherited, ApiItem, ApiItemDraft, ApiMark, ApiParamValue, ApiSendOutput } from "@/gen/api";
 import { usePlaceLinks } from "@/app/place-link";
+import { useFormat } from "@/i18n/format";
 import { BoxMultiple, Code, Dismiss, Link, LockClosed, MoreHorizontal, PlugConnected, Save, Send, Shield, Star, Warning } from "@/lib/icons";
 import { useValueQuery } from "@/messaging/query";
 import { download } from "../db/download";
@@ -62,7 +63,7 @@ import { fileNameOf, header, procedureOf, readBody, redirectOf } from "./send";
 import { placeOf } from "./page-parts";
 import { chooseEnvironment, reloadItems, reloadSamples, setVariables, toggleFavourite, touchRecent, useApiState, useReread } from "./state";
 import { Method, openFolder } from "./tree";
-import { NotSent, hostOf, useSendStops } from "./SendStops";
+import { NotSent, hostsOf, useSendStops } from "./SendStops";
 import { VariableSuggest } from "./VariableSuggest";
 import { variablesOf } from "./variables";
 import { VaultPickDialog } from "./VaultDialogs";
@@ -164,6 +165,7 @@ function EnvironmentPicker({ envs, active, onChoose }: { envs: readonly Environm
 
 export function RequestTab({ profile, connId, client, tab, active: tabShown, note, navigate, openTab, updateProfile, useTabActions, onLive }: TabProps) {
   const { t } = useTranslation("api");
+  const fmt = useFormat();
   const state = useApiState(connId);
   // `new`: a request outside the spec, in the folder it names ("" for none).
   // `history`: a send of my history, as it was written, unsaved; `again` sends it once it is open.
@@ -354,7 +356,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     () => variablesOf({ envs: environmentsOf(profile.fields), env: activeId, mine: state.prefs?.variables ?? {}, request: draftVariables ?? {}, folder: inherited?.variables ?? {}, folderOf, api: sharedOf(profile.fields), allApis: state.allApis, mineSecrets, storedSecrets: profile.storedSecrets ?? [] }),
     [profile, activeId, state.prefs?.variables, state.allApis, draftVariables, inherited?.variables, folderOf, mineSecrets],
   );
-  const stops = useSendStops({ variables, host: hostOf(environmentsOf(profile.fields).find((e) => e.id === activeId)?.baseUrl) });
+  const stops = useSendStops({ variables });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   if (error) return <ErrorState error={note(error)} />;
@@ -480,9 +482,13 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     go();
     const { etag: _etag, ...request } = withoutBlank(what);
     try {
+      const scripts = running(what, state.items, profile.fields);
+      // Unless it is gRPC the body says it, as on the server: a draft keeps the protocol it was saved with.
+      const protocol = what.protocol === "grpc" ? "grpc" : what.body?.graphql ? "graphql" : "http";
+      const hosts = fmt.list(hostsOf(active, protocol, scripts.own || scripts.above), "disjunction");
       const input = { connId, environment: env, request, timeoutMs: null, protectedConfirmed: confirmed ? true : null };
       // The server's own limit is 300 s; the call waits a little longer for its answer.
-      const out = await stops.through((said) => client.api.send[procedure]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 }), (asking) => {
+      const out = await stops.through((said) => client.api.send[procedure]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 }), hosts, (asking) => {
         if (current()) asking ? setShown(before) : go();
         return current();
       });

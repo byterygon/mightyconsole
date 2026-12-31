@@ -11,3 +11,6 @@ requests==2.34.2
 # The API stand-in: GraphQL and its subscriptions (TSK-424, DOC-41 section 12.2).
 graphql-core==3.3.2
 websockets==17.4
+grpcio==1.86.1
+grpcio-reflection==1.86.1
+googleapis-common-protos==1.75.0

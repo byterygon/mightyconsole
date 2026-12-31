@@ -201,7 +201,9 @@ fn one_message_has_a_limit_and_a_stream_has_none() {
             parser.feed(&mib)?;
             match protocol {
                 ApiLiveProtocol::Sse => parser.feed(b"\n"),
-                ApiLiveProtocol::Ndjson | ApiLiveProtocol::GraphqlTransportWs => Ok((0, None)),
+                ApiLiveProtocol::Ndjson
+                | ApiLiveProtocol::GraphqlTransportWs
+                | ApiLiveProtocol::Grpc => Ok((0, None)),
             }
         });
         let ends: Vec<_> = feeds.filter_map(Result::err).collect();
@@ -287,7 +289,7 @@ async fn source(protocol: ApiLiveProtocol, encoding: Option<&str>, frame: Vec<u8
     let answer = ask.send_request(hyper::Request::new(empty)).await.unwrap();
     let rest = Rest {
         protocol,
-        from: Unread::Body(answer.into_body(), encoding.map(str::to_owned)),
+        from: http::Unread::Body(answer.into_body(), encoding.map(str::to_owned)),
     };
     Source::new(rest, String::new())
 }

@@ -76,10 +76,10 @@ describe("values", () => {
 });
 
 function Stops({ call, onDone }: { call(said: Said): Promise<string>; onDone(out: unknown): void }) {
-  const { through, dialog } = useSendStops({ variables: variablesOf({ envs: [{ ...STAGING, variables: { dbPassword: "{{vault:corp/secret/data/pay#pw}}" } }], env: "staging", mine: {}, mineSecrets: [], storedSecrets: [] }), host: "s.example" });
+  const { through, dialog } = useSendStops({ variables: variablesOf({ envs: [{ ...STAGING, variables: { dbPassword: "{{vault:corp/secret/data/pay#pw}}" } }], env: "staging", mine: {}, mineSecrets: [], storedSecrets: [] }) });
   return (
     <>
-      <button type="button" onClick={() => void through(call).then(onDone, (e: Error) => onDone(e.message))}>
+      <button type="button" onClick={() => void through(call, "s.example").then(onDone, (e: Error) => onDone(e.message))}>
         go
       </button>
       {dialog}

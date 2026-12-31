@@ -218,7 +218,7 @@ struct Shape {
     open: BTreeSet<String>,
 }
 
-fn escape(name: &str) -> String {
+pub(super) fn escape(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
 }
 
@@ -528,7 +528,7 @@ fn body_marks(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::tools::api::requests::{ApiAuthChoice, ApiBody, ApiFormField, ApiParamValue};
     use serde_json::json;

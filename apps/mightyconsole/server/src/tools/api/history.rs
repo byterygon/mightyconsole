@@ -41,6 +41,10 @@ pub struct ApiHistoryEntry {
     pub request: Option<String>,
     pub status: u16,
     pub reason: String,
+    /// How a gRPC call ended: `5 NOT_FOUND`. A streaming one has it in `live.why`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub grpc_status: Option<String>,
     pub total_ms: u64,
     pub bytes_out: u64,
     pub bytes_in: u64,
@@ -67,7 +71,8 @@ pub struct ApiHistoryDetail {
     /// What the send's scripts tested, secrets masked.
     #[serde(default)]
     pub tests: Vec<super::scripts::ApiScriptTest>,
-    /// The kept response's headers; none when the response is not kept.
+    /// The kept response's headers, a gRPC call's trailers after them; none when the response is
+    /// not kept.
     pub response_headers: Vec<ApiHeaderValue>,
     /// The kept response's body, base64; none when it is not kept or was over 1 MiB.
     #[serde(default, skip_serializing_if = "Option::is_none")]

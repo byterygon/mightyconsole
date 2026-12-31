@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use ambidex::{Ctx, rpc};
-use prost_reflect::{Cardinality, DescriptorPool, FieldDescriptor, Kind};
+use prost_reflect::{Cardinality, DescriptorPool, FieldDescriptor, Kind, MethodDescriptor};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
@@ -38,6 +38,7 @@ use crate::store::Store;
 use crate::store::api_specs::{Attempt, Part, SpecRow, VersionMeta, compress};
 
 pub mod changes;
+pub mod fit;
 pub mod proto;
 
 /// How a version came, as its row says it.
@@ -389,7 +390,14 @@ pub(super) fn pool_of(
         let found = all.find(|(p, v, _)| p == profile && *v == version);
         found.map(|(_, _, pool)| pool.clone())
     };
-    if let Some(pool) = kept(&POOLS.lock().unwrap_or_else(|e| e.into_inner())) {
+    let cached = || kept(&POOLS.lock().unwrap_or_else(|e| e.into_inner()));
+    if let Some(pool) = cached() {
+        return Ok(pool);
+    }
+    // One at a time: a large one takes hundreds of megabytes while it is read.
+    static READ: Mutex<()> = Mutex::new(());
+    let _one = READ.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(pool) = cached() {
         return Ok(pool);
     }
     let kind = ApiSchemaKind::Grpc.key();
@@ -405,6 +413,25 @@ pub(super) fn pool_of(
     })?;
     keep_pool(profile, version, &pool);
     Ok(pool)
+}
+
+/// The current version of an API's gRPC schema with its number. For a blocking thread.
+pub(super) fn current(
+    store: &Store,
+    profile: &str,
+) -> Result<Option<(DescriptorPool, u64)>, ToolError> {
+    let row = store.api_schema(profile, ApiSchemaKind::Grpc.key());
+    let Some(version) = row.map_err(store_error)?.and_then(|r| r.current) else {
+        return Ok(None);
+    };
+    Ok(Some((pool_of(store, profile, version)?, version)))
+}
+
+/// The method `path` (`package.Service/Method`) of `pool`.
+pub(super) fn method_of(pool: &DescriptorPool, path: &str) -> Option<MethodDescriptor> {
+    let (service, method) = path.split_once('/')?;
+    let service = pool.get_service_by_name(service)?;
+    service.methods().find(|m| m.name() == method)
 }
 
 fn keep_pool(profile: &str, version: u64, pool: &DescriptorPool) {

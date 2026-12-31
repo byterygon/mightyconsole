@@ -1777,6 +1777,41 @@
       ],
       "type": "object"
     },
+    "ApiExportDropped": {
+      "description": "A request that an export leaves out, or leaves a part of out.",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "description": "The request's name.",
+          "type": "string"
+        },
+        "what": {
+          "$ref": "#/$defs/ApiExportDroppedWhat"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "what"
+      ],
+      "type": "object"
+    },
+    "ApiExportDroppedWhat": {
+      "oneOf": [
+        {
+          "const": "grpc",
+          "description": "All of it: a Postman collection holds no gRPC.",
+          "type": "string"
+        },
+        {
+          "const": "initPayload",
+          "description": "What the `connection_init` of a GraphQL subscription carries; the rest is in the file.",
+          "type": "string"
+        }
+      ]
+    },
     "ApiExportFile": {
       "properties": {
         "base64": {
@@ -1885,6 +1920,13 @@
     },
     "ApiExportOutput": {
       "properties": {
+        "dropped": {
+          "description": "What the format has no place for: it is in no file.",
+          "items": {
+            "$ref": "#/$defs/ApiExportDropped"
+          },
+          "type": "array"
+        },
         "files": {
           "items": {
             "$ref": "#/$defs/ApiExportFile"
@@ -1901,7 +1943,8 @@
       },
       "required": [
         "findings",
-        "files"
+        "files",
+        "dropped"
       ],
       "type": "object"
     },
@@ -3037,6 +3080,105 @@
       ],
       "type": "object"
     },
+    "ApiGrpcAnswer": {
+      "description": "How a gRPC call ended (DOC-41 §8.2). A message is in the answer's `body`, as JSON.",
+      "properties": {
+        "notRun": {
+          "description": "Scripts or rules were set, and do not run for gRPC.",
+          "type": "boolean"
+        },
+        "problem": {
+          "description": "Why there is no message, or no status.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiGrpcStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "None: the API gave no gRPC status, and `problem` says so."
+        },
+        "trailers": {
+          "items": {
+            "$ref": "#/$defs/ApiHeaderValue"
+          },
+          "type": "array"
+        },
+        "unknown": {
+          "description": "The message has fields or types the schema does not know: they are shown as such.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "trailers",
+        "unknown",
+        "notRun"
+      ],
+      "type": "object"
+    },
+    "ApiGrpcDetail": {
+      "description": "One of a status's details.",
+      "properties": {
+        "base64": {
+          "description": "Its bytes when there is no JSON.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "json": {
+          "description": "The message as JSON; none when the schema does not have its type.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "description": "As the API names it: `type.googleapis.com/google.rpc.BadRequest`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "ApiGrpcStatus": {
+      "properties": {
+        "code": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "details": {
+          "items": {
+            "$ref": "#/$defs/ApiGrpcDetail"
+          },
+          "type": "array"
+        },
+        "message": {
+          "type": "string"
+        },
+        "name": {
+          "description": "`NOT_FOUND`; empty for a code gRPC does not have.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "name",
+        "message",
+        "details"
+      ],
+      "type": "object"
+    },
     "ApiHawkHash": {
       "enum": [
         "sha256",
@@ -3153,7 +3295,7 @@
           "type": "string"
         },
         "responseHeaders": {
-          "description": "The kept response's headers; none when the response is not kept.",
+          "description": "The kept response's headers, a gRPC call's trailers after them; none when the response is\nnot kept.",
           "items": {
             "$ref": "#/$defs/ApiHeaderValue"
           },
@@ -3208,6 +3350,13 @@
         },
         "environment": {
           "type": "string"
+        },
+        "grpcStatus": {
+          "description": "How a gRPC call ended: `5 NOT_FOUND`. A streaming one has it in `live.why`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "hasResponse": {
           "default": false,
@@ -4014,6 +4163,17 @@
             "null"
           ]
         },
+        "protocol": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiRequestProtocol"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Left out: as it is stored. Unless it is `grpc`, the body decides."
+        },
         "scripts": {
           "anyOf": [
             {
@@ -4180,6 +4340,17 @@
             "null"
           ]
         },
+        "protocol": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiRequestProtocol"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Left out: as it is stored. Unless it is `grpc`, the body decides."
+        },
         "scripts": {
           "anyOf": [
             {
@@ -4275,7 +4446,7 @@
         },
         "fit": {
           "$ref": "#/$defs/ApiFit",
-          "description": "How it fits the current spec."
+          "description": "How it fits the current spec, or the current schema of its protocol."
         },
         "id": {
           "type": "string"
@@ -4424,6 +4595,10 @@
             "null"
           ]
         },
+        "takesMessages": {
+          "description": "It takes messages with `api.live.message`, until `api.live.endSending`.",
+          "type": "boolean"
+        },
         "write": {
           "description": "Taken with `api.live.openWrite`, else with `openRead`.",
           "type": "boolean"
@@ -4432,6 +4607,7 @@
       "required": [
         "protocol",
         "write",
+        "takesMessages",
         "reconnects",
         "notRun"
       ],
@@ -4453,6 +4629,11 @@
         {
           "const": "graphqlTransportWs",
           "description": "A GraphQL subscription over a WebSocket.",
+          "type": "string"
+        },
+        {
+          "const": "grpc",
+          "description": "A gRPC call that streams (§8.2): it has left, and the API's headers are still to come.",
           "type": "string"
         }
       ]
@@ -5689,12 +5870,21 @@
       "type": "object"
     },
     "ApiRequestProtocol": {
-      "description": "What a request speaks (DOC-41 §10.2, there `kind`). Left out: `http`. A save sets it from the\nbody.",
-      "enum": [
-        "http",
-        "graphql"
-      ],
-      "type": "string"
+      "description": "What a request speaks (DOC-41 §10.2, there `kind`). Left out: `http`. Its `method` and `path`\nstay what goes over the wire. A save tells `graphql` from the body.",
+      "oneOf": [
+        {
+          "enum": [
+            "http",
+            "graphql"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "grpc",
+          "description": "`POST /package.Service/Method` at the environment's gRPC address. The body's text is the\nmessage as JSON, the headers are the metadata.",
+          "type": "string"
+        }
+      ]
     },
     "ApiRequestSaveInput": {
       "properties": {
@@ -5724,6 +5914,13 @@
       "properties": {
         "acceptCompressed": {
           "description": "Ask for a compressed answer (`Accept-Encoding`); off by default.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "compressMessages": {
+          "description": "Compress the messages of a gRPC call with gzip; off by default.",
           "type": [
             "boolean",
             "null"
@@ -6621,6 +6818,13 @@
             "null"
           ]
         },
+        "grpcStatus": {
+          "description": "How a gRPC call ended: `5 NOT_FOUND`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "iteration": {
           "description": "From 0.",
           "format": "uint32",
@@ -7001,6 +7205,9 @@
             "string",
             "null"
           ]
+        },
+        "protocol": {
+          "$ref": "#/$defs/ApiRequestProtocol"
         },
         "publishedAt": {
           "format": "uint64",
@@ -8487,6 +8694,17 @@
         },
         "environment": {
           "type": "string"
+        },
+        "grpc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiGrpcAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How a gRPC call ended; none for one that streams, which says it on its connection\n(DOC-41 §8.2). `body` is then the message as JSON."
         },
         "headers": {
           "items": {
@@ -50410,5 +50628,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:7a34801edcebaa516dbe7b82b2d83dac518006db499c0fccef69e4fd44d72efc"
+  "schema_hash": "sha256:96ec1d53140f321bdc52e8a7f9d01d5ea764c77b3c0de888121a9d5058c306b8"
 }
