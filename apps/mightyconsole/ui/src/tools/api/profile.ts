@@ -248,7 +248,7 @@ function baseProblem(envs: readonly Environment[], env: Environment): string | n
 
 export const profile: ProfileSchema = {
   version: 1,
-  defaults: () => ({ fields: { spec: { link: "", credential: "none" }, environments: [], onServerHost: false }, secrets: {}, extras: {} }),
+  defaults: () => ({ fields: { spec: null, environments: [], onServerHost: false }, secrets: {}, extras: {} }),
   validate(record, purpose) {
     const errors: Record<string, string> = {};
     const spec = specOf(record.fields);

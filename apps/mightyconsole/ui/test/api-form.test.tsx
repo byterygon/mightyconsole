@@ -74,6 +74,8 @@ function Harness({ initial, tested, client, profileId, onChange = () => undefine
 
 describe("profile", () => {
   test("an API needs an environment with an http(s) base URL, without ? or #; an empty link is plain HTTP", () => {
+    // The server refuses an empty link: an API whose link is never touched has no spec.
+    expect(profile.defaults().fields["spec"]).toBeNull();
     expect(Object.keys(profile.validate(record({ spec: null, environments: [] })))).toEqual(["environments"]);
     expect(profile.validate(record({ spec: null, environments: [STAGING] }))).toEqual({});
     // Test comes before the environments: it proposes them from the spec's servers.
