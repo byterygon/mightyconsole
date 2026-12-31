@@ -13,3 +13,4 @@ graphql-core==3.3.2
 websockets==17.4
 grpcio==1.86.1
 grpcio-reflection==1.86.1
+googleapis-common-protos==1.75.0
