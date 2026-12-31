@@ -127,7 +127,7 @@ function itemActions(p: ProfileRecord, connId: string, item: ApiItemSummary): Re
       await c.api.requests.save({ connId, request: { ...draft, name }, etag });
     });
   return [
-    ...(folder ? [...(requestsAmong(stateOf(connId).items, [item.id]) > 0 ? [runAction({ profile: p, connId }, item.name, [item.id], item.id)] : []), newRequest(item.id), newFolder(connId, item.id), findAndReplace(connId, item.id)] : []),
+    ...(folder ? [...(requestsAmong(stateOf(connId).items, [item.id]) > 0 ? [runAction({ profile: p, connId }, item.name, [item.id], item.id)] : []), newRequest(item.id), newRequest(item.id, true), newFolder(connId, item.id), findAndReplace(connId, item.id)] : []),
     {
       label: t(($) => $.tree.rename, { ns: "api" }),
       icon: Edit,
@@ -212,11 +212,11 @@ function favouriteAction(connId: string, id: string): ResourceAction {
 }
 
 /** A new request outside the spec, in `parent` or in no folder. */
-export function newRequest(parent: string | null): ResourceAction {
+export function newRequest(parent: string | null, graphql = false): ResourceAction {
   return {
-    label: t(($) => $.folder.newRequest, { ns: "api" }),
+    label: graphql ? t(($) => $.graphql.newRequest, { ns: "api" }) : t(($) => $.folder.newRequest, { ns: "api" }),
     icon: Send,
-    run: ({ openTab }) => openTab(openNew(parent)),
+    run: ({ openTab }) => openTab(openNew(parent, graphql)),
   };
 }
 
@@ -252,7 +252,7 @@ function findAndReplace(connId: string, folder?: string): ResourceAction {
 export function newItems(p: ProfileRecord, connId: string): ResourceAction[] {
   return [
     newRequest(null),
-    { label: t(($) => $.graphql.newRequest, { ns: "api" }), icon: Send, run: ({ openTab }) => openTab(openNew(null, true)) },
+    newRequest(null, true),
     newFolder(connId, null),
     {
       label: t(($) => $.wsdl.menu, { ns: "api" }),
@@ -353,7 +353,7 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
     // One that was never in the spec and has no folder stands beside the folders.
     ...requests.filter((r) => (parent ? r.parent === parent : !r.parent && neverInSpec(r))).map((r) => requestNode(p, r, connId)),
   ];
-  rows.push({ id: node.folders(p.id), label: t(($) => $.tree.folders, { ns: "api" }), icon: <Icon icon={Folder} />, actions: [newRequest(null), newFolder(connId, null), findAndReplace(connId)], children: inFolder(undefined) });
+  rows.push({ id: node.folders(p.id), label: t(($) => $.tree.folders, { ns: "api" }), icon: <Icon icon={Folder} />, actions: [newRequest(null), newRequest(null, true), newFolder(connId, null), findAndReplace(connId)], children: inFolder(undefined) });
   const mine = new Map<string, ApiItemSummary[]>();
   // A moved request (the same operationId at another path) sits under the endpoint it is attached to now.
   for (const r of requests) {

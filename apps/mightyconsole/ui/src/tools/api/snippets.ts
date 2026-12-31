@@ -27,7 +27,7 @@ const hasAuth = (a: ApiAuthChoice) => a.kind !== "none";
 export function shapeOf(draft: ApiItemDraft, base: string, inherited: readonly { name: string; value: string; off?: boolean }[] = [], address?: string): Shape {
   const method = draft.method ?? "GET";
   const path = (draft.path ?? "").replace(/\{([^}]+)\}/g, (all, name: string) => draft.params.find((p) => p.in === "path" && p.name === name)?.value || all);
-  const query = draft.params.filter((p) => p.in === "query" && !p.off && p.value !== "").map((p) => `${encodeURIComponent(p.name)}=${p.value}`);
+  let query = draft.params.filter((p) => p.in === "query" && !p.off && p.value !== "").map((p) => `${encodeURIComponent(p.name)}=${p.value}`);
   const headers: [string, string][] = [];
   const left = (draft.settings?.leaveOut ?? []).map((n) => n.toLowerCase());
   const add = (name: string, value: string) => {
@@ -49,7 +49,15 @@ export function shapeOf(draft: ApiItemDraft, base: string, inherited: readonly {
   let text: string | null = null;
   let parts: Shape["parts"] = null;
   if (body) {
-    if (body.graphql) {
+    if (body.graphql && method === "GET") {
+      // As the server sends it: in the query, in place of own parameters of these names.
+      const { query: document, operationName, variables } = body.graphql;
+      const given = Object.entries({ query: document, operationName, ...(variables.trim() === "" ? {} : { variables: JSON.stringify(safeJson(variables)) }) }).filter(([, v]) => v);
+      const names = given.map(([name]) => name);
+      query = query.filter((q) => !names.includes(q.split("=")[0]!));
+      // `{{name}}` stays to be read, as everywhere here.
+      query.push(...given.map(([name, value]) => `${name}=${encodeURIComponent(value!).replace(/%7B%7B([^%]+)%7D%7D/g, "{{$1}}")}`));
+    } else if (body.graphql) {
       text = JSON.stringify({ query: body.graphql.query, variables: body.graphql.variables.trim() === "" ? {} : safeJson(body.graphql.variables), ...(body.graphql.operationName ? { operationName: body.graphql.operationName } : {}) });
       media("application/json");
     } else if (body.mediaType.startsWith("multipart/")) {

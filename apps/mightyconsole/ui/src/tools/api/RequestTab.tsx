@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 import { useLeaveGuard } from "@/app/leave-guard";
 import { readOwn, writeOwn } from "@/app/browser-data";
+import { describeError } from "@/app/messages";
 import { Page } from "@/app/page";
 import { bindingOf, displayBinding } from "@/app/shortcuts";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
@@ -38,7 +39,7 @@ import { BodyPanel, asRaw, bodyOfKind, kindOf } from "./BodyPanel";
 import { EndpointDocs } from "./EndpointDocs";
 import { GraphqlMisfit } from "./GraphqlMisfit";
 import { GraphqlPanel, type GraphqlSpot } from "./GraphqlPanel";
-import { namesEditor, useGraphqlRequest } from "./graphql-request";
+import { NEEDS_WRITE, namesEditor, useGraphqlRequest } from "./graphql-request";
 import { checkQueries } from "./graphql-schema";
 import { HeadersPanel } from "./HeadersPanel";
 import { linesOf, record } from "./console";
@@ -76,6 +77,8 @@ import { VariablesPanel } from "./VariablesPanel";
 
 type Draft = ApiItemDraft & { etag?: string };
 
+/** The kinds of error of an API that did not open a connection. */
+const UNOPENED = ["Connect", "Tls", "Auth", "Forbidden", "NotFound", "Remote"];
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 /** A method as typed: one of the known ones in capitals, any other as written. */
 const methodOf = (typed: string) => {
@@ -213,6 +216,8 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   // What waits for the person's word before it goes to a protected environment.
   const [confirming, setConfirming] = useState<Draft | null>(null);
   const [part, setPart] = useState<string | null>(null);
+  /** A change to an HTTP request that loses something, while it is asked. */
+  const [changing, setChanging] = useState<{ to: Draft; lost: boolean; from: string | null } | null>(null);
   const [querySpot, setQuerySpot] = useState<GraphqlSpot | null>(null);
   const [spot, setSpot] = useState<ScriptSpot | null>(null);
   const sending = useRef<AbortController | null>(null);
@@ -468,12 +473,31 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       (e: unknown) => setShown({ kind: "error", error: note(e), env: active.id }),
     );
   };
+  /** The request as one of HTTP: a POST of its JSON to where its GraphQL went. */
+  const toHttp = () => {
+    const given = draft.body!.graphql!;
+    const base = (active?.baseUrl ?? "").replace(/\/+$/, "");
+    const under = gql.address === undefined ? path : gql.address === base || gql.address.startsWith(`${base}/`) ? gql.address.slice(base.length) || "/" : null;
+    const to: Draft = { ...draft, method: "POST", body: asRaw(given), ...(under === null ? {} : { path: under }) };
+    const next = { to, lost: (given.initPayload ?? "").trim() !== "", from: under === null ? gql.address! : null };
+    if (next.lost || next.from !== null) setChanging(next);
+    else change(to);
+  };
+  const change = (to: Draft) => {
+    setChanging(null);
+    setPart("body");
+    setDraft(to);
+  };
   const sendOff = !active || connected || gql.waits || shown.kind === "sending" || (write && writeGate !== null);
   /** Sends `what` (the draft, or a redirect's GET) to the active environment; a write to a protected one asks first (§3.17.2). */
   const send = async (what: Draft = draft, confirmed = false): Promise<boolean> => {
     if (!active || connected || gql.waits || shown.kind === "sending") return false;
     setTried(true);
-    const procedure = procedureFor(what);
+    const procedure = confirmed ? "write" : procedureFor(what);
+    // The server may still count a read as a write (`?tenant=1` of its own): it says so before anything
+    // leaves, and then it goes as one, once.
+    const isWrite = (e: unknown) => procedure === "read" && writeGate === null && describeError(e).field === NEEDS_WRITE;
+    let asks = false;
     if (procedure === "write" && active.protected && !confirmed) {
       setConfirming(what);
       return false;
@@ -498,7 +522,13 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       const hosts = fmt.list(hostsOf(active, protocol, scripts.own || scripts.above), "disjunction");
       const input = { connId, environment: env, request, timeoutMs: null, protectedConfirmed: confirmed ? true : null };
       // The server's own limit is 300 s; the call waits a little longer for its answer.
-      const out = await stops.through((said) => client.api.send[procedure]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 }), hosts, (asking) => {
+      const out = await stops.through((said) => {
+        const call = (as: "read" | "write") => client.api.send[as]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 });
+        return call(procedure).catch((e: unknown) => {
+          if (!isWrite(e) || active.protected) throw e;
+          return call("write");
+        });
+      }, hosts, (asking) => {
         if (current()) asking ? setShown(before) : go();
         return current();
       });
@@ -528,13 +558,21 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       // A script that stops the send ends a repeat too.
       return out.scripts?.notSent !== "scriptFailed";
     } catch (e) {
+      if (isWrite(e) && active.protected && current() && !controller.signal.aborted) {
+        asks = true;
+        setShown(before);
+        setConfirming(what);
+        return false;
+      }
       const error = controller.signal.aborted ? null : namesEditor(note(e));
-      if (current()) setShown(error ? { kind: "error", error, env } : { kind: "none" });
+      // An error with a field is about what was written, not about the connection.
+      const unopened = gql.socket && error?.field === undefined && UNOPENED.includes(error?.kind ?? "");
+      if (current()) setShown(error ? { kind: "error", env, ...(unopened ? { error: { ...error, title: t(($) => $.live.refusedTitle), description: error.title }, unopened } : { error }) } : { kind: "none" });
       else reread();
       if (error) record(connId, sentFrom, [{ kind: "error", text: `${what.method ?? "GET"} ${what.path ?? ""} · ${error.title}` }]);
     } finally {
       if (current()) {
-        toFile.current = false;
+        if (!asks) toFile.current = false;
         sending.current = null;
       }
     }
@@ -685,7 +723,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
                 </DropdownMenuItem>
               ) : null}
               {draft.body?.graphql ? (
-                <DropdownMenuItem onClick={() => (setPart("body"), setDraft({ ...draft, body: asRaw(draft.body!.graphql!) }))}>
+                <DropdownMenuItem onClick={toHttp}>
                   <Icon icon={Code} /> {t(($) => $.graphql.toHttp)}
                 </DropdownMenuItem>
               ) : null}
@@ -1079,6 +1117,21 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
             <AlertDialogAction appearance="danger" onClick={() => void send(confirming ?? draft, true)}>
               <Icon icon={Send} /> {asking && gql.operation ? t(($) => $.graphql.sendDo, { kind: gql.operation.kind }) : t(($) => $.send.toProtected, { name: active?.name ?? "" })}
             </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={changing !== null} onOpenChange={(open) => !open && setChanging(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t(($) => $.graphql.toHttpTitle)}</AlertDialogTitle>
+            <AlertDialogDescription className="wrap-anywhere">
+              {changing?.lost ? <span className="block">{t(($) => $.graphql.toHttpPayload)}</span> : null}
+              {changing?.from ? <span className="block">{t(($) => $.graphql.toHttpAddress, { url: shapeOf(changing.to, active?.baseUrl ?? "").url, address: changing.from })}</span> : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t(($) => $.auth.cancel)}</AlertDialogCancel>
+            <AlertDialogAction onClick={() => change(changing!.to)}>{t(($) => $.graphql.toHttpDo)}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

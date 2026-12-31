@@ -222,3 +222,7 @@ These are the targets' own nouns, as their docs and CLIs use them.
 | relation (between tables) | quan hệ |
 | performance | hiệu năng |
 | session (of a database) | phiên |
+| deprecated (GraphQL, OpenAPI) | không nên dùng nữa |
+| builder (of a GraphQL query) | Trình dựng |
+
+graphql's own validation messages stay in English in every language: the package has no translations.

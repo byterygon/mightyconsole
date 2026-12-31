@@ -121,7 +121,26 @@ describe("the schema's page", () => {
     await click(byRole("button", "Take from an environment"));
     await click(byRole("menuitem", "production"));
     await settle(4);
+    // It takes the place of the file for everyone.
+    expect(did(server, "sync")).toEqual([]);
+    expect(byRole("alertdialog")!.textContent).toContain("Everyone then uses the schema of production.To go back, the file must be uploaded again.");
+    expect(await axeViolations(document.body)).toEqual([]);
+    await click(byRole("button", "Cancel", byRole("alertdialog")!));
+    expect(did(server, "sync")).toEqual([]);
+    await click(byRole("button", "Take from an environment"));
+    await click(byRole("menuitem", "production"));
+    await click(byRole("button", "Take from production"));
+    await settle(4);
     expect(did(server, "sync")).toEqual([{ connId: "c1", kind: "graphql", environment: "prod", force: true }]);
+    cleanup();
+    release("c1");
+    const asked = schemaServer([SDL]);
+    await open(asked);
+    await click(byRole("button", "Take from an environment"));
+    await click(byRole("menuitem", "production"));
+    await settle(4);
+    expect(byRole("alertdialog")).toBeNull();
+    expect(did(asked, "sync")).toHaveLength(1);
   });
 
   test("one who may not edit the API syncs it, and nothing else", async () => {
@@ -135,9 +154,16 @@ describe("the schema's page", () => {
 
   test("a failed sync says why and which copy stays; without an address there is nothing to ask", async () => {
     await open(schemaServer([SDL], { failed: "introspection is off" }));
-    expect(document.querySelector("[data-testid=schema-failed]")?.textContent).toBe("The last sync failedintrospection is off Version 1 is kept and used.");
+    expect(document.querySelector("[data-testid=schema-failed]")?.textContent).toBe("The last sync failedintrospection is offVersion 1 is kept and used.");
     cleanup();
     release("c1");
+    for (const [access, advice] of [["owner", "If you have the schema as a file, upload it."], ["use", "The API's editors can upload it."]] as const) {
+      await open(schemaServer([], { failed: "introspection is off" }), { of: profile([STAGING], access) });
+      expect(byText(advice)).not.toBeNull();
+      expect(byText("Sync now asks the API for it.")).toBeNull();
+      cleanup();
+      release("c1");
+    }
     await open(schemaServer([], { at: 0 }), { of: profile([{ ...STAGING, graphqlUrl: undefined }]) });
     expect(byText("No environment has a GraphQL address. The API's editors can set one, or upload a schema.")).not.toBeNull();
     expect(byRole("button", "Sync now")).toBeNull();
@@ -162,6 +188,7 @@ describe("the tree", () => {
     const of = profile();
     await open(schemaServer([SDL], { misfits: [MISFIT] }), { of });
     expect(ids(of)).toContain(node.graphql("01API"));
+    expect(apiTree(of, "c1").find((r) => r.id === node.folders("01API"))!.actions!.map((a) => a.label)).toContain("GraphQL request");
     const requests = apiTree(of, "c1").find((r) => r.id === node.folders("01API"))!.children!;
     expect(requests.map((r) => [r.label, r.meta !== undefined])).toEqual([
       ["Another", false],

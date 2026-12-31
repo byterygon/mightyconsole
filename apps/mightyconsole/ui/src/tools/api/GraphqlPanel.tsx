@@ -62,7 +62,14 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
   const { module } = useGraphql();
   const { versions, schema, syncing, error } = useApiState(connId).graphql;
   // What stands beside the document.
-  const [side, setSide] = useState<"variables" | "docs" | "builder">("variables");
+  const [side, setSide] = useState<"variables" | "builder">("variables");
+  const [docs, setDocs] = useState(false);
+  const sheet = useRef<HTMLDivElement>(null);
+  const pane = useRef<HTMLDivElement>(null);
+  // Where the two stand one below the other, what was opened comes into view.
+  useEffect(() => {
+    if ((docs || side === "builder") && pane.current && sheet.current && pane.current.offsetTop > sheet.current.offsetTop) pane.current.scrollIntoView?.({ block: "start" });
+  }, [docs, side]);
   const [uploading, setUploading] = useState(false);
   const [wrong, setWrong] = useState<CodeDiagnostic[]>([]);
   const editor = useRef<Editor | null>(null);
@@ -77,17 +84,24 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
   const read = useMemo(() => module?.read(text) ?? null, [module, text]);
   const problems = useMemo(() => module?.problems(text, built) ?? [], [module, text, built]);
   const first = problems.find((p) => p.severity === "error");
+  // Large with a large schema, so made only when a definition changes; one that cannot be read is as it was.
+  const written = useMemo(() => module?.variableDefinitions(text) ?? null, [module, text]);
+  const definitions = useRef("");
+  if (written !== null) definitions.current = written;
+  const defined = definitions.current;
   const variablesSchema = useMemo(() => {
     try {
-      return (built && module?.variablesSchema(text, built)) || undefined;
+      return (built && module?.variablesSchema(defined ? `query (${defined}) { __typename }` : "{ __typename }", built)) || undefined;
     } catch {
       return undefined;
     }
-  }, [module, text, built]);
+  }, [module, defined, built]);
   // The operations while the text cannot be read are those from before: the picker stays.
   const last = useRef(read?.operations ?? null);
   if (read?.operations) last.current = read.operations;
   const names = (last.current ?? []).flatMap((o) => (o.name === null ? [] : [o.name]));
+  // The chosen operation, when the document has it: an import may name another.
+  const named = given.operationName && (last.current === null || names.includes(given.operationName)) ? given.operationName : null;
   const setQuery = (query: string) => {
     const next = module?.read(query).operations ?? null;
     onChange({ ...given, query, operationName: kept(last.current, next, given.operationName) });
@@ -139,6 +153,7 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
     if (!spot || !ready || !module) return;
     const at = (spot.path?.length ? module.placeOfPath(given.query, chosen(module.read(given.query), given.operationName)?.name ?? null, spot.path) : null) ?? (spot.line ? { line: spot.line, column: spot.column ?? 1 } : null);
     const position = { lineNumber: at?.line ?? 1, column: at?.column ?? 1 };
+    sheet.current?.scrollIntoView?.({ block: "start" });
     editor.current?.setPosition(position);
     editor.current?.revealPositionInCenter(position);
     editor.current?.focus();
@@ -151,19 +166,20 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
   const failed = versions?.lastAttempt?.outcome === "failed" ? (versions.lastAttempt.error ?? "") : null;
   const why = error?.title ?? failed;
   const now = versions?.versions.find((v) => v.version === current);
+  const shows = !built ? "variables" : docs ? "docs" : side;
   const line = (at: number, message: string) => t(($) => $.graphql.line, { line: at, message });
 
   return (
     <div className="flex flex-col gap-stack-md">
       <div className="flex flex-wrap items-center gap-inline-md">
         {built ? (
-          <ToggleGroup aria-label={t(($) => $.graphql.view)} size="small" value={[side === "builder" ? "builder" : "text"]} onValueChange={(v) => v[0] && setSide(v[0] === "builder" ? "builder" : "variables")}>
+          <ToggleGroup aria-label={t(($) => $.graphql.view)} size="small" value={[side === "builder" ? "builder" : "text"]} onValueChange={(v) => (setDocs(false), v[0] && setSide(v[0] === "builder" ? "builder" : "variables"))}>
             <ToggleGroupItem value="text">{t(($) => $.graphql.text)}</ToggleGroupItem>
             <ToggleGroupItem value="builder">{t(($) => $.graphql.builder)}</ToggleGroupItem>
           </ToggleGroup>
         ) : null}
         {names.length > 0 ? (
-          <Select size="small" className="w-auto max-w-panel-sm" aria-label={t(($) => $.graphql.operation)} placeholder={t(($) => $.graphql.choose)} items={names.map((n) => ({ value: n, label: n }))} value={(given.operationName || (names.length === 1 && last.current?.length === 1 ? names[0] : null)) ?? null} onValueChange={(name) => onChange({ ...given, operationName: last.current?.length === 1 ? null : String(name) })}>
+          <Select size="small" className="w-auto max-w-panel-sm" aria-label={t(($) => $.graphql.operation)} placeholder={t(($) => $.graphql.choose)} items={names.map((n) => ({ value: n, label: n }))} value={(named ?? (names.length === 1 && last.current?.length === 1 && !given.operationName ? names[0] : null)) ?? null} onValueChange={(name) => onChange({ ...given, operationName: last.current?.length === 1 ? null : String(name) })}>
             {names.map((n) => (
               <SelectItem key={n} value={n}>
                 {n}
@@ -186,7 +202,7 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
           ) : null}
         </span>
         {built ? (
-          <ToggleButton size="small" appearance="subtle" pressed={side === "docs"} onPressedChange={(on) => setSide(on ? "docs" : "variables")}>
+          <ToggleButton size="small" appearance="subtle" pressed={docs} onPressedChange={setDocs}>
             <Icon icon={BookOpen} /> {t(($) => $.graphql.docs)}
           </ToggleButton>
         ) : null}
@@ -197,6 +213,7 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
           <AlertDescription className="wrap-anywhere">
             {why ? <span className="block">{why}</span> : null}
             <span className="block">{t(($) => $.graphql.noSchemaLine)}</span>
+            {why && !mayUpload ? <span className="block">{t(($) => $.graphql.editorsUpload)}</span> : null}
           </AlertDescription>
           {(asked && why) || mayUpload ? (
             <AlertActions>
@@ -214,22 +231,35 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
           ) : null}
         </Alert>
       ) : null}
+      {refused ? (
+        <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted" data-testid="needs-write">
+          <Icon icon={LockClosed} size="sm" /> {t(($) => $.graphql.needs[refused])}
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-stretch gap-inline-lg gap-y-stack-md">
-        <div className="flex min-w-0 grow-3 basis-panel-md flex-col gap-stack-xs">
-          <span className="text-caption-1 text-fg-muted">
-            {t(($) => $.graphql.document)}
-          </span>
-          <CodeEditor aria-label={t(($) => $.graphql.document)} language="graphql" value={given.query} onValueChange={setQuery} className="min-h-panel-xs flex-1" completion={completion} markers={problems} onEditorReady={onReady} />
+        <div ref={sheet} className={`flex min-w-0 basis-panel-sm flex-col gap-stack-xs ${shows === "variables" ? "grow-3" : "grow"}`}>
+          {/* Above the editor: below it the pane would have to be scrolled to read it. */}
           {first ? (
             <p className="text-caption-1 wrap-anywhere text-danger-fg" data-testid="document-problem">
               {line(first.line, first.message)}
             </p>
-          ) : null}
+          ) : (
+            <span className="text-caption-1 text-fg-muted">
+              {t(($) => $.graphql.document)}
+            </span>
+          )}
+          <CodeEditor aria-label={t(($) => $.graphql.document)} language="graphql" value={given.query} onValueChange={setQuery} className="min-h-panel-xs flex-1" completion={completion} markers={problems} onEditorReady={onReady} />
         </div>
-        <div className="flex min-w-0 grow basis-panel-sm flex-col gap-stack-xs">
-          {side !== "variables" && built ? (
+        <div ref={pane} className="flex min-w-0 grow basis-panel-xs flex-col gap-stack-xs">
+          {built && shows !== "variables" ? (
             <Suspense fallback={<span className="text-caption-1 text-fg-muted">{t(($) => $.spec.loading)}</span>}>
-              {side === "docs" ? <GraphqlDocs schema={built} /> : <GraphqlBuilder schema={built} text={given.query} operation={given.operationName || null} several={(last.current?.length ?? 0) > 1 && !given.operationName} onText={setQuery} />}
+              {docs ? <GraphqlDocs schema={built} /> : null}
+              {/* Behind the docs it keeps what was opened in it. */}
+              {side === "builder" ? (
+                <div className={docs ? "hidden" : "contents"}>
+                  <GraphqlBuilder schema={built} text={given.query} operation={named} several={(last.current?.length ?? 0) > 1 && named === null} onText={setQuery} />
+                </div>
+              ) : null}
             </Suspense>
           ) : (
             <>
@@ -255,11 +285,6 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
           )}
         </div>
       </div>
-      {refused ? (
-        <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted" data-testid="needs-write">
-          <Icon icon={LockClosed} size="sm" /> {t(($) => $.graphql.needs[refused])}
-        </p>
-      ) : null}
       {uploading ? <GraphqlUpload client={client} connId={connId} onClose={() => setUploading(false)} /> : null}
     </div>
   );

@@ -214,6 +214,9 @@ function credentialProblems(at: string, { credential, username = "", headerName 
   return {};
 }
 
+/** `https://user:pw@host`: a secret everyone who uses the API could read. */
+const hasLogin = (text: string): boolean => /^[a-z+.-]+:[/\\]*[^/\\?#]*@/i.test(text.trim());
+
 /** What is wrong with an environment's other addresses, by field; an empty one is not set. */
 function addressProblems(e: Environment): Record<string, string> {
   const out: Record<string, string> = {};
@@ -225,6 +228,7 @@ function addressProblems(e: Environment): Record<string, string> {
   else if (/[?#]/.test(subscriptionUrl)) out["subscriptionUrl"] = query;
   if (grpcUrl.trim() !== "" && !isHttpUrl(grpcUrl)) out["grpcUrl"] = i18n.t(($) => $.form.httpAddress, { ns: "api" });
   else if (grpcUrl.trim() !== "" && (new URL(grpcUrl.trim()).pathname !== "/" || /[?#]/.test(grpcUrl))) out["grpcUrl"] = i18n.t(($) => $.form.grpcAddress, { ns: "api" });
+  for (const [name, url] of Object.entries({ graphqlUrl, subscriptionUrl, grpcUrl })) if (hasLogin(url)) out[name] = i18n.t(($) => $.form.noLoginHere, { ns: "api" });
   return out;
 }
 

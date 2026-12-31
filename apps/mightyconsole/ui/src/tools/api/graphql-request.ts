@@ -10,6 +10,9 @@ import { type NeedsWrite, addressOf, chosen, needsWrite } from "./graphql-operat
 import { useGraphql } from "./graphql-schema";
 import type { Environment } from "./profile";
 
+/** The server's mark (`NEEDS_WRITE_FIELD` in send.rs) on a read it refused before anything left, only because of the right it was sent with. */
+export const NEEDS_WRITE = "request.needsWrite";
+
 type Sent = Pick<ApiItemDraft, "body" | "method">;
 
 export interface GraphqlRequest {

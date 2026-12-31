@@ -2,8 +2,10 @@
 // g-prod, g-errors, g-unfit): the document in place of the body, sent as a read or a write by its
 // operation, nothing before the document can be read, and the way from an error to its field.
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { RpcError } from "@byterygon/ambidex";
 import { AccessProvider } from "@/app/access-ui";
 import { Toast } from "@/components/ui/toast";
+import { describeError } from "@/app/messages";
 import type { ApiItemDraft, Me } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { asRaw } from "@/tools/api/BodyPanel";
@@ -29,21 +31,24 @@ afterEach(async () => {
 
 const STAGING = { id: "staging", name: "staging", baseUrl: "https://s.example/api", graphqlUrl: "https://s.example/graphql", subscriptionUrl: "wss://live.s.example/graphql" };
 const PROD = { id: "prod", name: "production", baseUrl: "https://p.example/api", graphqlUrl: "https://p.example/graphql", protected: true };
+const WITHIN = { id: "within", name: "within", baseUrl: "https://w.example/api/", graphqlUrl: "https://w.example/api/v1/graphql" };
 const PLAIN = { id: "plain", name: "plain", baseUrl: "https://n.example" };
 const QUERY = "query Accounts {\n  account(id: 1) { id }\n}";
 const REFUND = 'mutation RefundPayment {\n  refund(payment: "p") { id }\n}';
 const VIEWER = { user: "human:oidc:bob", displayName: "Bob", roles: [{ role: "viewer", scope: null, via: "direct" }], permissions: [{ perm: "api.read", everywhere: true, scope: [] }], workspaces: [], groups: [] } as unknown as Me;
+/** The server's refusal of a read that needs the right to write; `field` marks the one that can go again. */
+const refusal = (message: string, { field, kind = "Invalid" }: { field?: string; kind?: string } = {}) => new RpcError("InvalidArgument", message, { correlation_id: "c-1", details: { kind, system: "api", message, retryable: false, ...(field ? { field } : {}) } });
 const answer = (body: unknown, more: object = {}) => {
   const text = JSON.stringify(body);
   return { status: 200, reason: "OK", headers: [{ name: "content-type", value: "application/json" }], body: { base64: btoa(text), bytes: text.length, cut: false }, url: "https://s.example/graphql", environment: "staging", credential: { whose: "none" }, unencrypted: false, replaced: [], cookiesSet: [], inHistory: true, rules: [], timeline: { requestLine: "POST /graphql HTTP/1.1", requestHeaders: [], bytesOut: 1, responseLine: "HTTP/1.1 200 OK", timings: { connectMs: 1, firstByteMs: 1, totalMs: 2 }, hops: [], dynamic: [] }, ...more };
 };
 
-async function open(query: string, { active = "staging", me, params = { request: "g1" }, out = answer({ data: {} }), draft = {}, misfits = [] as unknown[] }: { active?: string; me?: Me; params?: Record<string, unknown>; out?: object; draft?: Partial<ApiItemDraft>; misfits?: unknown[] } = {}) {
+async function open(query: string, { active = "staging", me, params = { request: "g1" }, out = answer({ data: {} }), draft = {}, misfits = [] as unknown[], read }: { read?: () => unknown; active?: string; me?: Me; params?: Record<string, unknown>; out?: object; draft?: Partial<ApiItemDraft>; misfits?: unknown[] } = {}) {
   const calls: [string, Record<string, unknown>][] = [];
   const opened: unknown[] = [];
   const server = schemaServer([SDL], { misfits });
   const request = { id: "g1", kind: "request", name: "Accounts", method: "POST", path: "/graphql", protocol: "graphql", params: [], headers: [], auth: { kind: "none" }, variables: {}, after: [], body: { mediaType: "application/json", text: "", form: [], graphql: { query, variables: "" } }, etag: "e", createdAt: 1, updatedAt: 1, ...draft };
-  const send = (name: string) => async (input: Record<string, unknown>) => (calls.push([name, input]), out);
+  const send = (name: string) => async (input: Record<string, unknown>) => (calls.push([name, input]), (name === "read" && read?.()) || out);
   const client = {
     api: {
       schema: server.schema,
@@ -55,10 +60,10 @@ async function open(query: string, { active = "staging", me, params = { request:
       live: { openRead: () => ({ chunks: async function* () {}, result: new Promise(() => undefined), cancel: () => undefined }) },
     },
   };
-  const profile = { id: "01API", tool: "api", version: 1, name: "payments", createdAt: "", updatedAt: "", fields: { environments: [STAGING, PROD, PLAIN] }, secrets: {}, extras: {} } as unknown as ProfileRecord;
+  const profile = { id: "01API", tool: "api", version: 1, name: "payments", createdAt: "", updatedAt: "", fields: { environments: [STAGING, PROD, PLAIN, WITHIN] }, secrets: {}, extras: {} } as unknown as ProfileRecord;
   apiTreeData.load({ profile, connId: "c1", client: client as never });
   await settle(8);
-  const props = { profile, connId: "c1", client, tab: { id: "t1", params }, active: true, note: (e: unknown) => ({ title: String(e) }), navigate: () => undefined, openTab: (o: unknown) => opened.push(o), updateProfile: async () => undefined, useTabActions: () => undefined, onLive: () => undefined };
+  const props = { profile, connId: "c1", client, tab: { id: "t1", params }, active: true, note: describeError, navigate: () => undefined, openTab: (o: unknown) => opened.push(o), updateProfile: async () => undefined, useTabActions: () => undefined, onLive: () => undefined };
   const tab = <RequestTab {...(props as unknown as Parameters<typeof RequestTab>[0])} />;
   render(<Toast>{me ? <AccessProvider value={{ me, admins: null, openMyAccess: () => undefined }}>{tab}</AccessProvider> : tab}</Toast>);
   await waitFor(() => editorArea("Document") !== null, "the document");
@@ -66,6 +71,11 @@ async function open(query: string, { active = "staging", me, params = { request:
   return { calls, opened, server };
 }
 const sendButton = () => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Send" && !b.closest("[role=alertdialog]"))!;
+const toHttp = async () => {
+  await click(byRole("button", "More actions") ?? [...document.querySelectorAll("header button[aria-haspopup=menu]")].at(-1)!);
+  await click(byRole("menuitem", "Change to an HTTP request"));
+  await settle(4);
+};
 const tabs = () => [...document.querySelectorAll("[aria-label='Parts of the request'] [role=tab]")].map((x) => x.textContent);
 const address = () => (byRole("textbox", "GraphQL address, set by the API's editors") as HTMLInputElement | null)?.value;
 const needs = () => document.querySelector("[data-testid=needs-write]")?.textContent?.trim();
@@ -98,12 +108,37 @@ describe("the page", () => {
   test("goes back to an HTTP request with the JSON it was sent as", async () => {
     expect(JSON.parse(asRaw({ query: 'a "b"', variables: "" }).text)).toEqual({ query: 'a "b"', variables: {} });
     expect(JSON.parse(asRaw({ query: "a", variables: '{"id":1}' }).text)).toEqual({ query: "a", variables: { id: 1 } });
-    await open(QUERY);
-    await click(byRole("button", "More actions") ?? [...document.querySelectorAll("header button[aria-haspopup=menu]")].at(-1)!);
-    await click(byRole("menuitem", "Change to an HTTP request"));
-    await settle(4);
+    expect(JSON.parse(asRaw({ query: "a", variables: "", operationName: "A" }).text)).toEqual({ query: "a", variables: {}, operationName: "A" });
+    await open(QUERY, { active: "plain" });
+    await toHttp();
+    expect(byRole("alertdialog")).toBeNull();
     expect(tabs()).toContain("Body");
     expect(tabs()).not.toContain("Query");
+  });
+
+  test("going back to HTTP is a POST to the same address when the base URL holds it", async () => {
+    const { calls } = await open(QUERY, { active: "within", draft: { method: "GET" } });
+    await toHttp();
+    expect(byRole("alertdialog")).toBeNull();
+    await click(sendButton());
+    await settle(8);
+    expect(calls.at(-1)).toEqual(["write", expect.objectContaining({ request: expect.objectContaining({ method: "POST", path: "/v1/graphql" }) })]);
+  });
+
+  test("going back to HTTP asks first when the connection parameters or the address are lost", async () => {
+    const { calls } = await open("subscription S { paymentChanged(account: 1) { id } }", { draft: { body: { mediaType: "application/json", text: "", form: [], graphql: { query: "subscription S { paymentChanged(account: 1) { id } }", variables: "", initPayload: '{"a":1}' } } } });
+    await toHttp();
+    const dialog = byRole("alertdialog")!;
+    expect(dialog.textContent).toContain("The connection parameters are lost: only a WebSocket sends them.");
+    expect(dialog.textContent).toContain("It goes to https://s.example/api/graphql instead of wss://live.s.example/graphql.");
+    expect(await axeViolations(document.body)).toEqual([]);
+    await click(byRole("button", "Cancel", dialog));
+    expect(tabs()).toContain("Query");
+    await toHttp();
+    await click(byRole("button", "Change", byRole("alertdialog")!));
+    await settle(4);
+    expect(tabs()).toContain("Body");
+    expect(calls).toEqual([]);
   });
 
   test("a saved query is checked again after a save", async () => {
@@ -182,6 +217,55 @@ describe("a send", () => {
     expect(query.calls.map(([n, i]) => [n, i["protectedConfirmed"]])).toEqual([["read", null]]);
   });
 
+  const NEEDS = 'this GraphQL request needs the permission to write (api.write): it has a query parameter of its own';
+  const counted = () => { throw refusal(NEEDS, { field: "request.needsWrite" }); };
+  const failure = () => document.querySelector("[data-testid=send-error]")?.textContent;
+
+  test("a query the server counts as a write goes again as one, once, for whoever may write", async () => {
+    const { calls } = await open(QUERY, { read: counted });
+    await click(sendButton());
+    await settle(8);
+    expect(calls.map(([n, i]) => [n, i["protectedConfirmed"]])).toEqual([["read", null], ["write", null]]);
+    expect(failure()).toBeUndefined();
+  });
+
+  test("in a protected environment it asks before it goes as a write", async () => {
+    const { calls } = await open(QUERY, { read: counted, active: "prod" });
+    await click(sendButton());
+    await settle(8);
+    expect(calls.map(([n]) => n)).toEqual(["read"]);
+    const dialog = byRole("alertdialog")!;
+    expect(dialog.textContent).toContain("Send the query Accounts to production?https://p.example/graphql");
+    await click(byRole("button", "Send query", dialog));
+    await settle(8);
+    expect(calls.map(([n, i]) => [n, i["protectedConfirmed"]])).toEqual([["read", null], ["write", true]]);
+  });
+
+  test("a viewer reads why, and nothing goes again; nor does any other refusal", async () => {
+    const viewer = await open(QUERY, { read: counted, me: VIEWER });
+    await click(sendButton());
+    await settle(8);
+    expect(viewer.calls.map(([n]) => n)).toEqual(["read"]);
+    expect(failure()).toContain(NEEDS);
+    cleanup();
+    release("c1");
+    const other = await open(QUERY, { read: () => { throw refusal(NEEDS, { field: "request.body.graphql.query" }); } });
+    await click(sendButton());
+    await settle(8);
+    expect(other.calls.map(([n]) => n)).toEqual(["read"]);
+    expect(failure()).toContain(NEEDS);
+  });
+
+  test("a WebSocket that did not open says Not connected, and why below it", async () => {
+    const why = "wss://live.s.example/graphql does not accept graphql-transport-ws. The old protocol graphql-ws is not supported.";
+    await open("subscription S { paymentChanged(account: 1) { id } }", { read: () => { throw refusal(why, { kind: "Remote" }); } });
+    await click(sendButton());
+    await settle(8);
+    expect(document.querySelector("[data-testid=send-error] [data-slot=alert-title]")?.textContent).toBe("Not connected");
+    expect(failure()).toContain(why);
+    expect(document.body.textContent).not.toContain("Not sent");
+  });
+
   test("a document nobody can name asks without a name", async () => {
     await open("mutation { refund(payment: 1) { id } }", { active: "prod" });
     await click(sendButton());
@@ -240,6 +324,11 @@ test("a snippet goes to the address and carries the chosen operation", () => {
   const draft = { kind: "request", name: "", method: "POST", path: "/graphql", params: [], headers: [], auth: { kind: "none" }, variables: {}, after: [], body: { mediaType: "application/json", text: "", form: [], graphql: { query: QUERY, variables: "", operationName: "Accounts" } } } as ApiItemDraft;
   expect(shapeOf(draft, "https://s.example/api", [], "https://s.example/graphql")).toMatchObject({ url: "https://s.example/graphql", body: JSON.stringify({ query: QUERY, variables: {}, operationName: "Accounts" }) });
   expect(shapeOf(draft, "https://s.example/api").url).toBe("https://s.example/api/graphql");
+  const get: ApiItemDraft = { ...draft, method: "GET", params: [{ in: "query", name: "query", value: "own" }, { in: "query", name: "tenant", value: "1" }] as never, body: { ...draft.body!, graphql: { query: "query A($id: ID!) { a(id: $id, b: {{b}}) }", variables: '{ "id": 1 }', operationName: "A" } } };
+  const shape = shapeOf(get, "", [], "https://s.example/graphql");
+  expect(shape.body).toBeNull();
+  expect(shape.url).toContain("{{b}}");
+  expect([...new URL(shape.url).searchParams]).toEqual([["tenant", "1"], ["query", "query A($id: ID!) { a(id: $id, b: {{b}}) }"], ["operationName", "A"], ["variables", '{"id":1}']]);
 });
 
 test("nothing is left in English in another language", async () => {

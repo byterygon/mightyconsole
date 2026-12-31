@@ -100,6 +100,8 @@ describe("profile", () => {
     for (const url of ["wss://a.example/graphql", "a.example", "https://a.example/graphql?x=1", "https://a.example/#x"]) expect(wrong({ graphqlUrl: url }), url).toEqual(["environments.0.graphqlUrl"]);
     for (const url of ["ftp://a.example", "wss://a.example/?token=1"]) expect(wrong({ subscriptionUrl: url }), url).toEqual(["environments.0.subscriptionUrl"]);
     for (const url of ["wss://a.example", "https://a.example/shop", "https://a.example/?x"]) expect(wrong({ grpcUrl: url }), url).toEqual(["environments.0.grpcUrl"]);
+    for (const name of ["graphqlUrl", "subscriptionUrl", "grpcUrl"]) for (const login of ["user:pw@", "user@", ":pw@"]) expect(wrong({ [name]: `https://${login}a.example` }), `${name} ${login}`).toEqual([`environments.0.${name}`]);
+    expect(wrong({ graphqlUrl: "https://a.example/users/@me" })).toEqual([]);
     expect(wrong({}, { schema: { credential: "basic" } })).toEqual(["schema.username"]);
     for (const headerName of ["", "bad name", "grpc-timeout", "X-Trace-Bin"]) expect(wrong({}, { schema: { credential: "header", headerName } }), headerName).toEqual(["schema.headerName"]);
     expect(wrong({}, { schema: { credential: "header", headerName: "X-Docs-Token" } })).toEqual([]);

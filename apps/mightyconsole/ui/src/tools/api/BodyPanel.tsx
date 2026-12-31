@@ -64,7 +64,7 @@ export function bodyOfKind(kind: BodyKind, specTypes: readonly string[]): ApiBod
 }
 
 /** A GraphQL body as the JSON it is sent as, to go on by hand. */
-export const asRaw = ({ query, variables }: ApiGraphql): ApiBody => ({ ...empty("application/json"), text: `{\n  "query": ${JSON.stringify(query)},\n  "variables": ${variables.trim() || "{}"}\n}` });
+export const asRaw = ({ query, variables, operationName }: ApiGraphql): ApiBody => ({ ...empty("application/json"), text: `{\n  "query": ${JSON.stringify(query)},\n  "variables": ${variables.trim() || "{}"}${operationName ? `,\n  "operationName": ${JSON.stringify(operationName)}` : ""}\n}` });
 
 /** `{{` and `{{$` complete to my variables and to the values made at send time; `about` says what one holds. */
 export function variableCompletion(variables: readonly Given[], about: (g: Given) => string, vaults: readonly string[] = []): CodeCompletion {

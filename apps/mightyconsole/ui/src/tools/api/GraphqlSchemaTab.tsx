@@ -9,6 +9,7 @@ import { LinkButton, Page, PageBar, PageHeader, PageRegion } from "@/app/page";
 import { DisconnectedState, EmptyPart, ErrorState, LoadingRows } from "@/app/states";
 import { columnWidths, useTableSort } from "@/app/table-prefs";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -22,7 +23,7 @@ import { mayEditProfile } from "../nats/monitor/HealthRulesSheet";
 import type { TabProps } from "../types";
 import { schemaSource, syncSchema } from "./graphql-schema";
 import { GraphqlUpload } from "./GraphqlUpload";
-import { environmentsOf } from "./profile";
+import { type Environment, environmentsOf } from "./profile";
 import { useApiState } from "./state";
 import { openRequest } from "./tree";
 
@@ -67,6 +68,8 @@ export function GraphqlSchemaTab({ profile, connId, client, tab, note, navigate,
   const [failed, setFailed] = useState<unknown>(null);
   const [most, setMost] = useState(STEP);
   const [uploading, setUploading] = useState(false);
+  /** The environment that takes the place of an upload, while that is asked. */
+  const [taking, setTaking] = useState<Environment | null>(null);
   const uploadGate = useGateFor("api.schema.upload", "", profile);
 
   const all = [...(versions?.versions ?? [])].sort((a, b) => b.version - a.version);
@@ -129,7 +132,7 @@ export function GraphqlSchemaTab({ profile, connId, client, tab, note, navigate,
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" aria-label={t(($) => $.graphql.takeFrom)}>
                   {others.map((e) => (
-                    <DropdownMenuItem key={e.id} onClick={() => void syncSchema(client, connId, true, e.id)}>
+                    <DropdownMenuItem key={e.id} onClick={() => (versions?.environment === undefined ? setTaking(e) : void syncSchema(client, connId, true, e.id))}>
                       {e.name}
                     </DropdownMenuItem>
                   ))}
@@ -154,7 +157,8 @@ export function GraphqlSchemaTab({ profile, connId, client, tab, note, navigate,
           <Alert intent="warning" data-testid="schema-failed">
             <AlertTitle>{error || attempt?.outcome === "failed" ? t(($) => $.spec.failedTitle) : t(($) => $.graphql.partlyRead)}</AlertTitle>
             <AlertDescription className="wrap-anywhere">
-              {why} {current !== undefined && attempt?.outcome === "failed" ? t(($) => $.graphql.kept, { version: current }) : null}
+              <span className="block">{why}</span>
+              {current !== undefined && attempt?.outcome === "failed" ? <span className="block">{t(($) => $.graphql.kept, { version: current })}</span> : null}
             </AlertDescription>
           </Alert>
         </div>
@@ -183,7 +187,7 @@ export function GraphqlSchemaTab({ profile, connId, client, tab, note, navigate,
         {versions === null && !error ? <LoadingRows label={t(($) => $.spec.loading)} /> : null}
         {versions && version === undefined && !syncing ? (
           <EmptyPart icon={BookOpen} title={t(($) => $.graphql.noSchema)}>
-            {source.mayAsk ? t(($) => $.graphql.noSchemaPage) : t(($) => $.graphql.noAddressPage)}
+            {!source.mayAsk ? t(($) => $.graphql.noAddressPage) : !why ? t(($) => $.graphql.noSchemaPage) : editor ? t(($) => $.graphql.mayUpload) : t(($) => $.graphql.editorsUpload)}
           </EmptyPart>
         ) : null}
         {version !== undefined && before === undefined ? <p className="p-inset-lg text-body-1 text-fg-muted">{t(($) => $.changes.first)}</p> : null}
@@ -218,13 +222,18 @@ export function GraphqlSchemaTab({ profile, connId, client, tab, note, navigate,
                       {what(t, c)}
                     </TableCell>
                     <TableCell>
-                      {mine.length === 0
-                        ? "—"
-                        : mine.map((r) => (
-                            <LinkButton key={r.id} className="block max-w-full truncate" title={r.name} onOpen={() => openTab(openRequest(r))}>
-                              {r.name}
-                            </LinkButton>
-                          ))}
+                      {mine[0] ? (
+                        <LinkButton className="block" title={mine[0].name} onOpen={() => openTab(openRequest(mine[0]!))}>
+                          {mine[0].name}
+                        </LinkButton>
+                      ) : (
+                        "—"
+                      )}
+                      {mine.length > 1 ? (
+                        <span className="text-caption-1 text-fg-muted" title={mine.slice(1).map((r) => r.name).join("\n")}>
+                          {t(($) => $.graphql.moreRequests, { count: mine.length - 1 })}
+                        </span>
+                      ) : null}
                     </TableCell>
                   </TableRow>
                 );
@@ -241,6 +250,21 @@ export function GraphqlSchemaTab({ profile, connId, client, tab, note, navigate,
         ) : null}
         {changes?.more && most >= rows.length ? <p className="p-inset-lg text-body-1 text-fg-muted">{t(($) => $.graphql.notAllListed, { count: rows.length })}</p> : null}
       </PageRegion>
+      <AlertDialog open={taking !== null} onOpenChange={(open) => !open && setTaking(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t(($) => $.graphql.replaceTitle)}</AlertDialogTitle>
+            <AlertDialogDescription className="wrap-anywhere">{t(($) => $.graphql.replaceLine, { name: taking?.name ?? "" })}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <p className="text-body-1">{t(($) => $.graphql.replaceBack)}</p>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t(($) => $.auth.cancel)}</AlertDialogCancel>
+            <AlertDialogAction appearance="danger" onClick={() => (void syncSchema(client, connId, true, taking!.id), setTaking(null))}>
+              {t(($) => $.graphql.replaceDo, { name: taking?.name ?? "" })}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       {uploading ? <GraphqlUpload client={client} connId={connId} onClose={() => setUploading(false)} /> : null}
     </Page>
   );

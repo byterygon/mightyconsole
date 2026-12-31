@@ -7,9 +7,14 @@ import { describeError } from "@/app/messages";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { FileInput } from "@/components/ui/file-input";
 import { upload } from "./BodyPanel";
 import { schemaChanged } from "./graphql-schema";
+
+const TYPES = [".graphql", ".graphqls", ".gql", ".json", ".txt"];
+/** The server's `schema::MAX_BYTES`. */
+const MAX_MIB = 32;
 
 export function GraphqlUpload({ client, connId, onClose }: { client: MightyClient; connId: string; onClose(): void }) {
   const { t } = useTranslation("api");
@@ -45,7 +50,11 @@ export function GraphqlUpload({ client, connId, onClose }: { client: MightyClien
             <DialogDescription>{t(($) => $.graphql.uploadLine)}</DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-stack-md">
-            <FileInput aria-label={t(($) => $.graphql.uploadFile)} disabled={busy} accept=".graphql,.graphqls,.gql,.json,.txt" onFilesChange={([next]) => (setFile(next ?? null), setFailed(null))} />
+            <Field>
+              <FieldLabel>{t(($) => $.graphql.uploadFile)}</FieldLabel>
+              <FileInput disabled={busy} accept={TYPES.join(",")} onFilesChange={([next]) => (setFile(next ?? null), setFailed(null))} />
+              <FieldDescription>{t(($) => $.graphql.uploadTypes, { types: TYPES.join(", "), size: MAX_MIB })}</FieldDescription>
+            </Field>
             {failed ? (
               <Alert intent="danger" data-testid="upload-failed">
                 <AlertTitle>{t(($) => $.graphql.uploadFailed)}</AlertTitle>

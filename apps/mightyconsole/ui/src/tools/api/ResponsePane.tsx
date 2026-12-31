@@ -30,7 +30,7 @@ import { toneOf } from "./send";
 import { type SentRules, TestsPanel, scriptRows, testsOf } from "./TestsPanel";
 
 /** What the pane shows; `env` is the environment it went to, which stays when the active one changes. */
-export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string } | { kind: "done"; out: ApiSendOutput; rules: SentRules; /** The connection its answer goes on as. */ live?: Followed; toFile?: boolean; /** Refused for my number of connections: how many of them this window did not have. */ elsewhere?: number } | { kind: "kept"; detail: ApiHistoryDetail };
+export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string; /** A subscription whose WebSocket did not open. */ unopened?: boolean } | { kind: "done"; out: ApiSendOutput; rules: SentRules; /** The connection its answer goes on as. */ live?: Followed; toFile?: boolean; /** Refused for my number of connections: how many of them this window did not have. */ elsewhere?: number } | { kind: "kept"; detail: ApiHistoryDetail };
 
 /** What a send in history kept, as the pane shows a response; `body` is null when none was kept. */
 const keptOut = ({ entry, responseHeaders, bodyBase64 }: ApiHistoryDetail) => ({
@@ -166,7 +166,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
             <TabsTrigger value="console">{t(($) => $.console.title)}</TabsTrigger>
             <TabsTrigger value="history">{t(($) => $.history.tab)}</TabsTrigger>
           </TabsList>
-          {shown.kind === "error" ? <span className="shrink-0 text-body-1-strong text-danger-fg">{t(($) => $.response.notSent)}</span> : null}
+          {shown.kind === "error" ? <span className="shrink-0 text-body-1-strong text-danger-fg">{shown.unopened ? t(($) => $.live.refusedTitle) : t(($) => $.response.notSent)}</span> : null}
           {shown.kind === "none" ? null : <span className="text-body-1 text-fg-muted">{envNameOf(shown.kind === "done" ? shown.out.environment : shown.env)}</span>}
           {toggle}
         </div>

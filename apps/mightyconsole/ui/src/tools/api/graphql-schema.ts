@@ -25,12 +25,21 @@ export async function checkQueries(client: MightyClient, connId: string): Promis
   if (misfits) put(client, connId, { misfits });
 }
 
+let asked = 0;
+/** The latest question whose answer is shown, per connection: an older one must not take its place. */
+const shown = new Map<string, number>();
+/** Its schema could not be read: tried again with the versions, also when those are the same. */
+const unread = new Set<string>();
+
 async function readVersions(client: MightyClient, connId: string): Promise<ApiSchemaVersionsOutput> {
+  const mine = ++asked;
   const versions = await client.api.schema.versions({ connId, kind: "graphql" });
+  if (mine < (shown.get(connId) ?? 0)) return versions;
+  shown.set(connId, mine);
   put(client, connId, { versions });
   void checkQueries(client, connId);
   // Only what is shown is read again; the version it was built from says whether it is still the one.
-  if (stateOf(connId).graphql.schema) void readSchema(client, connId);
+  if (stateOf(connId).graphql.schema || unread.delete(connId)) void readSchema(client, connId);
   return versions;
 }
 
@@ -108,7 +117,10 @@ export function readSchema(client: MightyClient, connId: string): Promise<void> 
     if (stateOf(connId).graphql.versions?.current === version) put(client, connId, { schema: { version, built } });
     else if (clientOf(connId) === client) void readSchema(client, connId);
   })()
-    .catch((e: unknown) => put(client, connId, { error: describeError(e) }))
+    .catch((e: unknown) => {
+      unread.add(connId);
+      put(client, connId, { error: describeError(e) });
+    })
     .finally(() => reading.delete(key));
   reading.set(key, work);
   return work;

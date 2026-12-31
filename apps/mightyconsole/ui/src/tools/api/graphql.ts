@@ -91,6 +91,13 @@ export function hoverAt(text: string, line: number, column: number, schema: Grap
   return typeof found === "string" ? found.trim() : "";
 }
 
+/** The document's variable definitions as they are written, all its operations'; null while it cannot be read. */
+export function variableDefinitions(text: string): string | null {
+  const document = parsed(text);
+  const readable = standIns(text).text;
+  return document && document.definitions.flatMap((d) => (d.kind === Kind.OPERATION_DEFINITION ? (d.variableDefinitions ?? []) : [])).map(({ loc }) => readable.slice(loc!.start, loc!.end)).join(" ");
+}
+
 /** The JSON Schema of the document's variables; null while it cannot be read. */
 export function variablesSchema(text: string, schema: GraphQLSchema): object | null {
   const document = parsed(text);

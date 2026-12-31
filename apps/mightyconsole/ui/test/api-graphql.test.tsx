@@ -2,12 +2,12 @@
 // g-noschema, g-viewer): the stored schema read in parts of one version, synced on opening when it is
 // old, completion and problems in the editor, the docs beside it, the operation picker, and an upload.
 import { useState } from "react";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ApiGraphql } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { chosen, errorsOf, kept, needsWrite, pathText } from "@/tools/api/graphql-operation";
 import { type GraphqlRequest, useGraphqlRequest } from "@/tools/api/graphql-request";
-import { syncSchema } from "@/tools/api/graphql-schema";
+import { readSchema, schemaChanged, syncSchema } from "@/tools/api/graphql-schema";
 import type { Environment } from "@/tools/api/profile";
 import { GraphqlPanel, type GraphqlPanelProps, type GraphqlSpot } from "@/tools/api/GraphqlPanel";
 import { apiTreeData, release, stateOf } from "@/tools/api/state";
@@ -108,6 +108,9 @@ describe("the stored schema", () => {
     expect(text("no-schema")).toMatch(/Unable to read this API's schemathe API at staging does not describe its schema/);
     expect(await axeViolations()).toEqual([]);
     await click(byRole("button", "Upload a schema…"));
+    const dialog = byRole("dialog")!;
+    expect(dialog.querySelector("label")?.textContent).toBe("SDL, or the JSON of an introspection");
+    expect(dialog.textContent).toContain(".graphql, .graphqls, .gql, .json, .txt, at most 32 MiB");
     const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
     const file = async (name: string) => {
       Object.defineProperty(input, "files", { value: [new File(["type Query { a: Int }"], name)], configurable: true });
@@ -127,6 +130,37 @@ describe("the stored schema", () => {
     expect(did(server, "upload")).toEqual([{ connId: "c1", kind: "graphql", files: [{ uploadId: "u1", path: "s.graphql" }], importPaths: null }]);
     expect(now.aborted).toEqual(["u1", "u1"]);
     expect(text("no-schema")).toBeNull();
+  });
+
+  test("a schema that could not be read once is read again by a sync, although nothing changed", async () => {
+    const server = schemaServer([SDL]);
+    const get = server.schema.get;
+    server.schema.get = (async () => Promise.reject(new Error("cut off"))) as never;
+    const client = { api: { schema: server.schema, spec: { versions: async () => ({ versions: [] }) }, prefs: { get: async () => ({ variables: {}, favourites: [], recent: [] }) }, requests: { list: async () => ({ items: [] }) } } } as never;
+    apiTreeData.load({ profile: p(), connId: "c1", client });
+    await waitFor(() => stateOf("c1").graphql.versions !== null, "the versions");
+    await readSchema(client, "c1");
+    expect(stateOf("c1").graphql.error?.title).toBe("cut off");
+    server.schema.get = get;
+    await syncSchema(client, "c1");
+    await waitFor(() => stateOf("c1").graphql.schema !== null, "the schema");
+    expect(stateOf("c1").graphql.error).toBeNull();
+  });
+
+  test("an older answer about the versions does not take the place of a newer one", async () => {
+    const server = schemaServer([SDL]);
+    await open(server, given(QUERY));
+    const answers: ((v: unknown) => void)[] = [];
+    server.schema.versions = (() => new Promise((ok) => answers.push(ok))) as never;
+    schemaChanged("c1");
+    schemaChanged("c1");
+    const at = (current: number) => ({ current, environment: "staging", versions: [{ version: current, fetchedAt: 1, fetchedBy: "a", source: "introspection", methods: 1 }] });
+    server.state.copies = [SDL, SDL];
+    answers[1]!(at(2));
+    await settle(4);
+    answers[0]!(at(1));
+    await settle(4);
+    expect(stateOf("c1").graphql.versions?.current).toBe(2);
   });
 
   test("a copy stays when the last sync failed, which is said beside it", async () => {
@@ -183,12 +217,67 @@ describe("the editor", () => {
     expect(docs.textContent).toContain("Nothing has this name.");
   });
 
+  test("in the docs the focus goes to the type a link led to, and to the search at the root", async () => {
+    await open(schemaServer([SDL]), given(QUERY));
+    await click(byRole("button", "Schema docs"));
+    await waitFor(() => text("schema-docs") !== null, "the docs");
+    const docs = document.querySelector("[data-testid=schema-docs]")!;
+    const search = docs.querySelector<HTMLInputElement>("input")!;
+    const at = () => (document.activeElement === search ? "search" : document.activeElement?.tagName === "H4" ? document.activeElement.textContent : document.activeElement?.tagName);
+    await click(byRole("button", "Query", docs));
+    expect(at()).toBe("Query");
+    await click(byRole("button", "Account", docs));
+    expect(at()).toBe("Account");
+    await click(byRole("button", "Query", docs.querySelector("nav")!));
+    expect(at()).toBe("Query");
+    await click(byRole("button", "Schema", docs.querySelector("nav")!));
+    expect(at()).toBe("search");
+    await type(search, "amountref");
+    await settle();
+    await click(byRole("button", "Payment.amountRefunded", docs));
+    await settle();
+    expect(at()).toBe("Payment");
+  });
+
+  test("what is opened below the document comes into view, and so does the document for a place in it", async () => {
+    const seen: string[] = [];
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function () { seen.push(this.querySelector("[data-testid=schema-docs], [data-testid=query-builder]") ? "pane" : editorArea("Document") && this.contains(editorArea("Document")) ? "document" : "other"); };
+    const top = vi.spyOn(HTMLElement.prototype, "offsetTop", "get").mockImplementation(function (this: HTMLElement) { return this.contains(editorArea("Document")) ? 0 : 300; });
+    try {
+      await open(schemaServer([SDL]), given(QUERY));
+      await click(byRole("button", "Schema docs"));
+      await settle();
+      expect(seen).toEqual(["pane"]);
+      cleanup();
+      release("c1");
+      seen.length = 0;
+      await open(schemaServer([SDL]), given(QUERY), { spot: { path: ["account", "name"] } });
+      await waitFor(() => seen.length > 0, "the scroll");
+      expect(seen).toEqual(["document"]);
+    } finally {
+      top.mockRestore();
+      Element.prototype.scrollIntoView = scroll;
+    }
+  });
+
   test("an error of the answer is shown at its field", async () => {
     await open(schemaServer([SDL]), given(QUERY), { spot: { path: ["account", "name"] } });
     await waitFor(() => monaco.editors.find((e) => e.model.language === "graphql")!.getPosition().lineNumber === 3, "the cursor");
   });
 
-  test("why it cannot be sent stands under the editor", async () => {
+  test("the variables' schema is made again only for other definitions", async () => {
+    await open(schemaServer([SDL]), given(QUERY));
+    const options = () => monaco.jsonOptions;
+    const before = options();
+    await type(editorArea("Document")!, QUERY.replace("name", "id"));
+    await type(editorArea("Document")!, `${QUERY} {`);
+    expect(options()).toBe(before);
+    await type(editorArea("Document")!, QUERY.replace("$id: ID!", "$id: ID!, $first: Int"));
+    expect(JSON.stringify(options())).toContain('"first"');
+  });
+
+  test("why it cannot be sent stands above the editor", async () => {
     await open(schemaServer([SDL]), given("mutation M { refund(payment: 1) { id } }"), { refused: "mutation" });
     expect(text("needs-write")).toBe(" Mutations need api.write. Queries and subscriptions can be sent.");
   });
@@ -224,6 +313,37 @@ describe("the builder", () => {
     expect(await axeViolations()).toEqual([]);
     await type(editorArea("Document")!, "{ payments { __typename } }");
     expect(ticked()).toEqual(["payments"]);
+  });
+
+  test("the docs give way to the builder as it was, or to the variables", async () => {
+    await open(schemaServer([SDL]), given(QUERY));
+    await build();
+    await click(byRole("button", "Fields of payments"));
+    expect(byRole("button", "Fields of nodes")).not.toBeNull();
+    await click(byRole("button", "Schema docs"));
+    await waitFor(() => text("schema-docs") !== null, "the docs");
+    await click(byRole("button", "Schema docs"));
+    expect(text("schema-docs")).toBeNull();
+    expect(byRole("button", "Fields of nodes")).not.toBeNull();
+    await click(byRole("button", "Schema docs"));
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Text") ?? null);
+    expect(text("schema-docs")).toBeNull();
+    expect(editorArea("Query variables")).not.toBeNull();
+  });
+
+  test("a chosen name the document does not have: nothing is added beside what is there", async () => {
+    const { now } = await open(schemaServer([SDL]), given(QUERY, { operationName: "Gone" }));
+    expect(byRole("combobox", "Operation")!.textContent).toContain("Choose an operation");
+    await build();
+    expect(ticked()).toEqual(["account", "name"]);
+    await click(box("name"));
+    expect(now.given.query.match(/query/g)).toHaveLength(1);
+    expect(now.given.operationName).toBeNull();
+    cleanup();
+    release("c1");
+    await open(schemaServer([SDL]), given(`${QUERY}\nquery B { payments { __typename } }`, { operationName: "Gone" }));
+    await build();
+    expect(tree().textContent).toContain("Choose the one to build.");
   });
 
   test("a syntax error greys it and says so; what was ticked stays", async () => {

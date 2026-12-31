@@ -1,9 +1,11 @@
 // The schema's docs beside the query (DOC-41 §5.2; mockup api-protocols g-docs): a type at a time, each
 // type a link, the way there above it, and a search over types and fields. The API's words are text.
 import { type GraphQLArgument, type GraphQLNamedType, type GraphQLSchema, getNamedType, isEnumType, isInterfaceType, isObjectType, isUnionType } from "graphql";
-import { useDeferredValue, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { LinkButton } from "@/app/page";
 import { SearchInput } from "@/components/ui/search-input";
+import { focusRing } from "@/lib/control";
 
 /** One step of the way: the field that led to the type. */
 interface Step {
@@ -13,7 +15,6 @@ interface Step {
 const MAX_FOUND = 100;
 /** SDL's own word. */
 const SDL_IMPLEMENTS = "implements";
-const link = "cursor-pointer rounded-sm text-accent-subtle-fg underline-offset-2 hover:underline focus-visible:outline-focus";
 
 export default function GraphqlDocs({ schema }: { schema: GraphQLSchema }) {
   const { t } = useTranslation("api");
@@ -35,6 +36,20 @@ export default function GraphqlDocs({ schema }: { schema: GraphQLSchema }) {
     return out;
   }, [schema, needle]);
 
+  // The link that was followed is gone, so the focus goes to what it led to.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const moved = useRef(false);
+  const go = (next: Step[]) => {
+    moved.current = true;
+    setWay(next);
+    setSearch("");
+  };
+  useEffect(() => {
+    if (!moved.current || needle !== "") return;
+    moved.current = false;
+    (heading.current ?? field.current)?.focus();
+  }, [way, needle]);
   const typeLink = (of: { toString(): string }, via: string | null) => {
     const text = String(of);
     const name = getNamedType(of as GraphQLNamedType).name;
@@ -42,9 +57,9 @@ export default function GraphqlDocs({ schema }: { schema: GraphQLSchema }) {
     return (
       <>
         {before}
-        <button type="button" className={link} onClick={() => setWay([...way, { via, type: name }])}>
+        <LinkButton onClick={() => go([...way, { via, type: name }])}>
           {name}
-        </button>
+        </LinkButton>
         {after}
       </>
     );
@@ -66,7 +81,7 @@ export default function GraphqlDocs({ schema }: { schema: GraphQLSchema }) {
     );
   const body = (of: GraphQLNamedType) => (
     <>
-      <h4 className="text-body-1-strong wrap-anywhere">{of.name}</h4>
+      <h4 ref={heading} tabIndex={-1} className={`rounded-sm text-body-1-strong wrap-anywhere ${focusRing}`}>{of.name}</h4>
       {words(of.description)}
       {isObjectType(of) || isInterfaceType(of)
         ? of.getInterfaces().map((i) => (
@@ -111,14 +126,14 @@ export default function GraphqlDocs({ schema }: { schema: GraphQLSchema }) {
 
   return (
     <section aria-label={t(($) => $.graphql.docs)} className="flex max-h-panel-lg min-h-0 flex-col gap-stack-sm overflow-auto" data-testid="schema-docs">
-      <SearchInput size="small" aria-label={t(($) => $.graphql.searchDocs)} placeholder={t(($) => $.graphql.searchDocs)} value={search} onValueChange={setSearch} />
+      <SearchInput ref={field} size="small" aria-label={t(($) => $.graphql.searchDocs)} placeholder={t(($) => $.graphql.searchDocs)} value={search} onValueChange={setSearch} />
       {needle !== "" ? (
         <ul className="flex flex-col gap-stack-xs font-mono text-body-1">
           {found.slice(0, MAX_FOUND).map((f) => (
             <li key={`${f.type}.${f.field ?? ""}`}>
-              <button type="button" className={`${link} text-start wrap-anywhere`} onClick={() => (setWay([{ via: null, type: f.type }]), setSearch(""))}>
+              <LinkButton className="whitespace-normal wrap-anywhere" onClick={() => go([{ via: null, type: f.type }])}>
                 {f.field ? `${f.type}.${f.field}` : f.type}
-              </button>
+              </LinkButton>
             </li>
           ))}
           {found.length === 0 ? <li className="font-sans text-fg-muted">{t(($) => $.graphql.noneFound)}</li> : null}
@@ -128,17 +143,17 @@ export default function GraphqlDocs({ schema }: { schema: GraphQLSchema }) {
         <>
           {way.length > 0 ? (
             <nav aria-label={t(($) => $.graphql.way)} className="flex flex-wrap items-center gap-inline-xs text-caption-1 text-fg-muted">
-              <button type="button" className={link} onClick={() => setWay([])}>
+              <LinkButton className="text-caption-1" onClick={() => go([])}>
                 {t(($) => $.graphql.schema)}
-              </button>
+              </LinkButton>
               {way.map((s, n) => (
                 <span key={n} className="flex items-center gap-inline-xs">
                   <span aria-hidden="true">›</span>
                   {s.via ? <span>{s.via} ›</span> : null}
                   {n < way.length - 1 ? (
-                    <button type="button" className={link} onClick={() => setWay(way.slice(0, n + 1))}>
+                    <LinkButton className="text-caption-1" onClick={() => go(way.slice(0, n + 1))}>
                       {s.type}
-                    </button>
+                    </LinkButton>
                   ) : (
                     <span aria-current="location">{s.type}</span>
                   )}
