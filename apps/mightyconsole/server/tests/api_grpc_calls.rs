@@ -336,7 +336,7 @@ async fn a_unary_call_answers_with_its_message_and_how_it_ended() {
         (&out["live"], &out["inHistory"]),
         (&Value::Null, &json!(true))
     );
-    let got = api.got().pop().unwrap();
+    let got = api.called().pop().unwrap();
     assert_eq!(got.path, "/shop.v1.Shop/Get");
     let header = |name: &str| {
         got.headers
@@ -425,7 +425,7 @@ async fn messages_are_compressed_when_asked_and_empty_ones_need_no_text() {
     let input = call(&conn, "Get", json!({ "id": "z" }), zip);
     let out = sent(&mut b.admin, 10, input).await;
     assert_eq!(echoed(&out)["id"], "z", "{out}");
-    assert_eq!(api.got().pop().unwrap().headers["grpc-encoding"], "gzip");
+    assert_eq!(api.called().pop().unwrap().headers["grpc-encoding"], "gzip");
     let mut input = call(&conn, "Get", json!({}), json!({}));
     input["request"]["body"] = Value::Null;
     let out = sent(&mut b.admin, 11, input).await;
@@ -436,7 +436,7 @@ async fn messages_are_compressed_when_asked_and_empty_ones_need_no_text() {
 #[tokio::test]
 async fn what_does_not_fit_is_refused_before_anything_leaves() {
     let (mut b, api, id, conn) = ready().await;
-    let before = api.got().len();
+    let before = api.called().len();
     let get = |more: Value| call(&conn, "Get", json!({ "id": "a" }), more);
     let header =
         |name: &str, value: &str| get(json!({ "headers": [{ "name": name, "value": value }] }));
@@ -497,7 +497,7 @@ async fn what_does_not_fit_is_refused_before_anything_leaves() {
     let prod = json!({ "environment": "prod" });
     b.admin.call(62, "api.send.write", get(prod)).await;
     b.admin.error(62, Code::InvalidArgument).await;
-    assert_eq!(api.got().len(), before);
+    assert_eq!(api.called().len(), before);
     let yes = json!({ "environment": "prod", "protectedConfirmed": true });
     assert_eq!(
         sent(&mut b.admin, 63, get(yes)).await["grpc"]["status"]["code"],
@@ -669,7 +669,7 @@ async fn calls_that_stream_go_on_as_an_open_connection() {
     );
     assert_eq!((&out["grpc"], &out["rules"]), (&Value::Null, &json!([])));
     assert_eq!(out["timeline"]["responseLine"], "HTTP/2");
-    let got = api.got().pop().unwrap();
+    let got = api.called().pop().unwrap();
     assert!(!got.headers.contains_key("grpc-timeout"));
     let first = lines.next(&mut b.admin).await;
     assert_eq!(first["event"], "answered");
@@ -1044,13 +1044,13 @@ async fn a_call_leaves_on_the_apis_own_connection_or_not_at_all() {
         .enumerate()
         {
             let m = n + 50 + 10 * u32::try_from(m).unwrap();
-            let before = api.got().len();
+            let before = api.called().len();
             let input = call(&conn, method, message, json!({}));
             if method == "Watch" && refused == Some("") {
                 // In TLS 1.3 the server refuses a certificate after the client is done.
                 let (_, _, lines) = streamed(&mut b.admin, m, &conn, input).await;
                 assert_eq!(lines.end(&mut b.admin).await["ended"], "lost");
-                assert_eq!(api.got().len(), before, "{at}");
+                assert_eq!(api.called().len(), before, "{at}");
                 continue;
             }
             if let Some(why) = refused {
@@ -1060,7 +1060,7 @@ async fn a_call_leaves_on_the_apis_own_connection_or_not_at_all() {
                     e["code"].is_string() && e.to_string().contains(why),
                     "{at} {why}: {e}"
                 );
-                assert_eq!(api.got().len(), before, "{at}");
+                assert_eq!(api.called().len(), before, "{at}");
                 continue;
             }
             if method == "Watch" {
@@ -1070,11 +1070,15 @@ async fn a_call_leaves_on_the_apis_own_connection_or_not_at_all() {
                 let out = sent(&mut b.admin, m, input).await;
                 assert_eq!(echoed(&out)["id"], "a", "{out}");
             }
-            let got = api.got();
-            assert_eq!(got.len(), before + 1);
+            // Once, whatever else the API is asked meanwhile.
+            let got = api.called();
+            assert_eq!(got.len(), before + 1, "{at} {method}: {got:#?}");
             assert!(got.last().unwrap().certificate, "{at}");
         }
     }
+    // Nothing came later either: a unary and a streaming call by each of the three ways.
+    let got = api.called();
+    assert_eq!(got.len(), 6, "{got:#?}");
 }
 
 async fn message_of(tab: &mut Tab, lines: &mut Lines) {
@@ -1197,7 +1201,7 @@ async fn a_secret_that_json_or_the_status_writes_in_another_way_is_masked() {
     api.calls.says(&[], vec![odd_end()]);
     let input = call(&conn, "Get", json!({ "id": "a" }), more.clone());
     let out = sent(&mut b.admin, 11, input).await;
-    assert_eq!(api.got().pop().unwrap().headers["x-pin"], ODD);
+    assert_eq!(api.called().pop().unwrap().headers["x-pin"], ODD);
     let grpc = &out["grpc"];
     assert_eq!(grpc["status"]["message"], "gone: •••", "{out}");
     let detail = &grpc["status"]["details"][0];
@@ -1242,13 +1246,13 @@ async fn a_streaming_call_asks_first_in_a_protected_environment_and_ends_with_th
     let (mut b, api, id, _) = ready().await;
     let mut op = person(&b.t, &mut b.admin, 10, "human:oidc:op", "operator").await;
     let conn = connect(&mut op, 1, id.as_str().unwrap()).await;
-    let before = api.got().len();
+    let before = api.called().len();
     let talk = |more: Value| call(&conn, "Talk", json!({}), more);
     let prod = json!({ "environment": "prod" });
     op.call(2, "api.send.write", talk(prod)).await;
     let e = op.error(2, Code::InvalidArgument).await;
     assert_eq!(e.details.as_ref().unwrap()["field"], "protectedConfirmed");
-    assert_eq!(api.got().len(), before);
+    assert_eq!(api.called().len(), before);
     let yes = json!({ "environment": "prod", "protectedConfirmed": true });
     let (_, live, mut lines) = streamed(&mut op, 3, &conn, talk(yes)).await;
     assert_eq!(lines.next(&mut op).await["event"], "answered");
@@ -1309,7 +1313,7 @@ async fn another_grpc_address_alone_takes_the_stored_secrets_along() {
     let auth = json!({ "auth": { "kind": "scheme", "scheme": "bearerAuth" } });
     let input = call(&conn, "Get", json!({ "id": "a" }), auth);
     sent(&mut b.admin, 18, input).await;
-    let got = elsewhere.got().pop().unwrap();
+    let got = elsewhere.called().pop().unwrap();
     assert!(!got.headers.contains_key("authorization"), "{got:?}");
     assert!(!api.got().is_empty());
 }

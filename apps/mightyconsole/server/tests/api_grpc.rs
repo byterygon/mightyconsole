@@ -125,6 +125,9 @@ pub struct Got {
     pub headers: HeaderMap,
     /// Whether the client showed a certificate.
     pub certificate: bool,
+    /// When it came.
+    #[expect(dead_code, reason = "a failed count prints it")]
+    pub at: std::time::SystemTime,
 }
 
 /// A gRPC API.
@@ -236,6 +239,14 @@ impl Api {
         self.got.lock().unwrap().clone()
     }
 
+    /// The calls without those to its reflection: opening an API asks for its schema by itself,
+    /// at any time beside a test's own calls.
+    pub fn called(&self) -> Vec<Got> {
+        let mut all = self.got();
+        all.retain(|g| !g.path.starts_with("/grpc.reflection."));
+        all
+    }
+
     fn answer(
         &self,
         request: Request<Incoming>,
@@ -247,6 +258,7 @@ impl Api {
             path: path.clone(),
             headers: head.headers.clone(),
             certificate,
+            at: std::time::SystemTime::now(),
         });
         let (to, from) = mpsc::channel(1);
         let frames = futures_util::stream::unfold(from, |mut from: mpsc::Receiver<_>| async {
