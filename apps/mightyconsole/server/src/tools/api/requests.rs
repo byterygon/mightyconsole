@@ -1072,7 +1072,12 @@ impl Known {
         Ok(Known {
             spec: current_spec(store, profile)?,
             grpc: match asked {
-                true => super::schema::current(store, profile)?.map(|(pool, _)| pool),
+                // One that cannot be read is none here: the list has more than gRPC, and a send
+                // says what is wrong.
+                true => {
+                    let current = super::schema::current(store, profile).ok().flatten();
+                    current.map(|(pool, _)| pool)
+                }
                 false => None,
             },
         })

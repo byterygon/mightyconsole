@@ -43,17 +43,30 @@ pub fn written(of: &MessageDescriptor, json: &str) -> Result<Vec<u8>, String> {
 
 /// The JSON of `bytes`, a message `of`; the error says why it cannot be shown.
 pub fn shown(of: &MessageDescriptor, bytes: &[u8]) -> Result<Shown, String> {
+    shown_within(of, bytes, &mut { MAX_JSON })
+}
+
+/// [`shown`], for several messages that share `left` bytes of JSON.
+pub fn shown_within(
+    of: &MessageDescriptor,
+    bytes: &[u8],
+    left: &mut usize,
+) -> Result<Shown, String> {
+    let most = *left;
     let mut json = Json {
         out: String::new(),
+        left: most,
         unknown: false,
     };
-    match json.message(of, &[bytes], 0) {
+    let done = json.message(of, &[bytes], 0);
+    *left = json.left;
+    match done {
         Ok(()) => Ok(Shown {
             json: json.out,
             unknown: json.unknown,
         }),
         Err(Stop::Bad(why)) => Err(why.to_owned()),
-        Err(Stop::TooLarge) => Err(format!("its JSON is over {} MiB", MAX_JSON >> 20)),
+        Err(Stop::TooLarge) => Err(format!("its JSON is over {} MiB", most >> 20)),
     }
 }
 
@@ -199,7 +212,7 @@ impl<'a> Fields<'a> {
             unknown: Vec::new(),
         };
         // Of a oneof the last one counts.
-        let mut chosen: BTreeMap<String, u32> = BTreeMap::new();
+        let mut chosen: BTreeMap<u32, u32> = BTreeMap::new();
         for part in parts {
             let mut wire = Wire(part);
             while let Some((number, raw)) = wire.next()? {
@@ -207,8 +220,10 @@ impl<'a> Fields<'a> {
                     out.unknown.push((number, raw));
                     continue;
                 };
-                if let Some(oneof) = field.containing_oneof()
-                    && let Some(before) = chosen.insert(oneof.name().to_owned(), number)
+                // A oneof by its first field: its name may be long, and comes with every value.
+                let oneof = field.containing_oneof();
+                if let Some(first) = oneof.and_then(|o| o.fields().next())
+                    && let Some(before) = chosen.insert(first.number(), number)
                     && before != number
                 {
                     out.known.remove(&before);
@@ -240,14 +255,18 @@ fn fraction(nanos: i64) -> String {
 
 struct Json {
     out: String,
+    /// What may still be written. What an `Any` takes back counts too: it was work.
+    left: usize,
     unknown: bool,
 }
 
 impl Json {
     fn put(&mut self, text: &str) -> Done {
-        if self.out.len() + text.len() > MAX_JSON {
+        let Some(left) = self.left.checked_sub(text.len()) else {
+            self.left = 0;
             return Err(Stop::TooLarge);
-        }
+        };
+        self.left = left;
         self.out.push_str(text);
         Ok(())
     }

@@ -208,3 +208,36 @@ fn a_hostile_message_ends_at_a_limit() {
     let empties = shown(&all(), &[0x9a, 0x01, 0].repeat(four / 3)).unwrap();
     assert!(empties.json.len() > four / 3);
 }
+
+#[test]
+fn a_long_name_is_not_paid_for_with_every_value() {
+    let pool = |text: String| {
+        let files = vec![(
+            "a.proto".to_owned(),
+            format!("syntax = \"proto3\";\n{text}"),
+        )];
+        let schema = super::super::super::schema::proto::compile(files, &[]).unwrap();
+        schema.pool.get_message_by_name("A").unwrap()
+    };
+    // The oneof's name, for a field that comes again and again.
+    let long = "o".repeat(1_000_000);
+    let of = pool(format!(
+        "message A {{ oneof {long} {{ int32 a = 1; int32 b = 2; }} }}"
+    ));
+    let started = std::time::Instant::now();
+    let out = shown(&of, &[8, 1, 16, 2].repeat(100_000)).unwrap();
+    assert_eq!(out.json, r#"{"b":2}"#);
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+
+    // A field's name, written and then cut off, as what follows it is broken.
+    let of = pool(format!(
+        "import \"google/protobuf/any.proto\"; message B {{}}
+         message A {{ B {long} = 1; B b = 2; repeated google.protobuf.Any all = 3; }}"
+    ));
+    let broken = [field(1, b"x/A"), field(2, &[0x0a, 0, 0x12, 1, 8])].concat();
+    let some = shown(&of, &field(3, &broken).repeat(10)).unwrap();
+    assert!(some.unknown && some.json.len() < 1_000, "{}", some.json);
+    let e = shown(&of, &field(3, &broken).repeat(20)).unwrap_err();
+    assert!(e.contains("16 MiB"), "{e}");
+}
