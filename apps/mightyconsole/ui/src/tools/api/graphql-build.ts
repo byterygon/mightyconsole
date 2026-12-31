@@ -2,7 +2,7 @@
 // given an argument becomes a small change of the text itself, so what was typed around it stays: its
 // layout, its comments, its `{{variables}}`. What is ticked is read from the text each time.
 // shortcut: a field that comes from a fragment, or stands twice under aliases, shows as the first one written in the operation itself; read fragments when somebody builds with them.
-import { type DocumentNode, type FieldNode, type GraphQLArgument, type GraphQLField, type GraphQLNamedType, type GraphQLSchema, type InlineFragmentNode, Kind, type OperationDefinitionNode, type SelectionSetNode, getNamedType, isCompositeType, isInterfaceType, isLeafType, isObjectType, isRequiredArgument, parse, parseValue, visit } from "graphql";
+import { type ASTNode, type DocumentNode, type FieldNode, type GraphQLArgument, type GraphQLField, type GraphQLNamedType, type GraphQLSchema, type InlineFragmentNode, Kind, type OperationDefinitionNode, type SelectionSetNode, type Token, TokenKind, getNamedType, isCompositeType, isInterfaceType, isLeafType, isObjectType, isRequiredArgument, parse, parseValue, visit } from "graphql";
 import { type OperationKind, standIns } from "./graphql";
 
 /** From the operation down: a field's name, or `on Card` for a type of an interface or a union. */
@@ -74,6 +74,35 @@ const variablesOf = (document: DocumentNode, defined: boolean): Set<string> => {
   return out;
 };
 
+/** One of several out of the text: with its comma, and its line when nothing else is on it. Comments stay, on lines of their own. */
+function cut(text: string, { start, end }: { start: number; end: number }): Edit {
+  const line = text.lastIndexOf("\n", start - 1) + 1;
+  const comma = /^[ \t]*,/.exec(text.slice(end))?.[0].length ?? 0;
+  const to = end + comma;
+  if (text.slice(line, start).trim() === "") {
+    const rest = /^[ \t]*\r?\n/.exec(text.slice(to));
+    return rest ? { from: line, to: to + rest[0].length, text: "" } : { from: start, to: to + /^[ \t]*/.exec(text.slice(to))![0].length, text: "" };
+  }
+  const from = start - (comma > 0 ? /[ \t]*$/ : /,?[ \t]*$/).exec(text.slice(line, start))![0].length;
+  if (text[from - 1] === "(") return { from, to: to + /^[ \t]*(?!#)/.exec(text.slice(to))![0].length, text: "" };
+  return { from, to, text: /^[\s)}]/.test(text.slice(to)) ? "" : " " };
+}
+
+/** `node` out of the list `all` in brackets; the brackets go with the last one, a comment in them stays. */
+function takeOut(text: string, all: readonly ASTNode[], node: ASTNode): Edit[] {
+  if (all.length > 1) return [cut(text, node.loc!)];
+  let comments = false;
+  const beside = (from: Token, way: "prev" | "next") => {
+    let at = from[way]!;
+    for (; at.kind === TokenKind.COMMENT; at = at[way]!) comments = true;
+    return at;
+  };
+  const open = beside(node.loc!.startToken, "prev");
+  const close = beside(node.loc!.endToken, "next");
+  if (comments) return [{ from: open.start, to: open.end, text: "" }, cut(text, node.loc!), { from: close.start, to: close.end, text: "" }];
+  return [{ from: open.start - /[ \t]*$/.exec(text.slice(0, open.start))![0].length, to: close.end, text: "" }];
+}
+
 /** The definitions of `wanted` put into the operation's head. */
 function define(operation: OperationDefinitionNode, wanted: readonly [string, string][]): Edit[] {
   if (wanted.length === 0) return [];
@@ -91,6 +120,8 @@ function add(text: string, { schema, operation: name, kind }: Place, path: Path)
   const now = opened(text, name);
   if (!now) return text;
   const { operation } = now;
+  // Which one is meant is not clear: another beside them is not it.
+  if (!operation && now.document.definitions.some((d) => d.kind === Kind.OPERATION_DEFINITION)) return text;
   const root = rootOf(schema, operation?.operation ?? kind);
   let depth = path.length;
   while (depth > 0 && !find(operation, path.slice(0, depth))) depth--;
@@ -102,18 +133,15 @@ function add(text: string, { schema, operation: name, kind }: Place, path: Path)
     types.push(next);
     type = next.type;
   }
-  const defined = new Map((operation?.variableDefinitions ?? []).map((d) => [d.variable.name.value, text.slice(d.type.loc!.start, d.type.loc!.end)]));
+  const defined = new Set((operation?.variableDefinitions ?? []).map((d) => d.variable.name.value));
   const wanted: [string, string][] = [];
+  // Never one that is there: this field would run with another field's value.
   const variable = (arg: GraphQLArgument): string => {
-    const type = String(arg.type);
-    for (let n = 1; ; n++) {
-      const as = n === 1 ? arg.name : `${arg.name}${n}`;
-      if (defined.get(as) === type) return as;
-      if (defined.has(as)) continue;
-      defined.set(as, type);
-      wanted.push([as, type]);
-      return as;
-    }
+    let as = arg.name;
+    for (let n = 2; defined.has(as); n++) as = `${arg.name}${n}`;
+    defined.add(as);
+    wanted.push([as, String(arg.type)]);
+    return as;
   };
   const over = depth === 0 ? operation?.selectionSet : find(operation, path.slice(0, depth))!.selectionSet;
   const parent = depth === 0 ? null : find(operation, path.slice(0, depth))!;
@@ -157,12 +185,8 @@ function undefine(text: string, name: string | null, before: DocumentNode): stri
   const had = variablesOf(before, false);
   const has = variablesOf(now.document, false);
   const all = now.operation.variableDefinitions ?? [];
-  const stay = all.filter((d) => !had.has(d.variable.name.value) || has.has(d.variable.name.value));
-  if (stay.length === all.length) return text;
-  const first = all[0]!.loc!.start;
-  const last = all.at(-1)!.loc!.end;
-  if (stay.length > 0) return apply(text, [{ from: first, to: last, text: stay.map((d) => text.slice(d.loc!.start, d.loc!.end)).join(", ") }]);
-  return apply(text, [{ from: text.slice(0, first).trimEnd().length - 1, to: last + text.slice(last).indexOf(")") + 1, text: "" }]);
+  const gone = all.find((d) => had.has(d.variable.name.value) && !has.has(d.variable.name.value));
+  return gone ? undefine(apply(text, takeOut(text, all, gone)), name, before) : text;
 }
 
 function remove(text: string, { operation: name }: Place, path: Path): string {
@@ -175,10 +199,7 @@ function remove(text: string, { operation: name }: Place, path: Path): string {
     if (over.selections.length === 1 && depth > 1) continue;
     const { start, end } = node.loc!;
     if (over.selections.length === 1) return undefine(apply(text, [{ from: start, to: end, text: "__typename" }]), name, now.document);
-    const from = text.slice(0, start).trimEnd();
-    // Not onto the end of a comment.
-    const line = text.slice(text.lastIndexOf("\n", start - 1) + 1, start).trim() === "" ? text.lastIndexOf("\n", start - 1) : from.length;
-    return undefine(apply(text, [{ from: Math.max(line, 0), to: end + (/^[ \t]*,/.exec(text.slice(end))?.[0].length ?? 0), text: "" }]), name, now.document);
+    return undefine(apply(text, [cut(text, node.loc!)]), name, now.document);
   }
   return text;
 }
@@ -202,10 +223,7 @@ export function setArgument(text: string, { operation: name }: Place, path: Path
   const at = all.find((a) => a.name.value === arg.name);
   if (given === "") {
     if (!at) return text;
-    const rest = all.filter((a) => a !== at).map((a) => text.slice(a.loc!.start, a.loc!.end));
-    const from = node.name.loc!.end;
-    const to = all.at(-1)!.loc!.end + text.slice(all.at(-1)!.loc!.end).indexOf(")") + 1;
-    return undefine(apply(text, [{ from, to, text: rest.length > 0 ? `(${rest.join(", ")})` : "" }]), name, now.document);
+    return undefine(apply(text, takeOut(text, all, at)), name, now.document);
   }
   try {
     parseValue(standIns(given).text);
