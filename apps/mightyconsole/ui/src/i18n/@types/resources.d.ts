@@ -938,6 +938,8 @@ export default interface Resources {
       "fromEnvironment": "From introspection of {{name}} · {{count}} operation" | "From introspection of {{name}} · {{count}} operations",
       "fromIntrospection": "From introspection · {{count}} operation" | "From introspection · {{count}} operations",
       "fromUpload": "Uploaded · {{count}} operation" | "Uploaded · {{count}} operations",
+      "initPayload": "Connection parameters",
+      "initPayloadLine": "Sent once, when the WebSocket opens.",
       "kept": "Version {{version}} is kept and used.",
       "kind": {
         "added": "Added",
@@ -1125,6 +1127,7 @@ export default interface Resources {
       "clearFilters": "Clear filters",
       "cleared": "No message in the list",
       "close": "Close",
+      "connectedTo": "Connected to {{url}}",
       "connecting": "Connecting…",
       "count": "{{n}} message" | "{{n}} messages",
       "direction": "Direction",

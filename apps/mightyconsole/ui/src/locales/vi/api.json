@@ -537,6 +537,8 @@
     "fromEnvironment_other": "Từ introspection của {{name}} · {{count}} operation",
     "fromIntrospection_other": "Từ introspection · {{count}} operation",
     "fromUpload_other": "Tải lên · {{count}} operation",
+    "initPayload": "Tham số kết nối",
+    "initPayloadLine": "Gửi một lần, khi WebSocket mở.",
     "kept": "Phiên bản {{version}} được giữ lại và vẫn dùng.",
     "kind": {
       "added": "Đã thêm",
@@ -725,6 +727,7 @@
     "cleared": "Không có message trong danh sách",
     "clearFilters": "Xoá bộ lọc",
     "close": "Đóng",
+    "connectedTo": "Đã kết nối tới {{url}}",
     "connecting": "Đang kết nối…",
     "count_other": "{{n}} message",
     "direction": "Chiều",

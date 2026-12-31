@@ -569,6 +569,8 @@
     "fromIntrospection_other": "From introspection · {{count}} operations",
     "fromUpload_one": "Uploaded · {{count}} operation",
     "fromUpload_other": "Uploaded · {{count}} operations",
+    "initPayload": "Connection parameters",
+    "initPayloadLine": "Sent once, when the WebSocket opens.",
     "kept": "Version {{version}} is kept and used.",
     "kind": {
       "added": "Added",
@@ -773,6 +775,7 @@
     "cleared": "No message in the list",
     "clearFilters": "Clear filters",
     "close": "Close",
+    "connectedTo": "Connected to {{url}}",
     "connecting": "Connecting…",
     "count_one": "{{n}} message",
     "count_other": "{{n}} messages",

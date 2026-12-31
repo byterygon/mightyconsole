@@ -47,6 +47,8 @@ export interface GraphqlPanelProps {
   mayUpload: boolean;
   /** Why this person cannot send it: the reason stands under the editor. */
   refused: NeedsWrite | null;
+  /** The operation opens a WebSocket: it may take parameters when it does. */
+  socket: boolean;
   variables: readonly Given[];
   vaults: readonly string[];
   spot: GraphqlSpot | null;
@@ -55,7 +57,7 @@ export interface GraphqlPanelProps {
 
 type Editor = Parameters<NonNullable<CodeEditorProps["onEditorReady"]>>[0];
 
-export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload, refused, variables, vaults, spot, onSpot }: GraphqlPanelProps) {
+export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload, refused, socket, variables, vaults, spot, onSpot }: GraphqlPanelProps) {
   const { t } = useTranslation("api");
   const { module } = useGraphql();
   const { versions, schema, syncing, error } = useApiState(connId).graphql;
@@ -108,6 +110,7 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
   );
   const hoverName = useVariableHover(variables);
   const hoverValue = useVariableHover(variables);
+  const hoverPayload = useVariableHover(variables);
   const stop = useRef<(() => void) | null>(null);
   useEffect(() => () => stop.current?.(), []);
   const onReady = useCallback<NonNullable<CodeEditorProps["onEditorReady"]>>(
@@ -238,6 +241,15 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
                 <p className="text-caption-1 wrap-anywhere text-warning-fg" data-testid="variables-problem">
                   {line(wrong[0].line, wrong[0].message)}
                 </p>
+              ) : null}
+              {socket ? (
+                <>
+                  <span className="text-caption-1 text-fg-muted">
+                    {t(($) => $.graphql.initPayload)}
+                  </span>
+                  <CodeEditor aria-label={t(($) => $.graphql.initPayload)} language="json" value={given.initPayload ?? ""} onValueChange={(payload) => onChange({ ...given, initPayload: payload || null })} completion={ours} onEditorReady={hoverPayload} />
+                  <span className="text-caption-1 text-fg-muted">{t(($) => $.graphql.initPayloadLine)}</span>
+                </>
               ) : null}
             </>
           )}

@@ -6,13 +6,17 @@ import { afterEach, describe, expect, test } from "vitest";
 import type { ApiGraphql } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { chosen, errorsOf, kept, needsWrite, pathText } from "@/tools/api/graphql-operation";
+import { type GraphqlRequest, useGraphqlRequest } from "@/tools/api/graphql-request";
 import { syncSchema } from "@/tools/api/graphql-schema";
+import type { Environment } from "@/tools/api/profile";
 import { GraphqlPanel, type GraphqlPanelProps, type GraphqlSpot } from "@/tools/api/GraphqlPanel";
 import { apiTreeData, release, stateOf } from "@/tools/api/state";
 import { fake as monaco, suggest } from "../../../../packages/ui/test/fakes/monaco.ts";
 import { SDL, schemaServer } from "./support/graphql";
 import { DATA, leftovers } from "./support/pseudo";
 import { axeViolations, byRole, byText, cleanup, click, editorArea, render, settle, type, useLanguage, waitFor } from "./support/render";
+
+type Sent = NonNullable<Parameters<typeof useGraphqlRequest>[0]>;
 
 afterEach(async () => {
   cleanup();
@@ -46,7 +50,7 @@ async function open(server: ReturnType<typeof schemaServer>, first: ApiGraphql, 
   function Page() {
     const [value, setValue] = useState(first);
     const [spot, setSpot] = useState<GraphqlSpot | null>(props.spot ?? null);
-    return <GraphqlPanel client={client} connId="c1" given={value} onChange={(next) => setValue((now.given = next))} asked mayUpload refused={null} variables={[]} vaults={[]} {...props} spot={spot} onSpot={() => setSpot(null)} />;
+    return <GraphqlPanel client={client} connId="c1" given={value} onChange={(next) => setValue((now.given = next))} asked mayUpload refused={null} socket={false} variables={[]} vaults={[]} {...props} spot={spot} onSpot={() => setSpot(null)} />;
   }
   render(<Page />);
   await waitFor(() => stateOf("c1").graphql.versions !== null && (server.state.copies.length === 0 || stateOf("c1").graphql.schema !== null), "the schema");
@@ -305,4 +309,43 @@ test("in Vietnamese, and every word is translated", async () => {
   await useLanguage("pseudo");
   await open(schemaServer([SDL]), given(QUERY), { refused: "noAddress" });
   expect(leftovers(document.body, [...DATA, "PaymentsOfAccount", ...new Intl.DateTimeFormat("en-GB", { month: "short" }).format().split(" "), "min", "ago"])).toEqual([]);
+});
+
+describe("a subscription", () => {
+  test("takes the parameters of its WebSocket, and only then", async () => {
+    const { now } = await open(schemaServer([SDL]), given("subscription S { paymentChanged(account: 1) { id } }"), { socket: true });
+    await type(editorArea("Connection parameters")!, '{"token":"{{token}}"}');
+    expect(now.given.initPayload).toBe('{"token":"{{token}}"}');
+    await type(editorArea("Connection parameters")!, "");
+    expect(now.given.initPayload).toBeNull();
+    cleanup();
+    release("c1");
+    await open(schemaServer([SDL]), given(QUERY));
+    expect(editorArea("Connection parameters")).toBeNull();
+  });
+});
+
+describe("what a send needs", () => {
+  function Probe({ draft, environment, seen }: { draft: Sent; environment: Environment; seen: GraphqlRequest[] }) {
+    seen.push(useGraphqlRequest(draft, environment));
+    return null;
+  }
+  const of = async (query: string, more: Partial<Environment> = {}, method = "POST") => {
+    const seen: GraphqlRequest[] = [];
+    render(<Probe draft={{ method, body: { mediaType: "application/json", text: "", form: [], graphql: given(query) } }} environment={{ ...env, ...more } as Environment} seen={seen} />);
+    await waitFor(() => !seen.at(-1)!.waits, "the reader");
+    return seen.at(-1)!;
+  };
+  test("the operation, its address and the right it takes", async () => {
+    expect(await of("{ a }")).toMatchObject({ on: true, needs: null, address: "https://s.example/graphql", socket: false });
+    expect(await of("mutation M { a }")).toMatchObject({ needs: "mutation", operation: { kind: "mutation", name: "M" } });
+    expect(await of("{ a")).toMatchObject({ needs: "unread", operation: null });
+    expect(await of("subscription S { a }", { subscriptionUrl: "wss://live.example/graphql" })).toMatchObject({ needs: null, socket: true, address: "wss://live.example/graphql" });
+    expect(await of("subscription S { a }", { subscriptionUrl: "https://live.example/graphql" })).toMatchObject({ socket: false });
+    const plain = await of("{ a }", { graphqlUrl: "" });
+    expect(plain).toMatchObject({ needs: "noAddress", address: undefined });
+    // Another request sent from this page: a redirect's GET, or the draft without its scripts.
+    expect(plain.needsOf({ method: "GET", body: null })).toBeUndefined();
+    expect(plain.needsOf({ method: "POST", body: { mediaType: "", text: "", form: [], graphql: given("mutation { a }") } })).toBe("mutation");
+  });
 });
