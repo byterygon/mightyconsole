@@ -2708,8 +2708,12 @@ pub(super) async fn send_noted(
             }
             // The audit names the operation of the document: a GET runs that one.
             if speaks_graphql && !write && method == "GET" {
-                graphql::only_asks(&built.url, &built.headers, &own)
-                    .map_err(|why| needs_write(&why))?;
+                graphql::only_asks(&built.url, &built.headers, &own).map_err(|why| {
+                    let why = format!(
+                        "this GraphQL GET may run another document, {why}: remove it, or use POST"
+                    );
+                    ToolError::invalid(TOOL, "request.body.graphql.query", why)
+                })?;
             }
             let request = request_of(&method, &built, bytes_out, streamed)?;
             if sent_at == 0 {

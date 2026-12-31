@@ -175,13 +175,27 @@ fn deep_and_large_documents_are_refused_before_the_parser() {
     assert!(!secret.contains("s3cret"), "{secret}");
 }
 
-/// Nothing within the limits takes more than its size: each is read in well under a second when
-/// built for release.
+/// Nothing within the limits takes more than its size: eight times the text takes about eight times
+/// as long, not sixty-four. Compared with itself, since a busy or sleeping machine has no speed.
 #[test]
 fn hostile_documents_are_read_in_linear_time() {
-    let full = |piece: &str| piece.repeat((MAX_DOCUMENT - 200) / piece.len());
+    let took = |text: &str| {
+        let from = Instant::now();
+        let _ = operation(text, None);
+        from.elapsed()
+    };
+    for (small, large) in hostile(MAX_DOCUMENT / 8).iter().zip(&hostile(MAX_DOCUMENT)) {
+        let linear = || took(large) < took(small) * 24 + Duration::from_millis(50);
+        // Again when something else had the processor.
+        assert!((0..4).any(|_| linear()), "{}", &large[..30]);
+    }
+}
+
+/// Documents of about `size` bytes that are made to be slow.
+fn hostile(size: usize) -> Vec<String> {
+    let full = |piece: &str| piece.repeat((size - 200) / piece.len());
     let nest = |piece: &str| piece.repeat(MAX_DEPTH - 2);
-    for text in [
+    vec![
         format!("{{ {} }}", full("a ")),
         format!("{{ {} }}", full("...on A{a} ")),
         format!("{{ {} }}", full("...on A ")),
@@ -197,12 +211,7 @@ fn hostile_documents_are_read_in_linear_time() {
         format!("query($a: {}", full("[ ")),
         format!("{}{}", nest("{...@a(b:1)"), full("a ")),
         format!("{{a(b:{}{}", nest("["), full("a ")),
-    ] {
-        let from = Instant::now();
-        let _ = operation(&text, None);
-        let took = from.elapsed();
-        assert!(took < Duration::from_secs(5), "{took:?} {}", &text[..40]);
-    }
+    ]
 }
 
 #[test]

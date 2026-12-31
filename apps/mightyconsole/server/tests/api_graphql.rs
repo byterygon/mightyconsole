@@ -45,7 +45,7 @@ async fn set(b: &mut Bench, n: u32, addresses: Value) {
     let update = json!({ "id": b.api["id"], "etag": b.api["etag"], "fields": fields.clone(),
         "secrets": { "environments.dev.schemes.bearerAuth.token": TOKEN } });
     b.admin.call(n, "profiles.update", update).await;
-    b.api["etag"] = b.admin.result(n).await["etag"].clone();
+    b.api["etag"] = b.admin.result(n).await["profile"]["etag"].clone();
     b.api["fields"] = fields;
 }
 
@@ -261,6 +261,12 @@ async fn a_viewer_sends_queries_to_the_graphql_address_and_nothing_else() {
             field == "request.method" || field == "request.body.graphql.query",
             "{what}: {details}"
         );
+        // A GET has no other procedure: the person is told what to change.
+        if what.starts_with("a GET") && field == "request.body.graphql.query" {
+            let message = details["message"].as_str().unwrap();
+            assert!(message.contains("remove it"), "{what}: {message}");
+            assert!(!message.contains("api.write"), "{what}: {message}");
+        }
     }
     // The same by a script of the viewer's own.
     for (n, (what, code)) in (60..).zip([

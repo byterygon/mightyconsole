@@ -6,7 +6,8 @@
 //! [`scan`] bounds the nesting first, in one pass. It also refuses what two parsers may read in
 //! two ways: characters some of them take for a line's end, and definitions that do not start with
 //! a whole keyword. The parser refuses some valid documents, so it is given another writing of the
-//! same tokens ([`legible`]); what is sent stays the text itself. What cannot be read clearly is not an error: it needs `api.write`.
+//! same tokens ([`legible`]); what is sent stays the text itself. What cannot be read clearly is
+//! not an error: it needs `api.write`.
 
 use std::borrow::Cow;
 
@@ -307,8 +308,9 @@ enum In {
 
 /// `text`, which [`scan`] accepted, as the parser takes it: that refuses a space inside a type and
 /// a value whose name starts with `null`, `true` or `false`. What stands between the tokens of a
-/// type goes after it, and such a value is written in another way, of the same length, until [`plain`] gives it
-/// back. The tokens and their order stay, and so do all other names: those of operations too.
+/// type goes after it, and such a value is written in another way, of the same length, until
+/// [`plain`] gives it back. The tokens and their order stay, and so do all other names: those of
+/// operations too.
 ///
 /// `schema`: of a schema's text the description of `schema` is blank, and an extension that only
 /// adds interfaces to an interface gets a directive, which nobody keeps.
