@@ -1075,7 +1075,14 @@ impl Known {
                 // One that cannot be read is none here: the list has more than gRPC, and a send
                 // says what is wrong.
                 true => {
-                    let current = super::schema::current(store, profile).ok().flatten();
+                    let current = super::schema::current(store, profile).unwrap_or_else(|_| {
+                        // Without the reason, which may repeat the schema's own text.
+                        eprintln!(
+                            "mightyconsole-server: warning: the kept gRPC schema of the API \
+                             {profile} cannot be read: sync it or upload it again"
+                        );
+                        None
+                    });
                     current.map(|(pool, _)| pool)
                 }
                 false => None,

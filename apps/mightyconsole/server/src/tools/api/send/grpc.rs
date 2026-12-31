@@ -247,9 +247,13 @@ fn holds(bytes: &[u8], secrets: &[String]) -> bool {
 }
 
 /// Headers or trailers of the API, secrets masked. The message and the details of the status are
-/// shown apart: as they come, they are encoded.
+/// shown apart: as they come, they are encoded. Without a status that can be read, the message is
+/// here, decoded.
 fn listed(headers: &HeaderMap, secrets: &[String]) -> Vec<ApiHeaderValue> {
     let value = |name: &HeaderName, v: &HeaderValue| {
+        if name.as_str() == "grpc-message" {
+            return mask(&grpc::message_text(v.as_bytes()), secrets);
+        }
         let text = String::from_utf8_lossy(v.as_bytes());
         let binary = name.as_str().ends_with("-bin");
         let mut parts = text.split(',').filter_map(|p| grpc::base64(p.trim()));
@@ -258,9 +262,14 @@ fn listed(headers: &HeaderMap, secrets: &[String]) -> Vec<ApiHeaderValue> {
             false => mask(&text, secrets),
         }
     };
+    let status = Status::of(headers).is_some();
     headers
         .iter()
-        .filter(|(name, _)| !matches!(name.as_str(), "grpc-status-details-bin" | "grpc-message"))
+        .filter(|(name, _)| match name.as_str() {
+            "grpc-status-details-bin" => false,
+            "grpc-message" => !status,
+            _ => true,
+        })
         .map(|(name, v)| ApiHeaderValue {
             name: name.as_str().to_owned(),
             value: value(name, v),

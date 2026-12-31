@@ -1206,6 +1206,20 @@ async fn a_secret_that_json_or_the_status_writes_in_another_way_is_masked() {
     // The status says it already.
     assert!(!grpc["trailers"].to_string().contains("grpc-message"));
 
+    // A status that is no number: the message is all there is, decoded and masked.
+    let Part::End(mut end) = odd_end() else {
+        unreachable!()
+    };
+    end.insert("grpc-status", "oops".parse().unwrap());
+    api.calls.says(&[], vec![Part::End(end)]);
+    let input = call(&conn, "Get", json!({ "id": "a" }), more.clone());
+    let out = sent(&mut b.admin, 12, input).await;
+    assert_eq!(out["grpc"]["status"], Value::Null, "{out}");
+    let trailers = out["grpc"]["trailers"].as_array().unwrap();
+    let said = trailers.iter().find(|t| t["name"] == "grpc-message");
+    assert_eq!(said.unwrap()["value"], "gone: •••", "{out}");
+    assert!(!shows_odd(&out), "{out}");
+
     // The same on an open connection, in its messages too.
     let item = Part::Data(frame(&bytes("Item", json!({ "id": ODD }))));
     api.calls.says(&[], vec![item, odd_end()]);
