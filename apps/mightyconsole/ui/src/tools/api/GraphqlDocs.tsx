@@ -11,6 +11,8 @@ interface Step {
   type: string;
 }
 const MAX_FOUND = 100;
+/** SDL's own word. */
+const SDL_IMPLEMENTS = "implements";
 const link = "cursor-pointer rounded-sm text-accent-subtle-fg underline-offset-2 hover:underline focus-visible:outline-focus";
 
 export default function GraphqlDocs({ schema }: { schema: GraphQLSchema }) {
@@ -69,7 +71,7 @@ export default function GraphqlDocs({ schema }: { schema: GraphQLSchema }) {
       {isObjectType(of) || isInterfaceType(of)
         ? of.getInterfaces().map((i) => (
             <p key={i.name} className="font-mono text-caption-1">
-              implements {typeLink(i, null)}
+              {SDL_IMPLEMENTS} {typeLink(i, null)}
             </p>
           ))
         : null}

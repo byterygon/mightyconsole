@@ -183,7 +183,7 @@ function itemActions(p: ProfileRecord, connId: string, item: ApiItemSummary): Re
               if (!c) return;
               const { request, inherited } = await c.api.requests.get({ connId, id: item.id });
               const env = environmentsOf(p.fields).find((e) => e.id === stateOf(connId).prefs?.activeEnvironment);
-              await navigator.clipboard.writeText(snippet("curl", shapeOf(request, env?.baseUrl ?? "", inherited.headers ?? [])));
+              await navigator.clipboard.writeText(snippet("curl", shapeOf(request, env?.baseUrl ?? "", inherited.headers ?? [], request.body?.graphql ? env?.graphqlUrl || undefined : undefined)));
               notify({ type: "success", title: t(($) => $.tree.curlCopied, { ns: "api", name: item.name }) });
             },
           } satisfies ResourceAction,

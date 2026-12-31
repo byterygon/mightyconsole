@@ -30,10 +30,29 @@ const DEPRECATED = " @deprecated";
 /** Rows drawn at once; the server lists 2,000 at most. */
 const STEP = 200;
 
+function partName(t: TFunction<"api">, part: ApiSchemaChange["part"]): string {
+  switch (part) {
+    case "field":
+      return t(($) => $.graphql.partField);
+    case "value":
+      return t(($) => $.graphql.partValue);
+    case "operation":
+      return t(($) => $.graphql.partOperation);
+    case "argument":
+      return t(($) => $.graphql.partArgument);
+    case "member":
+      return t(($) => $.graphql.partMember);
+    case "directive":
+      return t(($) => $.graphql.partDirective);
+    default:
+      return t(($) => $.graphql.partType);
+  }
+}
+
 /** What a change is, in words. */
 export function what(t: TFunction<"api">, c: ApiSchemaChange): string {
   if (c.kind === "removed") return t(($) => $.graphql.removed);
-  if (c.kind === "added") return c.breaking ? t(($) => $.graphql.addedRequired) : t(($) => $.graphql.part[c.part]);
+  if (c.kind === "added") return c.breaking ? t(($) => $.graphql.addedRequired) : partName(t, c.part);
   if (c.after === `${c.before ?? ""}${DEPRECATED}`) return t(($) => $.graphql.nowDeprecated);
   if (!c.before) return t(($) => $.graphql.became, { after: c.after ?? "" });
   if (!c.after) return t(($) => $.graphql.noLonger, { before: c.before });
@@ -189,7 +208,7 @@ export function GraphqlSchemaTab({ profile, connId, client, tab, note, navigate,
                   <TableRow key={`${c.name} ${c.kind} ${n}`}>
                     <TableCell>
                       <Badge variant={c.breaking ? "danger" : "neutral"} appearance="tint">
-                        {c.breaking ? t(($) => $.changes.breaking) : t(($) => $.graphql.kind[c.kind])}
+                        {c.breaking ? t(($) => $.changes.breaking) : c.kind === "added" ? t(($) => $.graphql.kindAdded) : c.kind === "removed" ? t(($) => $.graphql.removed) : t(($) => $.graphql.kindChanged)}
                       </Badge>
                     </TableCell>
                     <TableCell className="truncate font-mono text-caption-1" title={c.name}>

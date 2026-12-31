@@ -56,6 +56,12 @@ export default defineConfig({
       // A WSDL's own noun and a header's name (DOC-41 §6).
       "api:wsdl.binding",
       "api:wsdl.soapAction",
+      // GraphQL's own nouns (DOC-41 §5).
+      "api:graphql.document",
+      "api:graphql.operation",
+      "api:graphql.partDirective",
+      "api:graphql.schema",
+      "api:graphql.version",
       "api:definitions.pick",
       "api:routes.request",
       "api:routes.endpoints",

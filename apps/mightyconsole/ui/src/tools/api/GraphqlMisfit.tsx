@@ -28,9 +28,9 @@ export function GraphqlMisfit({ client, connId, request, onSpot, onChange }: { c
     <Alert intent="warning" data-testid="misfit">
       <AlertTitle>{t(($) => $.graphql.misfitTitle)}</AlertTitle>
       <AlertDescription className="wrap-anywhere">
-        {places.slice(0, NAMED).map((p) => (
-          <span key={`${p.line} ${p.column} ${p.name}`} className="block">
-            {t(($) => $.graphql.misfit[p.why], { name: p.name, version: misfits.version, line: p.line })}
+        {places.slice(0, NAMED).map(({ line, column, name, why }) => (
+          <span key={`${line} ${column} ${name}`} className="block">
+            {why === "gone" ? t(($) => $.graphql.misfitGone, { name, version: misfits.version, line }) : why === "missing" ? t(($) => $.graphql.misfitMissing, { name, version: misfits.version, line }) : t(($) => $.graphql.misfitType, { name, version: misfits.version, line })}
           </span>
         ))}
         {places.length > NAMED ? <span className="block">{t(($) => $.graphql.moreErrors, { count: places.length - NAMED })}</span> : null}
