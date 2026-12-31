@@ -57,7 +57,7 @@ pub fn ask(headers: &mut HeaderMap) -> String {
     key
 }
 
-/// Whether the answer 101 is to this request, and speaks the protocol.
+/// Whether the answer 101 is to this request, and speaks the protocol; else what the API does.
 pub fn agreed(headers: &HeaderMap, key: &str) -> Result<(), String> {
     let of = |name| {
         headers
@@ -65,13 +65,12 @@ pub fn agreed(headers: &HeaderMap, key: &str) -> Result<(), String> {
             .and_then(|v: &HeaderValue| v.to_str().ok())
     };
     if of(SEC_WEBSOCKET_ACCEPT) != Some(&derive_accept_key(key.as_bytes())) {
-        return Err("its answer is not to this WebSocket request".to_owned());
+        return Err("does not answer this WebSocket request.".to_owned());
     }
     match of(SEC_WEBSOCKET_PROTOCOL).map(str::trim) {
         Some(PROTOCOL) => Ok(()),
         _ => Err(format!(
-            "it does not speak {PROTOCOL}: an API that offers only the old protocol graphql-ws is \
-             not supported"
+            "does not accept {PROTOCOL}. The old protocol graphql-ws is not supported."
         )),
     }
 }

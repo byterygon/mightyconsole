@@ -1570,6 +1570,10 @@ fn needs_write(why: &str) -> ToolError {
     ToolError::invalid(TOOL, "request.body.graphql.query", message)
 }
 
+/// The field of the error that says a read is a write for this server, before anything left: the
+/// screen of a person who may write sends it again as one.
+const NEEDS_WRITE_FIELD: &str = "request.needsWrite";
+
 /// The field of the error that says the person has to sign in first: the screen offers it.
 pub(super) const SIGN_IN_FIELD: &str = "request.auth.signIn";
 
@@ -2723,6 +2727,26 @@ pub(super) async fn send_noted(
             built.secrets.sort_by_key(|s| std::cmp::Reverse(s.len()));
         }
         let bytes_out = body_length(&built.body);
+        // Whatever touched it, a send with `api.read` alone is the document that was read.
+        let reads = |built: &Built| match &only {
+            Some((address, expected)) if !build::READ_METHODS.contains(&method.as_str()) => {
+                let allowed: Vec<&str> = built.api_params.iter().map(String::as_str).collect();
+                let (url, headers, body) = (&built.url, &built.headers, &built.body);
+                match method == "POST" {
+                    true => graphql::only_reads(url, headers, body, address, &allowed, expected),
+                    false => Err(format!("it is sent with {method}")),
+                }
+                .map_err(|why| needs_write(&why))
+            }
+            _ => Ok(()),
+        };
+        // Before the login, which is a request of its own; a script may have sent some too.
+        reads(&built).map_err(|mut e| {
+            if scripts.is_none() {
+                e.field = Some(NEEDS_WRITE_FIELD.into());
+            }
+            e
+        })?;
         let mut answer = None;
         for again in [false, true] {
             if let Some(login) = built.login.take() {
@@ -2768,19 +2792,8 @@ pub(super) async fn send_noted(
                 });
                 built.login = Some(login);
             }
-            // Right before it leaves: a script, a method of the person's own, a signature or the
-            // jar may have touched it.
-            if let Some((address, expected)) = &only
-                && !build::READ_METHODS.contains(&method.as_str())
-            {
-                let allowed: Vec<&str> = built.api_params.iter().map(String::as_str).collect();
-                let (url, headers, body) = (&built.url, &built.headers, &built.body);
-                match method == "POST" {
-                    true => graphql::only_reads(url, headers, body, address, &allowed, expected),
-                    false => Err(format!("it is sent with {method}")),
-                }
-                .map_err(|why| needs_write(&why))?;
-            }
+            // Right before it leaves: the login's token is in it now.
+            reads(&built)?;
             // The audit names the operation of the document: a GET runs that one.
             if speaks_graphql && !write && method == "GET" {
                 graphql::only_asks(&built.url, &built.headers, &own).map_err(|why| {
