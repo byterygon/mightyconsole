@@ -50,12 +50,12 @@ describe("against the schema", () => {
     expect(problems("{ anything", null)).toHaveLength(1);
     expect(problems("  \n", schema)).toEqual([]);
   });
-  test("completion: fields with their type and words, arguments, variables; in the schema's order", () => {
+  test("completion: fields with their type and words, arguments, in the schema's order, a deprecated one is not offered", () => {
     const at = QUERY.replace("amount", "am").split("\n");
     const items = complete(at.join("\n"), 5, at[4]!.indexOf("am") + 3, schema);
     expect(items[0]).toMatchObject({ label: "amount", kind: "field", detail: "Money!", documentation: "What was paid, with its currency" });
     expect(complete("{ account() { name } }", 1, 11, schema).map((i) => i.label)).toEqual(["id"]);
-    expect(complete("{ account(id: 1) {  } }", 1, 20, schema).find((i) => i.label === "iban")?.documentation).toBe("Use bankAccount.");
+    expect(complete("{ account(id: 1) {  } }", 1, 20, schema).map((i) => i.label)).toEqual(["id", "name", "payments", "__typename"]);
   });
   test("hover is plain text", () => {
     expect(hoverAt(QUERY, 5, QUERY.split("\n")[4]!.indexOf("amount") + 3, schema)).toMatch(/Payment\.amount: Money![\s\S]*What was paid/);

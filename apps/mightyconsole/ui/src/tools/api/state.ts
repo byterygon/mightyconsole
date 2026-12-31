@@ -5,11 +5,24 @@
 import { forget } from "./console";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { MightyClient } from "@/app/client";
-import type { ApiChanges, ApiDriftOutput, ApiEndpoint, ApiIndexPage, ApiItemSummary, ApiMyVariables, ApiPrefsOutput, ApiSampleSummary, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
-import type { SidebarData } from "../types";
-import { specOf } from "./profile";
+import type { GraphQLSchema } from "graphql";
+import type { ApiChanges, ApiDriftOutput, ApiEndpoint, ApiIndexPage, ApiItemSummary, ApiMyVariables, ApiPrefsOutput, ApiSampleSummary, ApiSchemaMisfitsOutput, ApiSchemaVersionsOutput, ApiSyncOutput, ApiVersionsOutput } from "@/gen/api";
+import type { DescribedError, SidebarData } from "../types";
+import { openSchema } from "./graphql-schema";
+import { environmentsOf, specOf } from "./profile";
 import { forgetFile } from "./runs";
 import type { Values } from "./variables";
+
+export interface GraphqlState {
+  versions: ApiSchemaVersionsOutput | null;
+  /** The current version, ready for the editor. */
+  schema: { version: number; built: GraphQLSchema } | null;
+  misfits: ApiSchemaMisfitsOutput | null;
+  syncing: boolean;
+  /** Why the last read or sync was refused; a sync that failed is in `versions.lastAttempt`. */
+  error: DescribedError | null;
+}
+const NO_GRAPHQL: GraphqlState = { versions: null, schema: null, misfits: null, syncing: false, error: null };
 
 export interface ApiState {
   versions: ApiVersionsOutput | null;
@@ -28,6 +41,8 @@ export interface ApiState {
   drift: { rows: number; endpoints: number } | null;
   /** What the tree's search found in my requests, by item: where first, and the text around it. */
   found: { query: string; places: ReadonlyMap<string, { place: string; excerpt: string }> } | null;
+  /** Its GraphQL schema (DOC-41 §5.1). */
+  graphql: GraphqlState;
   loading: boolean;
   /** A sync in flight (Sync now, or the first one). */
   syncing: boolean;
@@ -36,7 +51,7 @@ export interface ApiState {
   error: unknown;
 }
 
-const EMPTY: ApiState = { versions: null, index: null, prefs: null, allApis: {}, items: [], changes: null, samples: [], drift: null, found: null, loading: true, syncing: false, synced: null, error: null };
+const EMPTY: ApiState = { versions: null, index: null, prefs: null, allApis: {}, items: [], changes: null, samples: [], drift: null, found: null, graphql: NO_GRAPHQL, loading: true, syncing: false, synced: null, error: null };
 const states = new Map<string, ApiState>();
 const listeners = new Set<() => void>();
 let generation = 0;
@@ -45,7 +60,7 @@ const LAST = Number.MAX_SAFE_INTEGER;
 /** As every list and the tree draw them: by the place given by hand, then the rest by name in the person's language. */
 const inOrder = (items: readonly ApiItemSummary[]) => [...items].sort((a, b) => (a.position ?? LAST) - (b.position ?? LAST) || a.name.localeCompare(b.name, undefined, { numeric: true }));
 
-function set(connId: string, patch: Partial<ApiState>): void {
+export function set(connId: string, patch: Partial<ApiState>): void {
   states.set(connId, { ...(states.get(connId) ?? EMPTY), ...patch });
   generation++;
   for (const l of listeners) l();
@@ -176,6 +191,7 @@ export const apiTreeData: SidebarData = {
     started.add(connId);
     clients.set(connId, client);
     conns.set(profile.id, connId);
+    void openSchema(client, connId, environmentsOf(profile.fields).some((e) => e.graphqlUrl));
     // No copy yet: the connect started the first sync; this waits for it (the server's lock and
     // spacing keep it to one fetch), then reads again (mockup st-firstsync).
     void reload(client, connId).then(() => {

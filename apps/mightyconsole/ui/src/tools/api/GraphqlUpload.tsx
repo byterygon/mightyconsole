@@ -1,0 +1,68 @@
+// Upload a GraphQL schema (DOC-41 §5.1): one file, SDL or the JSON of an introspection, for everyone who
+// uses the API. Only its editors come here; the server checks that again and says what is wrong in the file.
+import { type FormEvent, useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { MightyClient } from "@/app/client";
+import { describeError } from "@/app/messages";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { FileInput } from "@/components/ui/file-input";
+import { upload } from "./BodyPanel";
+import { schemaChanged } from "./graphql-schema";
+
+export function GraphqlUpload({ client, connId, onClose }: { client: MightyClient; connId: string; onClose(): void }) {
+  const { t } = useTranslation("api");
+  const [file, setFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!file || busy) return;
+    setBusy(true);
+    setFailed(null);
+    let uploadId: string | undefined;
+    try {
+      uploadId = (await upload(client, connId, file)).uploadId ?? undefined;
+      const { refused, sync } = await client.api.schema.upload({ connId, kind: "graphql", files: [{ uploadId: uploadId!, path: file.name }], importPaths: null });
+      if (!sync) return setFailed([refused?.line ? t(($) => $.graphql.line, { line: refused.line, message: refused.message }) : (refused?.message ?? ""), refused?.file && refused.file !== file.name ? refused.file : ""].filter(Boolean).join(" · "));
+      schemaChanged(connId);
+      onClose();
+    } catch (err) {
+      setFailed(describeError(err).title);
+    } finally {
+      if (uploadId) void client.api.uploads.abort({ connId, uploadId }).catch(() => undefined);
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
+      <DialogContent>
+        <form className="contents" onSubmit={(e) => void submit(e)}>
+          <DialogHeader>
+            <DialogTitle>{t(($) => $.graphql.uploadTitle)}</DialogTitle>
+            <DialogDescription>{t(($) => $.graphql.uploadLine)}</DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-stack-md">
+            <FileInput aria-label={t(($) => $.graphql.uploadFile)} disabled={busy} accept=".graphql,.graphqls,.gql,.json,.txt" onFilesChange={([next]) => (setFile(next ?? null), setFailed(null))} />
+            {failed ? (
+              <Alert intent="danger" data-testid="upload-failed">
+                <AlertTitle>{t(($) => $.graphql.uploadFailed)}</AlertTitle>
+                <AlertDescription className="wrap-anywhere">{failed}</AlertDescription>
+              </Alert>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button appearance="secondary" disabled={busy} onClick={onClose}>
+              {t(($) => $.auth.cancel)}
+            </Button>
+            <Button type="submit" appearance="primary" loading={busy} disabled={!file}>
+              {t(($) => $.graphql.uploadDo)}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
