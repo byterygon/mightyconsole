@@ -1335,7 +1335,10 @@ async fn a_postman_export_leaves_grpc_requests_out_and_names_them() {
     let postman = json!({ "connId": conn, "format": "postman" });
     b.admin.call(20, "api.requests.export", postman).await;
     let out = b.admin.result(20).await;
-    assert_eq!(out["leftOut"], json!(["By gRPC"]), "{out}");
+    let dropped = out["dropped"].as_array().unwrap();
+    assert_eq!(dropped.len(), 1, "{out}");
+    assert_eq!(dropped[0]["name"], "By gRPC");
+    assert_eq!(dropped[0]["what"], "grpc");
     assert_eq!(out["findings"], json!([]));
     let text = |out: &Value| {
         let file = BASE64.decode(out["files"][0]["base64"].as_str().unwrap());
@@ -1359,7 +1362,7 @@ async fn a_postman_export_leaves_grpc_requests_out_and_names_them() {
     own["kept"] = json!(keys);
     b.admin.call(22, "api.requests.export", own).await;
     let out = b.admin.result(22).await;
-    assert_eq!(out["leftOut"], json!([]));
+    assert_eq!(out["dropped"], json!([]));
     let file: Value = serde_json::from_str(&text(&out)).unwrap();
     let requests = file["requests"].as_array().unwrap();
     let grpc = requests.iter().find(|r| r["name"] == "By gRPC").unwrap();

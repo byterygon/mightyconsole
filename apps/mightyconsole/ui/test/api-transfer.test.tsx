@@ -2,7 +2,7 @@
 // pasted command read in the browser and handed to the server, what the import says it did, dropped and
 // moved, and an export that stops at a value that looks like a secret until it is kept on purpose.
 import { afterEach, describe, expect, test } from "vitest";
-import type { ApiImportOutput } from "@/gen/api";
+import type { ApiExportDropped, ApiImportOutput } from "@/gen/api";
 import { ExportDialog, ImportDialog, ImportResult } from "@/tools/api/ImportExport";
 import { axeViolations, byText, cleanup, click, render, settle, type, useLanguage } from "./support/render";
 import { DATA, leftovers } from "./support/pseudo";
@@ -32,7 +32,7 @@ const OUT: ApiImportOutput = {
 const ENVS = [{ id: "dev", name: "dev", baseUrl: "https://d" }, { id: "staging", name: "staging", baseUrl: "https://s" }];
 const button = (name: string | RegExp) => [...document.querySelectorAll("button")].find((b) => (typeof name === "string" ? b.textContent?.trim() === name : name.test(b.textContent?.trim() ?? ""))) ?? null;
 
-function fakeClient(over: { exportFindings?: boolean } = {}) {
+function fakeClient(over: { exportFindings?: boolean; dropped?: ApiExportDropped[] } = {}) {
   const calls: Record<string, unknown[]> = { postman: [], plain: [], exported: [], listed: [] };
   return {
     calls,
@@ -44,7 +44,7 @@ function fakeClient(over: { exportFindings?: boolean } = {}) {
           list: async () => ({ items: [] }),
           export: async (i: { kept?: string[] | null }) => {
             calls["exported"]!.push(i);
-            return over.exportFindings && !i.kept ? { findings: [{ key: "r1:headers.0", name: "Pay", why: "keyPrefix" }], files: [] } : { findings: [], files: [{ name: "requests.json", total: 2, base64: btoa("{}") }] };
+            return over.exportFindings && !i.kept ? { findings: [{ key: "r1:headers.0", name: "Pay", why: "keyPrefix" }], files: [], dropped: [] } : { findings: [], files: [{ name: "requests.json", total: 2, base64: btoa("{}") }], dropped: over.dropped ?? [] };
           },
         },
       },
@@ -183,5 +183,27 @@ describe("export", () => {
     await settle(8);
     expect(calls["exported"]!.at(-1)).toMatchObject({ kept: ["r1:headers.0"] });
     expect(saved).toEqual(["requests.json"]);
+  });
+
+  test.each([
+    ["en", "Export", "Close", "Not in the Postman file", "Get stock: Postman files hold no gRPC requests"],
+    ["vi", "Xuất", "Đóng", "Không có trong tệp Postman", "Get stock: tệp Postman không chứa được request gRPC"],
+  ] as const)("a request the file does not hold is named before the dialog goes (%s)", async (lang, submit, close, title, line) => {
+    await useLanguage(lang);
+    (URL as unknown as { createObjectURL: () => string }).createObjectURL = () => "blob:x";
+    (URL as unknown as { revokeObjectURL: () => void }).revokeObjectURL = () => undefined;
+    HTMLAnchorElement.prototype.click = () => undefined;
+    const opened: boolean[] = [];
+    const { client } = fakeClient({ dropped: [{ id: "g1", name: "Get stock", what: "grpc" }] });
+    render(<ExportDialog open onOpenChange={(o) => opened.push(o)} client={client as never} connId="c1" name="payments-api" active="staging" />);
+    await settle();
+    await click(button(submit));
+    await settle(8);
+    const note = document.querySelector("[data-testid=export-dropped]");
+    expect(note?.textContent).toBe(title + line);
+    expect(opened).toEqual([]);
+    expect(await axeViolations(document.body)).toEqual([]);
+    await click(button(close));
+    expect(opened).toEqual([false]);
   });
 });

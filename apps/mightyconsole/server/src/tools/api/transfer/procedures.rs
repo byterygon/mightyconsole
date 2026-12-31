@@ -23,7 +23,10 @@ use super::super::requests::{
 use super::super::send::INLINE_BYTES;
 use super::super::variables::{Own, Values, shared};
 use super::super::{ApiEnvironmentTarget, TOOL, blocking, conn, store_of};
-use super::export::{ApiExportFile, ApiExportFormat, ApiExportInput, ApiExportOutput, Export};
+use super::export::{
+    ApiExportDropped, ApiExportDroppedWhat, ApiExportFile, ApiExportFormat, ApiExportInput,
+    ApiExportOutput, Export,
+};
 use super::{ApiCurlInput, ApiImportOutput, Destination, Imported, MAX_FILE};
 use crate::core::{Hub, ToolError, ToolErrorKind, ToolResult};
 use crate::store::Store;
@@ -297,16 +300,20 @@ fn write_export(
         .collect();
     let format = input.format.unwrap_or_default();
     let mut items = exported_items(store, profile, user, input.samples == Some(true))?;
-    let mut left_out = Vec::new();
+    let mut dropped = Vec::new();
     if format == ApiExportFormat::Postman {
         items.retain(|_, item| {
             let kept = item.protocol != ApiRequestProtocol::Grpc;
             if !kept {
-                left_out.push(item.name.clone());
+                dropped.push(ApiExportDropped {
+                    id: item.id.clone(),
+                    name: item.name.clone(),
+                    what: ApiExportDroppedWhat::Grpc,
+                });
             }
             kept
         });
-        left_out.sort();
+        dropped.sort_by(|a, b| a.name.cmp(&b.name));
     }
     let export = Export {
         api: &api.name,
@@ -335,7 +342,7 @@ fn write_export(
     let out = ApiExportOutput {
         findings: open,
         files: Vec::new(),
-        left_out,
+        dropped,
     };
     Ok((out, files, kept))
 }
