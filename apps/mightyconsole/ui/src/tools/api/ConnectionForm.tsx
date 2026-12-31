@@ -30,7 +30,7 @@ import type { ConnectionFormProps } from "../types";
 import { ExtraSchemesFold } from "./ExtraSchemesFold";
 import { SetupFold } from "./SetupFold";
 import { SharedVariables } from "./SharedVariables";
-import { ENV_COLORS, ENV_TEXT, type Environment, PARTS, type SpecCredential, environmentId, environmentsOf, envColor, extraSchemesOf, partSecret, schemeSecret, sharedOf, specOf, storedSchemes, withTls } from "./profile";
+import { type DocumentCredential, ENV_COLORS, ENV_TEXT, type Environment, PARTS, type SpecCredential, credentialFields, environmentId, environmentsOf, envColor, extraSchemesOf, partSecret, schemaCredentialOf, schemeSecret, sharedOf, specOf, storedSchemes, withTls } from "./profile";
 import { fromRows, valueRows } from "./variables";
 
 const PEM_CERTIFICATE = "-----BEGIN CERTIFICATE-----";
@@ -43,10 +43,10 @@ export function testOutput(tested: unknown): ApiTestOutput | null {
   return Array.isArray(o["tried"]) && Array.isArray(o["environments"]) ? (tested as ApiTestOutput) : null;
 }
 
-/** The fields whose change removes the secrets bound to them (§3.9.2): the link, the base URLs, TLS, the machine mark and the extra schemes' settings (OQ 66). */
+/** The fields whose change removes the secrets bound to them (§3.9.2): the link, the environments' addresses, how the schemas are asked for, TLS, the machine mark and the extra schemes' settings (OQ 66). */
 function targetOf(fields: Record<string, unknown>): string {
   const spec = specOf(fields);
-  return JSON.stringify([spec?.link ?? "", spec?.credential ?? "", environmentsOf(fields).map((e) => [e.id, e.baseUrl.trim()]), fields["tls"] ?? null, fields["onServerHost"] === true, fields["extraSchemes"] ?? null]);
+  return JSON.stringify([spec?.link ?? "", spec?.credential ?? "", schemaCredentialOf(fields), environmentsOf(fields).map((e) => [e.id, e.baseUrl, e.graphqlUrl ?? "", e.subscriptionUrl ?? "", e.grpcUrl ?? ""].map((v) => v.trim())), fields["tls"] ?? null, fields["onServerHost"] === true, fields["extraSchemes"] ?? null]);
 }
 
 export function ConnectionForm({ fields, secrets, storedSecrets, errors, onFields, onSecrets, disabled, client, profileId, tested }: ConnectionFormProps) {
@@ -63,9 +63,7 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
     const next = { ...(spec ?? { link: "", credential: "none" as SpecCredential }), ...patch };
     // An empty link is a plain HTTP API (§3.1); a credential's own fields go only with it.
     if (next.link === "") return onFields({ spec: null });
-    const kept: Record<string, unknown> = { link: next.link, credential: next.credential };
-    if (next.credential === "basic") kept["username"] = next.username ?? "";
-    if (next.credential === "header") kept["headerName"] = next.headerName ?? "";
+    const kept: Record<string, unknown> = { link: next.link, ...credentialFields(next) };
     if (next.definition) kept["definition"] = next.definition;
     onFields({ spec: kept });
   };
@@ -122,6 +120,16 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
   // A stored or typed credential opens its section: the field shows it is set (guidelines §4.2).
   const credentialsGiven = envs.some((e) => schemes.some((s) => given(schemeSecret(e.id, s))) || extra.some((x) => PARTS[x.type].some(({ part }) => given(partSecret(e.id, x.name, part)))));
 
+  const schemaCredential = schemaCredentialOf(fields);
+  /** One of the other addresses of the environment `n`. */
+  const address = (n: number, e: Environment, field: "graphqlUrl" | "subscriptionUrl" | "grpcUrl", label: string, placeholder: string, hint?: string) => (
+    <Field invalid={errors[`environments.${n}.${field}`] !== undefined}>
+      {hint ? <HintLabel hint={hint}>{label}</HintLabel> : <FieldLabel>{label}</FieldLabel>}
+      <Input className="font-mono" value={e[field] ?? ""} onValueChange={(url) => setEnv(n, { [field]: url })} placeholder={placeholder} disabled={disabled} />
+      {errors[`environments.${n}.${field}`] ? <FieldError match>{errors[`environments.${n}.${field}`]}</FieldError> : null}
+    </Field>
+  );
+
   return (
     <>
       <Field invalid={errors["spec.link"] !== undefined}>
@@ -130,33 +138,7 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
         {errors["spec.link"] ? <FieldError match>{errors["spec.link"]}</FieldError> : null}
       </Field>
 
-      {spec ? (
-        <Field>
-          <HintLabel hint={t(($) => $.form.credentialLine)}>{t(($) => $.form.credential)}</HintLabel>
-          <ToggleGroup aria-label={t(($) => $.form.credential)} size="small" value={[spec.credential]} onValueChange={(v) => v[0] && setSpec({ credential: v[0] as SpecCredential })} disabled={disabled}>
-            <ToggleGroupItem value="none">{t(($) => $.form.credentialNone)}</ToggleGroupItem>
-            <ToggleGroupItem value="basic">{t(($) => $.form.credentialBasic)}</ToggleGroupItem>
-            <ToggleGroupItem value="header">{t(($) => $.form.credentialHeader)}</ToggleGroupItem>
-          </ToggleGroup>
-          {spec.credential === "basic" ? (
-            <Field invalid={errors["spec.username"] !== undefined}>
-              <FieldLabel>{t(($) => $.form.username)}</FieldLabel>
-              <Input value={spec.username ?? ""} onValueChange={(v) => setSpec({ username: v })} autoComplete="off" disabled={disabled} />
-              {errors["spec.username"] ? <FieldError match>{errors["spec.username"]}</FieldError> : null}
-            </Field>
-          ) : null}
-          {spec.credential === "header" ? (
-            <Field invalid={errors["spec.headerName"] !== undefined}>
-              <FieldLabel>{t(($) => $.form.headerName)}</FieldLabel>
-              <Input className="font-mono" value={spec.headerName ?? ""} onValueChange={(v) => setSpec({ headerName: v })} placeholder="X-Docs-Token" disabled={disabled} />
-              {errors["spec.headerName"] ? <FieldError match>{errors["spec.headerName"]}</FieldError> : null}
-            </Field>
-          ) : null}
-          {spec.credential !== "none" ? (
-            <SecretControl secretKey="spec.secret" noun={spec.credential === "basic" ? t(($) => $.form.password) : t(($) => $.form.headerValue)} value={str(secrets["spec.secret"])} onValueChange={(v) => onSecrets({ "spec.secret": v })} disabled={disabled} />
-          ) : null}
-        </Field>
-      ) : null}
+      {spec ? <CredentialFields at="spec" label={t(($) => $.form.credential)} hint={t(($) => $.form.credentialLine)} given={spec} onGiven={setSpec} errors={errors} secrets={secrets} onSecrets={onSecrets} disabled={disabled} /> : null}
 
       {out && spec ? <Discovery out={out} definition={spec.definition ?? ""} onDefinition={(definition) => setSpec({ definition })} onPlain={() => onFields({ spec: null })} disabled={disabled} /> : null}
 
@@ -223,6 +205,13 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
                     {errors[`environments.${n}.base`] ? <FieldError match>{errors[`environments.${n}.base`]}</FieldError> : null}
                   </Field>
                 ) : null}
+                <FormSection title="GraphQL" changed={Boolean(e.graphqlUrl || e.subscriptionUrl)} summary={(e.graphqlUrl || e.subscriptionUrl)?.trim()} invalid={errors[`environments.${n}.graphqlUrl`] !== undefined || errors[`environments.${n}.subscriptionUrl`] !== undefined}>
+                  {address(n, e, "graphqlUrl", t(($) => $.form.graphqlUrl), t(($) => $.form.graphqlUrlNone), t(($) => $.form.graphqlUrlHint))}
+                  {address(n, e, "subscriptionUrl", t(($) => $.form.subscriptionUrl), t(($) => $.form.subscriptionUrlNone))}
+                </FormSection>
+                <FormSection title="gRPC" changed={Boolean(e.grpcUrl)} summary={e.grpcUrl?.trim()} invalid={errors[`environments.${n}.grpcUrl`] !== undefined}>
+                  {address(n, e, "grpcUrl", t(($) => $.form.grpcUrl), t(($) => $.form.grpcUrlLine))}
+                </FormSection>
                 <Fold title={t(($) => $.form.shared)} value={t(($) => $.form.sharedCount, { count: Object.keys(e.variables ?? {}).length })}>
                   <p className="text-caption-1 text-fg-muted">{t(($) => $.form.sharedLine)}</p>
                   <SharedVariables env={e} envs={envs} onChange={(variables) => setEnv(n, { variables })} disabled={disabled === true} />
@@ -245,6 +234,10 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
         </div>
         {errors["environments"] ? <FieldError match>{errors["environments"]}</FieldError> : null}
       </Field>
+
+      {schemaCredential.credential !== "none" || envs.some((e) => e.graphqlUrl || e.grpcUrl) ? (
+        <CredentialFields at="schema" label={t(($) => $.form.schemaCredential)} hint={t(($) => $.form.schemaCredentialHint)} given={schemaCredential} onGiven={(patch) => onFields({ schema: credentialFields({ ...schemaCredential, ...patch }) })} errors={errors} secrets={secrets} onSecrets={onSecrets} disabled={disabled} />
+      ) : null}
 
       {plainHttp ? (
         <Alert intent="warning">
@@ -346,6 +339,38 @@ export function ConnectionForm({ fields, secrets, storedSecrets, errors, onField
         </Field>
       </FormSection>
     </>
+  );
+}
+
+/** The credential a document of the API is asked for with: the spec's, or its GraphQL and gRPC schemas'. */
+function CredentialFields({ at, label, hint, given, onGiven, errors, secrets, onSecrets, disabled }: { at: "spec" | "schema"; label: string; hint: string; given: DocumentCredential; onGiven(patch: Partial<DocumentCredential>): void } & Pick<ConnectionFormProps, "errors" | "secrets" | "onSecrets"> & { disabled: boolean | undefined }) {
+  const { t } = useTranslation("api");
+  const { credential } = given;
+  const secret = `${at}.secret`;
+  return (
+    <Field>
+      <HintLabel hint={hint}>{label}</HintLabel>
+      <ToggleGroup aria-label={label} size="small" value={[credential]} onValueChange={(v) => v[0] && onGiven({ credential: v[0] as SpecCredential })} disabled={disabled}>
+        <ToggleGroupItem value="none">{t(($) => $.form.credentialNone)}</ToggleGroupItem>
+        <ToggleGroupItem value="basic">{t(($) => $.form.credentialBasic)}</ToggleGroupItem>
+        <ToggleGroupItem value="header">{t(($) => $.form.credentialHeader)}</ToggleGroupItem>
+      </ToggleGroup>
+      {credential === "basic" ? (
+        <Field invalid={errors[`${at}.username`] !== undefined}>
+          <FieldLabel>{t(($) => $.form.username)}</FieldLabel>
+          <Input value={given.username ?? ""} onValueChange={(username) => onGiven({ username })} autoComplete="off" disabled={disabled} />
+          {errors[`${at}.username`] ? <FieldError match>{errors[`${at}.username`]}</FieldError> : null}
+        </Field>
+      ) : null}
+      {credential === "header" ? (
+        <Field invalid={errors[`${at}.headerName`] !== undefined}>
+          <FieldLabel>{t(($) => $.form.headerName)}</FieldLabel>
+          <Input className="font-mono" value={given.headerName ?? ""} onValueChange={(headerName) => onGiven({ headerName })} placeholder="X-Docs-Token" disabled={disabled} />
+          {errors[`${at}.headerName`] ? <FieldError match>{errors[`${at}.headerName`]}</FieldError> : null}
+        </Field>
+      ) : null}
+      {credential !== "none" ? <SecretControl secretKey={secret} noun={credential === "basic" ? t(($) => $.form.password) : t(($) => $.form.headerValue)} value={str(secrets[secret])} onValueChange={(v) => onSecrets({ [secret]: v })} disabled={disabled} /> : null}
+    </Field>
   );
 }
 
