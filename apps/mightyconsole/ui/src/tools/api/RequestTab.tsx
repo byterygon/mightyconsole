@@ -483,7 +483,9 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     const { etag: _etag, ...request } = withoutBlank(what);
     try {
       const scripts = running(what, state.items, profile.fields);
-      const hosts = fmt.list(hostsOf(active, what.protocol !== "grpc" && what.body?.graphql ? "graphql" : what.protocol, scripts.own || scripts.above), "disjunction");
+      // Unless it is gRPC the body says it, as on the server: a draft keeps the protocol it was saved with.
+      const protocol = what.protocol === "grpc" ? "grpc" : what.body?.graphql ? "graphql" : "http";
+      const hosts = fmt.list(hostsOf(active, protocol, scripts.own || scripts.above), "disjunction");
       const input = { connId, environment: env, request, timeoutMs: null, protectedConfirmed: confirmed ? true : null };
       // The server's own limit is 300 s; the call waits a little longer for its answer.
       const out = await stops.through((said) => client.api.send[procedure]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 }), hosts, (asking) => {

@@ -101,6 +101,7 @@ test.each([
   ["gRPC", { protocol: "grpc" }, { ...GQL, ...LIVE }, "grpc.staging.example:8443"],
   ["HTTP", {}, { ...GQL, ...LIVE }, "payments.staging.example"],
   ["GraphQL", GRAPHQL, GQL, "gql.staging.example"],
+  ["GraphQL when it was saved, JSON now", { protocol: "graphql", body: { mediaType: "application/json", text: "{}", form: [] } }, { ...GQL, ...LIVE }, "payments.staging.example"],
   ["GraphQL without an address", GRAPHQL, {}, "payments.staging.example"],
   ["GraphQL, which may be a subscription", GRAPHQL, { ...GQL, ...LIVE }, "gql.staging.example or live.staging.example"],
   ["with a script", { scripts: { on: true, before: "1;", after: "" } }, GQL, "payments.staging.example or gql.staging.example"],
