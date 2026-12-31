@@ -1929,6 +1929,17 @@ pub(super) async fn prepared(
     Ok(())
 }
 
+/// What a reconnect sends, when `input` asks for one. The connection remembers what the person
+/// confirmed and for which address: said again, it would confirm an address they never saw.
+fn to_reopen(input: &ApiSendInput) -> Option<ApiSendInput> {
+    let settings = input.request.settings.as_ref();
+    let again = settings.and_then(|s| s.reconnect) == Some(true);
+    again.then(|| ApiSendInput {
+        accepted_references: None,
+        ..input.clone()
+    })
+}
+
 async fn send(
     hub: &Arc<Hub>,
     uploads: &Arc<super::uploads::Uploads>,
@@ -1942,9 +1953,7 @@ async fn send(
         ("environment", input.environment.clone()),
     ];
     let conn_id = input.conn_id.clone();
-    let settings = input.request.settings.as_ref();
-    let again = settings.and_then(|s| s.reconnect) == Some(true);
-    let again = again.then(|| input.clone());
+    let again = to_reopen(&input);
     let sent = send_noted(
         hub, uploads, ctx, value, input, write, None, None, &mut notes,
     )

@@ -588,3 +588,42 @@ async fn a_confirmed_reference_is_asked_for_again_for_each_address_of_graphql() 
     assert_eq!(page["run"]["failed"], 0, "{page}");
     assert_eq!(page["run"]["passed"], 1, "{page}");
 }
+
+#[tokio::test]
+async fn a_stream_with_a_confirmed_reference_opens_again() {
+    use crate::api_live::{Lines, SSE, Site, at};
+    let (settings, _) = vault().await;
+    let options = mightyconsole_server::StartOptions::default();
+    let t = start_configured(None, options, |c| c.vaults = vec![settings]).await;
+    let mut site = Site::start(None).await;
+    let admin = t.server.store().account_by_username("admin").unwrap();
+    let admin = admin.unwrap().principal_id();
+    let mut tab = t.tab(&t.browser_as(&admin, &[]).await).await;
+    let fields = json!({ "onServerHost": true, "environments": [{ "id": "dev", "name": "dev",
+        "baseUrl": format!("http://127.0.0.1:{}", site.port),
+        "variables": { "shared": format!("{{{{{PASSWORD}}}}}") } }] });
+    let new =
+        json!({ "tool": "api", "name": "x", "owner": { "kind": "shared" }, "fields": fields });
+    tab.call(1, "profiles.create", new).await;
+    let made = tab.result(1).await;
+    tab.call(2, "api.connect", json!({ "profileId": made["id"] }))
+        .await;
+    let conn = tab.result(2).await["connId"].clone();
+    let login = json!({ "vault": "corp", "token": "tok-ann" });
+    tab.call(3, "vaults.login.set", login).await;
+    tab.result(3).await;
+
+    let mut input = sending(&conn, &request("{{shared}}", json!({ "kind": "none" })));
+    input["request"]["settings"] = json!({ "reconnect": true });
+    input["acceptedReferences"] = json!([PASSWORD]);
+    let (out, api) = crate::api_live::opened(&mut site, &mut tab, 4, input, SSE).await;
+    assert_eq!(api.header("x-from"), Some("pw+tok-ann"));
+    let id = &out["live"]["liveId"];
+    let mut lines = Lines::open(&mut tab, 5, "api.live.openRead", at(&conn, id)).await;
+    drop(api);
+    assert_eq!(lines.next(&mut tab).await["event"], "reconnecting");
+    let mut api = site.next().await;
+    assert_eq!(api.header("x-from"), Some("pw+tok-ann"));
+    api.say(SSE).await;
+    assert_eq!(lines.next(&mut tab).await["event"], "opened");
+}
