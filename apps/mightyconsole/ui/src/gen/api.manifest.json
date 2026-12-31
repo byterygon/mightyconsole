@@ -7485,6 +7485,16 @@
             "null"
           ]
         },
+        "offset": {
+          "default": null,
+          "description": "Of GraphQL, whose schema comes in parts: where the next one starts, as `next` said. Ask for\nit with the `version` the first part came with, or a sync between them mixes two schemas.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "version": {
           "default": null,
           "description": "The current version when left out.",
@@ -7530,7 +7540,8 @@
     "ApiSchemaKind": {
       "description": "A kind of schema.",
       "enum": [
-        "grpc"
+        "grpc",
+        "graphql"
       ],
       "type": "string"
     },
@@ -7583,6 +7594,107 @@
       ],
       "type": "object"
     },
+    "ApiSchemaMisfit": {
+      "description": "A saved request that no longer fits the schema.",
+      "properties": {
+        "places": {
+          "description": "Where, in the order of its document.",
+          "items": {
+            "$ref": "#/$defs/ApiSchemaMisfitPlace"
+          },
+          "type": "array"
+        },
+        "request": {
+          "description": "The request's id.",
+          "type": "string"
+        },
+        "unread": {
+          "description": "Why its document could not be checked; it has no places then.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "request",
+        "places"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaMisfitPlace": {
+      "properties": {
+        "column": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "line": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "description": "What it names: `Order.total`, `Order.items(first)`, `State.NEW`, `$id`.",
+          "type": "string"
+        },
+        "why": {
+          "$ref": "#/$defs/ApiSchemaMisfitWhy"
+        }
+      },
+      "required": [
+        "line",
+        "column",
+        "name",
+        "why"
+      ],
+      "type": "object"
+    },
+    "ApiSchemaMisfitWhy": {
+      "description": "What is wrong there.",
+      "oneOf": [
+        {
+          "const": "gone",
+          "description": "The schema has no such type, field, argument, value, directive or operation.",
+          "type": "string"
+        },
+        {
+          "const": "missing",
+          "description": "It has to be given and is not.",
+          "type": "string"
+        },
+        {
+          "const": "type",
+          "description": "It is of another type than the one asked for.",
+          "type": "string"
+        }
+      ]
+    },
+    "ApiSchemaMisfitsOutput": {
+      "properties": {
+        "more": {
+          "description": "Not every request was looked at.",
+          "type": "boolean"
+        },
+        "requests": {
+          "items": {
+            "$ref": "#/$defs/ApiSchemaMisfit"
+          },
+          "type": "array"
+        },
+        "version": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "requests",
+        "more"
+      ],
+      "type": "object"
+    },
     "ApiSchemaMissing": {
       "description": "A file that another one imports and that was not given.",
       "properties": {
@@ -7611,12 +7723,32 @@
         },
         {
           "const": "type",
-          "description": "A message or an enumeration.",
+          "description": "A message or an enumeration; any type of GraphQL.",
           "type": "string"
         },
         {
           "const": "value",
           "description": "A value of an enumeration.",
+          "type": "string"
+        },
+        {
+          "const": "operation",
+          "description": "Of GraphQL: the type of its queries, mutations or subscriptions.",
+          "type": "string"
+        },
+        {
+          "const": "argument",
+          "description": "Of GraphQL: an argument of a field or a directive.",
+          "type": "string"
+        },
+        {
+          "const": "member",
+          "description": "Of GraphQL: a member of a union, or an interface a type has.",
+          "type": "string"
+        },
+        {
+          "const": "directive",
+          "description": "Of GraphQL.",
           "type": "string"
         }
       ]
@@ -7669,6 +7801,7 @@
       "description": "How a schema came.",
       "enum": [
         "reflection",
+        "introspection",
         "upload"
       ],
       "type": "string"
@@ -7790,7 +7923,7 @@
           "type": "string"
         },
         "files": {
-          "description": "`.proto` files, or one descriptor set under any other name.",
+          "description": "`.proto` files, or one descriptor set under any other name. Of GraphQL one file: SDL, or the\nJSON of an introspection.",
           "items": {
             "$ref": "#/$defs/ApiSchemaFileInput"
           },
@@ -7948,6 +8081,22 @@
         "more": {
           "description": "Not everything fits in this answer.",
           "type": "boolean"
+        },
+        "next": {
+          "description": "Where the next part starts; none after the last.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "sdl": {
+          "description": "Of GraphQL: the schema as SDL, or the part of it from `offset`.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "services": {
           "items": {
@@ -8616,7 +8765,7 @@
         },
         {
           "const": "recent",
-          "description": "The last attempt, made less than 30 s ago.",
+          "description": "The last attempt, made less than 30 s ago, or an upload came in while the API was asked.",
           "type": "string"
         }
       ]
@@ -41264,6 +41413,27 @@
     },
     {
       "agent": "hidden",
+      "deprecated": false,
+      "error": {
+        "$ref": "#/$defs/ToolError"
+      },
+      "input": {
+        "$ref": "#/$defs/ApiSchemaKindInput"
+      },
+      "kind": "query",
+      "log_input": false,
+      "name": "api.schema.misfits",
+      "output": {
+        "$ref": "#/$defs/ApiSchemaMisfitsOutput"
+      },
+      "perm": "api.read",
+      "redact": [],
+      "risk": "Read",
+      "timeout_default_ms": 30000,
+      "timeout_max_ms": 300000
+    },
+    {
+      "agent": "hidden",
       "audit": "always",
       "deprecated": false,
       "error": {
@@ -50240,5 +50410,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:68e747cf951a98a98bf6ce6607619e1caf79ea5732c4f35779d8113864d9c321"
+  "schema_hash": "sha256:7a34801edcebaa516dbe7b82b2d83dac518006db499c0fccef69e4fd44d72efc"
 }

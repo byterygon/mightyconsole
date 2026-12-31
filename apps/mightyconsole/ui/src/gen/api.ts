@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:68e747cf951a98a98bf6ce6607619e1caf79ea5732c4f35779d8113864d9c321";
+export const SCHEMA_HASH = "sha256:7a34801edcebaa516dbe7b82b2d83dac518006db499c0fccef69e4fd44d72efc";
 
 // ---- Types
 
@@ -2074,7 +2074,12 @@ version?: number | null,
  * `package.Service/Method`: that method alone, with the types of its messages. Left out:
  * every service, without types.
  */
-method?: string | null, };
+method?: string | null, 
+/**
+ * Of GraphQL, whose schema comes in parts: where the next one starts, as `next` said. Ask for
+ * it with the `version` the first part came with, or a sync between them mixes two schemas.
+ */
+offset?: number | null, };
 
 export type ApiSchemaInput = { connId: string, 
 /**
@@ -2085,7 +2090,7 @@ ref: string, version?: number | null, };
 /**
  * A kind of schema.
  */
-export type ApiSchemaKind = "grpc";
+export type ApiSchemaKind = "grpc" | "graphql";
 
 export type ApiSchemaKindInput = { connId: string, kind: ApiSchemaKind, };
 
@@ -2104,11 +2109,45 @@ clientStreaming: boolean,
 serverStreaming: boolean, deprecated: boolean, };
 
 /**
+ * A saved request that no longer fits the schema.
+ */
+export type ApiSchemaMisfit = { 
+/**
+ * The request's id.
+ */
+request: string, 
+/**
+ * Where, in the order of its document.
+ */
+places: Array<ApiSchemaMisfitPlace>, 
+/**
+ * Why its document could not be checked; it has no places then.
+ */
+unread?: string, };
+
+export type ApiSchemaMisfitPlace = { line: number, column: number, 
+/**
+ * What it names: `Order.total`, `Order.items(first)`, `State.NEW`, `$id`.
+ */
+name: string, why: ApiSchemaMisfitWhy, };
+
+/**
+ * What is wrong there.
+ */
+export type ApiSchemaMisfitWhy = "gone" | "missing" | "type";
+
+export type ApiSchemaMisfitsOutput = { version: number, requests: Array<ApiSchemaMisfit>, 
+/**
+ * Not every request was looked at.
+ */
+more: boolean, };
+
+/**
  * A file that another one imports and that was not given.
  */
 export type ApiSchemaMissing = { name: string, neededBy: string, };
 
-export type ApiSchemaPart = "service" | "method" | "type" | "field" | "value";
+export type ApiSchemaPart = "service" | "method" | "type" | "field" | "value" | "operation" | "argument" | "member" | "directive";
 
 /**
  * A file that is not read.
@@ -2120,7 +2159,7 @@ export type ApiSchemaService = { name: string, methods: Array<ApiSchemaMethod>, 
 /**
  * How a schema came.
  */
-export type ApiSchemaSource = "reflection" | "upload";
+export type ApiSchemaSource = "reflection" | "introspection" | "upload";
 
 export type ApiSchemaSyncInput = { connId: string, kind: ApiSchemaKind, 
 /**
@@ -2163,7 +2202,8 @@ export type ApiSchemaType = { name: string, fields: Array<ApiSchemaField>, value
 
 export type ApiSchemaUploadInput = { connId: string, kind: ApiSchemaKind, 
 /**
- * `.proto` files, or one descriptor set under any other name.
+ * `.proto` files, or one descriptor set under any other name. Of GraphQL one file: SDL, or the
+ * JSON of an introspection.
  */
 files: Array<ApiSchemaFileInput>, 
 /**
@@ -2202,7 +2242,15 @@ types: Array<ApiSchemaType>,
 /**
  * Not everything fits in this answer.
  */
-more: boolean, };
+more: boolean, 
+/**
+ * Of GraphQL: the schema as SDL, or the part of it from `offset`.
+ */
+sdl?: string, 
+/**
+ * Where the next part starts; none after the last.
+ */
+next?: number, };
 
 /**
  * A security scheme of the spec, as the add form lists it.
@@ -11437,6 +11485,7 @@ export interface Procedures {
   readonly "api.samples.publish": ProcedureDef<"mutation", ApiSamplePublishInput, ApiSamplePublishOutput, ToolError>;
   readonly "api.schema.changes": ProcedureDef<"query", ApiSchemaChangesInput, ApiSchemaChanges, ToolError>;
   readonly "api.schema.get": ProcedureDef<"query", ApiSchemaGetInput, ApiSchemaView, ToolError>;
+  readonly "api.schema.misfits": ProcedureDef<"query", ApiSchemaKindInput, ApiSchemaMisfitsOutput, ToolError>;
   readonly "api.schema.sync": ProcedureDef<"mutation", ApiSchemaSyncInput, ApiSchemaSyncOutput, ToolError>;
   readonly "api.schema.upload": ProcedureDef<"mutation", ApiSchemaUploadInput, ApiSchemaUploadOutput, ToolError>;
   readonly "api.schema.versions": ProcedureDef<"query", ApiSchemaKindInput, ApiSchemaVersionsOutput, ToolError>;
@@ -11984,6 +12033,7 @@ export interface Api {
     readonly schema: {
       readonly changes: Procedures["api.schema.changes"];
       readonly get: Procedures["api.schema.get"];
+      readonly misfits: Procedures["api.schema.misfits"];
       readonly sync: Procedures["api.schema.sync"];
       readonly upload: Procedures["api.schema.upload"];
       readonly versions: Procedures["api.schema.versions"];
@@ -13516,6 +13566,16 @@ export const procedures: Api = {
       },
       get: {
         name: "api.schema.get",
+        kind: "query",
+        perm: "api.read",
+        risk: "Read",
+        agent: "hidden",
+        deprecated: false,
+        timeoutDefaultMs: 30000,
+        timeoutMaxMs: 300000,
+      },
+      misfits: {
+        name: "api.schema.misfits",
         kind: "query",
         perm: "api.read",
         risk: "Read",

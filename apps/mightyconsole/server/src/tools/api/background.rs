@@ -1,5 +1,5 @@
 //! The background check (DOC-30 §3.17.6): every 15 minutes the server syncs the spec, and the
-//! gRPC schema (DOC-41 §5.1), of every API
+//! gRPC and GraphQL schemas (DOC-41 §5.1), of every API
 //! someone opened in the last 14 days, as `system:api-sync` with the spec link's credential,
 //! audited as `api.spec.sync` (trigger `background`). A version that breaks callers is announced
 //! as a sync on open is.
@@ -14,8 +14,7 @@ use std::time::Duration;
 use security_types::{Principal, PrincipalKind, SessionId, TenantId};
 
 use super::{
-    ConnectApiProfile, OPENED_WINDOW_MS, Recorded, SPEC_SYNC, TOOL, announce, stale, sync,
-    sync_schema,
+    ConnectApiProfile, OPENED_WINDOW_MS, Recorded, TOOL, announce, stale, sync, sync_schema,
 };
 use crate::core::Hub;
 use crate::core::route::Via;
@@ -53,7 +52,7 @@ pub async fn check_due(hub: &Arc<Hub>, now: u64) -> usize {
             let (store, id, profile) = (Arc::clone(&store), id.clone(), Arc::clone(&profile));
             tokio::task::spawn_blocking(move || stale(&store, &id, &profile, now)).await
         };
-        let (spec, schema) = found.unwrap_or_default();
+        let (spec, schemas) = found.unwrap_or_default();
         let recorded = || Recorded {
             principal: principal(),
             target: target.clone(),
@@ -77,16 +76,16 @@ pub async fn check_due(hub: &Arc<Hub>, now: u64) -> usize {
                         "the sync took more than 2 minutes",
                     ))
                 });
-            recorded().write(hub, SPEC_SYNC, &id, done.as_ref());
+            recorded().write(hub, None, &id, done.as_ref());
             if let Ok(out) = &done {
                 synced += 1;
                 announce(hub, Arc::clone(&store), id.clone(), out).await;
             }
         }
-        // It has a deadline of its own.
-        if schema {
-            let store = Arc::clone(&store);
-            let done = sync_schema(hub, store, id, &profile, Via::Direct, recorded()).await;
+        // Each has a deadline of its own.
+        for kind in schemas {
+            let (store, id) = (Arc::clone(&store), id.clone());
+            let done = sync_schema(kind, hub, store, id, &profile, Via::Direct, recorded()).await;
             synced += usize::from(done);
         }
     }

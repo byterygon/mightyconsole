@@ -566,7 +566,7 @@ impl Recorded {
     fn write(
         self,
         hub: &Hub,
-        name: &'static str,
+        schema: Option<schema::ApiSchemaKind>,
         profile_id: &str,
         done: Result<&ApiSyncOutput, &ToolError>,
     ) {
@@ -577,11 +577,11 @@ impl Recorded {
                 Some(e.message.clone()),
             ),
         };
-        if name == SCHEMA_SYNC {
-            fields.push(("protocol", schema::ApiSchemaKind::Grpc.key().to_owned()));
+        if let Some(kind) = schema {
+            fields.push(("protocol", kind.key().to_owned()));
         }
         hub.audit_event(&crate::audit::Event::ApiSync {
-            name,
+            name: schema.map_or(SPEC_SYNC, |_| SCHEMA_SYNC),
             principal: self.principal,
             target: Some(self.target),
             parent: self.parent,
@@ -594,15 +594,22 @@ impl Recorded {
 const SPEC_SYNC: &str = "api.spec.sync";
 const SCHEMA_SYNC: &str = "api.schema.sync";
 
-/// The copies that a sync by itself brings in line when they are stale: the spec and the gRPC
-/// schema. For a blocking thread.
-fn stale(store: &Store, id: &str, profile: &ConnectApiProfile, now: u64) -> (bool, bool) {
+/// The copies that a sync by itself brings in line when they are stale: the spec and the schemas
+/// of each kind. For a blocking thread.
+fn stale(
+    store: &Store,
+    id: &str,
+    profile: &ConnectApiProfile,
+    now: u64,
+) -> (bool, Vec<schema::ApiSchemaKind>) {
     let spec = profile.spec.is_some()
         && matches!(store.api_spec(id), Ok(row) if !is_fresh(row.as_ref(), now));
-    let kind = schema::ApiSchemaKind::Grpc.key();
-    let schema = matches!(store.api_schema(id, kind), Ok(row)
-        if schema::syncs(profile, row.as_ref()) && !is_fresh(row.as_ref(), now));
-    (spec, schema)
+    let old = |kind: &schema::ApiSchemaKind| {
+        matches!(store.api_schema(id, kind.key()), Ok(row)
+            if schema::syncs(*kind, profile, row.as_ref()) && !is_fresh(row.as_ref(), now))
+    };
+    let schemas = schema::ApiSchemaKind::ALL.into_iter().filter(old);
+    (spec, schemas.collect())
 }
 
 async fn sync_if_stale(
@@ -620,7 +627,7 @@ async fn sync_if_stale(
         let now = security_types::unix_now_ms();
         tokio::task::spawn_blocking(move || stale(&store, &id, &profile, now)).await
     };
-    let (spec, schema) = found.unwrap_or_default();
+    let (spec, schemas) = found.unwrap_or_default();
     let recorded = || Recorded {
         principal: ctx.principal().clone(),
         target: target.clone(),
@@ -634,22 +641,24 @@ async fn sync_if_stale(
         tokio::spawn(async move {
             let by = recorded.principal.id.clone();
             let done = sync::sync(Arc::clone(&store), &id, &profile, via, &by, false).await;
-            recorded.write(&hub, SPEC_SYNC, &id, done.as_ref());
+            recorded.write(&hub, None, &id, done.as_ref());
             if let Ok(out) = &done {
                 announce(&hub, store, id, out).await;
             }
         });
     }
-    if schema {
-        let (hub, id, recorded) = (Arc::clone(hub), profile_id, recorded());
+    for kind in schemas {
+        let (hub, store, id) = (Arc::clone(hub), Arc::clone(&store), profile_id.clone());
+        let (profile, via, recorded) = (Arc::clone(&profile), via.clone(), recorded());
         tokio::spawn(async move {
-            sync_schema(&hub, store, id, &profile, via, recorded).await;
+            sync_schema(kind, &hub, store, id, &profile, via, recorded).await;
         });
     }
 }
 
-/// A sync of the gRPC schema by itself, recorded and announced; whether it went well.
+/// A sync of a schema by itself, recorded and announced; whether it went well.
 async fn sync_schema(
+    kind: schema::ApiSchemaKind,
     hub: &Arc<Hub>,
     store: Arc<Store>,
     id: String,
@@ -664,12 +673,12 @@ async fn sync_schema(
         force: false,
         editor: false,
     };
-    let done = schema::sync(Arc::clone(&store), &id, profile, via, asker).await;
+    let done = schema::sync(kind, Arc::clone(&store), &id, profile, via, asker).await;
     let done = done.map(|out| out.sync);
-    recorded.write(hub, SCHEMA_SYNC, &id, done.as_ref());
+    recorded.write(hub, Some(kind), &id, done.as_ref());
     match &done {
         Ok(out) => {
-            announce_schema(hub, store, id, schema::ApiSchemaKind::Grpc, out).await;
+            announce_schema(hub, store, id, kind, out).await;
             true
         }
         Err(_) => false,

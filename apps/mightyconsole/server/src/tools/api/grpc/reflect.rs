@@ -148,7 +148,7 @@ pub fn said(text: &str, hide: &[String]) -> String {
 }
 
 /// The credential as metadata; the value never shows in a debug text.
-fn credential(of: Option<&ApiSchemaCredential>) -> Result<HeaderMap, ToolError> {
+pub fn credential(of: Option<&ApiSchemaCredential>) -> Result<HeaderMap, ToolError> {
     let mut out = HeaderMap::new();
     let Some(of) = of else {
         return Ok(out);

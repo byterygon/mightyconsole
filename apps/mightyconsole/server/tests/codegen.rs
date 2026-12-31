@@ -541,6 +541,13 @@ fn the_procedures_of_the_spec() {
         ),
         ("api.schema.get", Query, "api.read", Risk::Read, defaults),
         (
+            "api.schema.misfits",
+            Query,
+            "api.read",
+            Risk::Read,
+            defaults,
+        ),
+        (
             "api.schema.sync",
             Mutation,
             "api.read",
