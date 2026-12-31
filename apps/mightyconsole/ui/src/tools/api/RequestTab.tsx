@@ -38,7 +38,7 @@ import { BodyPanel, asRaw, bodyOfKind, kindOf } from "./BodyPanel";
 import { EndpointDocs } from "./EndpointDocs";
 import { GraphqlMisfit } from "./GraphqlMisfit";
 import { GraphqlPanel, type GraphqlSpot } from "./GraphqlPanel";
-import { useGraphqlRequest } from "./graphql-request";
+import { namesEditor, useGraphqlRequest } from "./graphql-request";
 import { checkQueries } from "./graphql-schema";
 import { HeadersPanel } from "./HeadersPanel";
 import { linesOf, record } from "./console";
@@ -528,7 +528,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       // A script that stops the send ends a repeat too.
       return out.scripts?.notSent !== "scriptFailed";
     } catch (e) {
-      const error = controller.signal.aborted ? null : note(e);
+      const error = controller.signal.aborted ? null : namesEditor(note(e));
       if (current()) setShown(error ? { kind: "error", error, env } : { kind: "none" });
       else reread();
       if (error) record(connId, sentFrom, [{ kind: "error", text: `${what.method ?? "GET"} ${what.path ?? ""} · ${error.title}` }]);

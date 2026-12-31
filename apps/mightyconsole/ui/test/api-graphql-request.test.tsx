@@ -7,6 +7,7 @@ import { Toast } from "@/components/ui/toast";
 import type { ApiItemDraft, Me } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
 import { asRaw } from "@/tools/api/BodyPanel";
+import { namesEditor } from "@/tools/api/graphql-request";
 import * as graphqlSchema from "@/tools/api/graphql-schema";
 import { RequestTab } from "@/tools/api/RequestTab";
 import { shapeOf } from "@/tools/api/snippets";
@@ -211,6 +212,11 @@ describe("a send", () => {
     const { calls } = await open(QUERY, { params: { request: "g1", again: true } });
     await settle(8);
     expect(calls.map(([n]) => n)).toEqual(["read"]);
+  });
+
+  test("variables that are no JSON object are refused by their name", () => {
+    expect(namesEditor({ title: "a JSON object", field: "request.body.graphql.variables" }).title).toBe("Query variables are not a JSON object");
+    expect(namesEditor({ title: "too long", field: "request.path" }).title).toBe("too long");
   });
 
   test("an error of the answer leads to its field in the query", async () => {

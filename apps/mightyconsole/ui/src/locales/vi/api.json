@@ -568,6 +568,7 @@
     "noSchemaPage": "Đồng bộ ngay để hỏi API.",
     "noSchemaTitle": "Không đọc được schema của API này",
     "notAllListed_other": "Chỉ liệt kê {{count}} thay đổi đầu tiên.",
+    "notObject": "{{name}} không phải là một object JSON",
     "notValue": "Không phải giá trị GraphQL",
     "nowDeprecated": "Nay không dùng nữa",
     "old": "không nên dùng",

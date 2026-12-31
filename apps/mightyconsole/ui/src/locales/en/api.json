@@ -604,6 +604,7 @@
     "noSchemaTitle": "Unable to read this API's schema",
     "notAllListed_one": "Only the first {{count}} change is listed.",
     "notAllListed_other": "Only the first {{count}} changes are listed.",
+    "notObject": "{{name}} are not a JSON object",
     "notValue": "Not a GraphQL value",
     "nowDeprecated": "Now deprecated",
     "old": "deprecated",

@@ -2,7 +2,9 @@
 // whether this person may send it (DOC-41 §5.2). The document is read in the page, so until its reader is
 // there nothing is sent; when it cannot be loaded every send counts as a write.
 import { useMemo } from "react";
+import type { DescribedError } from "../types";
 import type { ApiItemDraft } from "@/gen/api";
+import { i18n } from "@/i18n/i18n";
 import type { Operation } from "./graphql";
 import { type NeedsWrite, addressOf, chosen, needsWrite } from "./graphql-operation";
 import { useGraphql } from "./graphql-schema";
@@ -41,4 +43,10 @@ export function useGraphqlRequest(draft: Sent | null, env: Environment | undefin
   };
   const operation = read && given ? chosen(read, given.operationName) : null;
   return { on, waits: on && !module && !failed, operation, address: on ? addressOf(env, operation) : undefined, socket: operation?.kind === "subscription" && !/^http/i.test(env?.subscriptionUrl ?? ""), needs: draft ? (needsOf(draft) ?? null) : null, needsOf };
+}
+
+/** The server's refusal of an editor's JSON says only what it wants ("a JSON object"): this names the editor. */
+export function namesEditor(error: DescribedError): DescribedError {
+  const name = error.field === "request.body.graphql.variables" ? i18n.t(($) => $.graphql.variables, { ns: "api" }) : error.field === "request.body.graphql.initPayload" ? i18n.t(($) => $.graphql.initPayload, { ns: "api" }) : undefined;
+  return name === undefined ? error : { ...error, title: i18n.t(($) => $.graphql.notObject, { ns: "api", name }) };
 }

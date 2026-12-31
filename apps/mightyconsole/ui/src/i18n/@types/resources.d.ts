@@ -969,6 +969,7 @@ export default interface Resources {
       "noSchemaTitle": "Unable to read this API's schema",
       "noneFound": "Nothing has this name.",
       "notAllListed": "Only the first {{count}} change is listed." | "Only the first {{count}} changes are listed.",
+      "notObject": "{{name}} are not a JSON object",
       "notValue": "Not a GraphQL value",
       "nowDeprecated": "Now deprecated",
       "old": "deprecated",
