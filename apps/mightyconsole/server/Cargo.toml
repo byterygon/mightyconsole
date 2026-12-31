@@ -73,6 +73,9 @@ bytes = "1.12.1"
 # has no socket or TLS of its own: every byte goes through tools/db/broker.rs.
 db-driver = { path = "../../../crates/db-driver" }
 db-driver-postgres = { path = "../../../crates/db-driver-postgres" }
+# GraphQL documents and schemas (DOC-41 §5): the parser alone, no server or client.
+async-graphql-parser = { version = "7.2.1", default-features = false }
+async-graphql-value = { version = "7.2.1", default-features = false }
 # The API client's cookie jar (TSK-266): Set-Cookie parsing, already in the lock through tauri.
 cookie = "0.18.2"
 dirs = "7.0.0"
@@ -138,7 +141,8 @@ rustls-pki-types = { version = "1.15.1", features = ["std"] }
 schemars = { version = "1.2.3", default-features = false, features = ["derive", "std"] }
 security-types = { path = "../../../crates/security-types", features = ["tokio"] }
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+# `raw_value`: a payload of an open connection goes on as the API wrote it.
+serde_json = { version = "1.0.154", features = ["raw_value"] }
 # YAML specs (tools/api/document.rs, DOC-30 §3.3): already in the tree through kube-client; its
 # budget bounds aliases, nesting and size.
 serde-saphyr = { version = "2.2.0", default-features = false, features = ["deserialize"] }
@@ -162,6 +166,9 @@ time = { version = "0.3.55", default-features = false, features = ["std", "forma
 tokio = { version = "1.54.1", default-features = false, features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 # TLS to Docker's TCP API (DOC-23 §6.3, TSK-116); already in the tree through hyper-rustls.
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+# GraphQL subscriptions (DOC-41 §5.3): frames over a stream of ours (tools/api/http.rs), no dialling
+# or TLS of its own. In the lock already.
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
 tokio-util = { version = "0.7.20", default-features = false, features = ["rt"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 tower-service = "0.3.3"
@@ -196,7 +203,6 @@ hyper = { version = "1.12.0", default-features = false, features = ["http1", "ht
 rsa = "0.10.0"
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["io-util", "process", "test-util"] }
-tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
 
 [build-dependencies]
 protox = "0.10.0"

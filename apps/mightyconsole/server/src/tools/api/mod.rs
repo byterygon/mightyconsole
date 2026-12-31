@@ -23,6 +23,7 @@ pub mod document;
 pub mod drift;
 pub mod dynamic;
 pub mod env_file;
+pub mod graphql;
 pub mod grpc;
 pub mod history;
 pub mod hosts;
@@ -154,6 +155,11 @@ pub struct ApiEnvironmentTarget {
     /// Where gRPC calls and reflection go (DOC-41 §8).
     #[serde(default)]
     pub grpc_url: Option<String>,
+    /// Where GraphQL goes, and its subscriptions (DOC-41 §1, question 3).
+    #[serde(default)]
+    pub graphql_url: Option<String>,
+    #[serde(default)]
+    pub subscription_url: Option<String>,
     /// A Write send needs `protectedConfirmed` (DOC-30 §3.17.2).
     #[serde(default)]
     pub protected: bool,
@@ -178,6 +184,8 @@ impl fmt::Debug for ApiEnvironmentTarget {
             .field("name", &self.name)
             .field("base_url", &self.base_url)
             .field("grpc_url", &self.grpc_url)
+            .field("graphql_url", &self.graphql_url)
+            .field("subscription_url", &self.subscription_url)
             .field("protected", &self.protected)
             .field("schemes", &self.schemes.keys().collect::<Vec<_>>())
             .finish_non_exhaustive()

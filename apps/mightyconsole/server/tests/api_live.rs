@@ -19,17 +19,17 @@ use tokio_rustls::TlsAcceptor;
 use crate::api_send::person;
 use crate::support::*;
 
-const TOKEN: &str = "live-token-1234";
-const SSE: &str = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n";
-const WAIT: Duration = Duration::from_secs(20);
+pub const TOKEN: &str = "live-token-1234";
+pub const SSE: &str = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n\r\n";
+pub const WAIT: Duration = Duration::from_secs(20);
 /// A permission on a profile that administrators hold and operators do not.
 const ADMINS: &str = "nats.destroy";
 
-trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
+pub trait Io: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Io for T {}
 
 /// `support::eventually` with [`WAIT`]: a CI runner may stall for longer than its 5 seconds.
-async fn until(what: &str, mut check: impl FnMut() -> bool) {
+pub async fn until(what: &str, mut check: impl FnMut() -> bool) {
     let wait = async {
         while !check() {
             tokio::time::sleep(Duration::from_millis(25)).await;
@@ -40,38 +40,38 @@ async fn until(what: &str, mut check: impl FnMut() -> bool) {
 }
 
 /// A request the site got; the test writes the answer.
-struct Asked {
-    head: String,
-    io: Box<dyn Io>,
+pub struct Asked {
+    pub head: String,
+    pub io: Box<dyn Io>,
 }
 
 impl Asked {
-    async fn say(&mut self, text: &str) {
+    pub async fn say(&mut self, text: &str) {
         self.io.write_all(text.as_bytes()).await.unwrap();
         self.io.flush().await.unwrap();
     }
 
-    fn header(&self, name: &str) -> Option<&str> {
+    pub fn header(&self, name: &str) -> Option<&str> {
         let named = |l: &&str| l.to_ascii_lowercase().starts_with(&format!("{name}: "));
         let line = self.head.lines().find(named)?;
         line.split_once(": ").map(|(_, v)| v)
     }
 
     /// Waits until the server closed its side.
-    async fn closed(&mut self) {
+    pub async fn closed(&mut self) {
         let mut rest = [0; 64];
         let read = async { while !matches!(self.io.read(&mut rest).await, Ok(0) | Err(_)) {} };
         tokio::time::timeout(WAIT, read).await.expect("closed");
     }
 }
 
-struct Site {
-    port: u16,
+pub struct Site {
+    pub port: u16,
     asked: mpsc::UnboundedReceiver<Asked>,
 }
 
 impl Site {
-    async fn start(tls: Option<TlsAcceptor>) -> Site {
+    pub async fn start(tls: Option<TlsAcceptor>) -> Site {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let (tx, asked) = mpsc::unbounded_channel();
@@ -106,32 +106,32 @@ impl Site {
         Site { port, asked }
     }
 
-    async fn next(&mut self) -> Asked {
+    pub async fn next(&mut self) -> Asked {
         let next = tokio::time::timeout(WAIT, self.asked.recv());
         next.await.expect("a request").unwrap()
     }
 
     /// No other request came.
-    async fn quiet(&mut self) {
+    pub async fn quiet(&mut self) {
         let next = tokio::time::timeout(Duration::from_millis(300), self.asked.recv());
         assert!(next.await.is_err(), "another request");
     }
 }
 
-struct Bench {
-    t: TestServer,
+pub struct Bench {
+    pub t: TestServer,
     log: Arc<MemoryAuditLog>,
-    admin: Tab,
-    api: Value,
-    site: Site,
+    pub admin: Tab,
+    pub api: Value,
+    pub site: Site,
 }
 
-fn limits() -> Limits {
+pub fn limits() -> Limits {
     Limits::default()
 }
 
 impl Bench {
-    async fn start(limits: Limits) -> Bench {
+    pub async fn start(limits: Limits) -> Bench {
         let log = Arc::new(MemoryAuditLog::new());
         Bench::with(limits, Arc::clone(&log) as Arc<dyn AuditSink>, log).await
     }
@@ -166,13 +166,13 @@ impl Bench {
         }
     }
 
-    async fn connect(&self, tab: &mut Tab, n: u32) -> Value {
+    pub async fn connect(&self, tab: &mut Tab, n: u32) -> Value {
         tab.call(n, "api.connect", json!({ "profileId": self.api["id"] }))
             .await;
         tab.result(n).await["connId"].clone()
     }
 
-    async fn person(&mut self, n: u32, name: &str, role: &str) -> (Tab, Value) {
+    pub async fn person(&mut self, n: u32, name: &str, role: &str) -> (Tab, Value) {
         let mut tab = person(
             &self.t,
             &mut self.admin,
@@ -185,20 +185,20 @@ impl Bench {
         (tab, conn)
     }
 
-    fn entries(&self, name: &str) -> Vec<AuditEntry> {
+    pub fn entries(&self, name: &str) -> Vec<AuditEntry> {
         let all = self.log.entries().into_iter();
         all.filter(|e| e.action.name == name).collect()
     }
 
     /// The details of the finished entries `name`.
-    fn done(&self, name: &str) -> Vec<Value> {
+    pub fn done(&self, name: &str) -> Vec<Value> {
         let done = self.entries(name).into_iter();
         let done = done.filter(|e| e.outcome != Outcome::Started);
         done.map(|e| serde_json::to_value(&e.detail).unwrap())
             .collect()
     }
 
-    async fn ended(&self, name: &str, how: &str) -> Value {
+    pub async fn ended(&self, name: &str, how: &str) -> Value {
         let is = |d: &&Value| d["ended"] == how;
         until(&format!("{name} {how}"), || {
             self.done(name).iter().any(|d| is(&d))
@@ -207,7 +207,7 @@ impl Bench {
         self.done(name).iter().find(is).unwrap().clone()
     }
 
-    async fn all_closed(&self) {
+    pub async fn all_closed(&self) {
         until("no open connection", || {
             self.t.server.hub().live().count() == 0
         })
@@ -215,7 +215,7 @@ impl Bench {
     }
 }
 
-fn asks(conn: &Value, method: &str, more: Value) -> Value {
+pub fn asks(conn: &Value, method: &str, more: Value) -> Value {
     let mut input = json!({ "connId": conn, "environment": "dev", "request": { "kind": "request",
         "name": "r", "method": method, "path": "/events", "params": [], "headers": [],
         "auth": { "kind": "none" }, "variables": {} } });
@@ -229,7 +229,7 @@ fn asks(conn: &Value, method: &str, more: Value) -> Value {
 }
 
 /// Sends a `GET` the site answers with `head`: the send's output and the site's side.
-async fn opened(
+pub async fn opened(
     site: &mut Site,
     tab: &mut Tab,
     n: u32,
@@ -248,12 +248,12 @@ async fn opened(
     (tab.result(n).await, asked)
 }
 
-fn at(conn: &Value, live: &Value) -> Value {
+pub fn at(conn: &Value, live: &Value) -> Value {
     json!({ "connId": conn, "liveId": live })
 }
 
 /// My newest send in history, once its connection is closed there too.
-async fn history(tab: &mut Tab, n: u32, conn: &Value) -> Value {
+pub async fn history(tab: &mut Tab, n: u32, conn: &Value) -> Value {
     let from = std::time::Instant::now();
     for n in n.. {
         assert!(from.elapsed() < WAIT, "history does not say how it went");

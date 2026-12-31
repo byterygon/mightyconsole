@@ -398,7 +398,10 @@ fn events(item: &ApiItem) -> Vec<Value> {
 /// A body as Postman writes it, and the `Content-Type` it needs said.
 pub(super) fn postman_body(body: &ApiBody) -> (Value, Option<&str>) {
     if let Some(g) = &body.graphql {
-        let graphql = json!({ "query": g.query, "variables": g.variables });
+        let mut graphql = json!({ "query": g.query, "variables": g.variables });
+        if let Some(name) = &g.operation_name {
+            graphql["operationName"] = json!(name);
+        }
         return (json!({ "mode": "graphql", "graphql": graphql }), None);
     }
     if let Some(file) = &body.file {

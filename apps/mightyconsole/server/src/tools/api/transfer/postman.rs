@@ -155,6 +155,11 @@ fn request_body(out: &mut Imported, draft: &mut ApiItemDraft, from: &Value) {
             b.graphql = Some(ApiGraphql {
                 query: text(&from["graphql"]["query"]),
                 variables: text(&from["graphql"]["variables"]),
+                operation_name: from["graphql"]["operationName"]
+                    .as_str()
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned),
+                init_payload: None,
             });
             Some(b)
         }

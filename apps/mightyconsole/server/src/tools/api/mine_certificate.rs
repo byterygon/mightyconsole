@@ -1,6 +1,7 @@
 //! My own client certificate for an environment (DOC-40 §6.1): it goes before the API's, as my
-//! other credentials do, and to the environment's base URL only. The certificate and its key are
-//! one secret of mine, `environments.<id>.certificate` ([`super::mine_secrets`]), which goes with
+//! other credentials do, and only to the hosts the API's editors set for the environment: its base
+//! URL, its GraphQL address and its subscription address. The certificate and its key are one
+//! secret of mine, `environments.<id>.certificate` ([`super::mine_secrets`]), which goes with
 //! the environment as they do and is removed as they are.
 
 use std::sync::Arc;

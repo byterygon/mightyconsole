@@ -551,6 +551,19 @@
             "value"
           ],
           "type": "object"
+        },
+        {
+          "description": "Checks that a GraphQL answer has no `errors`, which come with the status 200 too.",
+          "properties": {
+            "kind": {
+              "const": "noGraphqlErrors",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -2994,8 +3007,22 @@
       "type": "object"
     },
     "ApiGraphql": {
-      "description": "GraphQL over HTTP: sent as the JSON `{\"query\", \"variables\"}` (full GraphQL is M3).",
+      "description": "A GraphQL document and what goes with it (DOC-41 §5.2). It is sent to the environment's\nGraphQL address, a subscription to its subscription address; without one, to the request's\nown path.",
       "properties": {
+        "initPayload": {
+          "description": "What `connection_init` of a subscription carries: a JSON object as typed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "operationName": {
+          "description": "The operation that runs, when the document has several.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "query": {
           "type": "string"
         },
@@ -3814,6 +3841,9 @@
             "null"
           ]
         },
+        "protocol": {
+          "$ref": "#/$defs/ApiRequestProtocol"
+        },
         "scripts": {
           "anyOf": [
             {
@@ -4283,6 +4313,9 @@
             "null"
           ]
         },
+        "protocol": {
+          "$ref": "#/$defs/ApiRequestProtocol"
+        },
         "scripts": {
           "description": "Its own scripts are on, so they run around a send of it, or of each request in the folder.",
           "type": "boolean"
@@ -4415,6 +4448,11 @@
         {
           "const": "ndjson",
           "description": "`application/x-ndjson`, `application/jsonl`.",
+          "type": "string"
+        },
+        {
+          "const": "graphqlTransportWs",
+          "description": "A GraphQL subscription over a WebSocket.",
           "type": "string"
         }
       ]
@@ -5649,6 +5687,14 @@
         "ids"
       ],
       "type": "object"
+    },
+    "ApiRequestProtocol": {
+      "description": "What a request speaks (DOC-41 §10.2, there `kind`). Left out: `http`. A save sets it from the\nbody.",
+      "enum": [
+        "http",
+        "graphql"
+      ],
+      "type": "string"
     },
     "ApiRequestSaveInput": {
       "properties": {
@@ -7109,6 +7155,9 @@
             "integer",
             "null"
           ]
+        },
+        "protocol": {
+          "$ref": "#/$defs/ApiRequestProtocol"
         },
         "scripts": {
           "anyOf": [
@@ -41367,6 +41416,7 @@
         "request.body.form.value",
         "request.body.graphql.query",
         "request.body.graphql.variables",
+        "request.body.graphql.initPayload",
         "request.scripts.before",
         "request.scripts.after"
       ],
@@ -41400,6 +41450,7 @@
         "request.body.form.value",
         "request.body.graphql.query",
         "request.body.graphql.variables",
+        "request.body.graphql.initPayload",
         "request.scripts.before",
         "request.scripts.after"
       ],
@@ -41432,6 +41483,7 @@
         "request.body.form.value",
         "request.body.graphql.query",
         "request.body.graphql.variables",
+        "request.body.graphql.initPayload",
         "request.scripts.before",
         "request.scripts.after"
       ],
@@ -50188,5 +50240,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:391f75a4bc700a19144d96955f7e9eddcb7eea1618ffa1c13438d715adfbbe75"
+  "schema_hash": "sha256:68e747cf951a98a98bf6ce6607619e1caf79ea5732c4f35779d8113864d9c321"
 }

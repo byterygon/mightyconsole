@@ -138,13 +138,46 @@ pub struct ApiFileRef {
     pub size: u64,
 }
 
-/// GraphQL over HTTP: sent as the JSON `{"query", "variables"}` (full GraphQL is M3).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+/// A GraphQL document and what goes with it (DOC-41 §5.2). It is sent to the environment's
+/// GraphQL address, a subscription to its subscription address; without one, to the request's
+/// own path.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiGraphql {
     pub query: String,
     /// A JSON object as typed; empty for none.
     pub variables: String,
+    /// The operation that runs, when the document has several.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub operation_name: Option<String>,
+    /// What `connection_init` of a subscription carries: a JSON object as typed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub init_payload: Option<String>,
+}
+
+/// What a request speaks (DOC-41 §10.2, there `kind`). Left out: `http`. A save sets it from the
+/// body.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum ApiRequestProtocol {
+    #[default]
+    Http,
+    Graphql,
+}
+
+impl ApiRequestProtocol {
+    pub fn of(body: Option<&ApiBody>) -> ApiRequestProtocol {
+        match body.is_some_and(|b| b.graphql.is_some()) {
+            true => ApiRequestProtocol::Graphql,
+            false => ApiRequestProtocol::Http,
+        }
+    }
+
+    fn is_http(&self) -> bool {
+        *self == ApiRequestProtocol::Http
+    }
 }
 
 /// The body as typed, for one media type.
@@ -321,6 +354,9 @@ pub struct ApiItem {
     pub id: String,
     pub kind: ApiItemKind,
     pub name: String,
+    #[serde(default, skip_serializing_if = "ApiRequestProtocol::is_http")]
+    #[ts(optional, as = "Option<ApiRequestProtocol>")]
+    pub protocol: ApiRequestProtocol,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub parent: Option<String>,
@@ -409,6 +445,9 @@ pub struct ApiItemSummary {
     pub id: String,
     pub kind: ApiItemKind,
     pub name: String,
+    #[serde(skip_serializing_if = "ApiRequestProtocol::is_http")]
+    #[ts(optional, as = "Option<ApiRequestProtocol>")]
+    pub protocol: ApiRequestProtocol,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub parent: Option<String>,
@@ -836,6 +875,7 @@ pub fn save(
         id: draft.id.clone().unwrap_or_else(random_id),
         kind: draft.kind,
         name: draft.name.trim().to_owned(),
+        protocol: ApiRequestProtocol::of(draft.body.as_ref()),
         parent: draft.parent,
         endpoint: draft.endpoint,
         method: draft.method,
@@ -959,6 +999,7 @@ fn summary(item: &ApiItem, spec: Option<&Value>) -> ApiItemSummary {
         id: item.id.clone(),
         kind: item.kind,
         name: item.name.clone(),
+        protocol: item.protocol,
         parent: item.parent.clone(),
         endpoint: item.endpoint.clone(),
         method: item.method.clone(),

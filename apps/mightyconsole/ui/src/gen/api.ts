@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:391f75a4bc700a19144d96955f7e9eddcb7eea1618ffa1c13438d715adfbbe75";
+export const SCHEMA_HASH = "sha256:68e747cf951a98a98bf6ce6607619e1caf79ea5732c4f35779d8113864d9c321";
 
 // ---- Types
 
@@ -138,7 +138,7 @@ value?: string, from: ApiHeaderFrom, };
 /**
  * A rule run after the answer.
  */
-export type ApiAfterRule = { "kind": "setVariable", name: string, expression: string, secret: boolean, } | { "kind": "assert", expression: string, op: ApiAssertOp, value: string, };
+export type ApiAfterRule = { "kind": "setVariable", name: string, expression: string, secret: boolean, } | { "kind": "assert", expression: string, op: ApiAssertOp, value: string, } | { "kind": "noGraphqlErrors" };
 
 /**
  * The answer to a question of a send (DOC-40 §4.5); never kept.
@@ -692,13 +692,23 @@ export type ApiFoundVia = "link" | "query" | "page" | "config" | "inline" | "wel
 export type ApiFromTo = { from: string, to: string, };
 
 /**
- * GraphQL over HTTP: sent as the JSON `{"query", "variables"}` (full GraphQL is M3).
+ * A GraphQL document and what goes with it (DOC-41 §5.2). It is sent to the environment's
+ * GraphQL address, a subscription to its subscription address; without one, to the request's
+ * own path.
  */
 export type ApiGraphql = { query: string, 
 /**
  * A JSON object as typed; empty for none.
  */
-variables: string, };
+variables: string, 
+/**
+ * The operation that runs, when the document has several.
+ */
+operationName?: string | null, 
+/**
+ * What `connection_init` of a subscription carries: a JSON object as typed.
+ */
+initPayload?: string | null, };
 
 export type ApiHawkHash = "sha256" | "sha1";
 
@@ -929,7 +939,7 @@ variablesFrom: { [key in string]: string }, };
 /**
  * A request or folder as kept.
  */
-export type ApiItem = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: JsonValue }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, scripts?: ApiScripts, notes?: string, tags?: Array<string>, 
+export type ApiItem = { id: string, kind: ApiItemKind, name: string, protocol?: ApiRequestProtocol, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: JsonValue }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, scripts?: ApiScripts, notes?: string, tags?: Array<string>, 
 /**
  * It was copied from a sample, which another person wrote: the vault references in it are
  * asked about at the first send (DOC-40 §5). Kept once set.
@@ -1004,7 +1014,7 @@ export type ApiItemKind = "request" | "folder";
 /**
  * One of my requests or folders in a list: no values.
  */
-export type ApiItemSummary = { id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, tags?: Array<string>, 
+export type ApiItemSummary = { id: string, kind: ApiItemKind, name: string, protocol?: ApiRequestProtocol, parent?: string, endpoint?: string, method?: string, path?: string, tags?: Array<string>, 
 /**
  * Its place in its folder; without one it comes after those that have one, by name.
  */
@@ -1063,7 +1073,7 @@ full?: LiveFull, };
 /**
  * The formats of an answer that goes on.
  */
-export type ApiLiveProtocol = "sse" | "ndjson";
+export type ApiLiveProtocol = "sse" | "ndjson" | "graphqlTransportWs";
 
 export type ApiLogLevel = "debug" | "log" | "info" | "warn" | "error";
 
@@ -1527,6 +1537,12 @@ export type ApiRequestIdsInput = { connId: string,
  */
 ids: Array<string>, };
 
+/**
+ * What a request speaks (DOC-41 §10.2, there `kind`). Left out: `http`. A save sets it from the
+ * body.
+ */
+export type ApiRequestProtocol = "http" | "graphql";
+
 export type ApiRequestSaveInput = { connId: string, request: ApiItemDraft, 
 /**
  * The etag the editor read; left out, the save replaces whatever is stored.
@@ -1939,7 +1955,7 @@ export type ApiSaveOutput = {
 /**
  * Warnings: values that look like secrets, to move to a secret variable.
  */
-findings: Array<ApiFinding>, id: string, kind: ApiItemKind, name: string, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: JsonValue }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, scripts?: ApiScripts, notes?: string, tags?: Array<string>, 
+findings: Array<ApiFinding>, id: string, kind: ApiItemKind, name: string, protocol?: ApiRequestProtocol, parent?: string, endpoint?: string, method?: string, path?: string, params: Array<ApiParamValue>, headers: Array<ApiHeaderValue>, body?: ApiBody, auth: ApiAuthChoice, variables: { [key in string]: JsonValue }, timeoutMs?: number, settings?: ApiRequestSettings, after: Array<ApiAfterRule>, scripts?: ApiScripts, notes?: string, tags?: Array<string>, 
 /**
  * It was copied from a sample, which another person wrote: the vault references in it are
  * asked about at the first send (DOC-40 §5). Kept once set.

@@ -63,13 +63,20 @@ pub enum ApiAfterRule {
         op: ApiAssertOp,
         value: String,
     },
+    /// Checks that a GraphQL answer has no `errors`, which come with the status 200 too.
+    NoGraphqlErrors,
 }
+
+/// Null when it passes.
+const GRAPHQL_ERRORS: &str = r#"if (.body | type) != "object" then "not a GraphQL answer"
+elif (.body.errors // [] | length) > 0 then .body.errors else null end"#;
 
 impl ApiAfterRule {
     fn expression(&self) -> &str {
         match self {
             ApiAfterRule::SetVariable { expression, .. }
             | ApiAfterRule::Assert { expression, .. } => expression,
+            ApiAfterRule::NoGraphqlErrors => GRAPHQL_ERRORS,
         }
     }
 }
@@ -293,7 +300,7 @@ pub fn outcome(rules: &[Placed], ran: &[Value]) -> (Vec<ApiRuleResult>, Vec<Set>
                     .as_str()
                     .map_or_else(|| "the rule did not run".to_owned(), str::to_owned),
             );
-            if matches!(rule, ApiAfterRule::Assert { .. }) {
+            if !matches!(rule, ApiAfterRule::SetVariable { .. }) {
                 r.passed = Some(false);
             }
             results.push(r);
@@ -330,6 +337,12 @@ pub fn outcome(rules: &[Placed], ran: &[Value]) -> (Vec<ApiRuleResult>, Vec<Set>
                 };
                 r.passed = Some(passes(*op, &value, present, want, got["m"].as_bool()));
             }
+            ApiAfterRule::NoGraphqlErrors => {
+                r.passed = Some(present && value.is_null());
+                if !value.is_null() {
+                    r.actual = shown(&value);
+                }
+            }
         }
         results.push(r);
     }
@@ -364,6 +377,30 @@ mod tests {
             op,
             value: value.into(),
         }
+    }
+
+    #[test]
+    fn no_graphql_errors_reads_the_answer_whatever_its_status() {
+        let rule = vec![(ApiRuleOn::Request, None, 0, ApiAfterRule::NoGraphqlErrors)];
+        for (body, passed) in [
+            (r#"{"data": {"a": 1}}"#, true),
+            (r#"{"data": null, "errors": []}"#, true),
+            (
+                r#"{"data": {"a": null}, "errors": [{"message": "no"}]}"#,
+                false,
+            ),
+            ("<html>", false),
+            ("[]", false),
+            ("", false),
+        ] {
+            let answer = input(200, &[], &[], body.as_bytes());
+            let ran = run(&program(rule.iter().map(|r| &r.3)), &answer).unwrap();
+            let (results, set) = outcome(&rule, ran[0].as_array().unwrap());
+            assert_eq!(results[0].passed, Some(passed), "{body}: {results:?}");
+            assert!(set.is_empty());
+        }
+        let kept = serde_json::to_value(ApiAfterRule::NoGraphqlErrors).unwrap();
+        assert_eq!(kept, json!({ "kind": "noGraphqlErrors" }));
     }
 
     #[test]

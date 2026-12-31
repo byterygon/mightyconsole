@@ -12,7 +12,8 @@ after every three and goes on after the Last-Event-ID, and .../echo/lines sends 
 answer's X-Lab-Token says which one arrived), the answers follow the spec's version, and a few ids and
 `?fail=1` answer what the spec does not allow, to drive the spec check and the drift report.
 /v1/services/invoices is a SOAP service (TSK-426): a GET gives its fixed WSDL, a POST of GetInvoice an
-answer, or a fault for the number 2026-9999. Two ports, as two frameworks share a path (/docs, /swagger-ui.html, /swagger/index.js):
+answer, or a fault for the number 2026-9999. /v1/graphql and the WebSocket on 8092 are graphql_standin.py's
+(TSK-424). Two ports, as two frameworks share a path (/docs, /swagger-ui.html, /swagger/index.js):
 
   8090  FastAPI (/docs), Swashbuckle with one document (/swagger), springdoc (/swagger-ui.html)
   8091  NestJS (/docs, its spec inline), Swashbuckle with two (/swagger), springdoc groups
@@ -31,6 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from xml.etree import ElementTree
 from xml.sax.saxutils import escape, quoteattr
 
+from . import graphql_standin
 from .common import log
 
 PAGES = os.path.join(os.path.dirname(__file__), "api_pages")
@@ -260,6 +262,7 @@ SECOND = {
 
 
 SOAP = "/v1/services/invoices"
+GRAPHQL = ("/v1/graphql", "/v1/graphql/closed")
 
 
 def soap(req, body):
@@ -363,6 +366,13 @@ def handler(routes):
             except OSError:
                 pass  # The client closed it.
 
+        def do_graphql(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            status, kind, given = graphql_standin.answer(self, body, VERSION["current"])
+            if isinstance(given, bytes):
+                return self.answer(status, kind, given)
+            self.answer_stream(status, kind, given)
+
         def do_echo(self):
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
             opened = stream(self)
@@ -374,6 +384,8 @@ def handler(routes):
             path = self.path.split("?", 1)[0]
             if path.startswith(("/echo/", "/v1/echo/") + API):
                 return self.do_echo()
+            if path in GRAPHQL:
+                return self.do_graphql()
             if path == "/_lab/version":
                 return self.answer(200, JSON, json.dumps(VERSION).encode())
             found = routes.get(path)
@@ -394,6 +406,8 @@ def handler(routes):
         def do_POST(self):
             if self.path.startswith(("/echo/", "/v1/echo/") + API):
                 return self.do_echo()
+            if self.path.split("?", 1)[0] in GRAPHQL:
+                return self.do_graphql()
             if self.path == SOAP:
                 return self.answer(*soap(self, self.rfile.read(int(self.headers.get("Content-Length") or 0))))
             if self.path != "/_lab/version":
@@ -416,5 +430,6 @@ def handler(routes):
 def main():
     second = ThreadingHTTPServer(("0.0.0.0", 8091), handler(SECOND))
     threading.Thread(target=second.serve_forever, daemon=True).start()
-    log("api-standin: 8090 (FastAPI, Swashbuckle, springdoc) and 8091 (NestJS, Swashbuckle two, springdoc groups)")
+    threading.Thread(target=graphql_standin.start, args=(lambda: VERSION["current"],), daemon=True).start()
+    log("api-standin: 8090 (FastAPI, Swashbuckle, springdoc) and 8091 (NestJS, Swashbuckle two, springdoc groups), 8092 (GraphQL subscriptions)")
     ThreadingHTTPServer(("0.0.0.0", 8090), handler(FIRST)).serve_forever()

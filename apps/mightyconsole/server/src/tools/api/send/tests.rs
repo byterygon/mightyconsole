@@ -35,6 +35,8 @@ fn env() -> ApiEnvironmentTarget {
         name: "Staging".into(),
         base_url: "https://api.example/v1".into(),
         grpc_url: None,
+        graphql_url: None,
+        subscription_url: None,
         protected: false,
         variables: [("user".to_owned(), json!("shared-user"))].into(),
         base: None,
@@ -447,6 +449,7 @@ fn files_and_graphql_bodies_are_built_and_a_gone_file_is_refused() {
         graphql: Some(ApiGraphql {
             query: "query { user(name: \"{{user}}\") { id } }".into(),
             variables: r#"{"n": "{{user}}"}"#.into(),
+            ..ApiGraphql::default()
         }),
     });
     let built = build_request(&d, &env(), &mine).unwrap();
@@ -504,6 +507,7 @@ fn a_moved_endpoint_is_sent_to_its_new_path() {
         id: "r1".into(),
         kind: ApiItemKind::Request,
         name: "x".into(),
+        protocol: Default::default(),
         parent: None,
         endpoint: Some("GET /users/{}".into()),
         method: Some("GET".into()),
@@ -621,6 +625,7 @@ fn the_headers_a_send_adds_are_told_masked_and_with_where_they_come_from() {
         id: "f".into(),
         kind: ApiItemKind::Folder,
         name: "f".into(),
+        protocol: Default::default(),
         parent: None,
         endpoint: None,
         method: None,

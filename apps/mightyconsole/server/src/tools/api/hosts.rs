@@ -59,7 +59,7 @@ pub fn matches(pattern: &str, host: &str) -> bool {
 /// The host of `address` when TLS is spoken with it.
 pub fn https_host(address: &str) -> Option<String> {
     let url = Url::parse(address.trim()).ok()?;
-    (url.scheme() == "https").then(|| url.host_str().map(str::to_owned))?
+    matches!(url.scheme(), "https" | "wss").then(|| url.host_str().map(str::to_owned))?
 }
 
 /// The entries of a record's `fields`, in their order.

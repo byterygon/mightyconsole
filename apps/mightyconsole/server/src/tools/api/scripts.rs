@@ -448,7 +448,11 @@ impl Work {
         if let Some(g) = &body.graphql {
             return Some(SeenBody {
                 mode: "graphql".into(),
-                graphql: Some(json!({ "query": g.query, "variables": g.variables })),
+                graphql: Some(json!({
+                    "query": g.query,
+                    "variables": g.variables,
+                    "operationName": g.operation_name.as_deref().unwrap_or_default(),
+                })),
                 ..SeenBody::default()
             });
         }
@@ -621,6 +625,10 @@ impl Work {
                     graphql: Some(ApiGraphql {
                         query: text(&g["query"]),
                         variables: text(&g["variables"]),
+                        operation_name: Some(text(&g["operationName"])).filter(|n| !n.is_empty()),
+                        init_payload: before
+                            .and_then(|b| b.graphql.as_ref())
+                            .and_then(|g| g.init_payload.clone()),
                     }),
                     ..of("application/json")
                 }
@@ -1126,7 +1134,15 @@ impl<'a> Host<'a> {
         work.take(given, got, &self.scene.base, |name| {
             self.lookup(placed.theirs(), name)
         })?;
-        self.may_send(work.method())?;
+        // A GraphQL POST may be a query: the send reads its document after this and decides.
+        let graphql = work
+            .draft
+            .body
+            .as_ref()
+            .is_some_and(|b| b.graphql.is_some());
+        if !(graphql && work.method() == "POST") {
+            self.may_send(work.method())?;
+        }
         for (name, count) in work.uses(&secret) {
             if count > before.get(&name).copied().unwrap_or(0) {
                 return Err(format!(
@@ -1513,9 +1529,12 @@ impl<'a> Host<'a> {
                     let variables = vars.resolve(&text(&g["variables"]));
                     let variables: Value = serde_json::from_str(&variables).unwrap_or_default();
                     media = Some("application/json".to_owned());
-                    json!({ "query": vars.resolve(&text(&g["query"])), "variables": variables })
-                        .to_string()
-                        .into_bytes()
+                    let mut sent = json!({ "query": vars.resolve(&text(&g["query"])), "variables": variables });
+                    let name = vars.resolve(&text(&g["operationName"]));
+                    if !name.is_empty() {
+                        sent["operationName"] = Value::String(name);
+                    }
+                    sent.to_string().into_bytes()
                 }
                 _ => vars.resolve(&b.raw.unwrap_or_default()).into_bytes(),
             },
