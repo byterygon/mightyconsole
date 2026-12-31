@@ -78,7 +78,7 @@ export function ContractSheet({ client, connId, profile, preset, onClose, onStar
     setBusy(true);
     setError(null);
     try {
-      const run = await stops.through((said) => startContract(client, connId, { environment: envId, name: profile.name, endpoints: chosen, keepBodies: prefs?.historyBodies === true, ...said }));
+      const run = await stops.through((said) => startContract(client, connId, { environment: envId, name: profile.name, endpoints: chosen, keepBodies: prefs?.historyBodies === true, ...said }), stops.hostsOf());
       if (run === null) return setBusy(false);
       onStarted(run);
       onClose();

@@ -1,7 +1,7 @@
 // Import and export (DOC-30 §3.13, §3.16; mockup x-import, x-import-done, x-export): a file or a
 // pasted command read in the browser and handed to the server, what the import says it did, dropped and
 // moved, and an export that stops at a value that looks like a secret until it is kept on purpose.
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ApiExportDropped, ApiImportOutput } from "@/gen/api";
 import { ExportDialog, ImportDialog, ImportResult } from "@/tools/api/ImportExport";
 import { axeViolations, byText, cleanup, click, render, settle, type, useLanguage } from "./support/render";
@@ -171,7 +171,7 @@ describe("export", () => {
       saved.push(this.download);
     };
     const { client, calls } = fakeClient({ exportFindings: true });
-    render(<ExportDialog open onOpenChange={() => undefined} client={client as never} connId="c1" name="payments-api" active="staging" />);
+    render(<ExportDialog onClose={() => undefined} client={client as never} connId="c1" name="payments-api" active="staging" />);
     await settle();
     await click(button("Export"));
     await settle(6);
@@ -186,24 +186,24 @@ describe("export", () => {
   });
 
   test.each([
-    ["en", "Export", "Close", "Not in the Postman file", "Get stock: Postman files hold no gRPC requests"],
-    ["vi", "Xuất", "Đóng", "Không có trong tệp Postman", "Get stock: tệp Postman không chứa được request gRPC"],
+    ["en", "Export", "Close", "Not in the Postman file", "Postman files hold no gRPC requests:"],
+    ["vi", "Xuất", "Đóng", "Không có trong tệp Postman", "Tệp Postman không chứa được request gRPC:"],
   ] as const)("a request the file does not hold is named before the dialog goes (%s)", async (lang, submit, close, title, line) => {
     await useLanguage(lang);
     (URL as unknown as { createObjectURL: () => string }).createObjectURL = () => "blob:x";
     (URL as unknown as { revokeObjectURL: () => void }).revokeObjectURL = () => undefined;
     HTMLAnchorElement.prototype.click = () => undefined;
-    const opened: boolean[] = [];
-    const { client } = fakeClient({ dropped: [{ id: "g1", name: "Get stock", what: "grpc" }] });
-    render(<ExportDialog open onOpenChange={(o) => opened.push(o)} client={client as never} connId="c1" name="payments-api" active="staging" />);
+    const closed = vi.fn();
+    const { client } = fakeClient({ dropped: [{ id: "g1", name: "Get stock", what: "grpc" }, { id: "g2", name: "Watch stock", what: "grpc" }] });
+    render(<ExportDialog onClose={closed} client={client as never} connId="c1" name="payments-api" active="staging" />);
     await settle();
     await click(button(submit));
     await settle(8);
     const note = document.querySelector("[data-testid=export-dropped]");
-    expect(note?.textContent).toBe(title + line);
-    expect(opened).toEqual([]);
+    expect(note?.textContent).toBe(`${title}${line}Get stockWatch stock`);
+    expect(closed).not.toHaveBeenCalled();
     expect(await axeViolations(document.body)).toEqual([]);
     await click(button(close));
-    expect(opened).toEqual([false]);
+    expect(closed).toHaveBeenCalledTimes(1);
   });
 });

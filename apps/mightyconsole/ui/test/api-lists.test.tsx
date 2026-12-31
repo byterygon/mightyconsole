@@ -205,6 +205,29 @@ describe("the API's page", () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
+  test("the export dialog opened again says nothing of the export before", async () => {
+    const { client } = await loaded();
+    Object.assign((client as { api: { requests: object } }).api.requests, { export: async () => ({ findings: [], files: [], dropped: [{ id: "g1", name: "Get stock", what: "grpc" }] }) });
+    render(<ApiPage {...props(client, "api.overview")} />);
+    await settle(10);
+    const openExport = async () => {
+      await click(document.querySelector("button[aria-haspopup=menu]"));
+      await settle(4);
+      await click([...document.querySelectorAll("[role=menuitem]")].find((i) => i.textContent?.trim() === "Export…") ?? null);
+      await settle(4);
+    };
+    const note = () => document.querySelector("[data-testid=export-dropped]");
+    await openExport();
+    await click(button("Export"));
+    await settle(4);
+    expect(note()?.textContent).toContain("Get stock");
+    await click(button("Close"));
+    await settle(4);
+    await openExport();
+    expect(button("Export")).not.toBeNull();
+    expect(note()).toBeNull();
+  });
+
   test("Clean up is the second half of Changes", async () => {
     const { client } = await loaded();
     const went: unknown[] = [];

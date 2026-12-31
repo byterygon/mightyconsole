@@ -134,14 +134,14 @@ export function RunTab(props: TabProps) {
     const chosen = endpoints.filter((e) => settings.requests.includes(e.key) && e.needs.length === 0);
     // The spec or my requests changed, or I may send less now: the person looks at it first.
     if (chosen.length < settings.requests.length || (writeRefused !== null && !chosen.every(reads))) return setAskingContract(true);
-    const id = await stops.through((said) => startContract(client, connId, { environment: settings.environment, name, endpoints: chosen, keepBodies: settings.keepBodies, ...said }));
+    const id = await stops.through((said) => startContract(client, connId, { environment: settings.environment, name, endpoints: chosen, keepBodies: settings.keepBodies, ...said }), stops.hostsOf());
     if (id !== null) started(id);
   };
   const repeat = async ({ preset, ask }: Again) => {
     if (ask) return setAsking(preset);
     const { fileAgain: _, ...rest } = preset;
     const input = { environment: settings.environment, name, folder: settings.folder ?? null, stopOnFailure: false, keepBodies: false, keepVariables: false, ...rest };
-    const id = await stops.through((said) => startRun(client, connId, { ...input, ...said }, { items, fields: profile.fields, mayWrite: writeRefused === null }));
+    const id = await stops.through((said) => startRun(client, connId, { ...input, ...said }, { items, fields: profile.fields, mayWrite: writeRefused === null }), stops.hostsOf(input.requests));
     if (id !== null) started(id);
   };
   const save = (format: ApiRunFormat) =>

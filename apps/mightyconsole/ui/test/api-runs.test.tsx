@@ -1,5 +1,6 @@
 // Runs of my requests on screen (DOC-39 §5; mockup api-scripts, group C): the setup, the run's page,
 // one request of it, starting it again, the list, and the exports.
+import { RpcError } from "@byterygon/ambidex";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { ApiItemSummary, ApiRun, ApiRunRow } from "@/gen/api";
 import type { ProfileRecord } from "@/profiles/record";
@@ -185,6 +186,33 @@ describe("setting it up", () => {
     await settle();
     expect(calls["write"]).toMatchObject([{ connId: "c1", environment: "staging", name: "Flow", folder: "f1", requests: ["r1", "r3", "r2"], iterations: null, data: null, stopOnFailure: false }]);
     expect(started).toEqual(["run2"]);
+  });
+
+  test.each([
+    ["both kinds", ["r1", "r2"], "g.example:8443 and s.example"],
+    ["gRPC only", ["r1"], "g.example:8443"],
+    ["HTTP only", ["r2"], "s.example"],
+  ] as const)("the question about a vault names every host the run sends to: %s", async (_, ids, hosts) => {
+    const fake = fakeClient({ run: run({ settings: { ...settings, requests: [...ids] } }) });
+    const api = (fake.client as { api: { requests: { list: unknown }; runs: { startWrite: unknown } } }).api;
+    api.requests.list = async () => ({ items: ITEMS.map((i) => (i.id === "r1" ? { ...i, protocol: "grpc" } : i)) });
+    api.runs.startWrite = async () => Promise.reject(new RpcError("InvalidArgument", "not confirmed", { details: { kind: "Invalid", field: "acceptedReferences", names: ["vault:corp/secret/data/pay#pw"] } }));
+    const profile = { ...p, fields: { environments: [{ id: "staging", name: "staging", baseUrl: "https://s.example", grpcUrl: "https://g.example:8443" }] } };
+    apiTreeData.load({ profile, connId: "c1", client: fake.client });
+    await settle(10);
+    const asks = () => document.querySelector("[data-reference]")?.textContent;
+    render(<RunSheet client={fake.client} connId="c1" profile={profile} name="Flow" among={[...ids]} onClose={() => undefined} onStarted={() => undefined} />);
+    await settle();
+    await click(button(ids.length === 1 ? "Run 1 request" : "Run 2 requests"));
+    await settle(5);
+    expect(asks()).toContain(`sends it to ${hosts}.`);
+    cleanup();
+    // The same when a run is started again from its page.
+    render(<RunTab {...props(fake.client, "api.run", { run: "run1", name: "Flow" })} profile={profile} />);
+    await settle(10);
+    await click(button("Run again"));
+    await settle(5);
+    expect(asks()).toContain(`sends it to ${hosts}.`);
   });
 
   test("a data file shows its first row and sets the number of sends", async () => {

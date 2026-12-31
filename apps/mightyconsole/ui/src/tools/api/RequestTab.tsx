@@ -354,7 +354,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     () => variablesOf({ envs: environmentsOf(profile.fields), env: activeId, mine: state.prefs?.variables ?? {}, request: draftVariables ?? {}, folder: inherited?.variables ?? {}, folderOf, api: sharedOf(profile.fields), allApis: state.allApis, mineSecrets, storedSecrets: profile.storedSecrets ?? [] }),
     [profile, activeId, state.prefs?.variables, state.allApis, draftVariables, inherited?.variables, folderOf, mineSecrets],
   );
-  const stops = useSendStops({ variables, host: hostOf(environmentsOf(profile.fields).find((e) => e.id === activeId)?.baseUrl) });
+  const stops = useSendStops({ variables });
 
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
   if (error) return <ErrorState error={note(error)} />;
@@ -482,7 +482,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     try {
       const input = { connId, environment: env, request, timeoutMs: null, protectedConfirmed: confirmed ? true : null };
       // The server's own limit is 300 s; the call waits a little longer for its answer.
-      const out = await stops.through((said) => client.api.send[procedure]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 }), (asking) => {
+      const out = await stops.through((said) => client.api.send[procedure]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 }), hostOf(active, what.protocol), (asking) => {
         if (current()) asking ? setShown(before) : go();
         return current();
       });

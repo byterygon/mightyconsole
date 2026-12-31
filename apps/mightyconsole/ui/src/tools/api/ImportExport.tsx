@@ -291,7 +291,7 @@ export function ImportResult({ out }: { out: ApiImportOutput }) {
   );
 }
 
-export function ExportDialog({ open, onOpenChange, client, connId, name, active }: { open: boolean; onOpenChange: (open: boolean) => void; client: MightyClient; connId: string; name: string; active: string | undefined }) {
+export function ExportDialog({ onClose, client, connId, name, active }: { onClose: () => void; client: MightyClient; connId: string; name: string; active: string | undefined }) {
   const { t } = useTranslation("api");
   const [format, setFormat] = useState<ApiExportFormat>("postman");
   const [samples, setSamples] = useState(false);
@@ -315,10 +315,10 @@ export function ExportDialog({ open, onOpenChange, client, connId, name, active 
         return t(($) => $.finding.random);
     }
   };
-  const droppedLine = (d: ApiExportDropped) => {
-    switch (d.what) {
+  const droppedLine = (what: ApiExportDropped["what"]) => {
+    switch (what) {
       case "grpc":
-        return t(($) => $.exportDialog.dropped.grpc, { name: d.name });
+        return t(($) => $.exportDialog.dropped.grpc);
     }
   };
   const run = async (keep: string[]) => {
@@ -342,7 +342,7 @@ export function ExportDialog({ open, onOpenChange, client, connId, name, active 
         saveBytes(f.name, parts);
       }
       // What the file does not hold is read before the dialog goes.
-      if (out.dropped.length === 0) onOpenChange(false);
+      if (out.dropped.length === 0) onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -350,7 +350,7 @@ export function ExportDialog({ open, onOpenChange, client, connId, name, active 
     }
   };
   return (
-    <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
+    <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t(($) => $.exportDialog.title)}</DialogTitle>
@@ -401,13 +401,18 @@ export function ExportDialog({ open, onOpenChange, client, connId, name, active 
             <Alert intent="warning" data-testid="export-dropped">
               <AlertTitle>{t(($) => $.exportDialog.droppedTitle)}</AlertTitle>
               <AlertDescription>
-                <ul className="flex flex-col gap-stack-xs">
-                  {dropped.map((d) => (
-                    <li key={`${d.id}${d.what}`} className="break-words">
-                      {droppedLine(d)}
-                    </li>
-                  ))}
-                </ul>
+                {[...new Set(dropped.map((d) => d.what))].map((what) => (
+                  <div key={what}>
+                    <p>{droppedLine(what)}</p>
+                    <ul className="list-disc ps-inset-lg">
+                      {dropped.filter((d) => d.what === what).map((d) => (
+                        <li key={d.id} className="wrap-anywhere">
+                          {d.name}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
               </AlertDescription>
             </Alert>
           ) : null}
@@ -418,7 +423,7 @@ export function ExportDialog({ open, onOpenChange, client, connId, name, active 
           ) : null}
         </DialogBody>
         <DialogFooter>
-          <Button appearance="subtle" disabled={busy} onClick={() => onOpenChange(false)}>
+          <Button appearance="subtle" disabled={busy} onClick={onClose}>
             {dropped.length > 0 && findings.length === 0 ? t(($) => $.import.close) : t(($) => $.auth.cancel)}
           </Button>
           <Button appearance="primary" loading={busy} disabled={open_.length > 0} onClick={() => void run(kept)}>

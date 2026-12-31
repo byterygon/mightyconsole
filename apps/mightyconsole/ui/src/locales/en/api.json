@@ -352,7 +352,7 @@
   "exportDialog": {
     "button": "Export…",
     "dropped": {
-      "grpc": "{{name}}: Postman files hold no gRPC requests"
+      "grpc": "Postman files hold no gRPC requests:"
     },
     "droppedTitle": "Not in the Postman file",
     "findingsLine": "Keep each on purpose, or move it to a secret variable and export again.",
