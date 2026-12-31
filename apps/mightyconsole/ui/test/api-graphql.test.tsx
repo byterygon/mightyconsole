@@ -190,6 +190,64 @@ describe("the editor", () => {
   });
 });
 
+describe("the builder", () => {
+  const tree = () => document.querySelector("[data-testid=query-builder]")!;
+  const box = (name: string) => [...tree().querySelectorAll("label")].find((l) => l.querySelector("span.font-mono")?.textContent === name && l.querySelector("[role=checkbox]"))?.querySelector("[role=checkbox]") ?? null;
+  const ticked = () => [...tree().querySelectorAll('[role=checkbox][aria-checked="true"]')].map((b) => b.closest("label")!.querySelector("span.font-mono")!.textContent);
+  const build = async () => {
+    await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Builder") ?? null);
+    await waitFor(() => document.querySelector("[data-testid=query-builder]") !== null, "the builder");
+  };
+
+  test("a tick writes the field, typing ticks it, and an argument is written when its field is left", async () => {
+    const { now } = await open(schemaServer([SDL]), given(QUERY));
+    await build();
+    expect(editorArea("Query variables")).toBeNull();
+    expect(ticked()).toEqual(["account", "name"]);
+    await click(box("payments"));
+    // The account's, which stand above the query's own.
+    expect(now.given.query).toBe("query PaymentsOfAccount($id: ID!) {\n  account(id: $id) {\n    name\n    payments {\n      __typename\n    }\n  }\n}");
+    const first = byRole("textbox", "first of payments") as HTMLInputElement;
+    await type(first, '"half');
+    first.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await settle();
+    expect(first.getAttribute("aria-invalid")).toBe("true");
+    expect(now.given.query).not.toContain("half");
+    await type(first, "$first");
+    first.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await settle();
+    expect(now.given.query).toContain("query PaymentsOfAccount($id: ID!, $first: Int) {");
+    expect(await axeViolations()).toEqual([]);
+    await type(editorArea("Document")!, "{ payments { __typename } }");
+    expect(ticked()).toEqual(["payments"]);
+  });
+
+  test("a syntax error greys it and says so; what was ticked stays", async () => {
+    const { now } = await open(schemaServer([SDL]), given(QUERY));
+    await build();
+    await type(editorArea("Document")!, `${QUERY} {`);
+    expect(tree().textContent).toContain("The document has a syntax error.");
+    expect(tree().querySelector("[inert]")).not.toBeNull();
+    expect(ticked()).toEqual(["account", "name"]);
+    expect(now.given.query).toBe(`${QUERY} {`);
+  });
+
+  test("an empty document starts with what is chosen; search finds a field deep down", async () => {
+    const { now } = await open(schemaServer([SDL]), given(""));
+    await build();
+    await click([...tree().querySelectorAll("button")].find((b) => b.textContent === "mutation") ?? null);
+    await click(box("refund"));
+    expect(now.given.query).toMatch(/^mutation \(\$payment: ID!\) \{\n {2}refund\(payment: \$payment\)/);
+    await type(tree().querySelector<HTMLInputElement>('input[aria-label="Search fields"]')!, "currency");
+    await settle();
+    expect(tree().textContent).toContain("Nothing has this name.");
+    await type(tree().querySelector<HTMLInputElement>('input[aria-label="Search fields"]')!, "amount");
+    await settle();
+    await click(box("refund › amount"));
+    expect(now.given.query).toContain("    id\n    amount\n");
+  });
+});
+
 describe("the operation", () => {
   test("one of several is chosen; renamed it stays chosen, gone it is not", async () => {
     const two = "query A { payments { nodes { id } } }\nmutation B { refund(payment: 1) { id } }";

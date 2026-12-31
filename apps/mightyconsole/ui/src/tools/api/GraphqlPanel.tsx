@@ -11,6 +11,7 @@ import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Select, SelectItem } from "@/components/ui/select";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import type { ApiGraphql } from "@/gen/api";
 import { ArrowClockwise, ArrowUpload, BookOpen, LockClosed, Warning } from "@/lib/icons";
@@ -26,6 +27,7 @@ import { type Given, typedVariable } from "./variables";
 
 registerCodeLanguage("graphql", async () => void (await import("monaco-editor/languages/definitions/graphql/register")));
 const GraphqlDocs = lazy(() => import("./GraphqlDocs"));
+const GraphqlBuilder = lazy(() => import("./GraphqlBuilder"));
 
 /** A place of the document to show: an error of the answer, or a line that no longer fits. */
 export interface GraphqlSpot {
@@ -57,7 +59,8 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
   const { t } = useTranslation("api");
   const { module } = useGraphql();
   const { versions, schema, syncing, error } = useApiState(connId).graphql;
-  const [docs, setDocs] = useState(false);
+  // What stands beside the document.
+  const [side, setSide] = useState<"variables" | "docs" | "builder">("variables");
   const [uploading, setUploading] = useState(false);
   const [wrong, setWrong] = useState<CodeDiagnostic[]>([]);
   const editor = useRef<Editor | null>(null);
@@ -150,6 +153,12 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
   return (
     <div className="flex flex-col gap-stack-md">
       <div className="flex flex-wrap items-center gap-inline-md">
+        {built ? (
+          <ToggleGroup aria-label={t(($) => $.graphql.view)} size="small" value={[side === "builder" ? "builder" : "text"]} onValueChange={(v) => v[0] && setSide(v[0] === "builder" ? "builder" : "variables")}>
+            <ToggleGroupItem value="text">{t(($) => $.graphql.text)}</ToggleGroupItem>
+            <ToggleGroupItem value="builder">{t(($) => $.graphql.builder)}</ToggleGroupItem>
+          </ToggleGroup>
+        ) : null}
         {names.length > 0 ? (
           <Select size="small" className="w-auto max-w-panel-sm" aria-label={t(($) => $.graphql.operation)} placeholder={t(($) => $.graphql.choose)} items={names.map((n) => ({ value: n, label: n }))} value={(given.operationName || (names.length === 1 && last.current?.length === 1 ? names[0] : null)) ?? null} onValueChange={(name) => onChange({ ...given, operationName: last.current?.length === 1 ? null : String(name) })}>
             {names.map((n) => (
@@ -174,7 +183,7 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
           ) : null}
         </span>
         {built ? (
-          <ToggleButton size="small" appearance="subtle" pressed={docs} onPressedChange={setDocs}>
+          <ToggleButton size="small" appearance="subtle" pressed={side === "docs"} onPressedChange={(on) => setSide(on ? "docs" : "variables")}>
             <Icon icon={BookOpen} /> {t(($) => $.graphql.docs)}
           </ToggleButton>
         ) : null}
@@ -215,9 +224,9 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
           ) : null}
         </div>
         <div className="flex min-w-0 grow basis-panel-sm flex-col gap-stack-xs">
-          {docs && built ? (
+          {side !== "variables" && built ? (
             <Suspense fallback={<span className="text-caption-1 text-fg-muted">{t(($) => $.spec.loading)}</span>}>
-              <GraphqlDocs schema={built} />
+              {side === "docs" ? <GraphqlDocs schema={built} /> : <GraphqlBuilder schema={built} text={given.query} operation={given.operationName || null} several={(last.current?.length ?? 0) > 1 && !given.operationName} onText={setQuery} />}
             </Suspense>
           ) : (
             <>
