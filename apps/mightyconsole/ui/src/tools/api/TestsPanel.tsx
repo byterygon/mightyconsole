@@ -36,8 +36,10 @@ function ruleRow(r: ApiRuleResult, sent: SentRules): TestRow {
       ? t(($) => $.tests.set, { ns: "api", name: r.variable, value: r.actual })
       : rule?.kind === "assert"
         ? [rule.expression, opLabel(rule.op), rule.op === "exists" ? "" : rule.value].join(" ").trim()
-        : r.actual;
-  return { group: "rules", outcome: failed ? "failed" : "passed", name, error: r.error ?? (failed && rule?.kind === "assert" ? t(($) => $.tests.got, { ns: "api", value: r.actual }) : undefined) };
+        : rule?.kind === "noGraphqlErrors"
+          ? t(($) => $.after.noGraphqlErrors, { ns: "api" })
+          : r.actual;
+  return { group: "rules", outcome: failed ? "failed" : "passed", name, error: r.error ?? (failed && (rule?.kind === "assert" || (rule?.kind === "noGraphqlErrors" && r.actual !== "")) ? t(($) => $.tests.got, { ns: "api", value: r.actual }) : undefined) };
 }
 
 export const scriptRows = (tests: readonly ApiScriptTest[]): TestRow[] => tests.map(({ script, name, outcome, error, line }) => ({ group: "scripts", outcome, name, error, script, line }));

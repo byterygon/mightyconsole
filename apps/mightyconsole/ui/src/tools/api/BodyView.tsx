@@ -20,7 +20,11 @@ import { FORMATS, type Format, formatOf, imageTypeOf, isJson, languageOf, textAs
 import { previewDocument } from "./preview";
 import { fileNameOf, header, readBody } from "./send";
 import { UseValue } from "./UseValue";
+import { type AnswerError, errorsOf, pathText } from "./graphql-operation";
 import { faultOf } from "./xml";
+
+/** Errors of a GraphQL answer listed above it; the rest are in the body. */
+const MAX_ERRORS = 5;
 
 const NAMES: Record<Exclude<Format, "raw">, string> = { json: "JSON", xml: "XML", html: "HTML", yaml: "YAML", javascript: "JavaScript", markdown: "Markdown", hex: "Hex", base64: "Base64" };
 
@@ -31,7 +35,7 @@ export interface BodySource {
   environment: string;
 }
 
-export function BodyView({ out, client, connId, query, about }: { out: BodySource; client: MightyClient; connId: string; query: ValueQuery; /** More about it, on the row of the format. */ about?: ReactNode }) {
+export function BodyView({ out, client, connId, query, about, onError }: { out: BodySource; client: MightyClient; connId: string; query: ValueQuery; /** More about it, on the row of the format. */ about?: ReactNode; /** The answer is GraphQL's: its errors come first, each with a way to its field. */ onError?: ((at: AnswerError) => void) | undefined }) {
   const { t } = useTranslation("api");
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -39,6 +43,7 @@ export function BodyView({ out, client, connId, query, about }: { out: BodySourc
   const [preview, setPreview] = useState(false);
   const [copied, setCopied] = useState<"done" | "failed" | null>(null);
   const fault = useMemo(() => (bytes && formatOf(out.headers, bytes) === "xml" ? faultOf(bytes) : null), [bytes, out]);
+  const errors = useMemo(() => (bytes && onError ? errorsOf(new TextDecoder().decode(bytes)) : []), [bytes, onError !== undefined]);
   useEffect(() => {
     const controller = new AbortController();
     setBytes(null);
@@ -85,6 +90,30 @@ export function BodyView({ out, client, connId, query, about }: { out: BodySourc
         <Alert intent="danger" data-testid="soap-fault">
           <AlertTitle className="wrap-anywhere">{fault.code ? t(($) => $.wsdl.fault, { code: fault.code }) : t(($) => $.wsdl.faultNoCode)}</AlertTitle>
           <AlertDescription className="line-clamp-6 wrap-anywhere">{fault.text}</AlertDescription>
+        </Alert>
+      ) : null}
+      {errors.length > 0 && onError ? (
+        <Alert intent="danger" data-testid="graphql-errors">
+          <AlertTitle>{t(($) => $.graphql.errors, { count: errors.length })}</AlertTitle>
+          <AlertDescription>
+            <ul className="flex flex-col gap-stack-xs">
+              {errors.slice(0, MAX_ERRORS).map((e, n) => (
+                <li key={n} className="flex flex-wrap items-center gap-inline-md">
+                  <span className="line-clamp-3 min-w-0 wrap-anywhere">
+                    {e.path.length > 0 ? <span className="font-mono">{pathText(e.path)}</span> : null}
+                    {e.path.length > 0 ? " · " : null}
+                    {e.message}
+                  </span>
+                  {e.path.length > 0 || e.line !== undefined ? (
+                    <Button size="small" appearance="secondary" onClick={() => onError(e)}>
+                      {t(($) => $.graphql.show)}
+                    </Button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+            {errors.length > MAX_ERRORS ? t(($) => $.graphql.moreErrors, { count: errors.length - MAX_ERRORS }) : null}
+          </AlertDescription>
         </Alert>
       ) : null}
       <div className="flex flex-wrap items-center gap-inline-sm">

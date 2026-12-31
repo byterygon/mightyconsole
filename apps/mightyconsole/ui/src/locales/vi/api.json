@@ -10,6 +10,8 @@
     "line": "Rule đặt biến hoặc kiểm tra response mà không cần code. Biểu thức là jq trên .status, .headers, .cookies và .body.",
     "name": "Tên biến của rule {{n}}",
     "namePlaceholder": "biến",
+    "noGraphqlErrors": "Không có lỗi GraphQL",
+    "noGraphqlErrorsLine": "Câu trả lời không có trường errors.",
     "op": "Toán tử của rule {{n}}",
     "ops": {
       "contains": "chứa",

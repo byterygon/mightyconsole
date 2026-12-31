@@ -41,6 +41,17 @@ describe("rules after the response", () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
+  test("No GraphQL errors has nothing to fill in", async () => {
+    const { seen } = panel([{ kind: "assert", expression: ".status", op: "equals", value: "201" }]);
+    await click(document.querySelector("[aria-label='Kind of rule 1']"));
+    await click([...document.querySelectorAll("[role=option]")].find((o) => o.textContent === "No GraphQL errors") ?? null);
+    expect(seen.at(-1)).toEqual([{ kind: "noGraphqlErrors" }]);
+    cleanup();
+    panel([{ kind: "noGraphqlErrors" }]);
+    expect(byText("The answer has no errors field.")).not.toBeNull();
+    expect(document.querySelectorAll("[data-testid=after-rules] input[type=text]")).toHaveLength(0);
+  });
+
   test("exists has no value", async () => {
     panel([{ kind: "assert", expression: ".headers.etag", op: "exists", value: "" }]);
     await settle();

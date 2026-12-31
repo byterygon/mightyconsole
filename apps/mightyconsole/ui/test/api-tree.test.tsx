@@ -90,6 +90,20 @@ const find = (nodes: readonly ResourceNode[], id: string): ResourceNode | undefi
 };
 
 describe("the tree", () => {
+  test("an API without a spec has my folders and requests too, a GraphQL one under its own word", async () => {
+    const { client } = fakeClient();
+    const items: ApiItemSummary[] = [{ id: "g1", kind: "request", name: "Payments of an account", protocol: "graphql", method: "POST", path: "/graphql", updatedAt: 1, fit: fit("notInSpec") }];
+    Object.assign(client.api.spec, { versions: async () => ({ versions: [] }) });
+    client.api.requests.list = async () => ({ items });
+    apiTreeData.load({ profile: { ...p, fields: { ...p.fields, spec: null } }, connId: "c1", client: client as never });
+    expect(labels(apiTool.sidebarTree({ profile: p, connId: "c1" }))).toHaveLength(1);
+    await settle(8);
+    const mine = find(apiTool.sidebarTree({ profile: p, connId: "c1" }), "01API/rq/g1")!;
+    expect(mine.label).toBe("Payments of an account");
+    render(<>{mine.icon}</>);
+    expect(document.body.textContent).toBe("GQL");
+  });
+
   test("the spec's version, the tags, my requests under their endpoint, folders, and not in the spec", async () => {
     await loaded();
     const tree = apiTool.sidebarTree({ profile: p, connId: "c1" });

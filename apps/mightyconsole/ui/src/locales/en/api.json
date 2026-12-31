@@ -11,6 +11,8 @@
     "line": "Rules set a variable or assert on the response, without code. Expressions are jq over .status, .headers, .cookies and .body.",
     "name": "Variable name of rule {{n}}",
     "namePlaceholder": "variable",
+    "noGraphqlErrors": "No GraphQL errors",
+    "noGraphqlErrorsLine": "The answer has no errors field.",
     "op": "Operator of rule {{n}}",
     "ops": {
       "contains": "contains",

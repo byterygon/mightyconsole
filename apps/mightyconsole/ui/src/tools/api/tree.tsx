@@ -57,9 +57,9 @@ export function openRequest(item: Pick<ApiItemSummary, "id" | "name">): NonNulla
   return { kind: "api.request", params: { request: item.id, name: item.name }, title: item.name };
 }
 /** A new request outside the spec, in the folder `parent` or in none. */
-export function openNew(parent: string | null): NonNullable<ResourceNode["open"]> {
-  const title = t(($) => $.folder.newRequest, { ns: "api" });
-  return { kind: "api.request", params: { new: parent ?? "", name: title }, title };
+export function openNew(parent: string | null, graphql = false): NonNullable<ResourceNode["open"]> {
+  const title = graphql ? t(($) => $.graphql.newRequest, { ns: "api" }) : t(($) => $.folder.newRequest, { ns: "api" });
+  return { kind: "api.request", params: { new: parent ?? "", name: title, ...(graphql ? { graphql } : {}) }, title };
 }
 export function openFolder(item: Pick<ApiItemSummary, "id" | "name">): NonNullable<ResourceNode["open"]> {
   return { kind: "api.folder", params: { folder: item.id, name: item.name }, title: item.name };
@@ -243,6 +243,7 @@ function findAndReplace(connId: string, folder?: string): ResourceAction {
 export function newItems(p: ProfileRecord, connId: string): ResourceAction[] {
   return [
     newRequest(null),
+    { label: t(($) => $.graphql.newRequest, { ns: "api" }), icon: Send, run: ({ openTab }) => openTab(openNew(null, true)) },
     newFolder(connId, null),
     {
       label: t(($) => $.wsdl.menu, { ns: "api" }),
@@ -303,7 +304,7 @@ const requestNode = (p: ProfileRecord, item: ApiItemSummary, connId: string, lis
   return {
     id: listed ?? node.request(p.id, item.id),
     label: item.name,
-    icon: item.endpoint || !item.method ? <Icon icon={Document} /> : <Method method={item.method} />,
+    icon: item.protocol === "graphql" ? <Method method="GQL" /> : item.endpoint || !item.method ? <Icon icon={Document} /> : <Method method={item.method} />,
     ...(item.fit.marks.length > 0 ? { meta: <Icon icon={Warning} size="sm" className="text-warning-fg" aria-label={t(($) => $.tree.marks, { ns: "api", count: item.fit.marks.length })} /> } : {}),
     ...found,
     keywords: [item.method, item.path, found.keywords].filter(Boolean).join(" "),
@@ -316,16 +317,18 @@ const requestNode = (p: ProfileRecord, item: ApiItemSummary, connId: string, lis
 
 /** The whole tree under a connected API. */
 export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
-  const { index, items, samples, prefs, changes } = stateOf(connId);
+  const { index, items, samples, prefs, changes, loading, error } = stateOf(connId);
   const marks = treeMarks(changes);
   const rows: ResourceNode[] = [specNode(p, connId)];
-  if (!index) return rows;
+  if (!index && (loading || error)) return rows;
+  // An API without a spec has my folders and requests all the same.
+  const every = index?.endpoints ?? [];
   const requests = items.filter((i) => i.kind === "request");
   const listed = (group: "fav" | "recent", ids: readonly string[]): ResourceNode[] =>
     ids.flatMap((id): ResourceNode[] => {
       const item = requests.find((r) => r.id === id);
       if (item) return [requestNode(p, item, connId, node.listed(p.id, group, id))];
-      const e = index.endpoints.find((x) => x.key === id);
+      const e = every.find((x) => x.key === id);
       return e ? [{ id: node.listed(p.id, group, id), label: e.path, keywords: [e.method, e.summary, e.operationId].filter(Boolean).join(" "), icon: <Method method={e.method} />, open: openEndpoint(e), actions: [favouriteAction(connId, e.key)] }] : [];
     });
   const pinned = listed("fav", prefs?.favourites ?? []);
@@ -347,7 +350,7 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
     if (!r.parent && at && r.fit.match.state !== "notInSpec") mine.set(at, [...(mine.get(at) ?? []), r]);
   }
   const tags = new Map<string, ApiEndpoint[]>();
-  for (const e of index.endpoints) tags.set(tagOf(e), [...(tags.get(tagOf(e)) ?? []), e]);
+  for (const e of every) tags.set(tagOf(e), [...(tags.get(tagOf(e)) ?? []), e]);
   for (const [tag, endpoints] of tags) {
     rows.push({
       id: node.tag(p.id, tag),
