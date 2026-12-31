@@ -77,8 +77,10 @@ export default function GraphqlBuilder({ schema, text, operation: name, several,
           )}
           <label className="flex min-w-0 items-center gap-inline-sm" title={field?.deprecationReason ?? field?.description ?? undefined}>
             <Checkbox checked={node !== null} onCheckedChange={(on) => onText(tick(text, place, path, on === true))} />
-            <span className={`min-w-0 font-mono text-body-1 wrap-anywhere ${field?.deprecationReason != null ? "text-fg-muted" : ""}`}>{whole ? path.join(" › ") : step}</span>
-            <span className="truncate font-mono text-caption-1 text-fg-muted">{field ? String(field.type) : null}</span>
+            <span className={`min-w-0 font-mono text-body-1 wrap-anywhere ${field?.deprecationReason != null ? "text-fg-muted" : ""}`}>
+              {whole ? path.join(" › ") : step}
+              {field ? <span className="ms-inline-sm text-caption-1 text-fg-muted">{String(field.type)}</span> : null}
+            </span>
           </label>
           {field?.deprecationReason != null ? <Badge appearance="tint">{t(($) => $.graphql.old)}</Badge> : null}
         </div>

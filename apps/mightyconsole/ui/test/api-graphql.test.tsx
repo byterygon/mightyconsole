@@ -196,8 +196,8 @@ describe("the editor", () => {
 
 describe("the builder", () => {
   const tree = () => document.querySelector("[data-testid=query-builder]")!;
-  const box = (name: string) => [...tree().querySelectorAll("label")].find((l) => l.querySelector("span.font-mono")?.textContent === name && l.querySelector("[role=checkbox]"))?.querySelector("[role=checkbox]") ?? null;
-  const ticked = () => [...tree().querySelectorAll('[role=checkbox][aria-checked="true"]')].map((b) => b.closest("label")!.querySelector("span.font-mono")!.textContent);
+  const box = (name: string) => [...tree().querySelectorAll("label")].find((l) => l.querySelector("span.font-mono")?.firstChild?.textContent === name && l.querySelector("[role=checkbox]"))?.querySelector("[role=checkbox]") ?? null;
+  const ticked = () => [...tree().querySelectorAll('[role=checkbox][aria-checked="true"]')].map((b) => b.closest("label")!.querySelector("span.font-mono")!.firstChild!.textContent);
   const build = async () => {
     await click([...document.querySelectorAll("button")].find((b) => b.textContent === "Builder") ?? null);
     await waitFor(() => document.querySelector("[data-testid=query-builder]") !== null, "the builder");

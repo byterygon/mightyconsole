@@ -60,6 +60,7 @@ export default defineConfig({
       "api:graphql.document",
       "api:graphql.operation",
       "api:graphql.partDirective",
+      "api:graphql.query",
       "api:graphql.schema",
       "api:graphql.version",
       "api:definitions.pick",
