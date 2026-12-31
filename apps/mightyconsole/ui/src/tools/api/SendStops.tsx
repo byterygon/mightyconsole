@@ -22,6 +22,7 @@ import { ArrowClockwise, Key, LockClosed, Person, Send, Shield } from "@/lib/ico
 import type { ProfileRecord } from "@/profiles/record";
 import type { DescribedError } from "../types";
 import { type Environment, environmentsOf, sharedOf } from "./profile";
+import { running } from "./scripts";
 import { useApiState } from "./state";
 import { referenceOf, referencesIn, useVaultWords, VaultLoginDialog, vaultWhy } from "./VaultDialogs";
 import { type Given, isSecretName, variablesOf } from "./variables";
@@ -32,10 +33,15 @@ export interface Said {
   acceptedReferences?: string[];
 }
 
-/** The host a request of `protocol` goes to in `env`, as the person knows it: gRPC has an address of its own. */
-export const hostOf = (env: Environment | undefined, protocol?: ApiRequestProtocol | null): string => {
-  const url = protocol === "grpc" ? env?.grpcUrl : env?.baseUrl;
-  return url && URL.canParse(url) ? new URL(url).host : (url ?? "");
+/**
+ * The hosts a request of `protocol` may go to in `env`, as the person knows them; the server asks for
+ * the same ones (`send/vaults.rs`). A GraphQL document may be a subscription, which has an address of
+ * its own, and a script (`scripted`) may send a request below the base URL or make GraphQL of it.
+ */
+export const hostsOf = (env: Environment | undefined, protocol?: ApiRequestProtocol | null, scripted = false): string[] => {
+  const { baseUrl, graphqlUrl, subscriptionUrl, grpcUrl } = env ?? {};
+  const urls = protocol === "grpc" ? [grpcUrl] : scripted ? [baseUrl, graphqlUrl, subscriptionUrl] : protocol === "graphql" ? [graphqlUrl || baseUrl, subscriptionUrl] : [baseUrl];
+  return [...new Set(urls.flatMap((url) => (url ? [URL.canParse(url) ? new URL(url).host : url] : [])))];
 };
 
 /** The variable whose value holds a reference, for the words about it. */
@@ -276,9 +282,13 @@ export function useRunStops(connId: string | null, profile: ProfileRecord, envId
   const envs = environmentsOf(profile.fields);
   const variables = variablesOf({ envs, env: envId, mine: prefs?.variables ?? {}, api: sharedOf(profile.fields), allApis, mineSecrets: [], storedSecrets: [] });
   const env = envs.find((e) => e.id === envId);
-  const hostsOf = (requests: readonly string[] = []) => {
-    const hosts = requests.map((id) => hostOf(env, items.find((i) => i.id === id)?.protocol));
-    return fmt.list([...new Set(hosts.length > 0 ? hosts : [hostOf(env)])]);
+  const runHosts = (requests: readonly string[] = []) => {
+    const hosts = requests.flatMap((id) => {
+      const item = items.find((i) => i.id === id);
+      const scripted = item !== undefined && (item.scripts === true || running({ parent: item.parent ?? null, scripts: null }, items, profile.fields).above);
+      return hostsOf(env, item?.protocol, scripted);
+    });
+    return fmt.list([...new Set(requests.length > 0 ? hosts : hostsOf(env))]);
   };
-  return { ...useSendStops({ variables, run: true }), variables, hostsOf };
+  return { ...useSendStops({ variables, run: true }), variables, hostsOf: runHosts };
 }

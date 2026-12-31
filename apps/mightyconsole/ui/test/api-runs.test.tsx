@@ -189,15 +189,17 @@ describe("setting it up", () => {
   });
 
   test.each([
-    ["both kinds", ["r1", "r2"], "g.example:8443 and s.example"],
-    ["gRPC only", ["r1"], "g.example:8443"],
-    ["HTTP only", ["r2"], "s.example"],
-  ] as const)("the question about a vault names every host the run sends to: %s", async (_, ids, hosts) => {
+    ["both kinds", ["r1", "r2"], {}, "g.example:8443 and s.example"],
+    ["gRPC only", ["r1"], {}, "g.example:8443"],
+    ["HTTP only", ["r2"], {}, "s.example"],
+    ["GraphQL", ["r2"], { protocol: "graphql" }, "q.example"],
+    ["with a script", ["r2"], { scripts: true }, "s.example and q.example"],
+  ] as const)("the question about a vault names every host the run sends to: %s", async (_, ids, over, hosts) => {
     const fake = fakeClient({ run: run({ settings: { ...settings, requests: [...ids] } }) });
     const api = (fake.client as { api: { requests: { list: unknown }; runs: { startWrite: unknown } } }).api;
-    api.requests.list = async () => ({ items: ITEMS.map((i) => (i.id === "r1" ? { ...i, protocol: "grpc" } : i)) });
+    api.requests.list = async () => ({ items: ITEMS.map((i) => (i.id === "r1" ? { ...i, protocol: "grpc" } : i.id === "r2" ? { ...i, ...over } : i)) });
     api.runs.startWrite = async () => Promise.reject(new RpcError("InvalidArgument", "not confirmed", { details: { kind: "Invalid", field: "acceptedReferences", names: ["vault:corp/secret/data/pay#pw"] } }));
-    const profile = { ...p, fields: { environments: [{ id: "staging", name: "staging", baseUrl: "https://s.example", grpcUrl: "https://g.example:8443" }] } };
+    const profile = { ...p, fields: { environments: [{ id: "staging", name: "staging", baseUrl: "https://s.example", grpcUrl: "https://g.example:8443", graphqlUrl: "https://q.example/graphql" }] } };
     apiTreeData.load({ profile, connId: "c1", client: fake.client });
     await settle(10);
     const asks = () => document.querySelector("[data-reference]")?.textContent;

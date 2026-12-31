@@ -1348,7 +1348,7 @@ impl ApiRunsApi {
             &ctx,
             &conn,
             environment,
-            &requests,
+            (&requests, is_contract),
             known,
             &accepted,
         )

@@ -1882,20 +1882,24 @@ pub(super) async fn token(
 }
 
 /// Refuses requests one of which needs a sign-in the person has not made or an answer they have
-/// not given: in a run nobody is there for it (DOC-40 §3.2, §4.5).
+/// not given: in a run nobody is there for it (DOC-40 §3.2, §4.5). A `contract` run has no scripts.
 pub(super) async fn prepared(
     hub: &Arc<Hub>,
     ctx: &Ctx,
     value: &super::ApiConn,
     environment: &str,
-    requests: &[ApiItemDraft],
+    (requests, contract): (&[ApiItemDraft], bool),
     answers: Arc<Answers>,
     accepted: &[String],
 ) -> Result<(), ToolError> {
     let mut ready = ready_for(hub, ctx, &value.profile_id, environment).await?;
     ready.mine.answers = answers;
     all_answered(requests, &ready.mine).map_err(refused)?;
-    let drafts: Vec<&ApiItemDraft> = requests.iter().collect();
+    let scripted = |draft: &ApiItemDraft| {
+        let item = item_of(draft, &ready.mine);
+        !contract && !super::scripts::placed(&ready.profile, &ready.mine.items, &item).is_empty()
+    };
+    let drafts: Vec<_> = requests.iter().map(|r| (r, scripted(r))).collect();
     ready.values(hub, ctx, value, &drafts, accepted).await?;
     let names: std::collections::BTreeSet<String> = requests
         .iter()
@@ -1977,7 +1981,7 @@ impl Ready {
         hub: &Arc<Hub>,
         ctx: &Ctx,
         conn: &super::ApiConn,
-        drafts: &[&ApiItemDraft],
+        drafts: &[(&ApiItemDraft, bool)],
         accepted: &[String],
     ) -> Result<(), ToolError> {
         let target = &self.target;
@@ -2408,7 +2412,7 @@ pub(super) async fn send_noted(
         target: &target,
     };
     reading
-        .values(&[&draft], &env, &accepted, &mut mine)
+        .values(&[(&draft, !placed.is_empty())], &env, &accepted, &mut mine)
         .await?;
     if let Some(name) = scheme_name(&draft, &mine) {
         reading.parts(&name, &mut env, &mut mine).await?;
@@ -2497,7 +2501,9 @@ pub(super) async fn send_noted(
         .map_or(&draft, |(_, work, _, _)| &work.draft);
     if mine.scripted.is_some() {
         // A script of mine may have added one.
-        reading.values(&[sent], &env, &accepted, &mut mine).await?;
+        reading
+            .values(&[(sent, !placed.is_empty())], &env, &accepted, &mut mine)
+            .await?;
         if let Some((host, ..)) = &scripts {
             host.hide(mine.hidden.iter().cloned());
             if let Some(run) = run {

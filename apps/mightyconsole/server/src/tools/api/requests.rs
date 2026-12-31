@@ -1105,7 +1105,8 @@ fn summary(item: &ApiItem, known: &Known) -> ApiItemSummary {
         id: item.id.clone(),
         kind: item.kind,
         name: item.name.clone(),
-        protocol: item.protocol,
+        // A GraphQL body saved before the field was there says it too.
+        protocol: ApiRequestProtocol::of(Some(item.protocol), item.body.as_ref()),
         parent: item.parent.clone(),
         endpoint: item.endpoint.clone(),
         method: item.method.clone(),

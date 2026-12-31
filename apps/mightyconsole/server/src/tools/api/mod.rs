@@ -446,8 +446,8 @@ pub struct ApiConn {
     /// The tokens the server asked for, for this connection only (DOC-30 OQ 35).
     pub tokens: tokens::Tokens,
     /// The references to a vault that a shared variable or a sample names and the person
-    /// confirmed, each with the address its value goes to: the base URL, or for gRPC the gRPC
-    /// address (DOC-40 §5).
+    /// confirmed, each with the address its value goes to: the base URL, or the address for
+    /// gRPC, GraphQL or its subscriptions (DOC-40 §5).
     accepted: std::sync::Mutex<std::collections::BTreeSet<(String, String)>>,
 }
 
