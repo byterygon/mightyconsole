@@ -625,8 +625,9 @@ pub async fn sync(
 ) -> Result<ApiSchemaSyncOutput, ToolError> {
     let kind = of.key();
     // Another lock than that of `changing`: the API may take a minute to answer.
+    // It goes with the write, as that one does.
     let asking = lock_of(&format!("{profile_id}\0{kind}\0asking"));
-    let _asking = asking.lock().await;
+    let asking = asking.lock_owned().await;
     let row = {
         let (store, id) = (Arc::clone(&store), profile_id.to_owned());
         blocking(move || store.api_schema(&id, kind).map_err(store_error)).await?
@@ -674,7 +675,7 @@ pub async fn sync(
         Ok::<_, ToolError>((Known::Grpc(schema.await?), found.undescribed))
     };
     let found = found.await;
-    // Only an upload writes the row while this one asks.
+    // The other syncs wait until this one is written, so whatever came in meanwhile is an upload.
     let uploaded = move |now: &SpecRow| {
         now.definition.as_deref() == Some(UPLOAD) && now.last_attempt != row.last_attempt
     };
@@ -684,6 +685,7 @@ pub async fn sync(
         Err(e) => {
             let failed = attempt("failed", Some(e.message.clone()));
             changing(store, id, kind, move |store, id, mut row| {
+                let _asking = asking;
                 if uploaded(&row) {
                     return Ok(());
                 }
@@ -704,6 +706,7 @@ pub async fn sync(
         unchanged: attempt("unchanged", None),
     };
     changing(store, id, kind, move |store, id, row| {
+        let _asking = asking;
         if uploaded(&row) {
             return Ok(ApiSchemaSyncOutput {
                 sync: super::sync::recent(&row),
@@ -1366,3 +1369,6 @@ impl ApiSchemaApi {
         .await?)
     }
 }
+
+#[cfg(test)]
+mod tests;

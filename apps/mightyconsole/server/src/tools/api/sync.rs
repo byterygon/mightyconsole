@@ -40,7 +40,7 @@ pub enum ApiSyncOutcome {
     New,
     /// The document is the one kept.
     Unchanged,
-    /// The last attempt, made less than 30 s ago.
+    /// The last attempt, made less than 30 s ago, or an upload came in while the API was asked.
     Recent,
     Failed,
 }
