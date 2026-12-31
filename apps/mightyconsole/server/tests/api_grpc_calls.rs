@@ -1337,22 +1337,37 @@ async fn a_schema_that_cannot_be_read_leaves_the_list_of_requests() {
 }
 
 #[tokio::test]
-async fn a_postman_export_leaves_grpc_requests_out_and_names_them() {
+async fn a_postman_export_names_what_it_leaves_out() {
     let (mut b, _api, _, conn) = ready().await;
     // It also holds what looks like a secret: no reason to ask about what is not written.
     let leaky = json!({ "headers": [{ "name": "x-debug", "value": "Bearer typed-value-123" }] });
     let grpc = call(&conn, "Get", json!({ "id": "a" }), leaky)["request"].clone();
     let http = crate::api_send::outside("POST", "/plain");
-    for (n, name, request) in [(10, "By gRPC", grpc), (11, "By HTTP", http)] {
+    let graphql = |payload: &str| {
+        let mut request = http.clone();
+        request["body"] = json!({ "mediaType": "application/json", "text": "", "form": [],
+            "graphql": { "query": "subscription { a }", "variables": "", "initPayload": payload } });
+        request
+    };
+    let (init, blank) = (
+        graphql("{\"authorization\": \"Bearer typed-value-456\"}"),
+        graphql(" "),
+    );
+    for (n, name, request) in [
+        (10, "By gRPC", grpc),
+        (11, "By HTTP", http.clone()),
+        (12, "Prices", init),
+        (13, "Without a payload", blank),
+    ] {
         crate::api_runs::save(&mut b.admin, n, &conn, name, request, Value::Null).await;
     }
     let postman = json!({ "connId": conn, "format": "postman" });
     b.admin.call(20, "api.requests.export", postman).await;
     let out = b.admin.result(20).await;
-    let dropped = out["dropped"].as_array().unwrap();
-    assert_eq!(dropped.len(), 1, "{out}");
-    assert_eq!(dropped[0]["name"], "By gRPC");
-    assert_eq!(dropped[0]["what"], "grpc");
+    let dropped = out["dropped"].as_array().unwrap().iter();
+    let dropped: Vec<_> = dropped.map(|d| (&d["name"], &d["what"])).collect();
+    let (grpc, init) = (json!(["By gRPC", "grpc"]), json!(["Prices", "initPayload"]));
+    assert_eq!(dropped, [(&grpc[0], &grpc[1]), (&init[0], &init[1])]);
     assert_eq!(out["findings"], json!([]));
     let text = |out: &Value| {
         let file = BASE64.decode(out["files"][0]["base64"].as_str().unwrap());
@@ -1361,8 +1376,9 @@ async fn a_postman_export_leaves_grpc_requests_out_and_names_them() {
     let written = text(&out);
     assert!(written.contains("By HTTP") && !written.contains("By gRPC"));
     assert!(!written.contains("shop.v1.Shop"), "{written}");
+    assert!(written.contains("Prices") && !written.contains("typed-value"));
 
-    // Our own format keeps it, as what it is.
+    // Our own format keeps both, as what they are.
     let own = json!({ "connId": conn });
     b.admin.call(21, "api.requests.export", own.clone()).await;
     let keys: Vec<Value> = b.admin.result(21).await["findings"]
@@ -1371,7 +1387,7 @@ async fn a_postman_export_leaves_grpc_requests_out_and_names_them() {
         .iter()
         .map(|f| f["key"].clone())
         .collect();
-    assert_eq!(keys.len(), 1);
+    assert_eq!(keys.len(), 2);
     let mut own = own;
     own["kept"] = json!(keys);
     b.admin.call(22, "api.requests.export", own).await;
@@ -1381,4 +1397,7 @@ async fn a_postman_export_leaves_grpc_requests_out_and_names_them() {
     let requests = file["requests"].as_array().unwrap();
     let grpc = requests.iter().find(|r| r["name"] == "By gRPC").unwrap();
     assert_eq!(grpc["protocol"], "grpc");
+    let init = requests.iter().find(|r| r["name"] == "Prices").unwrap();
+    let payload = init["body"]["graphql"]["initPayload"].as_str().unwrap();
+    assert!(payload.contains("typed-value-456"));
 }

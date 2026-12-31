@@ -319,6 +319,8 @@ export function ExportDialog({ onClose, client, connId, name, active }: { onClos
     switch (what) {
       case "grpc":
         return t(($) => $.exportDialog.dropped.grpc);
+      case "initPayload":
+        return t(($) => $.exportDialog.dropped.initPayload);
     }
   };
   const run = async (keep: string[]) => {

@@ -186,21 +186,21 @@ describe("export", () => {
   });
 
   test.each([
-    ["en", "Export", "Close", "Not in the Postman file", "Postman files hold no gRPC requests:"],
-    ["vi", "Xuất", "Đóng", "Không có trong tệp Postman", "Tệp Postman không chứa được request gRPC:"],
-  ] as const)("a request the file does not hold is named before the dialog goes (%s)", async (lang, submit, close, title, line) => {
+    ["en", "Export", "Close", "Not in the Postman file", "Postman files hold no gRPC requests:", "Without their init payload, which Postman files do not hold:"],
+    ["vi", "Xuất", "Đóng", "Không có trong tệp Postman", "Tệp Postman không chứa được request gRPC:", "Thiếu init payload, vì tệp Postman không chứa được:"],
+  ] as const)("a request the file does not hold is named before the dialog goes (%s)", async (lang, submit, close, title, line, payload) => {
     await useLanguage(lang);
     (URL as unknown as { createObjectURL: () => string }).createObjectURL = () => "blob:x";
     (URL as unknown as { revokeObjectURL: () => void }).revokeObjectURL = () => undefined;
     HTMLAnchorElement.prototype.click = () => undefined;
     const closed = vi.fn();
-    const { client } = fakeClient({ dropped: [{ id: "g1", name: "Get stock", what: "grpc" }, { id: "g2", name: "Watch stock", what: "grpc" }] });
+    const { client } = fakeClient({ dropped: [{ id: "g1", name: "Get stock", what: "grpc" }, { id: "g2", name: "Watch stock", what: "grpc" }, { id: "q1", name: "Prices", what: "initPayload" }] });
     render(<ExportDialog onClose={closed} client={client as never} connId="c1" name="payments-api" active="staging" />);
     await settle();
     await click(button(submit));
     await settle(8);
     const note = document.querySelector("[data-testid=export-dropped]");
-    expect(note?.textContent).toBe(`${title}${line}Get stockWatch stock`);
+    expect(note?.textContent).toBe(`${title}${line}Get stockWatch stock${payload}Prices`);
     expect(closed).not.toHaveBeenCalled();
     expect(await axeViolations(document.body)).toEqual([]);
     await click(button(close));

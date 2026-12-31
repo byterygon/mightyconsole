@@ -304,13 +304,19 @@ fn write_export(
     if format == ApiExportFormat::Postman {
         items.retain(|_, item| {
             let kept = item.protocol != ApiRequestProtocol::Grpc;
-            if !kept {
-                dropped.push(ApiExportDropped {
-                    id: item.id.clone(),
-                    name: item.name.clone(),
-                    what: ApiExportDroppedWhat::Grpc,
-                });
-            }
+            let graphql = item.body.as_mut().and_then(|b| b.graphql.as_mut());
+            // Taken out: nothing asks about a secret in what is not written.
+            let payload = graphql.and_then(|g| g.init_payload.take());
+            let what = match payload.is_some_and(|p| !p.trim().is_empty()) {
+                _ if !kept => Some(ApiExportDroppedWhat::Grpc),
+                true => Some(ApiExportDroppedWhat::InitPayload),
+                false => None,
+            };
+            dropped.extend(what.map(|what| ApiExportDropped {
+                id: item.id.clone(),
+                name: item.name.clone(),
+                what,
+            }));
             kept
         });
         dropped.sort_by(|a, b| a.name.cmp(&b.name));

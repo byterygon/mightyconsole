@@ -328,7 +328,8 @@
   "exportDialog": {
     "button": "Xuất…",
     "dropped": {
-      "grpc": "Tệp Postman không chứa được request gRPC:"
+      "grpc": "Tệp Postman không chứa được request gRPC:",
+      "initPayload": "Thiếu init payload, vì tệp Postman không chứa được:"
     },
     "droppedTitle": "Không có trong tệp Postman",
     "findingsLine": "Giữ từng giá trị có chủ đích, hoặc chuyển sang biến secret rồi xuất lại.",
