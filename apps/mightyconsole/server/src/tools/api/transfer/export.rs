@@ -80,6 +80,9 @@ pub struct ApiExportOutput {
     /// Not yet moved or kept: while any is listed, `files` is empty.
     pub findings: Vec<ApiExportFinding>,
     pub files: Vec<ApiExportFile>,
+    /// The names of requests the format has no place for: they are in no file. A Postman
+    /// collection holds no gRPC.
+    pub left_out: Vec<String>,
 }
 
 /// What an export holds, gathered from the store.

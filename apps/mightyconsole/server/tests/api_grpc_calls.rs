@@ -1321,3 +1321,47 @@ async fn a_schema_that_cannot_be_read_leaves_the_list_of_requests() {
     let e: Value = serde_json::from_slice(&b.admin.frame(21).await.payload).unwrap();
     assert!(e.to_string().contains("version 99"), "{e}");
 }
+
+#[tokio::test]
+async fn a_postman_export_leaves_grpc_requests_out_and_names_them() {
+    let (mut b, _api, _, conn) = ready().await;
+    // It also holds what looks like a secret: no reason to ask about what is not written.
+    let leaky = json!({ "headers": [{ "name": "x-debug", "value": "Bearer typed-value-123" }] });
+    let grpc = call(&conn, "Get", json!({ "id": "a" }), leaky)["request"].clone();
+    let http = crate::api_send::outside("POST", "/plain");
+    for (n, name, request) in [(10, "By gRPC", grpc), (11, "By HTTP", http)] {
+        crate::api_runs::save(&mut b.admin, n, &conn, name, request, Value::Null).await;
+    }
+    let postman = json!({ "connId": conn, "format": "postman" });
+    b.admin.call(20, "api.requests.export", postman).await;
+    let out = b.admin.result(20).await;
+    assert_eq!(out["leftOut"], json!(["By gRPC"]), "{out}");
+    assert_eq!(out["findings"], json!([]));
+    let text = |out: &Value| {
+        let file = BASE64.decode(out["files"][0]["base64"].as_str().unwrap());
+        String::from_utf8(file.unwrap()).unwrap()
+    };
+    let written = text(&out);
+    assert!(written.contains("By HTTP") && !written.contains("By gRPC"));
+    assert!(!written.contains("shop.v1.Shop"), "{written}");
+
+    // Our own format keeps it, as what it is.
+    let own = json!({ "connId": conn });
+    b.admin.call(21, "api.requests.export", own.clone()).await;
+    let keys: Vec<Value> = b.admin.result(21).await["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["key"].clone())
+        .collect();
+    assert_eq!(keys.len(), 1);
+    let mut own = own;
+    own["kept"] = json!(keys);
+    b.admin.call(22, "api.requests.export", own).await;
+    let out = b.admin.result(22).await;
+    assert_eq!(out["leftOut"], json!([]));
+    let file: Value = serde_json::from_str(&text(&out)).unwrap();
+    let requests = file["requests"].as_array().unwrap();
+    let grpc = requests.iter().find(|r| r["name"] == "By gRPC").unwrap();
+    assert_eq!(grpc["protocol"], "grpc");
+}

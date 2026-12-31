@@ -17,12 +17,13 @@ use ts_rs::TS;
 use super::super::mine_secrets;
 use super::super::prefs::{self, Prefs};
 use super::super::requests::{
-    ApiAuthChoice, ApiItem, ApiItemDraft, ApiItemKind, current_spec, decode_all, mine_error,
+    ApiAuthChoice, ApiItem, ApiItemDraft, ApiItemKind, ApiRequestProtocol, current_spec,
+    decode_all, mine_error,
 };
 use super::super::send::INLINE_BYTES;
 use super::super::variables::{Own, Values, shared};
 use super::super::{ApiEnvironmentTarget, TOOL, blocking, conn, store_of};
-use super::export::{ApiExportFile, ApiExportInput, ApiExportOutput, Export};
+use super::export::{ApiExportFile, ApiExportFormat, ApiExportInput, ApiExportOutput, Export};
 use super::{ApiCurlInput, ApiImportOutput, Destination, Imported, MAX_FILE};
 use crate::core::{Hub, ToolError, ToolErrorKind, ToolResult};
 use crate::store::Store;
@@ -294,17 +295,29 @@ fn write_export(
             Some((env.to_owned(), name.to_owned()))
         })
         .collect();
+    let format = input.format.unwrap_or_default();
+    let mut items = exported_items(store, profile, user, input.samples == Some(true))?;
+    let mut left_out = Vec::new();
+    if format == ApiExportFormat::Postman {
+        items.retain(|_, item| {
+            let kept = item.protocol != ApiRequestProtocol::Grpc;
+            if !kept {
+                left_out.push(item.name.clone());
+            }
+            kept
+        });
+        left_out.sort();
+    }
     let export = Export {
         api: &api.name,
         environments: &api.environments,
         shared: api.shared(at.as_deref()),
         environment: at.as_deref(),
-        items: exported_items(store, profile, user, input.samples == Some(true))?,
+        items,
         variables: &prefs.variables,
         as_is: prefs.as_is.clone().unwrap_or_default(),
         secrets,
     };
-    let format = input.format.unwrap_or_default();
     let kept = input.kept.unwrap_or_default();
     let (kept, open): (Vec<_>, Vec<_>) = export
         .findings(format)
@@ -322,6 +335,7 @@ fn write_export(
     let out = ApiExportOutput {
         findings: open,
         files: Vec::new(),
+        left_out,
     };
     Ok((out, files, kept))
 }
