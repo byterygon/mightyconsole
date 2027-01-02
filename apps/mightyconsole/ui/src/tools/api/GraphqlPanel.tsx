@@ -57,6 +57,13 @@ export interface GraphqlPanelProps {
 
 type Editor = Parameters<NonNullable<CodeEditorProps["onEditorReady"]>>[0];
 
+/** Inside a Suspense: calls `then` once what stands beside it is loaded and drawn. */
+function Loaded({ then }: { then(): void }) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- once
+  useEffect(then, []);
+  return null;
+}
+
 export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload, refused, socket, variables, vaults, spot, onSpot }: GraphqlPanelProps) {
   const { t } = useTranslation("api");
   const { module } = useGraphql();
@@ -66,10 +73,10 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
   const [docs, setDocs] = useState(false);
   const sheet = useRef<HTMLDivElement>(null);
   const pane = useRef<HTMLDivElement>(null);
-  // Where the two stand one below the other, what was opened comes into view.
-  useEffect(() => {
-    if ((docs || side === "builder") && pane.current && sheet.current && pane.current.offsetTop > sheet.current.offsetTop) pane.current.scrollIntoView?.({ block: "start" });
-  }, [docs, side]);
+  /** Where the two stand one below the other, what was opened comes into view. */
+  const intoView = () => {
+    if (pane.current && sheet.current && pane.current.offsetTop > sheet.current.offsetTop) pane.current.scrollIntoView?.({ block: "start" });
+  };
   const [uploading, setUploading] = useState(false);
   const [wrong, setWrong] = useState<CodeDiagnostic[]>([]);
   const editor = useRef<Editor | null>(null);
@@ -132,6 +139,8 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
       hoverName(of, monaco);
       stop.current?.();
       editor.current = of;
+      // Beside the docs or the builder it is narrow: a long line goes on below, not out of sight.
+      of.updateOptions({ wordWrap: "on" });
       setReady(true);
       const model = of.getModel();
       const provider = monaco.languages.registerHoverProvider("graphql", {
@@ -170,7 +179,7 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
   const line = (at: number, message: string) => t(($) => $.graphql.line, { line: at, message });
 
   return (
-    <div className="flex flex-col gap-stack-md">
+    <div className="flex flex-col gap-stack-sm">
       <div className="flex flex-wrap items-center gap-inline-md">
         {built ? (
           <ToggleGroup aria-label={t(($) => $.graphql.view)} size="small" value={[side === "builder" ? "builder" : "text"]} onValueChange={(v) => (setDocs(false), v[0] && setSide(v[0] === "builder" ? "builder" : "variables"))}>
@@ -254,6 +263,7 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
           {built && shows !== "variables" ? (
             <Suspense fallback={<span className="text-caption-1 text-fg-muted">{t(($) => $.spec.loading)}</span>}>
               {docs ? <GraphqlDocs schema={built} /> : null}
+              <Loaded key={shows} then={intoView} />
               {/* Behind the docs it keeps what was opened in it. */}
               {side === "builder" ? (
                 <div className={docs ? "hidden" : "contents"}>

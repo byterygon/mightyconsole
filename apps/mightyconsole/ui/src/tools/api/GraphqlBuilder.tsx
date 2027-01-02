@@ -118,7 +118,7 @@ export default function GraphqlBuilder({ schema, text, operation: name, several,
   const typeOver = (path: Path) => path.slice(0, -1).reduce<GraphQLNamedType | null | undefined>((type, step) => under(schema, type, step).type, root);
 
   return (
-    <section aria-label={t(($) => $.graphql.fields)} className="flex max-h-panel-lg min-h-0 flex-col gap-stack-sm overflow-auto" data-testid="query-builder">
+    <section aria-label={t(($) => $.graphql.fields)} className="flex max-h-panel-lg min-h-0 flex-col gap-stack-sm overflow-auto p-inline-xs" data-testid="query-builder">
       <SearchInput size="small" aria-label={t(($) => $.graphql.searchFields)} placeholder={t(($) => $.graphql.searchFields)} value={typed} onValueChange={setTyped} />
       {!now ? (
         <p role="status" className="text-caption-1 text-warning-fg">

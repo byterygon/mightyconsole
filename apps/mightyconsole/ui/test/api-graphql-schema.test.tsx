@@ -178,7 +178,7 @@ describe("the schema's page", () => {
     expect(change({ before: "A @deprecated", after: "B @deprecated" })).toBe("A @deprecated became B @deprecated");
     await useLanguage("pseudo" as never);
     await open(schemaServer([SDL, SDL], { misfits: [MISFIT], failed: "x" }));
-    expect(leftovers(document.body, [...DATA, ..."Account.iban Payment.amount Payment.total Query.payments first Payments of an account x Dec min ago".split(" ")])).toEqual([]);
+    expect(leftovers(document.body, [...DATA, ..."Account.iban Payment.amount Payment.total Query.payments first Payments of an account x min ago".split(" "), ...new Intl.DateTimeFormat("en-GB", { month: "short" }).format().split(" ")])).toEqual([]);
   });
 });
 

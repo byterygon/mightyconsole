@@ -37,18 +37,18 @@ const QUERY = "query Accounts {\n  account(id: 1) { id }\n}";
 const REFUND = 'mutation RefundPayment {\n  refund(payment: "p") { id }\n}';
 const VIEWER = { user: "human:oidc:bob", displayName: "Bob", roles: [{ role: "viewer", scope: null, via: "direct" }], permissions: [{ perm: "api.read", everywhere: true, scope: [] }], workspaces: [], groups: [] } as unknown as Me;
 /** The server's refusal of a read that needs the right to write; `field` marks the one that can go again. */
-const refusal = (message: string, { field, kind = "Invalid" }: { field?: string; kind?: string } = {}) => new RpcError("InvalidArgument", message, { correlation_id: "c-1", details: { kind, system: "api", message, retryable: false, ...(field ? { field } : {}) } });
+const refusal = (message: string, { field, names, kind = "Invalid" }: { field?: string; names?: string[]; kind?: string } = {}) => new RpcError("InvalidArgument", message, { correlation_id: "c-1", details: { kind, system: "api", message, retryable: false, ...(field ? { field } : {}), ...(names ? { names } : {}) } });
 const answer = (body: unknown, more: object = {}) => {
   const text = JSON.stringify(body);
   return { status: 200, reason: "OK", headers: [{ name: "content-type", value: "application/json" }], body: { base64: btoa(text), bytes: text.length, cut: false }, url: "https://s.example/graphql", environment: "staging", credential: { whose: "none" }, unencrypted: false, replaced: [], cookiesSet: [], inHistory: true, rules: [], timeline: { requestLine: "POST /graphql HTTP/1.1", requestHeaders: [], bytesOut: 1, responseLine: "HTTP/1.1 200 OK", timings: { connectMs: 1, firstByteMs: 1, totalMs: 2 }, hops: [], dynamic: [] }, ...more };
 };
 
-async function open(query: string, { active = "staging", me, params = { request: "g1" }, out = answer({ data: {} }), draft = {}, misfits = [] as unknown[], read }: { read?: () => unknown; active?: string; me?: Me; params?: Record<string, unknown>; out?: object; draft?: Partial<ApiItemDraft>; misfits?: unknown[] } = {}) {
+async function open(query: string, { active = "staging", me, params = { request: "g1" }, out = answer({ data: {} }), draft = {}, misfits = [] as unknown[], read }: { read?: (input: Record<string, unknown>, name: string) => unknown; active?: string; me?: Me; params?: Record<string, unknown>; out?: object; draft?: Partial<ApiItemDraft>; misfits?: unknown[] } = {}) {
   const calls: [string, Record<string, unknown>][] = [];
   const opened: unknown[] = [];
   const server = schemaServer([SDL], { misfits });
   const request = { id: "g1", kind: "request", name: "Accounts", method: "POST", path: "/graphql", protocol: "graphql", params: [], headers: [], auth: { kind: "none" }, variables: {}, after: [], body: { mediaType: "application/json", text: "", form: [], graphql: { query, variables: "" } }, etag: "e", createdAt: 1, updatedAt: 1, ...draft };
-  const send = (name: string) => async (input: Record<string, unknown>) => (calls.push([name, input]), (name === "read" && read?.()) || out);
+  const send = (name: string) => async (input: Record<string, unknown>) => (calls.push([name, input]), read?.(input, name) || out);
   const client = {
     api: {
       schema: server.schema,
@@ -218,7 +218,7 @@ describe("a send", () => {
   });
 
   const NEEDS = 'this GraphQL request needs the permission to write (api.write): it has a query parameter of its own';
-  const counted = () => { throw refusal(NEEDS, { field: "request.needsWrite" }); };
+  const counted = (_: unknown, name: string) => { if (name === "read") throw refusal(NEEDS, { field: "request.needsWrite" }); };
   const failure = () => document.querySelector("[data-testid=send-error]")?.textContent;
 
   test("a query the server counts as a write goes again as one, once, for whoever may write", async () => {
@@ -239,6 +239,48 @@ describe("a send", () => {
     await click(byRole("button", "Send query", dialog));
     await settle(8);
     expect(calls.map(([n, i]) => [n, i["protectedConfirmed"]])).toEqual([["read", null], ["write", true]]);
+  });
+
+  /** It asks first, then for the consent to a vault value, then counts the read as a write. */
+  const asking = (input: Record<string, unknown>, name: string) => {
+    if (!input["answers"]) throw refusal("it asks", { field: "answers", names: ["Order number"] });
+    if (!input["acceptedReferences"]) throw refusal("it reads a vault", { field: "acceptedReferences", names: ["vault:corp/secret/data/pay#pw"] });
+    counted(input, name);
+  };
+  const answerAll = async () => {
+    await click(sendButton());
+    await waitFor(() => byRole("dialog") !== null, "the questions");
+    await type(byRole("dialog")!.querySelector("input")!, "42");
+    await click(byRole("button", "Send", byRole("dialog")!));
+    await waitFor(() => byRole("button", "Read and send") !== null, "the vault value");
+    await click(byRole("button", "Read and send"));
+    await settle(8);
+  };
+  const SAID = { answers: { "Order number": expect.anything() }, acceptedReferences: ["vault:corp/secret/data/pay#pw"] };
+
+  test("what was answered goes with the write, and is not asked twice", async () => {
+    const { calls } = await open(QUERY, { read: asking });
+    await answerAll();
+    expect(calls.map(([n]) => n)).toEqual(["read", "read", "read", "write"]);
+    expect(calls.at(-1)![1]).toMatchObject(SAID);
+    expect(calls.at(-1)![1]["answers"]).toEqual(calls.at(-2)![1]["answers"]);
+    expect(byRole("dialog") ?? byRole("alertdialog")).toBeNull();
+  });
+
+  test("nor after the question of a protected environment; another send asks again", async () => {
+    const { calls } = await open(QUERY, { read: asking, active: "prod" });
+    await answerAll();
+    expect(calls.map(([n]) => n)).toEqual(["read", "read", "read"]);
+    expect(byRole("alertdialog")!.textContent).toContain("Send the query Accounts to production?");
+    await click(byRole("button", "Send query", byRole("alertdialog")!));
+    await settle(8);
+    expect(calls.map(([n]) => n)).toEqual(["read", "read", "read", "write"]);
+    expect(calls.at(-1)![1]).toMatchObject({ ...SAID, protectedConfirmed: true });
+    expect(byRole("dialog") ?? byRole("alertdialog")).toBeNull();
+    await click(sendButton());
+    await settle(8);
+    expect(calls.at(-1)![1]["answers"]).toBeUndefined();
+    expect(byRole("dialog")).not.toBeNull();
   });
 
   test("a viewer reads why, and nothing goes again; nor does any other refusal", async () => {
@@ -333,7 +375,7 @@ test("a snippet goes to the address and carries the chosen operation", () => {
 
 test("nothing is left in English in another language", async () => {
   await useLanguage("pseudo" as never);
-  const words = [...DATA, ..."Accounts staging production plain GQL https s.example graphql RefundPayment api Dec min ago".split(" ")];
+  const words = [...DATA, ..."Accounts staging production plain GQL https s.example graphql RefundPayment api min ago".split(" "), ...new Intl.DateTimeFormat("en-GB", { month: "short" }).format().split(" ")];
   // The editor's label is translated too, so `open` does not find it.
   await open(REFUND, { me: VIEWER }).catch(() => undefined);
   await settle(8);

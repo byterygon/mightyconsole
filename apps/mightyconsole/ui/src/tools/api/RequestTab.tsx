@@ -69,7 +69,7 @@ import { fileNameOf, header, procedureOf, readBody, redirectOf } from "./send";
 import { placeOf } from "./page-parts";
 import { chooseEnvironment, reloadItems, reloadSamples, setVariables, toggleFavourite, touchRecent, useApiState, useReread } from "./state";
 import { Method, openFolder } from "./tree";
-import { NotSent, hostsOf, useSendStops } from "./SendStops";
+import { NotSent, type Said, hostsOf, useSendStops } from "./SendStops";
 import { VariableSuggest } from "./VariableSuggest";
 import { variablesOf } from "./variables";
 import { VaultPickDialog } from "./VaultDialogs";
@@ -215,6 +215,8 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   const [shown, setShown] = useState<Shown>({ kind: "none" });
   // What waits for the person's word before it goes to a protected environment.
   const [confirming, setConfirming] = useState<Draft | null>(null);
+  // What was answered before a send turned out to need the question above: it is not asked again.
+  const told = useRef<{ env: string; said: Said } | null>(null);
   const [part, setPart] = useState<string | null>(null);
   /** A change to an HTTP request that loses something, while it is asked. */
   const [changing, setChanging] = useState<{ to: Draft; lost: boolean; from: string | null } | null>(null);
@@ -496,13 +498,18 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     const procedure = confirmed ? "write" : procedureFor(what);
     // The server may still count a read as a write (`?tenant=1` of its own): it says so before anything
     // leaves, and then it goes as one, once.
-    const isWrite = (e: unknown) => procedure === "read" && writeGate === null && describeError(e).field === NEEDS_WRITE;
+    const isWrite = (e: unknown) => as === "read" && writeGate === null && describeError(e).field === NEEDS_WRITE;
+    let as = procedure;
     let asks = false;
+    let given: Said = {};
     if (procedure === "write" && active.protected && !confirmed) {
       setConfirming(what);
       return false;
     }
     setConfirming(null);
+    // An answer or a vault value is for the environment it was given for.
+    const said: Said = confirmed && told.current?.env === active.id ? told.current.said : {};
+    told.current = null;
     const controller = new AbortController();
     sending.current = controller;
     // Not after a step to another request: the page is that one's.
@@ -523,15 +530,17 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       const input = { connId, environment: env, request, timeoutMs: null, protectedConfirmed: confirmed ? true : null };
       // The server's own limit is 300 s; the call waits a little longer for its answer.
       const out = await stops.through((said) => {
-        const call = (as: "read" | "write") => client.api.send[as]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 });
-        return call(procedure).catch((e: unknown) => {
+        given = said;
+        const call = () => client.api.send[as]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 });
+        return call().catch((e: unknown) => {
           if (!isWrite(e) || active.protected) throw e;
-          return call("write");
+          as = "write";
+          return call();
         });
       }, hosts, (asking) => {
         if (current()) asking ? setShown(before) : go();
         return current();
-      });
+      }, said);
       if (out === null) return false;
       if (!current() || controller.signal.aborted) {
         // Nobody will read what it opened. History has it a moment after it closed.
@@ -560,6 +569,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     } catch (e) {
       if (isWrite(e) && active.protected && current() && !controller.signal.aborted) {
         asks = true;
+        told.current = { env, said: given };
         setShown(before);
         setConfirming(what);
         return false;
@@ -921,7 +931,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
             </TabsList>
             <VariableSuggest variables={variables} onVault={vaults.length > 0 ? (give) => setPicking({ give }) : undefined}>
             {gql.on && draft.body?.graphql ? (
-            <TabsContent value="query" className="flex flex-col gap-stack-md pt-stack-md">
+            <TabsContent value="query" className="flex flex-col gap-stack-sm pt-stack-sm">
               {asSaved ? <GraphqlMisfit client={client} connId={connId} request={draft.id!} onSpot={setQuerySpot} onChange={(version) => openTab({ kind: "api.graphql", params: version === undefined ? {} : { version }, title: t(($) => $.graphql.page) })} /> : null}
               <GraphqlPanel client={client} connId={connId} given={draft.body.graphql} onChange={setGraphql} asked={envs.some((e) => e.graphqlUrl)} mayUpload={mayEditProfile(profile) && updateProfile !== undefined && uploadGate === null} refused={writeGate && !gql.waits ? gql.needs : null} socket={gql.socket} variables={variables} vaults={vaults} spot={querySpot} onSpot={() => setQuerySpot(null)} />
             </TabsContent>
@@ -1102,6 +1112,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       />
       <AlertDialog open={confirming !== null} onOpenChange={(open) => {
         if (open) return;
+        told.current = null;
         toFile.current = false;
         setConfirming(null);
       }}>

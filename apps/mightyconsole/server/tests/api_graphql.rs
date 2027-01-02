@@ -496,6 +496,8 @@ async fn a_read_that_is_a_write_is_refused_before_its_login_and_goes_once_as_a_w
     api.say(DATA).await;
     op.result(11).await;
     b.site.quiet().await;
+    // What was refused is no send of history's.
+    assert_eq!(history(&mut op, 12, &conn).await.len(), 1);
 }
 
 #[tokio::test]
