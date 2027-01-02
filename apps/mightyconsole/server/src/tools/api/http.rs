@@ -25,6 +25,7 @@ use super::graphql::socket::{self, Socket, Subscribe};
 use super::live::ApiLiveProtocol;
 use super::ntlm::Ntlm;
 use super::requests::ApiHttpVersion;
+use super::websocket;
 use crate::core::outbound::{Conn, Connector};
 use crate::core::{ToolError, ToolErrorKind};
 
@@ -50,6 +51,9 @@ pub struct Wire<'a> {
     pub streams: bool,
     /// The request asks for a WebSocket, and this is said on it.
     pub subscribe: Option<&'a Subscribe>,
+    /// The request asks for a WebSocket for the person's own messages, and offers these
+    /// subprotocols.
+    pub messages: Option<&'a [String]>,
 }
 
 impl Wire<'_> {
@@ -59,6 +63,7 @@ impl Wire<'_> {
         ntlm: None,
         streams: false,
         subscribe: None,
+        messages: None,
     };
 }
 
@@ -98,6 +103,8 @@ pub struct Exchange {
     /// The unread body of a stream (DOC-41 §4): reading it goes on past the deadline, and
     /// dropping it closes the connection.
     pub rest: Option<Rest>,
+    /// The WebSocket that [`Wire::messages`] asked for.
+    pub websocket: Option<websocket::Socket>,
 }
 
 /// What goes on after the answer.
@@ -298,12 +305,15 @@ pub async fn exchange(
     wire: Wire<'_>,
 ) -> Result<Exchange, ToolError> {
     let started = Instant::now();
-    let version = match (wire.ntlm, wire.subscribe) {
-        (None, None) => wire.version,
+    let version = match (wire.ntlm, wire.subscribe, wire.messages) {
+        (None, None, None) => wire.version,
         // It signs in a connection, which HTTP/2 shares; a WebSocket is asked for over HTTP/1.1.
         _ => Some(ApiHttpVersion::Http1),
     };
     let key = wire.subscribe.map(|_| socket::ask(request.headers_mut()));
+    let own_key = wire
+        .messages
+        .map(|offered| websocket::ask(request.headers_mut(), offered));
     let work = async {
         let link = connect(&mut connector, tls, url, version).await?;
         if version == Some(ApiHttpVersion::Http2) && !link.http2 {
@@ -376,6 +386,15 @@ pub async fn exchange(
                 )
             })
             .collect();
+        if let (Some(offered), Some(key), 101) = (wire.messages, &own_key, out.status) {
+            let opened = websocket::upgraded(response, key, offered).await;
+            out.websocket = Some(opened.map_err(|why| {
+                let to = where_(url).replacen("http", "ws", 1);
+                ToolError::new(ToolErrorKind::Remote, TOOL, format!("{to} {why}"))
+            })?);
+            out.total_ms = ms(started);
+            return Ok(out);
+        }
         if let (Some(ask), Some(key), 101) = (wire.subscribe, &key, out.status) {
             let to = where_(url).replacen("http", "ws", 1);
             let refused = |text| ToolError::new(ToolErrorKind::Remote, TOOL, text);

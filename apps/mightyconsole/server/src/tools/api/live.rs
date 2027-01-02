@@ -28,12 +28,15 @@ use super::http::{self, Rest, ZSTD_WINDOW_LOG};
 use super::send::grpc::Open;
 use super::send::{ApiSendInput, ApiSendOutput, send_noted};
 use super::uploads::Uploads;
+use super::variables::Answers;
+use super::websocket::{self, ApiMessageFormat};
 use crate::audit::{Event, Note};
 use crate::core::live::{
-    self, End, Guard, LiveClosed, LiveEnd, LiveFull, LiveSent, MAX_RECEIVED, Step,
+    self, End, Guard, LiveClosed, LiveEnd, LiveFull, LiveSent, MAX_RECEIVED, MAX_SENT, Step,
+    Written,
 };
 use crate::core::types::Empty;
-use crate::core::{Hub, ToolResult, mask};
+use crate::core::{Hub, ToolError, ToolResult, mask};
 
 /// The wait before a reconnect when the API names none (DOC-41 §4), and its bounds.
 const RETRY: Duration = Duration::from_secs(3);
@@ -54,6 +57,8 @@ pub enum ApiLiveProtocol {
     Ndjson,
     /// A GraphQL subscription over a WebSocket.
     GraphqlTransportWs,
+    /// A WebSocket request (§7): text and bytes, both ways.
+    Websocket,
     /// A gRPC call that streams (§8.2): it has left, and the API's headers are still to come.
     Grpc,
 }
@@ -73,6 +78,7 @@ impl ApiLiveProtocol {
             ApiLiveProtocol::Sse => "sse",
             ApiLiveProtocol::Ndjson => "ndjson",
             ApiLiveProtocol::GraphqlTransportWs => "graphqlTransportWs",
+            ApiLiveProtocol::Websocket => "websocket",
             ApiLiveProtocol::Grpc => "grpc",
         }
     }
@@ -93,6 +99,10 @@ pub struct ApiLiveOffer {
     pub takes_messages: bool,
     /// It reconnects by itself when it drops.
     pub reconnects: bool,
+    /// The one the API picked of those a WebSocket request offers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub subprotocol: Option<String>,
     /// Rules or scripts after the response were set, and do not run on an open connection.
     pub not_run: bool,
     /// Why it was closed at once: the request was sent, and too many connections are open.
@@ -109,6 +119,7 @@ pub struct ApiLiveOffer {
 pub(super) enum Unread {
     Http(Rest),
     Grpc(Box<Open>),
+    Websocket(Box<websocket::Open>),
 }
 
 impl Unread {
@@ -116,6 +127,7 @@ impl Unread {
         match self {
             Unread::Http(rest) => rest.protocol,
             Unread::Grpc(_) => ApiLiveProtocol::Grpc,
+            Unread::Websocket(_) => ApiLiveProtocol::Websocket,
         }
     }
 }
@@ -150,12 +162,21 @@ pub(super) fn offer(
         answer,
         secrets: streamed.secrets,
     };
+    let subprotocol = match &streamed.rest {
+        Unread::Websocket(open) => open.socket.subprotocol.clone(),
+        _ => None,
+    };
     let result = ApiLiveOffer {
         live_id: None,
         protocol,
         write: streamed.write,
-        takes_messages: matches!(&streamed.rest, Unread::Grpc(open) if open.takes_messages()),
+        takes_messages: match &streamed.rest {
+            Unread::Http(_) => false,
+            Unread::Grpc(open) => open.takes_messages(),
+            Unread::Websocket(_) => true,
+        },
         reconnects: again.is_some(),
+        subprotocol: subprotocol.clone(),
         not_run: streamed.not_run,
         refused: None,
         full: None,
@@ -169,11 +190,16 @@ pub(super) fn offer(
         outgoing = Some(tokio::sync::mpsc::channel(1));
         encode = Some(Arc::new(open.encoder()) as Arc<live::Encode>);
     }
-    let (outgoing, from) = outgoing.unzip();
+    let (mut outgoing, from) = outgoing.unzip();
+    if let Unread::Websocket(open) = &streamed.rest {
+        outgoing = Some(open.outgoing());
+        encode = Some(Arc::new(open.encoder()) as Arc<live::Encode>);
+    }
     let incoming = move |ctx: Ctx| {
         let source = match streamed.rest {
             Unread::Http(rest) => Source::new(rest, String::new()),
             Unread::Grpc(open) => return open.steps(opened, from),
+            Unread::Websocket(open) => return open.steps(opened),
         };
         let again = again.map(|input| Again {
             hub: at,
@@ -199,18 +225,21 @@ pub(super) fn offer(
     };
     let (store, user) = (hub.store(), ctx.principal().id.clone());
     let (history, of) = (streamed.history, profile.clone());
+    let mut notes = vec![
+        ("profile", profile),
+        ("environment", environment),
+        ("send", ctx.correlation_id().to_owned()),
+    ];
+    notes.extend(subprotocol.map(|picked| ("subprotocol", picked)));
     let offer = live::Offer {
         protocol: protocol.as_str(),
         write: streamed.write,
         guard: streamed.guard,
         incoming: Box::new(incoming),
         outgoing,
+        ends_sending: protocol == ApiLiveProtocol::Grpc,
         encode,
-        notes: vec![
-            ("profile", profile),
-            ("environment", environment),
-            ("send", ctx.correlation_id().to_owned()),
-        ],
+        notes,
         closed: Box::new(move |closed| {
             if let (Some(store), Some(id)) = (store, history) {
                 super::history::ended(&store, &of, &user, &id, closed);
@@ -363,6 +392,7 @@ impl Parser {
             }),
             id: (!self.last_id.is_empty()).then(|| self.last_id.clone()),
             text,
+            binary: None,
         })
     }
 
@@ -370,9 +400,10 @@ impl Parser {
     fn end(&mut self) -> Option<live::Message> {
         match self.protocol {
             ApiLiveProtocol::Ndjson => self.end_line(),
-            ApiLiveProtocol::Sse | ApiLiveProtocol::GraphqlTransportWs | ApiLiveProtocol::Grpc => {
-                None
-            }
+            ApiLiveProtocol::Sse
+            | ApiLiveProtocol::GraphqlTransportWs
+            | ApiLiveProtocol::Websocket
+            | ApiLiveProtocol::Grpc => None,
         }
     }
 }
@@ -747,11 +778,55 @@ pub struct ApiLiveInput {
 pub struct ApiLiveMessageInput {
     pub conn_id: String,
     pub live_id: String,
-    /// At most 1 MiB.
+    /// At most 1 MiB, or bytes of at most 1 MiB in the `format` of a WebSocket message.
     pub text: String,
+    /// Of a WebSocket message: how `text` is written; text when left out.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub format: Option<ApiMessageFormat>,
+    /// Of a WebSocket message: the bytes of this file (`api.uploads`), in place of `text`.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub upload_id: Option<String>,
+    /// Of a WebSocket message: the answers to its `{{?questions}}`; one without them is refused,
+    /// field `answers`, and says which it asks.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub answers: Option<Answers>,
 }
 
-pub struct ApiLiveApi(pub Arc<Hub>);
+impl ApiLiveMessageInput {
+    /// What it says beside its text, its file read.
+    async fn with(
+        &mut self,
+        ctx: &Ctx,
+        uploads: &Uploads,
+    ) -> Result<Option<websocket::With>, ToolError> {
+        if self.format.is_none() && self.upload_id.is_none() && self.answers.is_none() {
+            return Ok(None);
+        }
+        let file = match &self.upload_id {
+            None => None,
+            Some(id) => {
+                let file = uploads.ready(ctx, &self.conn_id, id).await?;
+                let bad = |why: String| ToolError::invalid(super::TOOL, "uploadId", why);
+                if file.size > MAX_SENT as u64 {
+                    let why = format!("a message has at most {} MiB", MAX_SENT >> 20);
+                    return Err(bad(why));
+                }
+                let read = tokio::fs::read(&file.path).await;
+                Some(read.map_err(|e| bad(format!("{} cannot be read: {e}", file.name)))?)
+            }
+        };
+        Ok(Some(websocket::With {
+            format: self.format.unwrap_or_default(),
+            file,
+            answers: self.answers.take().unwrap_or_default(),
+        }))
+    }
+}
+
+pub struct ApiLiveApi(pub Arc<Hub>, pub Arc<Uploads>);
 
 #[rpc::router(namespace = "api.live")]
 impl ApiLiveApi {
@@ -791,9 +866,14 @@ impl ApiLiveApi {
     }
 
     /// Sends a message on an open connection whose protocol takes them.
-    #[rpc::mutation(perm = "api.write", risk = Risk::Write, redact = ["text"])]
-    async fn message(&self, ctx: Ctx, input: ApiLiveMessageInput) -> ToolResult<LiveSent> {
-        live::message(&self.0, &ctx, &input.conn_id, &input.live_id, input.text).await
+    #[rpc::mutation(perm = "api.write", risk = Risk::Write, redact = ["text", "answers"])]
+    async fn message(&self, ctx: Ctx, mut input: ApiLiveMessageInput) -> ToolResult<LiveSent> {
+        let with = input.with(&ctx, &self.1).await?;
+        let written = Written {
+            text: input.text,
+            with: with.map(|w| Box::new(w) as Box<dyn std::any::Any + Send>),
+        };
+        live::message(&self.0, &ctx, &input.conn_id, &input.live_id, written).await
     }
 
     /// Says that no more messages come; the API may still send its own.

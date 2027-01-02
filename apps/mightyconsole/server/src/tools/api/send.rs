@@ -37,6 +37,7 @@ use super::requests::{
 use super::schemes::{ApiExtraScheme, Prepared};
 use super::tokens::{Answer, Failed, Grant, Kind, Login, read};
 use super::variables::{self, Answers, ApiAnswer, Around, MyVariables, Values, Variables};
+use super::websocket::{self, ApiWebsocket, is_websocket};
 use super::{ConnectApiProfile, TOOL, blocking, conn, store_of};
 pub(super) use crate::core::mask;
 use crate::core::{Hub, MASK, ToolError, ToolErrorKind, ToolResult, random_id};
@@ -256,6 +257,10 @@ pub struct ApiSendOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub grpc: Option<grpc::ApiGrpcAnswer>,
+    /// Scripts or rules were set, and do not run for a WebSocket request.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(optional, as = "Option<bool>")]
+    pub not_run: bool,
     pub timeline: ApiTimeline,
 }
 
@@ -549,6 +554,15 @@ fn used(draft: &ApiItemDraft, mine: &Mine) -> Variables {
         Some(b) => ask(&b.text),
         None => {}
     }
+    // A message asks its questions when it is sent. What it reads from a vault is read when the
+    // connection opens, as for a gRPC call.
+    let asks = vars.asks.clone();
+    for m in sent.websocket.iter().flat_map(|w| &w.messages) {
+        if m.file.is_none() {
+            vars.resolve(&m.text);
+        }
+    }
+    vars.asks = asks;
     let scheme = scheme_name(draft, mine);
     if let Some((scheme, own)) = scheme.and_then(|name| mine.scheme(&name, mine.spec.as_deref()))
         && let Ok(settings) = serde_json::to_string(scheme)
@@ -759,6 +773,7 @@ fn item_of(draft: &ApiItemDraft, mine: &Mine) -> ApiItem {
         variables: draft.variables.clone(),
         timeout_ms: draft.timeout_ms,
         settings: None,
+        websocket: draft.websocket.clone(),
         from_sample: None,
         wsdl: draft
             .wsdl
@@ -844,6 +859,17 @@ fn build_request(
         }
         false => base_of(env)?,
     };
+    let websocket = is_websocket(draft);
+    if websocket {
+        websocket::check(draft).map_err(|e| {
+            let e = mine_error(e);
+            Refused {
+                field: e.field.unwrap_or_default(),
+                message: e.message,
+                names: Vec::new(),
+            }
+        })?;
+    }
     let item = item_of(draft, mine);
     let scripted = mine.scripted.clone().unwrap_or_default();
     let root = mine.spec.as_deref();
@@ -1268,6 +1294,29 @@ fn build_request(
     let secrets = with_encoded(secrets);
     if grpc {
         grpc::check_metadata(&headers)?;
+    }
+    if websocket {
+        let login = login.as_ref().and_then(|l: &Login| match &l.place {
+            Place::Header(name) => Some(name),
+            _ => None,
+        });
+        let names = headers.iter().map(|(name, _)| name).chain(login);
+        if let Some(name) = names.into_iter().find(|n| websocket::reserved(n)) {
+            return Err(Refused {
+                field: format!("request.headers.{name}"),
+                message: format!("{name} is set by the WebSocket handshake: take it out"),
+                names: Vec::new(),
+            });
+        }
+        if ntlm.is_some() {
+            return Err(Refused {
+                field: "request.auth.scheme".into(),
+                message: "NTLM signs in one HTTP connection: a WebSocket takes a sign-in that is \
+                          sent as a header, in the query or as a cookie"
+                    .into(),
+                names: Vec::new(),
+            });
+        }
     }
     let mut rules = requests::folder_rules(&mine.items, &item);
     rules.extend(
@@ -1896,6 +1945,9 @@ pub(super) async fn prepared(
     answers: Arc<Answers>,
     accepted: &[String],
 ) -> Result<(), ToolError> {
+    // A run skips them, so nothing is asked or read for them.
+    let sent = requests.iter().filter(|r| !is_websocket(r)).cloned();
+    let requests = &sent.collect::<Vec<_>>();
     let mut ready = ready_for(hub, ctx, &value.profile_id, environment).await?;
     ready.mine.answers = answers;
     all_answered(requests, &ready.mine).map_err(refused)?;
@@ -2244,7 +2296,18 @@ fn added_headers(
         let length = (!grows).then(|| body_length(&built.body).to_string());
         out.push(row("Content-Length", length, ApiHeaderFrom::Server));
     }
+    if is_websocket(draft) {
+        for (name, value) in websocket::shown(offered(draft)) {
+            out.push(row(name, Some(value), ApiHeaderFrom::Server));
+        }
+        out.push(row("Sec-WebSocket-Key", None, ApiHeaderFrom::Server));
+    }
     out
+}
+
+/// The subprotocols a WebSocket request offers.
+fn offered(draft: &ApiItemDraft) -> &[String] {
+    draft.websocket.as_ref().map_or(&[], |w| &w.subprotocols)
 }
 
 fn body_length(body: &[Piece]) -> u64 {
@@ -2331,7 +2394,12 @@ pub(super) async fn send_noted(
     let profile_id = value.profile_id.clone();
     notes.push(("profile", profile_id.clone()));
     let is_grpc = grpc::is_grpc(&input.request);
-    let protocol = if is_grpc { "grpc" } else { "http" };
+    let is_websocket = is_websocket(&input.request);
+    let protocol = match (is_grpc, is_websocket) {
+        (true, _) => "grpc",
+        (_, true) => "websocket",
+        _ => "http",
+    };
     notes.push(("protocol", protocol.to_owned()));
     // Before the profile is read: a change after it closes an open connection.
     let stamp = hub.profile_stamp(ctx, TOOL, profile_id.clone()).await?;
@@ -2340,6 +2408,18 @@ pub(super) async fn send_noted(
     notes.push(("method", clip(&method, build::MAX_METHOD)));
     if draft.kind != ApiItemKind::Request {
         return Err(ToolError::invalid(TOOL, "request.kind", "a folder is not sent").into());
+    }
+    if is_websocket {
+        if let Some(run) = run {
+            let why = "a WebSocket stays open: open it by itself";
+            run.skip(why);
+            return Err(ToolError::new(ToolErrorKind::Conflict, TOOL, why).into());
+        }
+        // From the moment it connects: opening one may already do something (DOC-41 §1, question 2).
+        if !write {
+            let why = "a WebSocket request needs the permission to write (api.write)";
+            return Err(ToolError::invalid(TOOL, "request.protocol", why).into());
+        }
     }
     // A read goes through `api.send.write` too when its scripts are on, since they may write: known
     // once the folders are read (DOC-39 §1, question 6).
@@ -2378,10 +2458,11 @@ pub(super) async fn send_noted(
         true => Vec::new(),
         false => super::scripts::placed(&profile, &mine.items, &item),
     };
-    // Scripts and rules read an HTTP answer: none runs for gRPC, and the answer says so
-    // (DOC-41 §3.4, §10.4).
-    let mut not_run = is_grpc && !placed.is_empty();
-    if is_grpc {
+    // Scripts and rules read an HTTP answer: none runs for gRPC or a WebSocket, and the answer
+    // says so (DOC-41 §3.4, §10.4).
+    let no_scripts = is_grpc || is_websocket;
+    let mut not_run = no_scripts && !placed.is_empty();
+    if no_scripts {
         placed.clear();
     }
     let answers = input.answers.unwrap_or_default();
@@ -2529,8 +2610,8 @@ pub(super) async fn send_noted(
     let api_rules =
         api_rules.map(|(n, r)| (super::rules::ApiRuleOn::Api, None, n as u32, r.clone()));
     built.rules.splice(0..0, api_rules);
-    not_run |= is_grpc && !built.rules.is_empty();
-    if contract || is_grpc {
+    not_run |= no_scripts && !built.rules.is_empty();
+    if contract || no_scripts {
         built.rules.clear();
     }
     if let Some(id) = reopen.filter(|id| !id.is_empty()) {
@@ -2540,6 +2621,9 @@ pub(super) async fn send_noted(
         built.headers.push(("Last-Event-ID".into(), id.to_owned()));
     }
     let mut settings = draft.settings.clone().unwrap_or_default();
+    if is_websocket {
+        settings.follow_redirects = None;
+    }
     let mut subscribe = None;
     // What a POST with `api.read` alone has to be when it leaves: the address and the body.
     let mut only = None;
@@ -2584,6 +2668,7 @@ pub(super) async fn send_noted(
     if !write && !speaks_graphql && run.is_none() {
         build::check_method(&method, write).map_err(refused)?;
     }
+    let asks_socket = is_websocket || subscribe.is_some();
     let use_jar = settings.cookies.unwrap_or(true) && !is_grpc;
     let sign = built.sign.take();
     notes.push(("endpoint", built.endpoint.clone()));
@@ -2826,6 +2911,7 @@ pub(super) async fn send_noted(
                 ntlm: built.ntlm.as_ref(),
                 streams: method != "HEAD",
                 subscribe: subscribe.as_ref(),
+                messages: is_websocket.then(|| offered(&draft)),
             };
             let url = built.url.url();
             let got =
@@ -3007,6 +3093,10 @@ pub(super) async fn send_noted(
 
     let rest = answer.rest.take().map(super::live::Unread::Http);
     let rest = rest.or(open.map(super::live::Unread::Grpc));
+    let rest = rest.or(answer.websocket.take().map(|socket| {
+        let vars = built.vars.probe();
+        super::live::Unread::Websocket(Box::new(websocket::Open { socket, vars }))
+    }));
     if let Some(rest) = &rest {
         notes.retain(|(key, _)| *key != "protocol");
         notes.push(("protocol", rest.protocol().as_str().to_owned()));
@@ -3017,9 +3107,20 @@ pub(super) async fn send_noted(
     let body = Arc::new(answer.body);
     let response_id =
         (total > INLINE_BYTES && run.is_none()).then(|| value.responses.keep(Arc::clone(&body)));
-    let shown = Shown::of(&method, &built, &answer.version);
+    let mut shown = Shown::of(&method, &built, &answer.version);
+    if is_websocket {
+        let rows = websocket::shown(offered(&draft)).into_iter();
+        shown
+            .headers
+            .extend(rows.map(|(name, value)| ApiHeaderValue {
+                name: name.to_owned(),
+                value,
+                off: false,
+            }));
+        first = None;
+    }
     let mut first = first.unwrap_or_else(|| shown.clone());
-    if subscribe.is_some() {
+    if asks_socket {
         first.url = first.url.replacen("http", "ws", 1);
     }
     let mut out = ApiSendOutput {
@@ -3044,7 +3145,7 @@ pub(super) async fn send_noted(
             decoded: answer.decoded.clone(),
             response_id,
         },
-        url: match subscribe.is_some() {
+        url: match asks_socket {
             true => shown.url.replacen("http", "ws", 1),
             false => shown.url,
         },
@@ -3064,6 +3165,7 @@ pub(super) async fn send_noted(
         scripts: None,
         live: None,
         grpc: went,
+        not_run: is_websocket && not_run,
         timeline: ApiTimeline {
             request_line: shown.line,
             request_headers: shown.headers,
@@ -3266,6 +3368,7 @@ pub(super) async fn send_noted(
         },
         request: ApiItemDraft {
             body: draft.body.map(super::requests::ApiBody::without_uploads),
+            websocket: draft.websocket.map(ApiWebsocket::without_uploads),
             ..draft
         },
         request_line: first.line,
@@ -3296,13 +3399,13 @@ pub(super) async fn send_noted(
             })
             .collect();
         let body = (keep_body && !answer.cut && total <= crate::store::api_mine::MAX_HISTORY_BODY)
-            .then(|| super::history::mask_bytes(&body, &hide));
+            .then(|| crate::core::mask_bytes(&body, &hide));
         (headers, body)
     });
     // A subscription sent with `api.send.write` goes on with that permission.
     let reads = match speaks_graphql {
         true => !write,
-        false => build::READ_METHODS.contains(&first_method.as_str()),
+        false => !is_websocket && build::READ_METHODS.contains(&first_method.as_str()),
     };
     let streamed = |rest, history| super::live::Streamed {
         rest,
@@ -3364,6 +3467,7 @@ impl ApiSendApi {
             "request.body.graphql.query",
             "request.body.graphql.variables",
             "request.body.graphql.initPayload",
+            "request.websocket.messages.text",
             "request.scripts.before",
             "request.scripts.after",
         ],
@@ -3389,6 +3493,7 @@ impl ApiSendApi {
             "request.body.graphql.query",
             "request.body.graphql.variables",
             "request.body.graphql.initPayload",
+            "request.websocket.messages.text",
             "request.scripts.before",
             "request.scripts.after",
         ],
@@ -3442,6 +3547,7 @@ impl ApiSendApi {
             "request.body.graphql.query",
             "request.body.graphql.variables",
             "request.body.graphql.initPayload",
+            "request.websocket.messages.text",
             "request.scripts.before",
             "request.scripts.after",
         ],

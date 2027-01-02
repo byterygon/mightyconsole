@@ -140,8 +140,8 @@ pub fn mount(
         Arc::clone(hub),
         Arc::clone(&uploads),
     ))?;
-    router.mount(api::send::ApiSendApi(Arc::clone(hub), uploads))?;
-    router.mount(api::live::ApiLiveApi(Arc::clone(hub)))?;
+    router.mount(api::send::ApiSendApi(Arc::clone(hub), Arc::clone(&uploads)))?;
+    router.mount(api::live::ApiLiveApi(Arc::clone(hub), uploads))?;
     router.mount(api::send::ApiResponseApi(Arc::clone(hub)))?;
     router.mount(api::mine_secrets::ApiMineSecretsApi(Arc::clone(hub)))?;
     router.mount(api::mine_certificate::ApiMineCertificateApi(Arc::clone(

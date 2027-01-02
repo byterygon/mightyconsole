@@ -140,6 +140,7 @@ pub fn blank(name: &str) -> ApiItemDraft {
         tags: None,
         from_sample: None,
         wsdl: None,
+        websocket: None,
         protocol: None,
     }
 }
