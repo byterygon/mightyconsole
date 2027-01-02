@@ -119,7 +119,7 @@ export default function GraphqlBuilder({ schema, text, operation: name, several,
 
   return (
     <section aria-label={t(($) => $.graphql.fields)} className="flex max-h-panel-lg min-h-0 flex-col gap-stack-sm overflow-auto p-inline-xs" data-testid="query-builder">
-      <SearchInput size="small" aria-label={t(($) => $.graphql.searchFields)} placeholder={t(($) => $.graphql.searchFields)} value={typed} onValueChange={setTyped} />
+      <SearchInput size="small" className="shrink-0" aria-label={t(($) => $.graphql.searchFields)} placeholder={t(($) => $.graphql.searchFields)} value={typed} onValueChange={setTyped} />
       {!now ? (
         <p role="status" className="text-caption-1 text-warning-fg">
           {t(($) => $.graphql.locked)}

@@ -927,6 +927,7 @@ export default interface Resources {
       "changedTo": "{{before}} became {{after}}",
       "changesTable": "Changes of the schema",
       "choose": "Choose an operation",
+      "countsAsWrite": "Its parameters or headers make it count as a write.",
       "deprecated": "Deprecated: {{reason}}",
       "docs": "Schema docs",
       "document": "Document",

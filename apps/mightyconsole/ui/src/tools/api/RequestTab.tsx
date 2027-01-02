@@ -214,9 +214,8 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved ?? start);
   const [shown, setShown] = useState<Shown>({ kind: "none" });
   // What waits for the person's word before it goes to a protected environment.
-  const [confirming, setConfirming] = useState<Draft | null>(null);
-  // What was answered before a send turned out to need the question above: it is not asked again.
-  const told = useRef<{ env: string; said: Said } | null>(null);
+  // `told`: a read the server counts as a write, and the answers given before that showed: they are not asked again.
+  const [confirming, setConfirming] = useState<{ what: Draft; told?: { env: string; said: Said } } | null>(null);
   const [part, setPart] = useState<string | null>(null);
   /** A change to an HTTP request that loses something, while it is asked. */
   const [changing, setChanging] = useState<{ to: Draft; lost: boolean; from: string | null } | null>(null);
@@ -235,6 +234,8 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   const [published, setPublished] = useState<string | null>(null);
   const [notSecret, setNotSecret] = useState<string[]>([]);
   const [beside, setBeside] = useBeside();
+  /** As the person dragged it; until then a GraphQL document gets more than half. */
+  const [split, setSplit] = useState<number[] | null>(null);
   // The URL as it is being typed; the draft follows it while the path is the endpoint's.
   // `gives` is the URL it made of the draft: once a row changes that, the draft's URL shows again.
   const [typedUrl, setTypedUrl] = useState<{ text: string; gives: string; wrong: boolean } | null>(null);
@@ -479,8 +480,9 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   const toHttp = () => {
     const given = draft.body!.graphql!;
     const base = (active?.baseUrl ?? "").replace(/\/+$/, "");
-    const under = gql.address === undefined ? path : gql.address === base || gql.address.startsWith(`${base}/`) ? gql.address.slice(base.length) || "/" : null;
-    const to: Draft = { ...draft, method: "POST", body: asRaw(given), ...(under === null ? {} : { path: under }) };
+    const under = gql.address === undefined ? path : gql.address.startsWith(`${base}/`) ? gql.address.slice(base.length) : null;
+    const moved = method !== "POST" || (under !== null && under !== path);
+    const to: Draft = { ...draft, method: "POST", body: asRaw(given), path: under ?? path, ...(moved ? { endpoint: null } : {}) };
     const next = { to, lost: (given.initPayload ?? "").trim() !== "", from: under === null ? gql.address! : null };
     if (next.lost || next.from !== null) setChanging(next);
     else change(to);
@@ -488,6 +490,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   const change = (to: Draft) => {
     setChanging(null);
     setPart("body");
+    if (!to.endpoint) setSpecPath(null);
     setDraft(to);
   };
   const sendOff = !active || connected || gql.waits || shown.kind === "sending" || (write && writeGate !== null);
@@ -503,13 +506,11 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     let asks = false;
     let given: Said = {};
     if (procedure === "write" && active.protected && !confirmed) {
-      setConfirming(what);
+      setConfirming({ what });
       return false;
     }
     setConfirming(null);
-    // An answer or a vault value is for the environment it was given for.
-    const said: Said = confirmed && told.current?.env === active.id ? told.current.said : {};
-    told.current = null;
+    const said: Said = confirmed && confirming?.told?.env === active.id ? confirming.told.said : {};
     const controller = new AbortController();
     sending.current = controller;
     // Not after a step to another request: the page is that one's.
@@ -569,9 +570,9 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     } catch (e) {
       if (isWrite(e) && active.protected && current() && !controller.signal.aborted) {
         asks = true;
-        told.current = { env, said: given };
         setShown(before);
-        setConfirming(what);
+        // Not the consent to a vault value: the server keeps that itself, for the address it was given for.
+        setConfirming({ what, told: { env, said: given.answers ? { answers: given.answers } : {} } });
         return false;
       }
       const error = controller.signal.aborted ? null : namesEditor(note(e));
@@ -687,7 +688,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   const view = gql.on ? (shows === "body" || (shows === "params" && !hasParams) ? "query" : shows) : shows === "query" ? "body" : shows;
   const setGraphql = (graphql: NonNullable<NonNullable<Draft["body"]>["graphql"]>) => setDraft({ ...draft, body: { ...draft.body!, graphql } });
   // The places of a misfit are those of the saved query.
-  const asking = confirming?.body?.graphql != null;
+  const asking = confirming?.what.body?.graphql != null;
   const asSaved = draft.id != null && draft.body?.graphql?.query === saved?.body?.graphql?.query;
   const typing = typedUrl?.gives === url ? typedUrl : null;
   const wrongPath = typing?.wrong === true;
@@ -894,8 +895,8 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
             </Alert>
           ) : null}
           </div>
-          <Resizable orientation={beside ? "horizontal" : "vertical"} className="min-h-0 flex-1 border-t border-border-subtle" aria-label={t(($) => $.send.split)}>
-          <ResizablePanel defaultSize={50} minSize={30} className="flex min-h-0 min-w-0 flex-col overflow-auto px-inset-lg pt-stack-sm">
+          <Resizable orientation={beside ? "horizontal" : "vertical"} className="min-h-0 flex-1 border-t border-border-subtle" aria-label={t(($) => $.send.split)} sizes={split ?? (gql.on && !beside ? [60, 40] : [50, 50])} onSizesChange={setSplit}>
+          <ResizablePanel minSize={30} className="flex min-h-0 min-w-0 flex-col overflow-auto px-inset-lg pt-stack-sm">
           <Tabs value={view} onValueChange={(v) => setPart(String(v))}>
             <TabsList aria-label={t(($) => $.request.parts)}>
               {gql.on ? <TabsTrigger value="query">{t(($) => $.graphql.query)}</TabsTrigger> : null}
@@ -1033,7 +1034,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
           </Tabs>
           </ResizablePanel>
           <ResizableHandle />
-          <ResizablePanel defaultSize={50} minSize={25} className="flex min-h-0 min-w-0 flex-col" id="api-response">
+          <ResizablePanel minSize={25} className="flex min-h-0 min-w-0 flex-col" id="api-response">
             <section aria-label={t(($) => $.response.region)} className="flex min-h-0 flex-1 flex-col">
               <ResponsePane beside={beside} onBeside={setBeside} shown={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", ...redirectOf(path), body: null })} onClear={() => setShown({ kind: "none" })}
                 refusal={(e) => <NotSent error={e} client={client} variables={variables} onShow={() => setPart("variables")} onMakeMine={makeMine} onAgain={() => void send()} />}
@@ -1112,7 +1113,6 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       />
       <AlertDialog open={confirming !== null} onOpenChange={(open) => {
         if (open) return;
-        told.current = null;
         toFile.current = false;
         setConfirming(null);
       }}>
@@ -1123,9 +1123,10 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
             </AlertDialogTitle>
             <AlertDialogDescription className="wrap-anywhere">{asking ? (gql.address ?? shapeOf(draft, active?.baseUrl ?? "").url) : t(($) => $.send.protectedLine, { name: active?.name ?? "" })}</AlertDialogDescription>
           </AlertDialogHeader>
+          {confirming?.told ? <p className="text-body-1">{t(($) => $.graphql.countsAsWrite)}</p> : null}
           <AlertDialogFooter>
             <AlertDialogCancel>{t(($) => $.auth.cancel)}</AlertDialogCancel>
-            <AlertDialogAction appearance="danger" onClick={() => void send(confirming ?? draft, true)}>
+            <AlertDialogAction appearance="danger" onClick={() => void send(confirming?.what ?? draft, true)}>
               <Icon icon={Send} /> {asking && gql.operation ? t(($) => $.graphql.sendDo, { kind: gql.operation.kind }) : t(($) => $.send.toProtected, { name: active?.name ?? "" })}
             </AlertDialogAction>
           </AlertDialogFooter>

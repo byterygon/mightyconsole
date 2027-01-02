@@ -102,6 +102,15 @@ export function GraphqlSchemaTab({ profile, connId, client, tab, note, navigate,
   });
   if (connId === null) return <DisconnectedState name={profile.name} onConnect={() => undefined} />;
 
+  /** Off an older version: what the person brings in now is what they want to see. */
+  const toCurrent = () => {
+    const { version: _, ...rest } = tab.params;
+    if (asked) navigate?.({ kind: tab.kind, params: rest, title: tab.title }, { replace: true });
+  };
+  const take = (from: Environment) => {
+    toCurrent();
+    void syncSchema(client, connId, true, from.id);
+  };
   const envs = environmentsOf(profile.fields);
   const source = schemaSource(versions, envs);
   const editor = mayEditProfile(profile) && updateProfile !== undefined && uploadGate === null;
@@ -132,7 +141,7 @@ export function GraphqlSchemaTab({ profile, connId, client, tab, note, navigate,
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" aria-label={t(($) => $.graphql.takeFrom)}>
                   {others.map((e) => (
-                    <DropdownMenuItem key={e.id} onClick={() => (versions?.environment === undefined ? setTaking(e) : void syncSchema(client, connId, true, e.id))}>
+                    <DropdownMenuItem key={e.id} onClick={() => (versions?.environment === undefined ? setTaking(e) : take(e))}>
                       {e.name}
                     </DropdownMenuItem>
                   ))}
@@ -259,13 +268,13 @@ export function GraphqlSchemaTab({ profile, connId, client, tab, note, navigate,
           <p className="text-body-1">{t(($) => $.graphql.replaceBack)}</p>
           <AlertDialogFooter>
             <AlertDialogCancel>{t(($) => $.auth.cancel)}</AlertDialogCancel>
-            <AlertDialogAction appearance="danger" onClick={() => (void syncSchema(client, connId, true, taking!.id), setTaking(null))}>
+            <AlertDialogAction appearance="danger" onClick={() => (take(taking!), setTaking(null))}>
               {t(($) => $.graphql.replaceDo, { name: taking?.name ?? "" })}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {uploading ? <GraphqlUpload client={client} connId={connId} onClose={() => setUploading(false)} /> : null}
+      {uploading ? <GraphqlUpload client={client} connId={connId} onClose={() => setUploading(false)} onUploaded={toCurrent} /> : null}
     </Page>
   );
 }

@@ -143,6 +143,16 @@ describe("the schema's page", () => {
     expect(did(asked, "sync")).toHaveLength(1);
   });
 
+  test("taking one leaves the older version the page was opened at", async () => {
+    const server = schemaServer([SDL, SDL]);
+    const { went } = await open(server, { params: { version: 1, other: "x" } });
+    await click(byRole("button", "Take from an environment"));
+    await click(byRole("menuitem", "production"));
+    await settle(4);
+    expect(went).toEqual([{ other: "x" }]);
+    expect(did(server, "sync")).toHaveLength(1);
+  });
+
   test("one who may not edit the API syncs it, and nothing else", async () => {
     const server = schemaServer([SDL]);
     await open(server, { of: profile([STAGING, PROD], "use") });

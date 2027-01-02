@@ -16,7 +16,7 @@ const TYPES = [".graphql", ".graphqls", ".gql", ".json", ".txt"];
 /** The server's `schema::MAX_BYTES`. */
 const MAX_MIB = 32;
 
-export function GraphqlUpload({ client, connId, onClose }: { client: MightyClient; connId: string; onClose(): void }) {
+export function GraphqlUpload({ client, connId, onClose, onUploaded }: { client: MightyClient; connId: string; onClose(): void; onUploaded?: () => void }) {
   const { t } = useTranslation("api");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -33,6 +33,7 @@ export function GraphqlUpload({ client, connId, onClose }: { client: MightyClien
       const { refused, sync } = await client.api.schema.upload({ connId, kind: "graphql", files: [{ uploadId: uploadId!, path: file.name }], importPaths: null });
       if (!sync) return setFailed([refused?.line ? t(($) => $.graphql.line, { line: refused.line, message: refused.message }) : (refused?.message ?? ""), refused?.file && refused.file !== file.name ? refused.file : ""].filter(Boolean).join(" · "));
       schemaChanged(connId);
+      onUploaded?.();
       onClose();
     } catch (err) {
       setFailed(describeError(err).title);

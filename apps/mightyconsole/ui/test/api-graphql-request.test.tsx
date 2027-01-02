@@ -1,7 +1,8 @@
 // A GraphQL request on the request's page (DOC-41 §5.2, §5.3; mockup api-protocols g-query, g-viewer,
 // g-prod, g-errors, g-unfit): the document in place of the body, sent as a read or a write by its
 // operation, nothing before the document can be read, and the way from an error to its field.
-import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { act, useState } from "react";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { RpcError } from "@byterygon/ambidex";
 import { AccessProvider } from "@/app/access-ui";
 import { Toast } from "@/components/ui/toast";
@@ -32,6 +33,7 @@ afterEach(async () => {
 const STAGING = { id: "staging", name: "staging", baseUrl: "https://s.example/api", graphqlUrl: "https://s.example/graphql", subscriptionUrl: "wss://live.s.example/graphql" };
 const PROD = { id: "prod", name: "production", baseUrl: "https://p.example/api", graphqlUrl: "https://p.example/graphql", protected: true };
 const WITHIN = { id: "within", name: "within", baseUrl: "https://w.example/api/", graphqlUrl: "https://w.example/api/v1/graphql" };
+const SAME = { id: "same", name: "same", baseUrl: "https://e.example/api", graphqlUrl: "https://e.example/api" };
 const PLAIN = { id: "plain", name: "plain", baseUrl: "https://n.example" };
 const QUERY = "query Accounts {\n  account(id: 1) { id }\n}";
 const REFUND = 'mutation RefundPayment {\n  refund(payment: "p") { id }\n}';
@@ -52,7 +54,7 @@ async function open(query: string, { active = "staging", me, params = { request:
   const client = {
     api: {
       schema: server.schema,
-      spec: { versions: async () => ({ versions: [] }) },
+      spec: { versions: async () => ({ versions: [] }), endpoint: async () => Promise.reject(new Error("not in the spec")) },
       prefs: { get: async () => ({ activeEnvironment: active, variables: {}, favourites: [], recent: [] }), set: async () => ({ activeEnvironment: active, variables: {}, favourites: [], recent: [] }) },
       requests: { list: async () => ({ items: [] }), get: async () => ({ request, inherited: { headers: [], variables: {}, variablesFrom: {} }, fit: { match: { state: "notInSpec" }, marks: [], more: false } }), save: async (input: Record<string, unknown>) => (calls.push(["save", input]), { ...request, ...(input["request"] as object), etag: "e2", updatedAt: 2, findings: [] }) },
       mine: { secrets: { status: async () => ({ secrets: [] }) } },
@@ -60,15 +62,21 @@ async function open(query: string, { active = "staging", me, params = { request:
       live: { openRead: () => ({ chunks: async function* () {}, result: new Promise(() => undefined), cancel: () => undefined }) },
     },
   };
-  const profile = { id: "01API", tool: "api", version: 1, name: "payments", createdAt: "", updatedAt: "", fields: { environments: [STAGING, PROD, PLAIN, WITHIN] }, secrets: {}, extras: {} } as unknown as ProfileRecord;
+  const profile = { id: "01API", tool: "api", version: 1, name: "payments", createdAt: "", updatedAt: "", fields: { environments: [STAGING, PROD, PLAIN, WITHIN, SAME] }, secrets: {}, extras: {} } as unknown as ProfileRecord;
   apiTreeData.load({ profile, connId: "c1", client: client as never });
   await settle(8);
   const props = { profile, connId: "c1", client, tab: { id: "t1", params }, active: true, note: describeError, navigate: () => undefined, openTab: (o: unknown) => opened.push(o), updateProfile: async () => undefined, useTabActions: () => undefined, onLive: () => undefined };
-  const tab = <RequestTab {...(props as unknown as Parameters<typeof RequestTab>[0])} />;
+  let go: (params: Record<string, unknown>) => void = () => undefined;
+  function Page() {
+    const [at, setAt] = useState(params);
+    go = setAt;
+    return <RequestTab {...(props as unknown as Parameters<typeof RequestTab>[0])} tab={{ ...(props.tab as unknown as Parameters<typeof RequestTab>[0]["tab"]), params: at }} />;
+  }
+  const tab = <Page />;
   render(<Toast>{me ? <AccessProvider value={{ me, admins: null, openMyAccess: () => undefined }}>{tab}</AccessProvider> : tab}</Toast>);
   await waitFor(() => editorArea("Document") !== null, "the document");
   await settle(8);
-  return { calls, opened, server };
+  return { calls, opened, server, go: (to: Record<string, unknown>) => act(async () => go(to)) };
 }
 const sendButton = () => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Send" && !b.closest("[role=alertdialog]"))!;
 const toHttp = async () => {
@@ -125,6 +133,17 @@ describe("the page", () => {
     expect(calls.at(-1)).toEqual(["write", expect.objectContaining({ request: expect.objectContaining({ method: "POST", path: "/v1/graphql" }) })]);
   });
 
+  test("going back to HTTP asks when the GraphQL address is the base URL itself, and drops a tie to the spec that no longer holds", async () => {
+    const { calls } = await open(QUERY, { active: "same", draft: { method: "GET", endpoint: "GET /graphql" } });
+    await toHttp();
+    expect(byRole("alertdialog")!.textContent).toContain("It goes to https://e.example/api/graphql instead of https://e.example/api.");
+    await click(byRole("button", "Change", byRole("alertdialog")!));
+    await settle(4);
+    await click(sendButton());
+    await settle(8);
+    expect(calls.at(-1)).toEqual(["write", expect.objectContaining({ request: expect.objectContaining({ method: "POST", path: "/graphql", endpoint: null }) })]);
+  });
+
   test("going back to HTTP asks first when the connection parameters or the address are lost", async () => {
     const { calls } = await open("subscription S { paymentChanged(account: 1) { id } }", { draft: { body: { mediaType: "application/json", text: "", form: [], graphql: { query: "subscription S { paymentChanged(account: 1) { id } }", variables: "", initPayload: '{"a":1}' } } } });
     await toHttp();
@@ -139,6 +158,20 @@ describe("the page", () => {
     await settle(4);
     expect(tabs()).toContain("Body");
     expect(calls).toEqual([]);
+  });
+
+  test("its document has more than half until the split is moved; another request has half", async () => {
+    await open(QUERY);
+    const split = () => document.querySelector("[data-slot=resizable-handle]")?.getAttribute("aria-valuenow");
+    expect(split()).toBe("60");
+    document.querySelector("[data-slot=resizable-handle]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+    await settle();
+    expect(split()).toBe("55");
+    cleanup();
+    release("c1");
+    await open(QUERY, { active: "plain" });
+    await toHttp();
+    expect(split()).toBe("50");
   });
 
   test("a saved query is checked again after a save", async () => {
@@ -241,10 +274,13 @@ describe("a send", () => {
     expect(calls.map(([n, i]) => [n, i["protectedConfirmed"]])).toEqual([["read", null], ["write", true]]);
   });
 
-  /** It asks first, then for the consent to a vault value, then counts the read as a write. */
+  /** It asks first, then once for the consent to a vault value, then counts the read as a write. */
+  let agreed = false;
+  beforeEach(() => void (agreed = false));
   const asking = (input: Record<string, unknown>, name: string) => {
     if (!input["answers"]) throw refusal("it asks", { field: "answers", names: ["Order number"] });
-    if (!input["acceptedReferences"]) throw refusal("it reads a vault", { field: "acceptedReferences", names: ["vault:corp/secret/data/pay#pw"] });
+    agreed ||= input["acceptedReferences"] !== undefined;
+    if (!agreed) throw refusal("it reads a vault", { field: "acceptedReferences", names: ["vault:corp/secret/data/pay#pw"] });
     counted(input, name);
   };
   const answerAll = async () => {
@@ -256,7 +292,7 @@ describe("a send", () => {
     await click(byRole("button", "Read and send"));
     await settle(8);
   };
-  const SAID = { answers: { "Order number": expect.anything() }, acceptedReferences: ["vault:corp/secret/data/pay#pw"] };
+  const SAID = { answers: { "Order number": expect.anything() } };
 
   test("what was answered goes with the write, and is not asked twice", async () => {
     const { calls } = await open(QUERY, { read: asking });
@@ -272,15 +308,36 @@ describe("a send", () => {
     await answerAll();
     expect(calls.map(([n]) => n)).toEqual(["read", "read", "read"]);
     expect(byRole("alertdialog")!.textContent).toContain("Send the query Accounts to production?");
+    expect(byRole("alertdialog")!.textContent).toContain("Its parameters or headers make it count as a write.");
     await click(byRole("button", "Send query", byRole("alertdialog")!));
     await settle(8);
     expect(calls.map(([n]) => n)).toEqual(["read", "read", "read", "write"]);
     expect(calls.at(-1)![1]).toMatchObject({ ...SAID, protectedConfirmed: true });
+    // The server keeps the consent itself, for the address it was given for.
+    expect(calls.at(-1)![1]["acceptedReferences"]).toBeUndefined();
     expect(byRole("dialog") ?? byRole("alertdialog")).toBeNull();
     await click(sendButton());
     await settle(8);
     expect(calls.at(-1)![1]["answers"]).toBeUndefined();
     expect(byRole("dialog")).not.toBeNull();
+  });
+
+  test("what was answered for one request does not go with another", async () => {
+    const { calls, go } = await open(QUERY, { read: (input, name) => void (name === "read" && asking(input, name)), active: "prod" });
+    await answerAll();
+    expect(byRole("alertdialog")!.textContent).toContain("Send the query");
+    await go({ request: "g2" });
+    await settle(8);
+    expect(byRole("alertdialog")).toBeNull();
+    await type(editorArea("Document")!, REFUND);
+    await click(sendButton());
+    await settle(4);
+    expect(byRole("alertdialog")!.textContent).not.toContain("count as a write");
+    await click(byRole("button", "Send mutation", byRole("alertdialog")!));
+    await settle(8);
+    expect(calls.at(-1)![0]).toBe("write");
+    expect(calls.at(-1)![1]["answers"]).toBeUndefined();
+    expect(calls.at(-1)![1]["acceptedReferences"]).toBeUndefined();
   });
 
   test("a viewer reads why, and nothing goes again; nor does any other refusal", async () => {

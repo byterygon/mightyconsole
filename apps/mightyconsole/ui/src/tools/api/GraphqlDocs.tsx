@@ -126,7 +126,7 @@ export default function GraphqlDocs({ schema }: { schema: GraphQLSchema }) {
 
   return (
     <section aria-label={t(($) => $.graphql.docs)} className="flex max-h-panel-lg min-h-0 flex-col gap-stack-sm overflow-auto p-inline-xs" data-testid="schema-docs">
-      <SearchInput ref={field} size="small" aria-label={t(($) => $.graphql.searchDocs)} placeholder={t(($) => $.graphql.searchDocs)} value={search} onValueChange={setSearch} />
+      <SearchInput ref={field} size="small" className="shrink-0" aria-label={t(($) => $.graphql.searchDocs)} placeholder={t(($) => $.graphql.searchDocs)} value={search} onValueChange={setSearch} />
       {needle !== "" ? (
         <ul className="flex flex-col gap-stack-xs font-mono text-body-1">
           {found.slice(0, MAX_FOUND).map((f) => (

@@ -198,7 +198,7 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
         ) : null}
         <span className="flex-1" />
         <span className="flex items-center gap-inline-xs text-caption-1 text-fg-muted" data-testid="schema-state">
-          {current !== undefined && why ? (
+          {why ? (
             <span title={`${t(($) => $.graphql.syncFailed)} ${why}`}>
               <Icon icon={Warning} size="sm" tone="warning" label={`${t(($) => $.graphql.syncFailed)} ${why}`} />
             </span>
@@ -216,30 +216,6 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
           </ToggleButton>
         ) : null}
       </div>
-      {versions && current === undefined && !syncing ? (
-        <Alert intent={why ? "warning" : "info"} data-testid="no-schema">
-          <AlertTitle>{why ? t(($) => $.graphql.noSchemaTitle) : t(($) => $.graphql.noSchema)}</AlertTitle>
-          <AlertDescription className="wrap-anywhere">
-            {why ? <span className="block">{why}</span> : null}
-            <span className="block">{t(($) => $.graphql.noSchemaLine)}</span>
-            {why && !mayUpload ? <span className="block">{t(($) => $.graphql.editorsUpload)}</span> : null}
-          </AlertDescription>
-          {(asked && why) || mayUpload ? (
-            <AlertActions>
-              {asked && why ? (
-                <Button size="small" appearance="secondary" onClick={() => void syncSchema(client, connId)}>
-                  <Icon icon={ArrowClockwise} /> {t(($) => $.graphql.sync)}
-                </Button>
-              ) : null}
-              {mayUpload ? (
-                <Button size="small" appearance="secondary" onClick={() => setUploading(true)}>
-                  <Icon icon={ArrowUpload} /> {t(($) => $.graphql.upload)}
-                </Button>
-              ) : null}
-            </AlertActions>
-          ) : null}
-        </Alert>
-      ) : null}
       {refused ? (
         <p className="flex items-center gap-inline-xs text-caption-1 text-fg-muted" data-testid="needs-write">
           <Icon icon={LockClosed} size="sm" /> {t(($) => $.graphql.needs[refused])}
@@ -295,6 +271,31 @@ export function GraphqlPanel({ client, connId, given, onChange, asked, mayUpload
           )}
         </div>
       </div>
+      {/* Below the editor, which it would push out of sight; the line above says that there is none. */}
+      {versions && current === undefined && !syncing ? (
+        <Alert intent={why ? "warning" : "info"} data-testid="no-schema">
+          <AlertTitle>{why ? t(($) => $.graphql.noSchemaTitle) : t(($) => $.graphql.noSchema)}</AlertTitle>
+          <AlertDescription className="wrap-anywhere">
+            {why ? <span className="block">{why}</span> : null}
+            <span className="block">{t(($) => $.graphql.noSchemaLine)}</span>
+            {why && !mayUpload ? <span className="block">{t(($) => $.graphql.editorsUpload)}</span> : null}
+          </AlertDescription>
+          {(asked && why) || mayUpload ? (
+            <AlertActions>
+              {asked && why ? (
+                <Button size="small" appearance="secondary" onClick={() => void syncSchema(client, connId)}>
+                  <Icon icon={ArrowClockwise} /> {t(($) => $.graphql.sync)}
+                </Button>
+              ) : null}
+              {mayUpload ? (
+                <Button size="small" appearance="secondary" onClick={() => setUploading(true)}>
+                  <Icon icon={ArrowUpload} /> {t(($) => $.graphql.upload)}
+                </Button>
+              ) : null}
+            </AlertActions>
+          ) : null}
+        </Alert>
+      ) : null}
       {uploading ? <GraphqlUpload client={client} connId={connId} onClose={() => setUploading(false)} /> : null}
     </div>
   );
