@@ -45,11 +45,17 @@ export function whereOf(draft: ApiItemDraft, place: string): Where | null {
   return null;
 }
 
+/** A saved message by its name, for a finding in it (`websocket.messages.2.text`). */
+const messageAt = (draft: ApiItemDraft, place: string): string | undefined => {
+  const m = draft.websocket?.messages[Number(/^websocket\.messages\.(\d+)/.exec(place)?.[1])];
+  return m && i18n.t(($) => $.websocket.place, { ns: "api", name: m.name });
+};
+
 /** The place of a finding in words, for a finding with no field of its own (`body.text`). */
 export const placeLabel = (draft: ApiItemDraft, f: ApiFinding): string =>
   f.place === "scripts.before" || f.place === "scripts.after"
     ? i18n.t(($) => $.scripts.place, { ns: "api", script: f.place === "scripts.before" ? i18n.t(($) => $.scripts.before, { ns: "api" }) : i18n.t(($) => $.scripts.after, { ns: "api" }) })
-    : (whereOf(draft, f.place)?.label ?? f.place);
+    : (whereOf(draft, f.place)?.label ?? messageAt(draft, f.place) ?? f.place);
 
 /** Findings that would stop a publish: not on a field a sample leaves out, as my notes. */
 export const blocking = (draft: ApiItemDraft, findings: readonly ApiFinding[]): ApiFinding[] => findings.filter((f) => f.place !== "notes" && !whereOf(draft, f.place)?.leftOut);

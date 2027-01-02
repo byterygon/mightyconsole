@@ -122,7 +122,7 @@ describe("the tree", () => {
     expect(find(tree, "01API/fd/f1")!.actions!.find((a) => a.danger)!.confirm!.description).toContain("Requests in it: 1.");
     // One that was never in the spec stands with the folders; only one whose endpoint is gone is here.
     expect(labels(find(tree, "01API/notin")!.children!)).toEqual(["Old payout"]);
-    expect(find(tree, "01API/folders")!.actions!.map((a) => a.label)).toEqual(["New request", "GraphQL request", "New folder", "Find and replace…"]);
+    expect(find(tree, "01API/folders")!.actions!.map((a) => a.label)).toEqual(["New request", "GraphQL request", "WebSocket request", "New folder", "Find and replace…"]);
   });
 
   test("the tab follows the tree: a request under its endpoint, in its folder, or outside the spec", async () => {

@@ -23,6 +23,7 @@ import { withScripts } from "./scripts";
 import { RunSheet } from "./RunSheet";
 import { openRun } from "./runs";
 import { reloadItems, useApiState, useReread } from "./state";
+import { badgeOf } from "./method";
 import { Method, openRequest } from "./tree";
 import { fromRows, valueRows } from "./variables";
 
@@ -141,7 +142,7 @@ export function FolderTab({ profile, connId, client, tab, note, openTab }: TabPr
                   {held.map((r) => (
                     <li key={r.id}>
                       <Button appearance="subtle" onClick={() => openTab(openRequest(r))}>
-                        {r.method ? <Method method={r.method} /> : null} {r.name}
+                        {badgeOf(r) ? <Method method={badgeOf(r)!} /> : null} {r.name}
                       </Button>
                     </li>
                   ))}

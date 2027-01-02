@@ -28,8 +28,8 @@ export function Following({ live, useTabActions, onLive }: { live: Followed } & 
   const words = useEndWords();
   useTabActions({ stop: live.disconnect });
   useEffect(() => {
-    const { closed, failed } = live.feed.get();
-    onLive(over ? { status: "ended", reason: closed ? words(closed) : (failed?.title ?? "") } : { status: "live" });
+    const { closed, failed, answer } = live.feed.get();
+    onLive(over ? { status: "ended", reason: closed ? words(closed, answer) : (failed?.title ?? "") } : { status: "live" });
     return () => onLive(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the shell gives a new function each time
   }, [over]);
@@ -50,7 +50,7 @@ export function LiveFacts({ feed, active, failed }: { feed: LiveFeed; active: bo
   const fmt = useFormat();
   const view = useLiveView(feed, active);
   const now = useActiveClock(active, view.state !== "over");
-  const kind = view.failed ? "error" : view.closed ? endKind(view.closed) : null;
+  const kind = view.failed ? "error" : view.closed ? endKind(view.closed, view.answer) : null;
   const word = {
     connecting: t(($) => $.live.state.connecting),
     open: t(($) => $.live.state.open),
@@ -109,7 +109,7 @@ export function LivePane({ out, live, toFile, active, client, connId, query, onO
       {offer.notRun ? (
         <Alert intent="info" className="shrink-0" data-testid="not-run">
           <AlertTitle>{t(($) => $.live.scriptsTitle)}</AlertTitle>
-          <AlertDescription>{t(($) => $.live.scriptsLine)}</AlertDescription>
+          <AlertDescription>{offer.protocol === "websocket" ? t(($) => $.websocket.notRun) : t(($) => $.live.scriptsLine)}</AlertDescription>
         </Alert>
       ) : null}
       {toFile && !over ? <p className="shrink-0 text-caption-1 text-fg-muted">{t(($) => $.live.toFile)}</p> : null}
@@ -127,6 +127,7 @@ export function LivePane({ out, live, toFile, active, client, connId, query, onO
           connId={connId}
           query={query}
           from={out}
+          sends={offer.takesMessages}
           active={active}
           actions={
             text === null ? null : (
@@ -146,7 +147,10 @@ export function useWent() {
   const { t } = useTranslation("api");
   const fmt = useFormat();
   const words = useEndWords();
-  return (live: LiveClosed) => `${words(live)} · ${t(($) => $.live.count, { count: live.messagesIn, n: fmt.count(live.messagesIn) })}`;
+  return (live: LiveClosed) => {
+    const count = live.messagesIn + live.messagesOut;
+    return `${words(live)} · ${t(($) => $.live.count, { count, n: fmt.count(count) })}`;
+  };
 }
 
 /** The connections open in this window, each with a way to end it; `elsewhere` is how many more there were when a send was refused for their number. */

@@ -5,9 +5,11 @@
 // scheme, since the browser does not know how the server applies it; refine when snippets need to
 // follow Basic, API key and the others.
 import type { ApiAuthChoice, ApiBody, ApiItemDraft } from "@/gen/api";
+import { isWebsocket, websocketOf } from "./websocket";
 
 export const LANGUAGES = ["curl", "http", "fetch", "python", "go", "java", "csharp"] as const;
-export type SnippetLanguage = (typeof LANGUAGES)[number];
+/** `websocat` is the one that opens a WebSocket, and the only one a WebSocket request is shown in. */
+export type SnippetLanguage = (typeof LANGUAGES)[number] | "websocat";
 
 export interface Shape {
   method: string;
@@ -19,6 +21,8 @@ export interface Shape {
   parts: { name: string; value: string; file: boolean }[] | null;
   /** The HTTP version chosen in the request's settings; drawn by the languages that have one. */
   version?: "1.1" | "2" | undefined;
+  /** Of a WebSocket: the subprotocols it offers. */
+  subprotocols?: readonly string[] | undefined;
 }
 
 const hasAuth = (a: ApiAuthChoice) => a.kind !== "none";
@@ -74,7 +78,8 @@ export function shapeOf(draft: ApiItemDraft, base: string, inherited: readonly {
       media(body.mediaType);
     }
   }
-  return { method, url: `${address ?? `${base.replace(/\/+$/, "")}${path}`}${query.length > 0 ? `?${query.join("&")}` : ""}`, headers, body: text, parts, version: draft.settings?.httpVersion ?? undefined };
+  const url = `${address ?? `${base.replace(/\/+$/, "")}${path}`}${query.length > 0 ? `?${query.join("&")}` : ""}`;
+  return { method, url: isWebsocket(draft) ? url.replace(/^http/i, "ws") : url, headers, body: text, parts, version: draft.settings?.httpVersion ?? undefined, ...(isWebsocket(draft) ? { subprotocols: websocketOf(draft).subprotocols } : {}) };
 }
 
 const safeJson = (text: string): unknown => {
@@ -101,6 +106,9 @@ export function snippet(language: SnippetLanguage, s: Shape): string {
       else if (withBody) lines.push(`  --data-raw ${sq(s.body!)}`);
       return lines.join(" \\\n");
     }
+    case "websocat":
+      // The URL first and `-H=`: a bare -H takes every word after it.
+      return [`websocat ${sq(s.url)}`, ...(s.subprotocols?.length ? [`  --protocol ${sq(s.subprotocols.join(", "))}`] : []), ...s.headers.map(([n, v]) => `  -H=${sq(`${n}: ${v}`)}`)].join(" \\\n");
     case "http": {
       const url = new URL(s.url.replace(/\{[^}]*\}/g, "x"));
       // The request target keeps the spec's `{name}` placeholders that no value filled.

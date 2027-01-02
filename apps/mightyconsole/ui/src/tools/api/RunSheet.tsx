@@ -29,7 +29,7 @@ import { type RunPreset, heldBack, runOrder, startRun } from "./runs";
 import { NotSent, useRunStops } from "./SendStops";
 import { useApiState } from "./state";
 import type { DescribedError } from "../types";
-import { Method } from "./method";
+import { Method, badgeOf } from "./method";
 
 const MAX_FILE = 5 * 1024 * 1024;
 const MAX_REPEATS = 1000;
@@ -225,7 +225,7 @@ export function RunSheet({ client, connId, profile, name, folder, among, preset,
                     >
                       <FieldLabel className={cn("w-full min-w-0 px-inset-sm py-inset-xs", !chosen.includes(item.id) && "text-fg-muted")}>
                         <Checkbox size="small" value={item.id} disabled={held !== null} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" />
-                        <Method method={item.method ?? "GET"} />
+                        <Method method={badgeOf(item) ?? "GET"} />
                         <span className="min-w-0 flex-1 truncate" title={item.name}>
                           {item.name}
                         </span>

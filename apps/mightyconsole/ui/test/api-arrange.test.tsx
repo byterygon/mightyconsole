@@ -192,7 +192,7 @@ describe("New", () => {
   test("names the API its things go into; a request needs no folder", async () => {
     const { opened } = await openMenu();
     expect(document.querySelector("[role=menu]")?.textContent).toContain("New in payments");
-    expect([...document.querySelectorAll("[role=menuitem]")].map((i) => i.textContent?.trim().replace(/\s*(⌘|Ctrl).*$/, ""))).toEqual(["New request", "GraphQL request", "New folder", "Import a WSDL…", "Import…", "API…"]);
+    expect([...document.querySelectorAll("[role=menuitem]")].map((i) => i.textContent?.trim().replace(/\s*(⌘|Ctrl).*$/, ""))).toEqual(["New request", "GraphQL request", "WebSocket request", "New folder", "Import a WSDL…", "Import…", "API…"]);
     await click(item(/^New request$/));
     await settle(2);
     expect(opened).toEqual([{ kind: "api.request", params: { new: "", name: "New request" }, title: "New request" }]);

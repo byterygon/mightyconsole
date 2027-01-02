@@ -59,6 +59,9 @@ export default defineConfig({
       // GraphQL's own nouns (DOC-41 §5).
       "api:graphql.document",
       "api:graphql.operation",
+      // A WebSocket's message (DOC-41 §7): "message" stays English, as for NATS and Kafka.
+      "api:websocket.message",
+      "api:websocket.place",
       "api:graphql.partDirective",
       "api:graphql.query",
       "api:graphql.schema",

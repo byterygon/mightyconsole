@@ -167,7 +167,7 @@ export function groupsOf(form: readonly ApiFormField[], apart: readonly number[]
 }
 
 /** The files of one row: each with its name and a way out, and an input that adds more. */
-function FilePick({ client, connId, files, onFiles, label, multiple = false }: { client: MightyClient; connId: string; files: readonly ApiFileRef[]; onFiles: (files: ApiFileRef[]) => void; label: string; multiple?: boolean }) {
+export function FilePick({ client, connId, files, onFiles, label, multiple = false, most }: { client: MightyClient; connId: string; files: readonly ApiFileRef[]; onFiles: (files: ApiFileRef[]) => void; label: string; multiple?: boolean; /** The most bytes of one file, and what to say of a larger one. */ most?: { bytes: number; error: string } }) {
   const { t, i18n } = useTranslation("api");
   const [sent, setSent] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -177,6 +177,7 @@ function FilePick({ client, connId, files, onFiles, label, multiple = false }: {
   now.current = { files, onFiles };
   const take = async (chosen: File[]) => {
     if (chosen.length === 0) return;
+    if (most && chosen.some((f) => f.size > most.bytes)) return setError(most.error);
     setError(null);
     try {
       for (const f of chosen) {
@@ -207,7 +208,7 @@ function FilePick({ client, connId, files, onFiles, label, multiple = false }: {
       ))}
       {multiple || !files.some((f) => f.uploadId) ? <FileInput key={files.length} aria-label={label} size="small" multiple={multiple} disabled={sent !== null} onFilesChange={(chosen) => void take(chosen)} /> : null}
       {sent !== null ? <span className="text-caption-1 text-fg-muted">{t(($) => $.body.uploading, { sent: size(sent) })}</span> : null}
-      {error ? <span className="text-caption-1 text-danger-fg">{error}</span> : null}
+      {error ? <span role="alert" className="text-caption-1 text-danger-fg">{error}</span> : null}
     </span>
   );
 }

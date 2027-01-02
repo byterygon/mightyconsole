@@ -10,12 +10,13 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Copy } from "@/lib/icons";
 import { LANGUAGES, type Shape, type SnippetLanguage, snippet } from "./snippets";
 
-const NAMES: Record<SnippetLanguage, string> = { curl: "curl", http: "HTTP", fetch: "fetch", python: "Python", go: "Go", java: "Java", csharp: "C#" };
-const EDITOR: Record<SnippetLanguage, string> = { curl: "plaintext", http: "plaintext", fetch: "plaintext", python: "plaintext", go: "plaintext", java: "plaintext", csharp: "plaintext" };
+const NAMES: Record<SnippetLanguage, string> = { curl: "curl", http: "HTTP", fetch: "fetch", python: "Python", go: "Go", java: "Java", csharp: "C#", websocat: "websocat" };
+const EDITOR: Record<SnippetLanguage, string> = { curl: "plaintext", http: "plaintext", fetch: "plaintext", python: "plaintext", go: "plaintext", java: "plaintext", csharp: "plaintext", websocat: "plaintext" };
 
 export function SnippetsDialog({ open, onOpenChange, shape }: { open: boolean; onOpenChange: (open: boolean) => void; shape: Shape }) {
   const { t } = useTranslation("api");
-  const [language, setLanguage] = useState<SnippetLanguage>("curl");
+  const [chosen, setLanguage] = useState<SnippetLanguage>("curl");
+  const language = shape.subprotocols ? "websocat" : chosen;
   const [copied, setCopied] = useState(false);
   const text = snippet(language, shape);
   return (
@@ -27,7 +28,7 @@ export function SnippetsDialog({ open, onOpenChange, shape }: { open: boolean; o
         </DialogHeader>
         <DialogBody>
           <ToggleGroup aria-label={t(($) => $.snippets.language)} size="small" value={[language]} onValueChange={(v) => v[0] && (setLanguage(v[0] as SnippetLanguage), setCopied(false))}>
-            {LANGUAGES.map((l) => (
+            {(shape.subprotocols ? (["websocat"] as const) : LANGUAGES).map((l) => (
               <ToggleGroupItem key={l} value={l}>
                 {NAMES[l]}
               </ToggleGroupItem>

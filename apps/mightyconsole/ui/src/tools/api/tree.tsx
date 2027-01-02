@@ -15,7 +15,7 @@ import type { ResourceAction, ResourceNode } from "../types";
 import { FOLDERS, deleteAction, moveBeside, neighbour, neverInSpec, requestsAmong, runAction } from "./arrange";
 import { treeMarks } from "./changes";
 import { ImportDialog } from "./ImportExport";
-import { Method } from "./method";
+import { Method, badgeOf } from "./method";
 import { MoveDialog } from "./MoveDialog";
 import { environmentsOf } from "./profile";
 import { ReplaceDialog } from "./ReplaceDialog";
@@ -53,14 +53,18 @@ const markBadge = (mark: "new" | "changed" | "moved"): ReactNode => (
 export const tagOf = (e: Pick<ApiEndpoint, "tags">): string => e.tags[0] ?? "";
 
 
+/** The kinds of request with a page of their own. */
+type NewKind = "graphql" | "websocket";
+const newTitle = (of?: NewKind) => (of === "websocket" ? t(($) => $.websocket.newRequest, { ns: "api" }) : of === "graphql" ? t(($) => $.graphql.newRequest, { ns: "api" }) : t(($) => $.folder.newRequest, { ns: "api" }));
+
 /** A request's tab: its saved copy, or a new one filled from the endpoint (§3.5). */
 export function openRequest(item: Pick<ApiItemSummary, "id" | "name">): NonNullable<ResourceNode["open"]> {
   return { kind: "api.request", params: { request: item.id, name: item.name }, title: item.name };
 }
 /** A new request outside the spec, in the folder `parent` or in none. */
-export function openNew(parent: string | null, graphql = false): NonNullable<ResourceNode["open"]> {
-  const title = graphql ? t(($) => $.graphql.newRequest, { ns: "api" }) : t(($) => $.folder.newRequest, { ns: "api" });
-  return { kind: "api.request", params: { new: parent ?? "", name: title, ...(graphql ? { graphql } : {}) }, title };
+export function openNew(parent: string | null, of?: NewKind): NonNullable<ResourceNode["open"]> {
+  const title = newTitle(of);
+  return { kind: "api.request", params: { new: parent ?? "", name: title, ...(of ? { [of]: true } : {}) }, title };
 }
 export function openFolder(item: Pick<ApiItemSummary, "id" | "name">): NonNullable<ResourceNode["open"]> {
   return { kind: "api.folder", params: { folder: item.id, name: item.name }, title: item.name };
@@ -127,7 +131,7 @@ function itemActions(p: ProfileRecord, connId: string, item: ApiItemSummary): Re
       await c.api.requests.save({ connId, request: { ...draft, name }, etag });
     });
   return [
-    ...(folder ? [...(requestsAmong(stateOf(connId).items, [item.id]) > 0 ? [runAction({ profile: p, connId }, item.name, [item.id], item.id)] : []), newRequest(item.id), newRequest(item.id, true), newFolder(connId, item.id), findAndReplace(connId, item.id)] : []),
+    ...(folder ? [...(requestsAmong(stateOf(connId).items, [item.id]) > 0 ? [runAction({ profile: p, connId }, item.name, [item.id], item.id)] : []), newRequest(item.id), newRequest(item.id, "graphql"), newRequest(item.id, "websocket"), newFolder(connId, item.id), findAndReplace(connId, item.id)] : []),
     {
       label: t(($) => $.tree.rename, { ns: "api" }),
       icon: Edit,
@@ -175,7 +179,7 @@ function itemActions(p: ProfileRecord, connId: string, item: ApiItemSummary): Re
       : [
           favouriteAction(connId, item.id),
           {
-            label: t(($) => $.tree.copyCurl, { ns: "api" }),
+            label: item.protocol === "websocket" ? t(($) => $.websocket.copy, { ns: "api" }) : t(($) => $.tree.copyCurl, { ns: "api" }),
             icon: Code,
             separator: true,
             run: async ({ notify }) => {
@@ -183,8 +187,8 @@ function itemActions(p: ProfileRecord, connId: string, item: ApiItemSummary): Re
               if (!c) return;
               const { request, inherited } = await c.api.requests.get({ connId, id: item.id });
               const env = environmentsOf(p.fields).find((e) => e.id === stateOf(connId).prefs?.activeEnvironment);
-              await navigator.clipboard.writeText(snippet("curl", shapeOf(request, env?.baseUrl ?? "", inherited.headers ?? [], request.body?.graphql ? env?.graphqlUrl || undefined : undefined)));
-              notify({ type: "success", title: t(($) => $.tree.curlCopied, { ns: "api", name: item.name }) });
+              await navigator.clipboard.writeText(snippet(item.protocol === "websocket" ? "websocat" : "curl", shapeOf(request, env?.baseUrl ?? "", inherited.headers ?? [], request.body?.graphql ? env?.graphqlUrl || undefined : undefined)));
+              notify({ type: "success", title: item.protocol === "websocket" ? t(($) => $.websocket.copied, { ns: "api", name: item.name }) : t(($) => $.tree.curlCopied, { ns: "api", name: item.name }) });
             },
           } satisfies ResourceAction,
         ]),
@@ -212,11 +216,11 @@ function favouriteAction(connId: string, id: string): ResourceAction {
 }
 
 /** A new request outside the spec, in `parent` or in no folder. */
-export function newRequest(parent: string | null, graphql = false): ResourceAction {
+export function newRequest(parent: string | null, of?: NewKind): ResourceAction {
   return {
-    label: graphql ? t(($) => $.graphql.newRequest, { ns: "api" }) : t(($) => $.folder.newRequest, { ns: "api" }),
+    label: newTitle(of),
     icon: Send,
-    run: ({ openTab }) => openTab(openNew(parent, graphql)),
+    run: ({ openTab }) => openTab(openNew(parent, of)),
   };
 }
 
@@ -252,7 +256,8 @@ function findAndReplace(connId: string, folder?: string): ResourceAction {
 export function newItems(p: ProfileRecord, connId: string): ResourceAction[] {
   return [
     newRequest(null),
-    newRequest(null, true),
+    newRequest(null, "graphql"),
+    newRequest(null, "websocket"),
     newFolder(connId, null),
     {
       label: t(($) => $.wsdl.menu, { ns: "api" }),
@@ -301,6 +306,8 @@ export function placeName(place: string): string {
       return t(($) => $.scripts.title, { ns: "api" });
     case "body":
       return t(($) => $.request.body, { ns: "api" });
+    case "websocket":
+      return t(($) => $.live.messages, { ns: "api" });
     default:
       return t(($) => $.request.docs, { ns: "api" });
   }
@@ -314,7 +321,7 @@ const requestNode = (p: ProfileRecord, item: ApiItemSummary, connId: string, lis
   return {
     id: listed ?? node.request(p.id, item.id),
     label: item.name,
-    icon: item.protocol === "graphql" ? <Method method="GQL" /> : item.endpoint || !item.method ? <Icon icon={Document} /> : <Method method={item.method} />,
+    icon: item.protocol === "graphql" || item.protocol === "websocket" ? <Method method={badgeOf(item)!} /> : item.endpoint || !item.method ? <Icon icon={Document} /> : <Method method={item.method} />,
     ...(item.fit.marks.length > 0 ? { meta: <Icon icon={Warning} size="sm" className="text-warning-fg" aria-label={t(($) => $.tree.marks, { ns: "api", count: item.fit.marks.length })} /> } : {}),
     ...(misfit ? { meta: <Icon icon={Warning} size="sm" className="text-warning-fg" aria-label={t(($) => $.graphql.misfitTitle, { ns: "api" })} /> } : {}),
     ...found,
@@ -353,7 +360,7 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
     // One that was never in the spec and has no folder stands beside the folders.
     ...requests.filter((r) => (parent ? r.parent === parent : !r.parent && neverInSpec(r))).map((r) => requestNode(p, r, connId)),
   ];
-  rows.push({ id: node.folders(p.id), label: t(($) => $.tree.folders, { ns: "api" }), icon: <Icon icon={Folder} />, actions: [newRequest(null), newRequest(null, true), newFolder(connId, null), findAndReplace(connId)], children: inFolder(undefined) });
+  rows.push({ id: node.folders(p.id), label: t(($) => $.tree.folders, { ns: "api" }), icon: <Icon icon={Folder} />, actions: [newRequest(null), newRequest(null, "graphql"), newRequest(null, "websocket"), newFolder(connId, null), findAndReplace(connId)], children: inFolder(undefined) });
   const mine = new Map<string, ApiItemSummary[]>();
   // A moved request (the same operationId at another path) sits under the endpoint it is attached to now.
   for (const r of requests) {

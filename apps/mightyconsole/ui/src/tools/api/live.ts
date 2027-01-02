@@ -6,7 +6,7 @@
 import { useSyncExternalStore } from "react";
 import type { MightyClient } from "@/app/client";
 import { liveTimeout } from "@/app/client";
-import { type ApiLiveOffer, type LiveClosed, procedures } from "@/gen/api";
+import { type ApiGrpcAnswer, type ApiHeaderValue, type ApiLiveOffer, type LiveClosed, procedures } from "@/gen/api";
 import type { DescribedError } from "../types";
 import { header } from "./send";
 import type { BodySource } from "./BodyView";
@@ -31,6 +31,12 @@ export interface LiveMessage {
   id?: string | undefined;
   text: string;
   bytes: number;
+  /** `text` is Base64. */
+  binary?: true | undefined;
+  /** Sent from this file, whose bytes are not kept here. */
+  file?: string | undefined;
+  /** Sent with variables, filled in on the server: `text` is as it was written, and its size when it left is not known. */
+  asWritten?: true | undefined;
 }
 
 /** What happened to the connection, at its place among the messages. */
@@ -38,7 +44,16 @@ export interface LiveNote {
   n: number;
   at: number;
   dir: "note";
-  what: { kind: "opened"; url: string } | { kind: "reconnecting"; attempt: number; after: string | undefined } | { kind: "broke"; why: string } | { kind: "closed"; closed: LiveClosed } | { kind: "failed"; error: DescribedError };
+  what: { kind: "opened"; url: string; subprotocol?: string | undefined } | { kind: "reconnecting"; attempt: number; after: string | undefined } | { kind: "broke"; why: string } | { kind: "closed"; closed: LiveClosed; answer?: LiveAnswer | undefined } | { kind: "failed"; error: DescribedError };
+}
+
+/** What the API said after it opened: how it closed a WebSocket, or a gRPC call's headers and then its status. */
+export interface LiveAnswer {
+  closeCode?: number;
+  closeReason?: string;
+  status?: number;
+  headers?: ApiHeaderValue[];
+  grpc?: ApiGrpcAnswer;
 }
 
 export type LiveRow = LiveMessage | LiveNote;
@@ -61,12 +76,14 @@ export interface LiveView {
   until: number | undefined;
   closed: LiveClosed | undefined;
   failed: DescribedError | undefined;
+  answer: LiveAnswer | undefined;
 }
 
 /** A line of the page's stream (server/src/core/live.rs, `Line`). */
 type Line =
   | { event: "opened" }
-  | { event: "message"; number: number; at: number; kind?: string; id?: string; text: string; bytes: number }
+  | { event: "message"; number: number; at: number; kind?: string; id?: string; text: string; binary?: true; bytes: number }
+  | { event: "answered"; answer: LiveAnswer }
   | { event: "reconnecting"; attempt: number; waitMs: number; why: string };
 
 type NoN<T> = T extends unknown ? Omit<T, "n"> : never;
@@ -89,7 +106,7 @@ export class LiveFeed {
   private published = 0;
 
   constructor() {
-    this.view = { state: "connecting", rows: [], kept: 0, count: 0, left: 0, kinds: [], since: Date.now(), until: undefined, closed: undefined, failed: undefined };
+    this.view = { state: "connecting", rows: [], kept: 0, count: 0, left: 0, kinds: [], since: Date.now(), until: undefined, closed: undefined, failed: undefined, answer: undefined };
   }
 
   readonly get = (): LiveView => this.view;
@@ -122,6 +139,17 @@ export class LiveFeed {
     this.later();
   }
 
+  /** Keeps a place for a message on its way out: an answer to it may be here before the server says that it left. */
+  place(): (row: NoN<LiveMessage>) => void {
+    const n = this.next++;
+    return (row) => {
+      this.add([row]);
+      const [last] = this.rows.splice(-1);
+      const at = this.rows.findLastIndex((r) => r.n < n) + 1;
+      this.rows.splice(at, 0, { ...last!, n });
+    };
+  }
+
   clear(): void {
     this.rows = [];
     this.kept = this.bytes = this.left = 0;
@@ -129,7 +157,7 @@ export class LiveFeed {
   }
 
   /** Shows a new state at once, with the rows that wait. */
-  publish(patch: Partial<Pick<LiveView, "state" | "until" | "closed" | "failed">>): void {
+  publish(patch: Partial<Pick<LiveView, "state" | "until" | "closed" | "failed" | "answer">>): void {
     clearTimeout(this.timer);
     this.timer = undefined;
     this.published = Date.now();
@@ -178,6 +206,8 @@ export interface Followed {
   protocol: ApiLiveOffer["protocol"];
   /** Ends it, as the person asked. */
   disconnect(): void;
+  /** Lists a message the person sends at the place it has now; call what it gives once it left. */
+  sends(): (row: Pick<LiveMessage, "text" | "bytes" | "binary" | "file" | "asWritten">) => void;
   /** The page goes: nobody reads what the server would answer. */
   leave(): void;
   /** Everything that came, null when it was too much to keep. */
@@ -206,7 +236,7 @@ export function follow({ client, connId, liveId, offer, name, environment, url, 
   client: MightyClient;
   connId: string;
   liveId: string;
-  offer: Pick<ApiLiveOffer, "protocol" | "write">;
+  offer: Pick<ApiLiveOffer, "protocol" | "write" | "subprotocol">;
   name: string;
   environment: string;
   /** Named once it is open, for a connection that goes elsewhere than the request's own address. */
@@ -229,12 +259,18 @@ export function follow({ client, connId, liveId, offer, name, environment, url, 
     if (line.event === "message") {
       if (line.id) last = line.id;
       whole.add(line.text, line.bytes);
-      return [{ dir: "in", at: line.at, kind: line.kind, id: line.id, text: line.text, bytes: line.bytes }];
+      return [{ dir: "in", at: line.at, kind: line.kind, id: line.id, text: line.text, bytes: line.bytes, ...(line.binary ? { binary: true } : {}) }];
     }
     if (line.event === "opened") {
       feed.publish({ state: "open" });
-      return url === undefined ? [] : [{ dir: "note", at: Date.now(), what: { kind: "opened", url } }];
+      return url === undefined ? [] : [{ dir: "note", at: Date.now(), what: { kind: "opened", url, subprotocol: offer.subprotocol } }];
     }
+    if (line.event === "answered") {
+      feed.publish({ answer: { ...feed.get().answer, ...line.answer } });
+      return [];
+    }
+    // A later server's line says nothing here.
+    if (line.event !== "reconnecting") return [];
     feed.publish({ state: "reconnecting" });
     const at = Date.now();
     return [
@@ -250,6 +286,11 @@ export function follow({ client, connId, liveId, offer, name, environment, url, 
     environment,
     protocol: offer.protocol,
     disconnect: () => void client.api.live.close(input).catch(() => call.cancel()),
+    sends() {
+      const at = Date.now();
+      const put = feed.place();
+      return (row) => put({ dir: "out", at, ...row });
+    },
     leave() {
       gone = true;
       call.cancel();
@@ -268,7 +309,7 @@ export function follow({ client, connId, liveId, offer, name, environment, url, 
       if (rows.length > 0) feed.add(rows);
     }
     const closed = await call.result;
-    feed.add([{ dir: "note", at: Date.now(), what: { kind: "closed", closed } }]);
+    feed.add([{ dir: "note", at: Date.now(), what: { kind: "closed", closed, answer: feed.get().answer } }]);
     feed.publish({ state: "over", until: Date.now(), closed });
   };
   setOpen([...open, it]);
@@ -290,7 +331,8 @@ const source = (text: string, headers: BodySource["headers"], from: Pick<BodySou
   const bytes = new TextEncoder().encode(text);
   return { headers, body: { base64: textAs("base64", bytes), bytes: bytes.length, cut: false }, url: from.url, environment: from.environment };
 };
-/** A message for the viewer of bodies: JSON when it reads as JSON, else its text. */
-export const messageSource = (m: LiveMessage, from: Pick<BodySource, "url" | "environment">): BodySource => source(m.text, [{ name: "content-type", value: "application/json" }], from);
+/** A message for the viewer of bodies: bytes as they are, text as JSON when it reads as JSON. */
+export const messageSource = (m: LiveMessage, from: Pick<BodySource, "url" | "environment">): BodySource =>
+  m.binary ? { headers: [{ name: "content-type", value: "application/octet-stream" }], body: { base64: m.text, bytes: m.bytes, cut: false }, url: from.url, environment: from.environment } : source(m.text, [{ name: "content-type", value: "application/json" }], from);
 /** The whole answer for the viewer of bodies, with its own content type. */
 export const wholeSource = (text: string, out: Pick<BodySource, "url" | "environment" | "headers">): BodySource => source(text, [{ name: "content-type", value: header(out.headers, "content-type") }], out);
