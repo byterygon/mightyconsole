@@ -30,6 +30,7 @@ fn event(kind: &str, id: Option<&str>, text: &str) -> live::Message {
         kind: Some(kind.to_owned()),
         id: id.map(str::to_owned),
         text: text.to_owned(),
+        binary: None,
     }
 }
 
@@ -203,6 +204,7 @@ fn one_message_has_a_limit_and_a_stream_has_none() {
                 ApiLiveProtocol::Sse => parser.feed(b"\n"),
                 ApiLiveProtocol::Ndjson
                 | ApiLiveProtocol::GraphqlTransportWs
+                | ApiLiveProtocol::Websocket
                 | ApiLiveProtocol::Grpc => Ok((0, None)),
             }
         });

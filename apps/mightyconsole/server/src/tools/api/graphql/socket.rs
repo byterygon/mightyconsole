@@ -148,6 +148,7 @@ impl Socket {
                         kind: Some(got.kind.to_owned()),
                         id: None,
                         text: got.payload.map_or("null", RawValue::get).to_owned(),
+                        binary: None,
                     });
                 }
                 "complete" if ours => self.end = Some((LiveEnd::Ended, None)),
