@@ -365,6 +365,12 @@ export function MessageList({ feed, client, connId, query, from, sends = false, 
           ))}
         </div>
       ) : null}
+      {/* The sentence of a lost WebSocket is ours: the server's own words stand here. */}
+      {view.closed?.ended === "lost" && view.closed.why && view.answer?.closeCode !== undefined ? (
+        <p className="shrink-0 text-caption-1 wrap-anywhere text-fg-muted" data-testid="lost-why">
+          {view.closed.why}
+        </p>
+      ) : null}
       {(filtered || left > 0) && inList > 0 ? (
         <p className="shrink-0 text-caption-1 text-fg-muted" data-testid="list-line">
           {t(($) => $.live.showing, { shown: fmt.count(messages), all: fmt.count(inList) })}
@@ -422,7 +428,7 @@ function Note({ row, height }: { row: LiveNote; height: number }) {
     <div style={{ height }} className={ROW} data-testid="live-note">
       <Icon icon={what.kind === "opened" ? PlugConnected : what.kind === "reconnecting" ? ArrowClockwise : bad ? ErrorCircle : DismissCircle} size="sm" tone={bad ? "danger" : "inherit"} />
       <span className="shrink-0 font-mono text-caption-1 text-fg-muted">{clock(row.at)}</span>
-      <span className={`min-w-0 flex-1 truncate text-body-1 ${bad ? "text-danger-fg" : "text-fg-muted"}`} title={what.kind === "closed" && what.closed.ended === "lost" && what.closed.why && !text.includes(what.closed.why) ? `${text} · ${what.closed.why}` : text}>
+      <span className={`min-w-0 flex-1 truncate text-body-1 ${bad ? "text-danger-fg" : "text-fg-muted"}`} title={text}>
         {text}
       </span>
     </div>

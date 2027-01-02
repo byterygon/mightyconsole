@@ -254,7 +254,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   const jq = useValueQuery({ client, profile, updateProfile });
   useEffect(() => () => sending.current?.abort(), []);
   const [listing, setListing] = useState(false);
-  // Files on their way to the body or the message: its part stays, out of sight, until they are there.
+  // Files on their way to the body or the message, or that failed: its part stays, out of sight, until they are there or it was read.
   const [uploads, setUploads] = useState(0);
   const countUpload = (more: 1 | -1) => setUploads((n) => n + more);
   const live = shown.kind === "done" ? shown.live : undefined;

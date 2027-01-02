@@ -472,6 +472,25 @@ describe("bytes and files", () => {
     await pick("Binary");
     await click(button("From a file…"));
     expect(document.querySelector("[role=tabpanel]:not([hidden])")!.textContent).toContain("A message has at most 1 MiB.");
+    expect(document.getElementById(document.querySelector("input[type=file]")!.getAttribute("aria-describedby")!)!.textContent).toBe("A message has at most 1 MiB.");
+  });
+
+  test.each([
+    ["message", {}, "Message"],
+    ["body", { protocol: null as never, body: { mediaType: "multipart/form-data", text: "", form: [{ name: "f", value: "", file: null }] } }, /^Body/],
+  ] as const)("a file that fails while another part is open says so on the way back (%s)", async (what, draft, part) => {
+    let fail: (e: Error) => void = () => undefined;
+    await open({ messages: [], draft: draft as never, uploaded: () => new Promise((_, no) => (fail = no)) });
+    if (what === "message") {
+      await pick("Binary");
+      await click(button("From a file…"));
+    } else await click(byRole("tab", part));
+    await choose(FRAME);
+    await click(byRole("tab", /^Headers/));
+    await act(async () => fail(new Error("the disk is full")));
+    await settle(8);
+    await click(byRole("tab", part));
+    expect(document.querySelector("[role=tabpanel]:not([hidden]) [role=alert]")?.textContent).toBe("the disk is full");
   });
 
   const slow = async (more: Given = {}) => {
@@ -638,6 +657,29 @@ describe("saved messages", () => {
     expect(editorArea("Message")!.value).toBe("08 96 01");
   });
 
+  test("nor the one behind the file picker, with a file or without", async () => {
+    const { guarded } = await open();
+    await connect();
+    await pick("Binary");
+    await type(editorArea("Message")!, "0a0b0c");
+    await click(button("From a file…"));
+    expect(guarded()).toBe(true);
+    await click(saved("Ping"));
+    expect(byRole("alertdialog")).not.toBeNull();
+    await click(byRole("button", "Cancel", byRole("alertdialog")!));
+    await choose(FRAME);
+    await sendIt();
+    expect(guarded()).toBe(true);
+    await click(button("Type it instead"));
+    await sendIt();
+    await click(button("From a file…"));
+    expect(guarded()).toBe(false);
+    await choose(FRAME);
+    await sendIt();
+    // Both were sent by now.
+    expect(guarded()).toBe(false);
+  });
+
   test("what is typed stays while another part is open", async () => {
     await open();
     await type(editorArea("Message")!, "typed");
@@ -705,10 +747,10 @@ describe("how it ends", () => {
     streams.at(-1)!.end("lost", { why: "WebSocket protocol error" });
     await rest();
     expect(list()).toContain("The connection was lost without a close (1006)");
-    expect(list()).not.toContain("WebSocket protocol error");
-    // The reason is read out with the state, and stays at hand in the row.
+    expect(document.querySelector("[data-testid=live-note]")!.textContent).not.toContain("WebSocket protocol error");
+    // The reason is read out with the state; the server's words stand in a line of their own.
     expect(document.querySelector("[role=status]:has([data-testid=live-state])")!.textContent).toBe("Cut. The connection was lost without a close (1006)");
-    expect(document.querySelector("[data-testid=live-note] [title*='WebSocket protocol error']")).not.toBeNull();
+    expect(document.querySelector("[data-testid=lost-why]")!.textContent).toBe("WebSocket protocol error");
   });
 
   test("each code has its meaning, and the three that are never sent too", () => {

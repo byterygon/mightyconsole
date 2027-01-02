@@ -68,7 +68,8 @@ export function useMessages({ client, connId, given, onChange, live, hosts, vari
   note(e: unknown): DescribedError;
 }): Messages {
   const [typed, setNow] = useState<Typed | null>(null);
-  const [sent, setSent] = useState<Typed | null>(null);
+  // The last two: a file, and what was typed behind it.
+  const [sent, setSent] = useState<readonly Typed[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<DescribedError | string | null>(null);
   // The files saved with the request: once it is saved, what comes back names them without their upload.
@@ -89,7 +90,9 @@ export function useMessages({ client, connId, given, onChange, live, hosts, vari
   useEffect(() => setError(null), [live]);
   const it = typed ?? EMPTY;
   const same = (m: Omit<Typed, "as">) => sameMessage(it, m, kept);
-  const unsent = typed !== null && !isBlank(it) && !(sent && same(sent)) && !given.messages.some(same);
+  const waits = (x: Typed) => !isBlank(x) && ![...sent, ...given.messages].some((m) => sameMessage(x, m, kept));
+  // What was typed is still there behind a file.
+  const unsent = typed !== null && (waits(it) || waits({ ...it, file: undefined }));
 
   const send = async () => {
     if (!live || !open || busy.current || connId === null) return;
@@ -113,7 +116,7 @@ export function useMessages({ client, connId, given, onChange, live, hosts, vari
       const bytes = file ? file.size : (bytesOfText(format, text) ?? text.length);
       // Base64 may be written on several lines, and the list reads it from any place.
       listed?.({ text: file ? "" : binary ? inFormat(it, "base64").text.replace(/\s+/g, "") : text, bytes, ...(binary ? { binary } : {}), ...(file ? { file: file.fileName } : {}), ...(written ? { asWritten: format } : {}) });
-      if (current()) setSent(it);
+      if (current()) setSent((was) => [it, ...was].slice(0, 2));
     } catch (e) {
       if (!current()) return;
       const said = note(e);
@@ -134,7 +137,7 @@ export function useMessages({ client, connId, given, onChange, live, hosts, vari
     setTyped,
     unsent,
     same,
-    left: open && !sending && sent !== null && sent === typed,
+    left: open && !sending && sent[0] === typed,
     refuse: setError,
     sending,
     error,
@@ -144,7 +147,7 @@ export function useMessages({ client, connId, given, onChange, live, hosts, vari
     leave: () => {
       stops.cancel();
       setNow(null);
-      setSent(null);
+      setSent([]);
       setError(null);
       setAsks(null);
     },
@@ -266,7 +269,7 @@ export function WebsocketPanel({ client, connId, given, onChange, messages, to, 
   vaults: readonly string[];
   /** Ctrl+Enter in the editor. */
   onSubmit(): void;
-  /** Counts the files on their way. */
+  /** As of FilePick. */
   onBusy(more: 1 | -1): void;
 }) {
   const { t } = useTranslation("api");

@@ -3,7 +3,7 @@
 // file), or a binary file; GraphQL has a page of its own (GraphqlPanel). A file is uploaded to the server in parts and kept there while
 // it is used; it is never saved with the request: Save keeps the part's name, and the file is
 // chosen again next time.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MightyClient } from "@/app/client";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -168,7 +168,7 @@ export function groupsOf(form: readonly ApiFormField[], apart: readonly number[]
 }
 
 /** The files of one row: each with its name and a way out, and an input that adds more. */
-export function FilePick({ client, connId, files, onFiles, label, multiple = false, most, onBusy }: { client: MightyClient; connId: string; files: readonly ApiFileRef[]; onFiles: (files: ApiFileRef[]) => void; label: string; multiple?: boolean; /** The most bytes of one file, and the line that says so. */ most?: { bytes: number; line: string }; /** Counts the files on their way: the place they go to has to stay, in sight or not. */ onBusy?: ((more: 1 | -1) => void) | undefined }) {
+export function FilePick({ client, connId, files, onFiles, label, multiple = false, most, onBusy }: { client: MightyClient; connId: string; files: readonly ApiFileRef[]; onFiles: (files: ApiFileRef[]) => void; label: string; multiple?: boolean; /** The most bytes of one file, and the line that says so. */ most?: { bytes: number; line: string }; /** Counts the fields with a file on its way, or one that failed: they have to stay, in sight or not. */ onBusy?: ((more: 1 | -1) => void) | undefined }) {
   const { t } = useTranslation("api");
   const size = useFormat().bytes;
   const [sent, setSent] = useState<number | null>(null);
@@ -183,11 +183,13 @@ export function FilePick({ client, connId, files, onFiles, label, multiple = fal
     return () => void (gone.current = true);
   }, []);
   const busy = sent !== null;
+  const stays = busy || error !== null;
   useEffect(() => {
-    if (!busy) return;
+    if (!stays) return;
     now.current.onBusy?.(1);
     return () => now.current.onBusy?.(-1);
-  }, [busy]);
+  }, [stays]);
+  const line = useId();
   const take = async (chosen: File[]) => {
     if (chosen.length === 0) return;
     if (most && chosen.some((f) => f.size > most.bytes)) return setError(most.line);
@@ -220,14 +222,14 @@ export function FilePick({ client, connId, files, onFiles, label, multiple = fal
           </IconButton>
         </span>
       ))}
-      {multiple || !files.some((f) => f.uploadId) ? <FileInput key={files.length} aria-label={label} size="small" multiple={multiple} disabled={busy} onFilesChange={(chosen) => void take(chosen)} /> : null}
+      {multiple || !files.some((f) => f.uploadId) ? <FileInput key={files.length} aria-label={label} aria-describedby={error || most ? line : undefined} size="small" multiple={multiple} disabled={busy} onFilesChange={(chosen) => void take(chosen)} /> : null}
       {sent !== null ? <span className="text-caption-1 text-fg-muted">{t(($) => $.body.uploading, { sent: size(sent) })}</span> : null}
-      {error ? <span role="alert" className="text-caption-1 text-danger-fg">{error}</span> : most ? <span className="text-caption-1 text-fg-muted">{most.line}</span> : null}
+      {error ? <span id={line} role="alert" className="text-caption-1 text-danger-fg">{error}</span> : most ? <span id={line} className="text-caption-1 text-fg-muted">{most.line}</span> : null}
     </span>
   );
 }
 
-export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [], detail = null, variables = [], vaults, onProblems, soapAction, onBusy }: { client: MightyClient; connId: string; body: ApiBody | null | undefined; onChange: (body: ApiBody | null) => void; specTypes: readonly string[]; marks?: readonly ApiMark[]; detail?: Pick<ApiEndpointDetail, "operation" | "refs"> | null; variables?: readonly Given[]; /** The vaults of the server, by name. */ vaults?: readonly string[] | undefined; onProblems?: (problems: number) => void; /** The request's SOAPAction header, shown beside an XML body. */ soapAction?: string | undefined; /** Counts the files on their way. */ onBusy?: (more: 1 | -1) => void }) {
+export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [], detail = null, variables = [], vaults, onProblems, soapAction, onBusy }: { client: MightyClient; connId: string; body: ApiBody | null | undefined; onChange: (body: ApiBody | null) => void; specTypes: readonly string[]; marks?: readonly ApiMark[]; detail?: Pick<ApiEndpointDetail, "operation" | "refs"> | null; variables?: readonly Given[]; /** The vaults of the server, by name. */ vaults?: readonly string[] | undefined; onProblems?: (problems: number) => void; /** The request's SOAPAction header, shown beside an XML body. */ soapAction?: string | undefined; /** As of FilePick. */ onBusy?: (more: 1 | -1) => void }) {
   const { t } = useTranslation("api");
   const kind = kindOf(body);
   const [view, setView] = useState<"text" | "form">("text");
