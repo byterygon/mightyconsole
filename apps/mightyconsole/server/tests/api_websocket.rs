@@ -475,6 +475,23 @@ async fn a_refused_handshake_is_an_answer_and_scripts_do_not_run() {
         "{out}"
     );
     b.site.quiet().await;
+    // One that answers with events is read, and not asked for again when they end.
+    let mut again = input.clone();
+    again["request"]["settings"]["reconnect"] = json!(true);
+    op.call(40, "api.send.write", again).await;
+    let mut asked = b.site.next().await;
+    let events = "HTTP/1.1 403 Forbidden\r\ncontent-type: text/event-stream\r\n\r\nretry: 1\n\n";
+    asked.say(events).await;
+    let live = op.result(40).await["live"].clone();
+    assert_eq!(
+        (&live["protocol"], &live["reconnects"]),
+        (&json!("sse"), &json!(false))
+    );
+    let at = at(&conn, &live["liveId"]);
+    let lines = Lines::open(&mut op, 41, "api.live.openWrite", at).await;
+    drop(asked);
+    assert_eq!(lines.end(&mut op).await["ended"], "ended");
+    b.site.quiet().await;
     // An answer that is not to this request, or picks what was not offered.
     for (n, more) in [
         (12, "sec-websocket-protocol: chat\r\n"),
@@ -552,6 +569,14 @@ async fn a_connection_is_of_one_tab_and_of_the_right_to_write_now() {
         bob.error(n, Code::NotFound).await;
         bob.call(n + 10, "api.live.close", at(id, live)).await;
         bob.error(n + 10, Code::NotFound).await;
+    }
+    // Nor of another sign-in of the same person.
+    let mut second = b.t.tab(&b.t.browser_as("human:oidc:op", &[]).await).await;
+    let seconds = b.connect(&mut second, 1).await;
+    for (n, id) in [(20, &seconds), (21, &conn)] {
+        let input = says(id, live, json!({ "text": "x" }));
+        second.call(n, "api.live.message", input).await;
+        second.error(n, Code::NotFound).await;
     }
     b.becomes("op", "viewer");
     op.call(

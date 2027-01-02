@@ -136,6 +136,74 @@ async fn it_answers_pings_and_says_goodbye_after_what_was_sent() {
     assert_eq!(far.read(&mut [0; 8]).await.unwrap(), 0);
 }
 
+/// A WebSocket whose API sent three times the pings whose answers may wait, and read none of them.
+async fn flooded() -> (Socket, DuplexStream) {
+    let (near, mut far) = tokio::io::duplex(1 << 16);
+    let mut socket = Socket::open(Box::new(near), None).await;
+    let pings = frame(0x89, &[7; 125]).repeat(3 * MAX_UNSENT / 127);
+    tokio::select! {
+        end = socket.next() => panic!("{end:?}"),
+        sent = far.write_all(&pings) => sent.unwrap(),
+    }
+    (socket, far)
+}
+
+#[tokio::test]
+async fn an_api_that_pings_and_reads_nothing_fills_no_memory() {
+    let (mut socket, mut far) = flooded().await;
+    far.write_all(&frame(0x88, &closing(4000, "")))
+        .await
+        .unwrap();
+    far.shutdown().await.unwrap();
+    assert_eq!(socket.next().await.unwrap_err().0, Some(4000));
+    drop(socket);
+    // What had waited for it comes now, and no more than that.
+    let mut back = Vec::new();
+    far.read_to_end(&mut back).await.unwrap();
+    assert!(back.len() <= MAX_UNSENT + (1 << 17), "{}", back.len());
+}
+
+#[tokio::test]
+async fn a_message_that_finds_no_room_ends_it_with_the_reason() {
+    let (mut socket, far) = flooded().await;
+    socket
+        .to
+        .send(Out::Message("hi".repeat(100)))
+        .await
+        .unwrap();
+    let end = tokio::time::timeout(Duration::from_secs(5), socket.next());
+    let (code, _, (end, why)) = end.await.expect("it ends").unwrap_err();
+    assert_eq!((code, end), (None, LiveEnd::Lost));
+    assert!(why.unwrap().contains("does not read"));
+    // No message is recorded as sent after that.
+    socket.to.closed().await;
+    drop(far);
+}
+
+#[tokio::test]
+async fn the_apis_close_is_answered_and_a_broken_protocol_is_told() {
+    for (said, answer) in [
+        (frame(0x88, &closing(4401, "bye")), closing(4401, "bye")),
+        // A frame that is compressed; a close frame with half a code.
+        (frame(0xc1, b"a"), closing(1002, "")),
+        (frame(0x88, &[3]), closing(1002, "")),
+        (frame(0x81, &[0xff]), closing(1007, "")),
+    ] {
+        let (near, mut far) = tokio::io::duplex(1 << 16);
+        let mut socket = Socket::open(Box::new(near), None).await;
+        far.write_all(&said).await.unwrap();
+        socket.next().await.unwrap_err();
+        // One that was on its way does not keep the answer back.
+        let _ = socket.to.try_send(Out::Message("late".into()));
+        drop(socket);
+        let mut got = heard(&mut far).await;
+        if got.0 == 1 {
+            got = heard(&mut far).await;
+        }
+        assert_eq!(got, (8, answer), "{said:?}");
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_api_that_does_not_say_goodbye_or_reads_nothing_is_left() {
     for reads in [true, false] {

@@ -3410,7 +3410,7 @@ pub(super) async fn send_noted(
     let streamed = |rest, history| super::live::Streamed {
         rest,
         write: !reads,
-        may_reopen: first_method == "GET" && !env.protected && placed.is_empty(),
+        may_reopen: first_method == "GET" && !is_websocket && !env.protected && placed.is_empty(),
         not_run: not_run || !built.rules.is_empty() || placed.iter().any(|p| p.runs_after()),
         secrets: hide,
         guard: crate::core::live::Guard {

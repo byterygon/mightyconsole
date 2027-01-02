@@ -24,6 +24,7 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Role, WebSocketConfig};
 use tokio_tungstenite::tungstenite::{Error, Message as Frame};
+use tokio_util::sync::CancellationToken;
 use ts_rs::TS;
 
 use super::TOOL;
@@ -35,7 +36,9 @@ use super::requests::{
 };
 use super::variables::{Answers, Variables, check_answers};
 use crate::core::ToolError;
-use crate::core::live::{self, End, LiveEnd, MAX_RECEIVED, MAX_SENT, Out, Step, Written};
+use crate::core::live::{
+    self, End, LiveEnd, MAX_RECEIVED, MAX_SENT, MAX_UNSENT, Out, Step, Written,
+};
 use crate::store::api_mine::MineError;
 
 /// Saved messages of one request at most (§7.2).
@@ -229,6 +232,8 @@ pub struct Socket {
     /// Takes the reading half and the code to close with.
     goodbye: Option<oneshot::Sender<(SplitStream<Ws>, CloseCode)>>,
     code: CloseCode,
+    /// A message found no room: the API does not read.
+    full: CancellationToken,
 }
 
 impl std::fmt::Debug for Socket {
@@ -245,12 +250,13 @@ impl Drop for Socket {
     }
 }
 
-/// Sends what comes `from` the page, then says goodbye.
+/// Sends what comes `from` the page, then says goodbye. `full`: a message found no room.
 // shortcut: a server that stops does not wait for its goodbyes, count them when an API minds.
 async fn write(
     mut to: SplitSink<Ws, Frame>,
     mut from: mpsc::Receiver<Out>,
     mut goodbye: oneshot::Receiver<(SplitStream<Ws>, CloseCode)>,
+    full: CancellationToken,
 ) {
     fn frame(out: Out) -> Option<Frame> {
         match out {
@@ -262,9 +268,14 @@ async fn write(
     let sending = async {
         while let Some(out) = from.recv().await {
             if let Some(frame) = frame(out)
-                && to.send(frame).await.is_err()
+                && let Err(e) = to.send(frame).await
             {
-                return;
+                // No other message is taken. Every other error is the reading half's to tell.
+                from.close();
+                if matches!(e, Error::WriteBufferFull(_)) {
+                    full.cancel();
+                }
+                break;
             }
         }
         std::future::pending().await
@@ -272,7 +283,7 @@ async fn write(
     let last = tokio::select! {
         biased;
         last = &mut goodbye => last,
-        () = sending => return,
+        () = sending => unreachable!("it waits for the goodbye"),
     };
     let Ok((mut reading, code)) = last else {
         return;
@@ -280,13 +291,18 @@ async fn write(
     let _ = tokio::time::timeout(GOODBYE, async {
         // Recorded as sent already.
         while let Ok(out) = from.try_recv() {
-            if let Some(frame) = frame(out) {
-                to.send(frame).await?;
+            if let Some(frame) = frame(out)
+                && to.send(frame).await.is_err()
+            {
+                break;
             }
         }
+        // The answer to the API's own close frame leaves with this; ours is then refused.
+        to.flush().await?;
         let reason = "".into();
-        to.send(Frame::Close(Some(CloseFrame { code, reason })))
-            .await?;
+        let _ = to
+            .send(Frame::Close(Some(CloseFrame { code, reason })))
+            .await;
         // Unread bytes would break the connection before the API has read the goodbye.
         while let Some(Ok(_)) = reading.next().await {}
         Ok::<(), Error>(())
@@ -298,6 +314,7 @@ impl Socket {
     /// The WebSocket on `io`, after the answer `headers` to the request with `key`.
     pub(super) async fn open(io: Box<dyn Stream>, subprotocol: Option<String>) -> Socket {
         let config = WebSocketConfig::default()
+            .max_write_buffer_size(MAX_UNSENT)
             .max_message_size(Some(MAX_RECEIVED))
             .max_frame_size(Some(MAX_RECEIVED));
         let stream = WebSocketStream::from_raw_socket(io, Role::Client, Some(config)).await;
@@ -305,13 +322,15 @@ impl Socket {
         // One waits at most: the next is taken when the API has room for it.
         let (to, from) = mpsc::channel(1);
         let (goodbye, said) = oneshot::channel();
-        tokio::spawn(write(sink, from, said));
+        let full = CancellationToken::new();
+        tokio::spawn(write(sink, from, said, full.clone()));
         Socket {
             subprotocol,
             to,
             reading: Some(reading),
             goodbye: Some(goodbye),
             code: CloseCode::Normal,
+            full,
         }
     }
 
@@ -322,7 +341,16 @@ impl Socket {
             return Err(lost(None));
         };
         loop {
-            match reading.next().await {
+            let next = tokio::select! {
+                biased;
+                () = self.full.cancelled() => {
+                    let why = "it does not read: a message found no room among those that wait";
+                    let end = (LiveEnd::Lost, Some(why.to_owned()));
+                    return Err((None, String::new(), end));
+                }
+                next = reading.next() => next,
+            };
+            match next {
                 Some(Ok(Frame::Text(text))) => {
                     return Ok(live::Message {
                         text: text.as_str().to_owned(),
@@ -357,7 +385,12 @@ impl Socket {
                     let end = (LiveEnd::Unreadable, Some(why));
                     return Err((None, String::new(), end));
                 }
-                Some(Err(e)) => return Err(lost(Some(e.to_string()))),
+                Some(Err(e)) => {
+                    if matches!(e, Error::Protocol(_)) {
+                        self.code = CloseCode::Protocol;
+                    }
+                    return Err(lost(Some(e.to_string())));
+                }
                 None => return Err(lost(None)),
             }
         }
