@@ -92,8 +92,8 @@ export function useEndWords() {
       unclaimed: t(($) => $.live.end.unclaimed),
       limit: t(($) => $.live.end.limit),
     }[ended];
-    // For the others `why` says the same again.
-    return why && (ended === "lost" || ended === "reconnect" || ended === "unreadable") ? `${words}: ${why}` : words;
+    // For the others, and a close of its own, `why` says the same again.
+    return why && !close && (ended === "lost" || ended === "reconnect" || ended === "unreadable") ? `${words}: ${why}` : words;
   };
 }
 

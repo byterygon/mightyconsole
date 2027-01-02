@@ -1,13 +1,13 @@
 // The messages of a WebSocket request (DOC-41 §7; mockup api-protocols w-*): one in the editor, and the
 // saved ones beside it. A click on a saved one puts it in the editor and sends nothing. What is in the
 // editor belongs to the page and not to the request, so it stays while another part of it is open.
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type Refusal, headline } from "@/app/access";
 import type { MightyClient } from "@/app/client";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { CodeEditor } from "@/components/ui/code-editor";
+import { CodeEditor, type CodeEditorProps } from "@/components/ui/code-editor";
 import { Combobox, ComboboxItem } from "@/components/ui/combobox";
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -253,12 +253,20 @@ export function WebsocketPanel({ client, connId, given, onChange, messages, to, 
 }) {
   const { t } = useTranslation("api");
   const { typed, setTyped, open, sending, error } = messages;
+  const hover = useVariableHover(variables);
+  const onReady = useCallback<NonNullable<CodeEditorProps["onEditorReady"]>>(
+    (of, monaco) => {
+      hover(of, monaco);
+      // A message is often one long line: it goes on below, not out of sight.
+      of.updateOptions({ wordWrap: "on" });
+    },
+    [hover],
+  );
   const id = useId();
   const from = useFromWord();
   const about = useRef(from);
   about.current = from;
   const completion = useMemo(() => variableCompletion(variables, (g) => [g.value, about.current(g)].filter(Boolean).join(" · "), vaults), [variables, vaults]);
-  const hover = useVariableHover(variables);
   const kinds = [
     { value: "json", label: "JSON" },
     { value: "xml", label: "XML" },
@@ -276,6 +284,7 @@ export function WebsocketPanel({ client, connId, given, onChange, messages, to, 
   const setKind = (kind: string) => setTyped(kind === "binary" ? inFormat(typed, binary ? typed.format : "hex") : { ...inFormat(typed, "text"), as: kind as TextKind });
   const mode = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const why = refused ? (
     <span className="flex items-center gap-inline-xs" data-testid="may-not-connect">
       <Icon icon={LockClosed} size="sm" /> {headline(refused)}
@@ -284,7 +293,7 @@ export function WebsocketPanel({ client, connId, given, onChange, messages, to, 
     t(($) => $.websocket.first)
   );
   return (
-    <div className="flex flex-col gap-stack-sm">
+    <div ref={panel} className="flex flex-col gap-stack-sm">
       <div className="flex flex-wrap items-center gap-inline-md">
         <Select size="small" className="w-auto" aria-label={t(($) => $.websocket.kind)} items={kinds} value={binary ? "binary" : typed.as} onValueChange={(v) => v && setKind(String(v))}>
           {kinds.map((k) => (
@@ -304,7 +313,7 @@ export function WebsocketPanel({ client, connId, given, onChange, messages, to, 
             {inFile ? <Icon icon={Edit} /> : <Icon icon={ArrowUpload} />} {inFile ? t(($) => $.websocket.typeInstead) : t(($) => $.websocket.fromFile)}
           </Button>
         ) : null}
-        <span className="flex-1" />
+        <span className="ms-auto flex min-w-0 items-center gap-inline-md">
         <span className={`flex items-center gap-inline-xs text-caption-1 ${open && to?.protected ? "text-danger-fg" : "text-fg-muted"}`} data-testid="sends-to" id={id}>
           {open && to ? (
             <>
@@ -318,6 +327,7 @@ export function WebsocketPanel({ client, connId, given, onChange, messages, to, 
         <Button size="small" appearance={open ? "primary" : "secondary"} disabled={!open} focusableWhenDisabled aria-describedby={id} loading={sending} onClick={() => void messages.send()}>
           <Icon icon={Send} /> {t(($) => $.websocket.send)}
         </Button>
+        </span>
       </div>
       {/* Above the editor: below it the panel would have to be scrolled to read it. */}
       {error === null ? null : typeof error !== "string" && error.field?.startsWith("variables.") ? (
@@ -332,17 +342,17 @@ export function WebsocketPanel({ client, connId, given, onChange, messages, to, 
           {inFile ? (
             <FilePick client={client} connId={connId} files={typed.file ? [typed.file] : []} onFiles={take} label={t(($) => $.websocket.chooseFile)} most={{ bytes: MAX_SENT, error: t(($) => $.websocket.tooLarge) }} />
           ) : (
-            <CodeEditor aria-label={t(($) => $.websocket.message)} language={binary ? "plaintext" : typed.as} value={typed.text} onValueChange={(text) => setTyped({ ...typed, text })} className="min-h-panel-xs flex-1" completion={completion} onEditorReady={hover} onSubmit={onSubmit} />
+            <CodeEditor aria-label={t(($) => $.websocket.message)} language={binary ? "plaintext" : typed.as} value={typed.text} onValueChange={(text) => setTyped({ ...typed, text })} className="min-h-panel-xs flex-1" completion={completion} onEditorReady={onReady} onSubmit={onSubmit} />
           )}
         </div>
-        <SavedMessages given={given} onChange={onChange} messages={messages} />
+        <SavedMessages given={given} onChange={onChange} messages={messages} onPick={(list) => list.offsetTop > picker.current!.offsetTop && panel.current?.scrollIntoView?.({ block: "start" })} />
       </div>
     </div>
   );
 }
 
 /** The request's saved messages, by group in the order they came. */
-function SavedMessages({ given, onChange, messages: { typed, ask } }: { given: ApiWebsocket; onChange(given: ApiWebsocket): void; messages: Messages }) {
+function SavedMessages({ given, onChange, messages: { typed, ask }, onPick }: { given: ApiWebsocket; onChange(given: ApiWebsocket): void; messages: Messages; /** Where the list stands below the editor, the editor comes back into view. */ onPick(list: HTMLElement): void }) {
   const { t } = useTranslation("api");
   const list = useRef<HTMLDivElement>(null);
   const add = useRef<HTMLButtonElement>(null);
@@ -363,7 +373,7 @@ function SavedMessages({ given, onChange, messages: { typed, ask } }: { given: A
     const here = sameMessage(typed, m);
     return (
       <li key={n} className="flex min-w-0 items-center">
-        <Button size="small" appearance="subtle" data-message={n} aria-current={here || undefined} title={m.name} className={`min-w-0 flex-1 justify-start ${here ? "bg-accent-subtle" : ""}`} onClick={() => ask({ kind: "leave", to: typedOf(m) })}>
+        <Button size="small" appearance="subtle" data-message={n} aria-current={here || undefined} title={m.name} className={`min-w-0 flex-1 justify-start ${here ? "bg-accent-subtle" : ""}`} onClick={(e) => (ask({ kind: "leave", to: typedOf(m) }), onPick(e.currentTarget.closest("section")!))}>
           <span className="truncate">{m.name}</span>
         </Button>
         <DropdownMenu>
@@ -393,7 +403,7 @@ function SavedMessages({ given, onChange, messages: { typed, ask } }: { given: A
   return (
     <section aria-label={t(($) => $.websocket.saved)} className="flex min-w-0 grow basis-panel-xs flex-col gap-stack-xs">
       <div className="flex flex-wrap items-center gap-inline-sm">
-        <h3 className="flex-1 text-caption-1-strong text-fg-muted">{t(($) => $.websocket.saved)}</h3>
+        <h3 className="flex-1 text-caption-1-strong whitespace-nowrap text-fg-muted">{t(($) => $.websocket.saved)}</h3>
         <Button ref={add} size="small" appearance="subtle" disabled={typed.file == null && typed.text.trim() === ""} onClick={() => ask({ kind: "save" })}>
           <Icon icon={Save} /> {t(($) => $.websocket.save)}
         </Button>

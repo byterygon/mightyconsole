@@ -171,7 +171,7 @@ export function FilePick({ client, connId, files, onFiles, label, multiple = fal
   const { t, i18n } = useTranslation("api");
   const [sent, setSent] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const size = (n: number) => new Intl.NumberFormat(i18n.language, { style: "unit", unit: n >= 1_048_576 ? "megabyte" : "kilobyte", maximumFractionDigits: 1 }).format(n >= 1_048_576 ? n / 1_048_576 : n / 1024);
+  const size = (n: number) => new Intl.NumberFormat(i18n.language, { style: "unit", unit: n >= 1_048_576 ? "megabyte" : n >= 1024 ? "kilobyte" : "byte", maximumFractionDigits: 1 }).format(n >= 1_048_576 ? n / 1_048_576 : n >= 1024 ? n / 1024 : n);
   // The row as it is when an upload ends: another part may have been typed since it began.
   const now = useRef({ files, onFiles });
   now.current = { files, onFiles };

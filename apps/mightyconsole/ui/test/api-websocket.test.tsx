@@ -514,6 +514,16 @@ describe("how it ends", () => {
     expect(off(button("Send message"))).toBe(true);
   });
 
+  test("a connection that was lost says so once, without the words of the library", async () => {
+    await open();
+    await connect();
+    streams.at(-1)!.push({ event: "answered", answer: { closeCode: 1006, closeReason: "" } });
+    streams.at(-1)!.end("lost", { why: "WebSocket protocol error" });
+    await rest();
+    expect(list()).toContain("The connection was lost without a close. 1006 stands for that and is never sent.");
+    expect(list()).not.toContain("WebSocket protocol error");
+  });
+
   test("each code has its meaning, and the three that are never sent say that", () => {
     for (const code of [1000, 1001, 1002, 1003, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014]) expect(closeWords(code, "")).toBe(`Closed by the API: ${code}, ${closeMeaning(code)}`);
     for (const code of [1005, 1006, 1015]) expect(closeWords(code, "")).toContain(`${code} stands for that and is never sent.`);
