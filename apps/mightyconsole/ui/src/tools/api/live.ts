@@ -6,7 +6,7 @@
 import { useSyncExternalStore } from "react";
 import type { MightyClient } from "@/app/client";
 import { liveTimeout } from "@/app/client";
-import { type ApiGrpcAnswer, type ApiHeaderValue, type ApiLiveOffer, type LiveClosed, procedures } from "@/gen/api";
+import { type ApiGrpcAnswer, type ApiHeaderValue, type ApiLiveOffer, type ApiMessageFormat, type LiveClosed, procedures } from "@/gen/api";
 import type { DescribedError } from "../types";
 import { header } from "./send";
 import type { BodySource } from "./BodyView";
@@ -35,8 +35,8 @@ export interface LiveMessage {
   binary?: true | undefined;
   /** Sent from this file, whose bytes are not kept here. */
   file?: string | undefined;
-  /** Sent with variables, filled in on the server: `text` is as it was written, and its size when it left is not known. */
-  asWritten?: true | undefined;
+  /** Sent with variables, filled in on the server: `text` is as it was written, in this format, and its size when it left is not known. */
+  asWritten?: ApiMessageFormat | undefined;
 }
 
 /** What happened to the connection, at its place among the messages. */
@@ -214,6 +214,9 @@ export interface Followed {
   whole(): string | null;
 }
 
+/** A WebSocket that was lost has the code that stands for it, here as in history, which keeps only the library's words. */
+export const lostAnswer = ({ ended }: LiveClosed, socket: boolean): LiveAnswer | undefined => (socket && ended === "lost" ? { closeCode: 1006 } : undefined);
+
 const EMPTY: readonly Followed[] = [];
 let open: readonly Followed[] = EMPTY;
 const openListeners = new Set<() => void>();
@@ -309,8 +312,9 @@ export function follow({ client, connId, liveId, offer, name, environment, url, 
       if (rows.length > 0) feed.add(rows);
     }
     const closed = await call.result;
-    feed.add([{ dir: "note", at: Date.now(), what: { kind: "closed", closed, answer: feed.get().answer } }]);
-    feed.publish({ state: "over", until: Date.now(), closed });
+    const answer = lostAnswer(closed, offer.protocol === "websocket" || offer.protocol === "graphqlTransportWs") ?? feed.get().answer;
+    feed.add([{ dir: "note", at: Date.now(), what: { kind: "closed", closed, answer } }]);
+    feed.publish({ state: "over", until: Date.now(), closed, answer });
   };
   setOpen([...open, it]);
   void read()

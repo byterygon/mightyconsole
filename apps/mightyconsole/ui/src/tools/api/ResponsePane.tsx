@@ -79,7 +79,7 @@ function ScriptStopped({ failure, notSent, owner, onScript, onWithoutScripts }: 
   );
 }
 
-export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, refusal, onClear, scriptOwner, onScript, onWithoutScripts, onAddTest, tab, active, onOpenConnections, onError, socket = false, history }: {
+export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, refusal, onClear, scriptOwner, onScript, onWithoutScripts, onAddTest, tab, active, onOpenConnections, onError, socket = false, mayOpen = true, history }: {
   /** Beside the request; else below it. */
   beside: boolean;
   onBeside(beside: boolean): void;
@@ -110,6 +110,8 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
   onError?: ((at: AnswerError) => void) | undefined;
   /** The request opens a WebSocket: it connects, and an answer in one piece is a refusal. */
   socket?: boolean;
+  /** This person may open it. */
+  mayOpen?: boolean;
   /** Sends the request with its scripts off; undefined while a folder or the API has some too. */
   onWithoutScripts?: (() => void) | undefined;
   /** The request's sends, on the History part. */
@@ -179,7 +181,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
                 <Icon icon={socket ? PlugDisconnected : Send} />
               </EmptyStateIcon>
               <EmptyStateTitle>{socket ? t(($) => $.websocket.idle) : t(($) => $.response.noneTitle)}</EmptyStateTitle>
-              <EmptyStateDescription>{socket ? t(($) => $.websocket.idleLine, { keys: bindingOf("primary") }) : t(($) => $.response.noneLine, { keys: bindingOf("primary") })}</EmptyStateDescription>
+              <EmptyStateDescription>{socket && !mayOpen ? null : socket ? t(($) => $.websocket.idleLine, { keys: bindingOf("primary") }) : t(($) => $.response.noneLine, { keys: bindingOf("primary") })}</EmptyStateDescription>
             </EmptyState>
           ) : shown.kind === "done" ? (
             <div className="flex flex-col gap-stack-md p-inset-lg" data-testid="not-sent">
@@ -285,7 +287,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
             </span>
           </span>
         </div>
-        <TabsContent value="body" keepMounted={live !== undefined} className={`flex min-h-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-lg data-hidden:hidden ${offer ? "py-stack-sm" : ""}`}>
+        <TabsContent value="body" keepMounted={live !== undefined} className={`flex min-h-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-lg data-hidden:hidden ${offer || socket || onError ? "py-stack-sm" : ""}`}>
           {kept && shown.kind === "kept" ? (
             <p className="text-caption-1 text-fg-muted" data-testid="kept-response">
               {t(($) => $.response.keptLine, { when: new Date(shown.detail.entry.at).toLocaleString(i18n.language, { dateStyle: "short", timeStyle: "medium" }) })}
@@ -333,8 +335,9 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
           ) : out || kept?.source ? (
             <BodyView out={out ?? kept!.source!} client={client} connId={connId} query={query} onError={onError} />
           ) : (
-            <p className="text-body-1 text-fg-muted">{shown.kind === "kept" && shown.detail.entry.live ? `${went(shown.detail.entry.live)}. ${t(($) => $.live.notKept)}` : shown.kind === "kept" && shown.detail.entry.hasResponse ? t(($) => $.response.bodyTooLarge) : t(($) => $.response.notKept)}</p>
+            <p className="text-body-1 text-fg-muted">{shown.kind === "kept" && shown.detail.entry.live ? `${went(shown.detail.entry.live, shown.detail.entry.status)}. ${t(($) => $.live.notKept)}` : shown.kind === "kept" && shown.detail.entry.hasResponse ? t(($) => $.response.bodyTooLarge) : t(($) => $.response.notKept)}</p>
           )}
+          {shown.kind === "kept" && shown.detail.entry.status === 101 && shown.detail.entry.live?.ended === "lost" && shown.detail.entry.live.why ? <p className="text-caption-1 wrap-anywhere text-fg-muted">{shown.detail.entry.live.why}</p> : null}
         </TabsContent>
         <TabsContent value="headers" className="overflow-auto p-inset-lg">
           <Table aria-label={t(($) => $.response.headers)}>

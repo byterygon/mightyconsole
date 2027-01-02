@@ -20,4 +20,4 @@ export function withTimeout<D extends ApiItemDraft>(draft: D, timeoutMs: number)
 }
 
 /** Whether a value on Settings is not the default: its tab shows a dot. */
-export const hasSettings = (draft: ApiItemDraft): boolean => !isDefault("timeoutMs", draft.timeoutMs) || Object.entries(draft.settings ?? {}).some(([k, v]) => k !== "leaveOut" && !isDefault(k, v));
+export const hasSettings = (draft: ApiItemDraft): boolean => !isDefault("timeoutMs", draft.timeoutMs) || (draft.websocket?.subprotocols.length ?? 0) > 0 || Object.entries(draft.settings ?? {}).some(([k, v]) => k !== "leaveOut" && !isDefault(k, v));

@@ -86,12 +86,15 @@ interface Given {
   messages?: ApiWebsocketMessage[];
   send?: (input: Record<string, unknown>) => unknown;
   message?: (input: Record<string, unknown>) => unknown;
+  /** What the end of an upload waits for. */
+  uploaded?: () => Promise<unknown>;
 }
-async function open({ me, active = "staging", params = { request: "w1" }, draft = {}, messages = SAVED, send, message }: Given = {}) {
+async function open({ me, active = "staging", params = { request: "w1" }, draft = {}, messages = SAVED, send, message, uploaded }: Given = {}) {
   const calls: [string, Record<string, unknown>][] = [];
   const guards = new Map<object, boolean>();
   const request = { id: "w1", kind: "request", name: "Price feed", method: "GET", path: "/feed", protocol: "websocket", params: [], headers: [], auth: { kind: "none" }, variables: {}, after: [], websocket: { subprotocols: ["v2.feed"], messages }, etag: "e", createdAt: 1, updatedAt: 1, ...draft };
   let n = 0;
+  let files = 0;
   const live = { liveId: "", protocol: "websocket", write: true, takesMessages: true, notRun: false };
   const called = (name: string, answer: (input: Record<string, unknown>) => unknown) => async (input: Record<string, unknown>) => (calls.push([name, input]), answer(input));
   const client = {
@@ -102,13 +105,13 @@ async function open({ me, active = "staging", params = { request: "w1" }, draft 
       requests: {
         list: async () => ({ items: [] }),
         get: async ({ id }: { id: string }) => ({ request: { ...request, id, ...(id === "w1" ? {} : { name: "Another", websocket: { subprotocols: [], messages: [] } }) }, inherited: { headers: [], variables: {}, variablesFrom: {} }, fit: { match: { state: "notInSpec" }, marks: [], more: false } }),
-        save: async (input: Record<string, unknown>) => (calls.push(["save", input]), { ...request, ...(input["request"] as object), id: "w1", etag: "e2", updatedAt: 2, findings: [] }),
+        save: async (input: Record<string, unknown>) => (calls.push(["save", input]), { ...request, ...(JSON.parse(JSON.stringify(input["request"], (k, v) => (k === "uploadId" ? undefined : v))) as object), id: "w1", etag: "e2", updatedAt: 2, findings: [] }),
         parseCurl: called("parseCurl", () => ({})),
       },
       mine: { secrets: { status: async () => ({ secrets: [] }) } },
       send: { read: called("read", () => out()), write: called("write", (input) => send?.(input) ?? out({ environment: input["environment"], live: { ...live, liveId: `L${++n}` } })) },
       live: { openWrite: (input: Record<string, unknown>) => (calls.push(["openWrite", input]), stream().call), close: called("close", () => (streams.at(-1)!.end("closed"), {})), message: called("message", (input) => message?.(input) ?? { number: 1 }) },
-      uploads: { start: async ({ size }: { size: number }) => ({ uploadId: "u1", partBytes: Math.max(1, size) }), part: async () => ({}), finish: async () => ({ uploadId: "u1", fileName: "frame.bin", size: 3 }), abort: async () => ({}) },
+      uploads: { start: async ({ size }: { size: number }) => ({ uploadId: "u1", partBytes: Math.max(1, size) }), part: async () => ({}), finish: async () => (await uploaded?.(), { uploadId: `u${++files}`, fileName: "frame.bin", size: 3 }), abort: async () => ({}) },
     },
   };
   const profile = { id: "01API", tool: "api", version: 1, name: "prices", createdAt: "", updatedAt: "", fields: { environments: [STAGING, PROD] }, secrets: {}, extras: {} } as unknown as ProfileRecord;
@@ -146,6 +149,14 @@ const sendIt = async () => {
 const error = () => document.querySelector("[data-testid=message-error]")?.textContent;
 const list = () => document.querySelector("[data-testid=response]")?.textContent ?? "";
 const saved = (name: string) => byRole("button", name, document.querySelector("section[aria-label='Saved messages']")!);
+const choose = async (file: File) => {
+  const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
+  input.focus();
+  Object.defineProperty(input, "files", { value: [file], configurable: true });
+  await act(async () => void input.dispatchEvent(new Event("change", { bubbles: true })));
+  await settle(12);
+};
+const FRAME = new File([new Uint8Array([8, 150, 1])], "frame.bin");
 const pick = async (name: string) => {
   await click(byRole("combobox", "Message type"));
   await click(byRole("option", name));
@@ -173,10 +184,11 @@ describe("the request", () => {
     expect(calls.some(([c]) => c === "parseCurl")).toBe(false);
   });
 
-  test("its settings are the subprotocols and what a handshake has; a wrong name is told at the field", async () => {
+  test("its settings are the subprotocols, marked on the tab, and what a handshake has; a wrong name is told at the field", async () => {
     await open();
-    await click(byRole("tab", "Settings"));
+    await click(byRole("tab", /^Settings/));
     const field = document.querySelector<HTMLInputElement>("[role=tabpanel] input")!;
+    expect(document.querySelector("[role=tab] [aria-label='Not the default']")).not.toBeNull();
     expect(field.value).toBe("v2.feed");
     await type(field, "v2.feed, v1 feed");
     expect(field.getAttribute("aria-invalid")).toBe("true");
@@ -226,6 +238,7 @@ describe("connecting", () => {
     await key("Enter", { ctrlKey: true }, editorArea("Message"));
     await settle(4);
     expect(calls.some(([c]) => c === "write" || c === "read")).toBe(false);
+    expect(document.body.textContent).not.toContain("Connect to send messages");
   });
 
   test("a protected environment asks once, at opening; each message after that does not", async () => {
@@ -403,13 +416,6 @@ describe("a message", () => {
     await click(button("From a file…"));
     await sendIt();
     expect(error()).toBe("Choose a file to send.");
-    const choose = async (file: File) => {
-      const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
-      input.focus();
-      Object.defineProperty(input, "files", { value: [file], configurable: true });
-      await act(async () => void input.dispatchEvent(new Event("change", { bubbles: true })));
-      await settle(12);
-    };
     await choose(new File([new Uint8Array((1 << 20) + 1)], "big.bin"));
     expect(document.body.textContent).toContain("A message has at most 1 MiB.");
     await choose(new File([new Uint8Array([8, 150, 1])], "frame.bin"));
@@ -424,7 +430,185 @@ describe("a message", () => {
   });
 });
 
+describe("bytes and files", () => {
+  test("Base64 on several lines is listed as the bytes it is", async () => {
+    await open();
+    await connect();
+    await pick("Binary");
+    await click(byRole("button", "Base64"));
+    const bytes = Array.from({ length: 900 }, (_, n) => n % 256);
+    const lines = btoa(String.fromCharCode(...bytes)).replace(/.{56}/g, "$&\n");
+    await type(editorArea("Message")!, lines);
+    await sendIt();
+    expect(list()).toContain("00 01 02 03");
+    expect(list()).toContain("900 B");
+  });
+
+  test.each([["hex", "08 "], ["base64", "AAAA"]] as const)("several MiB of %s are too large, not silence", async (format, unit) => {
+    const { calls } = await open({ messages: [{ name: "Big", format, text: unit.repeat(6 << 20) }] });
+    await connect();
+    await sendIt();
+    expect(error()).toBe("A message has at most 1 MiB.");
+    expect(calls.some(([c]) => c === "message")).toBe(false);
+  });
+
+  test("bytes that are no text stay bytes, with the reason", async () => {
+    await open({ messages: [{ name: "Bytes", format: "hex", text: "ff fe" }] });
+    await pick("Plain text");
+    expect(error()).toBe("These bytes are not UTF-8 text, so they stay as they are.");
+    expect(editorArea("Message")!.value).toBe("ff fe");
+    expect(button("Hex")).not.toBeNull();
+  });
+
+  test("what is not JSON gets no error mark: anything may be sent", async () => {
+    await open();
+    monaco.markers = [{}];
+    await act(async () => monaco.report([{ owner: "json", startLineNumber: 1, startColumn: 1, message: "Value expected", severity: 8 }]));
+    expect(monaco.markers).toEqual([]);
+  });
+
+  test("the most a file may have is told before one is chosen", async () => {
+    await open();
+    await pick("Binary");
+    await click(button("From a file…"));
+    expect(document.querySelector("[role=tabpanel]:not([hidden])")!.textContent).toContain("A message has at most 1 MiB.");
+  });
+
+  const slow = async (more: Given = {}) => {
+    const waits: (() => void)[] = [];
+    const it = await open({ messages: [], ...more, uploaded: () => new Promise<void>((r) => waits.push(r)) });
+    return { ...it, arrives: async () => (await act(async () => waits.shift()!()), await settle(8)) };
+  };
+
+  test("a file still on its way comes back to the message after a look at another part", async () => {
+    const { arrives } = await slow();
+    await pick("Binary");
+    await click(button("From a file…"));
+    await choose(FRAME);
+    await click(byRole("tab", /^Headers/));
+    await arrives();
+    await click(byRole("tab", "Message"));
+    expect(document.querySelector("[role=tabpanel]:not([hidden])")!.textContent).toContain("frame.bin");
+  });
+
+  test("one that comes late goes into nothing else: another request, or what is typed instead", async () => {
+    const { arrives, go } = await slow();
+    await pick("Binary");
+    await click(button("From a file…"));
+    await choose(FRAME);
+    await click(button("Type it instead"));
+    await type(editorArea("Message")!, "08");
+    await arrives();
+    expect(editorArea("Message")!.value).toBe("08");
+    await click(button("From a file…"));
+    await choose(FRAME);
+    await go({ request: "w2" });
+    await settle(8);
+    await arrives();
+    expect(button("Type it instead")).toBeNull();
+    expect(editorArea("Message")!.value).toBe("");
+  });
+
+  test("nor into the file of a saved message chosen in the meantime", async () => {
+    const { arrives } = await slow({ messages: [{ name: "Kept", format: "hex", text: "", file: { fileName: "kept.bin", size: 9 } }] });
+    await click(button("Type it instead"));
+    await click(button("From a file…"));
+    await choose(FRAME);
+    await click(saved("Kept"));
+    await arrives();
+    const panel = document.querySelector("[role=tabpanel]:not([hidden])")!.textContent!;
+    expect(panel).toContain("kept.bin");
+    expect(panel).not.toContain("frame.bin");
+  });
+
+  test("a request's body takes its file the same way: nothing changed in the meantime is undone", async () => {
+    const { arrives, last, go } = await slow({ draft: { protocol: null as never, body: { mediaType: "multipart/form-data", text: "", form: [{ name: "f", value: "", file: null }] } } });
+    await click(byRole("tab", /^Body/));
+    await choose(FRAME);
+    const url = byRole("textbox", "Path and query") as HTMLInputElement;
+    await click(byRole("tab", /^Headers/));
+    await type(url, "/feed2");
+    await arrives();
+    await click(button("Save"));
+    await settle(8);
+    expect(last("save")!["request"]).toMatchObject({ path: "/feed2", body: { form: [{ name: "f", file: { fileName: "frame.bin" } }] } });
+    await click(byRole("tab", /^Body/));
+    await click(button("Remove frame.bin"));
+    await choose(FRAME);
+    await go({ request: "w2" });
+    await settle(8);
+    const calls = JSON.stringify(last("save"));
+    await arrives();
+    await click(byRole("tab", /^Body/));
+    expect(document.body.textContent).not.toContain("frame.bin");
+    expect(JSON.stringify(last("save"))).toBe(calls);
+  });
+});
+
+describe("the list", () => {
+  const search = async (text: string) => {
+    await type(document.querySelector<HTMLInputElement>("input[aria-label='Search messages']")!, text);
+    await rest();
+    await rest();
+    return document.querySelectorAll("[role=log] button[data-place]").length;
+  };
+
+  test("bytes are found from the start of a byte, once typing pauses", async () => {
+    await open();
+    await connect();
+    streams.at(-1)!.push({ event: "message", number: 1, at: AT, text: btoa("\x12\x34"), binary: true, bytes: 2 }, { event: "message", number: 2, at: AT, text: "23", bytes: 2 });
+    await rest();
+    expect(await search("23")).toBe(1);
+    expect(await search("12 34")).toBe(1);
+    expect(await search("34")).toBe(1);
+    await type(document.querySelector<HTMLInputElement>("input[aria-label='Search messages']")!, "zz");
+    expect(document.querySelectorAll("[role=log] button[data-place]")).toHaveLength(1);
+  });
+
+  test("its file says which messages were kept as they were written, and in which format", async () => {
+    const files: Blob[] = [];
+    vi.spyOn(URL, "createObjectURL").mockImplementation((b) => (files.push(b as Blob), "blob:x"));
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    await open({ messages: [{ name: "Hex", format: "hex", text: "08 {{n}}" }] });
+    await connect();
+    await sendIt();
+    await click(button("Save to a file"));
+    expect(JSON.parse(await files[0]!.text())).toMatchObject({ direction: "sent", asWritten: true, format: "hex", text: "08 {{n}}" });
+  });
+
+  test("a message that left is told beside the button while the list is held", async () => {
+    await open();
+    await connect();
+    const left = () => document.querySelector("[data-testid=message-left]")!;
+    expect(left().getAttribute("role")).toBe("status");
+    expect(left().textContent).toBe("");
+    await sendIt();
+    expect(left().textContent!.trim()).toBe("Sent");
+    await type(editorArea("Message")!, "next");
+    expect(left().textContent).toBe("");
+  });
+});
+
 describe("saved messages", () => {
+  test("a file has to be chosen before it is saved, and one chosen anew is not the saved one", async () => {
+    const { last } = await open({ messages: [] });
+    await pick("Binary");
+    await click(button("From a file…"));
+    expect(off(button("Save this message…"))).toBe(true);
+    await choose(FRAME);
+    await click(button("Save this message…"));
+    await type(byRole("dialog")!.querySelector("input")!, "Frame");
+    await click(byRole("button", "Add", byRole("dialog")!));
+    expect(saved("Frame")!.getAttribute("aria-current")).toBe("true");
+    await click(button("Save"));
+    await settle(8);
+    expect(last("save")).toBeDefined();
+    expect(saved("Frame")!.getAttribute("aria-current")).toBe("true");
+    await click(button("Remove frame.bin"));
+    await choose(FRAME);
+    expect(saved("Frame")!.getAttribute("aria-current")).toBeNull();
+  });
+
   test("stand in their groups; a click puts one in the editor and sends nothing", async () => {
     const { calls } = await open();
     const section = document.querySelector("section[aria-label='Saved messages']")!;
@@ -520,13 +704,16 @@ describe("how it ends", () => {
     streams.at(-1)!.push({ event: "answered", answer: { closeCode: 1006, closeReason: "" } });
     streams.at(-1)!.end("lost", { why: "WebSocket protocol error" });
     await rest();
-    expect(list()).toContain("The connection was lost without a close. 1006 stands for that and is never sent.");
+    expect(list()).toContain("The connection was lost without a close (1006)");
     expect(list()).not.toContain("WebSocket protocol error");
+    // The reason is read out with the state, and stays at hand in the row.
+    expect(document.querySelector("[role=status]:has([data-testid=live-state])")!.textContent).toBe("Cut. The connection was lost without a close (1006)");
+    expect(document.querySelector("[data-testid=live-note] [title*='WebSocket protocol error']")).not.toBeNull();
   });
 
-  test("each code has its meaning, and the three that are never sent say that", () => {
+  test("each code has its meaning, and the three that are never sent too", () => {
     for (const code of [1000, 1001, 1002, 1003, 1007, 1008, 1009, 1010, 1011, 1012, 1013, 1014]) expect(closeWords(code, "")).toBe(`Closed by the API: ${code}, ${closeMeaning(code)}`);
-    for (const code of [1005, 1006, 1015]) expect(closeWords(code, "")).toContain(`${code} stands for that and is never sent.`);
+    for (const code of [1005, 1006, 1015]) expect(closeWords(code, "")).toContain(`(${code})`);
     expect(closeWords(4001, "bye")).toBe("Closed by the API: 4001, a code of its own · bye");
     expect([1000, 1001, 1005, 1006, 1008, 4000].filter(closedWell)).toEqual([1000, 1001, 1005]);
     const end = (ended: LiveEnd, why?: string): LiveClosed => ({ ended, durationMs: 1, messagesIn: 0, bytesIn: 0, messagesOut: 0, bytesOut: 0, reconnects: 0, ...(why ? { why } : {}) });
@@ -549,7 +736,7 @@ describe("what is written", () => {
     const text = { format: "text", text: "giá", as: "json" } as const;
     expect(inFormat(inFormat(inFormat(text, "hex"), "base64"), "text")).toEqual(text);
     // Nothing is lost when it cannot be: bytes that are no text, a variable, a half-typed byte.
-    expect(inFormat({ format: "hex", text: "ff", as: "json" }, "text").text).toBe("ff");
+    expect(inFormat({ format: "hex", text: "ff", as: "json" }, "text")).toBeNull();
     expect(inFormat({ format: "text", text: "{{a}}", as: "json" }, "hex").text).toBe("{{a}}");
     expect(inFormat({ format: "hex", text: "f", as: "json" }, "base64").text).toBe("f");
   });
@@ -579,7 +766,7 @@ test.each(["vi", "pseudo"] as const)("in %s every word of the page is translated
   await click(document.querySelector("[aria-haspopup=menu]"));
   const text = document.body.textContent!;
   if (language === "vi") {
-    expect(text).toContain("Kết nối trước");
+    expect(text).toContain("Hãy kết nối trước");
     expect(text).toContain("Gửi message");
     expect(text).toContain("Message đã lưu");
   } else expect(leftovers(document.body, [...DATA, ..."Price feed staging WS https s.example wss v1 Subscribe Prices Place an order Orders Ping op subscribe How many".split(" ")])).toEqual([]);

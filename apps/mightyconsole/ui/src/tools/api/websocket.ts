@@ -27,6 +27,9 @@ export const websocketOf = (d: Pick<ApiItemDraft, "websocket">): ApiWebsocket =>
 
 export const EMPTY: Typed = { format: "text", text: "", as: "json" };
 
+/** The editor holds nothing to send or keep. */
+export const isBlank = ({ file, text }: Typed) => file === null || (file === undefined && text.trim() === "");
+
 /** A saved message as the editor takes it. */
 export function typedOf(m: ApiWebsocketMessage): Typed {
   const start = m.text.trimStart()[0] ?? "{";
@@ -36,8 +39,10 @@ export function typedOf(m: ApiWebsocketMessage): Typed {
 /** What of a message is kept and sent: how it is coloured is not. */
 export const keptOf = ({ format, text, file }: Typed): Pick<ApiWebsocketMessage, "format" | "text" | "file"> => ({ format, text: file ? "" : text, ...(file ? { file } : {}) });
 
-const sameFile = (a: ApiFileRef | null | undefined, b: ApiFileRef | null | undefined) => (a ? b != null && a.fileName === b.fileName && a.size === b.size : !b);
-export const sameMessage = (a: Typed, b: Omit<Typed, "as">): boolean => a.format === b.format && (a.file ? true : a.text === b.text) && sameFile(a.file, b.file);
+/** `kept` holds the uploads that were saved: a file picked anew is another one, whatever its name and size. */
+const sameFile = (a: ApiFileRef | null | undefined, b: ApiFileRef | null | undefined, kept: ReadonlySet<string>) =>
+  a ? b != null && a.fileName === b.fileName && a.size === b.size && (a.uploadId === b.uploadId || (b.uploadId === undefined && kept.has(a.uploadId!))) : !b;
+export const sameMessage = (a: Typed, b: Omit<Typed, "as">, kept: ReadonlySet<string>): boolean => a.format === b.format && (a.file ? true : a.text === b.text) && sameFile(a.file, b.file, kept);
 
 /** `{{name}}`, `{{?question}}`: filled in on the server, so what leaves is not known here. */
 export const hasVariables = (text: string) => /\{\{[^{}]+\}\}/.test(text);
@@ -46,7 +51,7 @@ export const hasVariables = (text: string) => /\{\{[^{}]+\}\}/.test(text);
 export function bytesOfText(format: ApiMessageFormat, text: string): number | null {
   if (format === "text") return new TextEncoder().encode(text).length;
   const bare = text.replace(/\s+/g, "");
-  if (format === "hex") return /^([0-9a-f]{2})*$/i.test(bare) ? bare.length / 2 : null;
+  if (format === "hex") return bare.length % 2 === 0 && !/[^0-9a-f]/i.test(bare) ? bare.length / 2 : null;
   return bare.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(bare) ? (bare.length / 4) * 3 - (/=*$/.exec(bare)?.[0].length ?? 0) : null;
 }
 
@@ -114,8 +119,10 @@ function bytesAs(format: ApiMessageFormat, text: string): Uint8Array | null {
   return Uint8Array.from(atob(bare), (c) => c.charCodeAt(0));
 }
 
-/** The same bytes in another format; as it was written when that cannot be: with variables in it, or bytes that are not text. */
-export function inFormat(typed: Typed, format: ApiMessageFormat): Typed {
+/** The same bytes in another format; as it was written when it has variables or is not of its own format yet. Null for bytes that are not text. */
+export function inFormat(typed: Typed, format: "hex" | "base64"): Typed;
+export function inFormat(typed: Typed, format: ApiMessageFormat): Typed | null;
+export function inFormat(typed: Typed, format: ApiMessageFormat): Typed | null {
   const { file: _file, ...rest } = typed;
   const bytes = typed.format === format || hasVariables(typed.text) ? null : bytesAs(typed.format, typed.text);
   if (bytes === null) return { ...rest, format };
@@ -123,7 +130,7 @@ export function inFormat(typed: Typed, format: ApiMessageFormat): Typed {
   try {
     return { ...rest, format, text: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes) };
   } catch {
-    return { ...rest, format };
+    return null;
   }
 }
 

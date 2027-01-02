@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectItem } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ApiFileRef, ApiWebsocket, ApiWebsocketMessage } from "@/gen/api";
-import { ArrowUpload, Delete, Edit, LockClosed, MoreHorizontal, Save, Send, Shield } from "@/lib/icons";
+import { ArrowUpload, Checkmark, Delete, Edit, LockClosed, MoreHorizontal, Save, Send, Shield } from "@/lib/icons";
 import type { DescribedError } from "../types";
 import { FilePick, variableCompletion } from "./BodyPanel";
 import { useFromWord } from "./from-word";
@@ -27,7 +27,7 @@ import type { Environment } from "./profile";
 import { type Said, useSendStops } from "./SendStops";
 import { useVariableHover } from "./variable-hover";
 import type { Given } from "./variables";
-import { EMPTY, MAX_SAVED, MAX_SENT, type TextKind, type Typed, hasVariables, inFormat, keptOf, sameMessage, typedOf, wrongWith, bytesOfText } from "./websocket";
+import { EMPTY, MAX_SAVED, MAX_SENT, type TextKind, type Typed, hasVariables, inFormat, isBlank, keptOf, sameMessage, typedOf, wrongWith, bytesOfText } from "./websocket";
 
 /** The dialog that is open over the messages. */
 type Asks = { kind: "save" } | { kind: "rename"; at: number } | { kind: "leave"; to: Typed };
@@ -37,6 +37,12 @@ export interface Messages {
   setTyped(typed: Typed): void;
   /** The editor holds something that was neither sent nor saved. */
   unsent: boolean;
+  /** It is this saved message. */
+  same(m: Omit<Typed, "as">): boolean;
+  /** What the editor holds has just left. */
+  left: boolean;
+  /** Says why something was not done. */
+  refuse(why: string): void;
   sending: boolean;
   error: DescribedError | string | null;
   open: boolean;
@@ -65,6 +71,9 @@ export function useMessages({ client, connId, given, onChange, live, hosts, vari
   const [sent, setSent] = useState<Typed | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<DescribedError | string | null>(null);
+  // The files saved with the request: once it is saved, what comes back names them without their upload.
+  const kept = useRef(new Set<string>()).current;
+  for (const m of given.messages) if (m.file?.uploadId) kept.add(m.file.uploadId);
   const [asks, setAsks] = useState<Asks | null>(null);
   const stops = useSendStops({ variables });
   const state = useLiveState(live?.feed);
@@ -79,15 +88,11 @@ export function useMessages({ client, connId, given, onChange, live, hosts, vari
   }, [open]);
   useEffect(() => setError(null), [live]);
   const it = typed ?? EMPTY;
-  const unsent = typed !== null && (it.file != null || it.text.trim() !== "") && !(sent && sameMessage(it, sent)) && !given.messages.some((m) => sameMessage(it, m));
+  const same = (m: Omit<Typed, "as">) => sameMessage(it, m, kept);
+  const unsent = typed !== null && !isBlank(it) && !(sent && same(sent)) && !given.messages.some(same);
 
   const send = async () => {
     if (!live || !open || busy.current || connId === null) return;
-    const wrong = wrongWith(it);
-    setError(wrong);
-    if (wrong !== null) return;
-    busy.current = true;
-    setSending(true);
     const { format, text, file } = it;
     // Of the connection it was typed for: another one, or another request, never gets it nor its error.
     const current = () => now.current.live === live;
@@ -97,9 +102,17 @@ export function useMessages({ client, connId, given, onChange, live, hosts, vari
       return client.api.live.message({ connId, liveId: live.liveId, text: file ? "" : text, format, ...(file ? { uploadId: file.uploadId! } : {}), ...(answers ? { answers } : {}) });
     };
     try {
+      const wrong = wrongWith(it);
+      setError(wrong);
+      if (wrong !== null) return;
+      busy.current = true;
+      setSending(true);
       if ((await stops.through(call, hosts, () => current() && now.current.open)) === null) return;
-      const bytes = file ? file.size : (bytesOfText(format, text) ?? 0);
-      listed?.({ text: file ? "" : format === "text" ? text : hasVariables(text) ? text : inFormat(it, "base64").text, bytes, ...(format === "text" || hasVariables(text) ? {} : { binary: true as const }), ...(file ? { file: file.fileName } : {}), ...(!file && hasVariables(text) ? { asWritten: true as const } : {}) });
+      const written = !file && hasVariables(text);
+      const binary = format !== "text" && !written;
+      const bytes = file ? file.size : (bytesOfText(format, text) ?? text.length);
+      // Base64 may be written on several lines, and the list reads it from any place.
+      listed?.({ text: file ? "" : binary ? inFormat(it, "base64").text.replace(/\s+/g, "") : text, bytes, ...(binary ? { binary } : {}), ...(file ? { file: file.fileName } : {}), ...(written ? { asWritten: format } : {}) });
       if (current()) setSent(it);
     } catch (e) {
       if (!current()) return;
@@ -120,6 +133,9 @@ export function useMessages({ client, connId, given, onChange, live, hosts, vari
     typed: it,
     setTyped,
     unsent,
+    same,
+    left: open && !sending && sent !== null && sent === typed,
+    refuse: setError,
     sending,
     error,
     open,
@@ -234,7 +250,7 @@ function NameDialog({ messages, at, typed, onClose, onDone }: { messages: readon
   );
 }
 
-export function WebsocketPanel({ client, connId, given, onChange, messages, to, refused, refusal, variables, vaults, onSubmit }: {
+export function WebsocketPanel({ client, connId, given, onChange, messages, to, refused, refusal, variables, vaults, onSubmit, onBusy }: {
   client: MightyClient;
   connId: string;
   given: ApiWebsocket;
@@ -250,18 +266,28 @@ export function WebsocketPanel({ client, connId, given, onChange, messages, to, 
   vaults: readonly string[];
   /** Ctrl+Enter in the editor. */
   onSubmit(): void;
+  /** Counts the files on their way. */
+  onBusy(more: 1 | -1): void;
 }) {
   const { t } = useTranslation("api");
   const { typed, setTyped, open, sending, error } = messages;
   const hover = useVariableHover(variables);
+  const unmark = useRef<{ dispose(): void } | null>(null);
   const onReady = useCallback<NonNullable<CodeEditorProps["onEditorReady"]>>(
     (of, monaco) => {
       hover(of, monaco);
       // A message is often one long line: it goes on below, not out of sight.
       of.updateOptions({ wordWrap: "on" });
+      // Anything may be sent: what is not JSON is no error here, only not coloured.
+      const model = of.getModel();
+      const clear = () => model && monaco.editor.getModelMarkers({ resource: model.uri, owner: "json" }).length > 0 && monaco.editor.setModelMarkers(model, "json", []);
+      unmark.current?.dispose();
+      // After the event: Monaco forgets a change made while it tells of one.
+      unmark.current = monaco.editor.onDidChangeMarkers(() => queueMicrotask(clear));
     },
     [hover],
   );
+  useEffect(() => () => unmark.current?.dispose(), []);
   const id = useId();
   const from = useFromWord();
   const about = useRef(from);
@@ -281,7 +307,12 @@ export function WebsocketPanel({ client, connId, given, onChange, messages, to, 
     const at = document.activeElement;
     if (at === document.body || picker.current?.contains(at)) mode.current?.focus();
   };
-  const setKind = (kind: string) => setTyped(kind === "binary" ? inFormat(typed, binary ? typed.format : "hex") : { ...inFormat(typed, "text"), as: kind as TextKind });
+  const setKind = (kind: string) => {
+    if (kind === "binary") return setTyped(inFormat(typed, typed.format === "base64" ? "base64" : "hex"));
+    const next = inFormat(typed, "text");
+    if (next) setTyped({ ...next, as: kind as TextKind });
+    else messages.refuse(t(($) => $.websocket.notText));
+  };
   const mode = useRef<HTMLButtonElement>(null);
   const picker = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -314,6 +345,14 @@ export function WebsocketPanel({ client, connId, given, onChange, messages, to, 
           </Button>
         ) : null}
         <span className="ms-auto flex min-w-0 items-center gap-inline-md">
+        {/* A list that is held, as while a message is open in it, does not show it yet. */}
+        <span role="status" className="flex items-center gap-inline-xs text-caption-1 text-fg-muted" data-testid="message-left">
+          {messages.left ? (
+            <>
+              <Icon icon={Checkmark} size="sm" /> {t(($) => $.live.sent)}
+            </>
+          ) : null}
+        </span>
         <span className={`flex items-center gap-inline-xs text-caption-1 ${open && to?.protected ? "text-danger-fg" : "text-fg-muted"}`} data-testid="sends-to" id={id}>
           {open && to ? (
             <>
@@ -340,7 +379,7 @@ export function WebsocketPanel({ client, connId, given, onChange, messages, to, 
       <div className="flex flex-wrap items-stretch gap-inline-lg gap-y-stack-md">
         <div ref={picker} className="flex min-w-0 grow-3 basis-panel-sm flex-col gap-stack-xs">
           {inFile ? (
-            <FilePick client={client} connId={connId} files={typed.file ? [typed.file] : []} onFiles={take} label={t(($) => $.websocket.chooseFile)} most={{ bytes: MAX_SENT, error: t(($) => $.websocket.tooLarge) }} />
+            <FilePick key={typed.file ? `${typed.file.fileName} ${typed.file.size}` : ""} onBusy={onBusy} client={client} connId={connId} files={typed.file ? [typed.file] : []} onFiles={take} label={t(($) => $.websocket.chooseFile)} most={{ bytes: MAX_SENT, line: t(($) => $.websocket.tooLarge) }} />
           ) : (
             <CodeEditor aria-label={t(($) => $.websocket.message)} language={binary ? "plaintext" : typed.as} value={typed.text} onValueChange={(text) => setTyped({ ...typed, text })} className="min-h-panel-xs flex-1" completion={completion} onEditorReady={onReady} onSubmit={onSubmit} />
           )}
@@ -352,7 +391,7 @@ export function WebsocketPanel({ client, connId, given, onChange, messages, to, 
 }
 
 /** The request's saved messages, by group in the order they came. */
-function SavedMessages({ given, onChange, messages: { typed, ask }, onPick }: { given: ApiWebsocket; onChange(given: ApiWebsocket): void; messages: Messages; /** Where the list stands below the editor, the editor comes back into view. */ onPick(list: HTMLElement): void }) {
+function SavedMessages({ given, onChange, messages: { typed, same, ask }, onPick }: { given: ApiWebsocket; onChange(given: ApiWebsocket): void; messages: Messages; /** Where the list stands below the editor, the editor comes back into view. */ onPick(list: HTMLElement): void }) {
   const { t } = useTranslation("api");
   const list = useRef<HTMLDivElement>(null);
   const add = useRef<HTMLButtonElement>(null);
@@ -370,7 +409,7 @@ function SavedMessages({ given, onChange, messages: { typed, ask }, onPick }: { 
   }, [given.messages]);
   const row = (n: number) => {
     const m = given.messages[n]!;
-    const here = sameMessage(typed, m);
+    const here = same(m);
     return (
       <li key={n} className="flex min-w-0 items-center">
         <Button size="small" appearance="subtle" data-message={n} aria-current={here || undefined} title={m.name} className={`min-w-0 flex-1 justify-start ${here ? "bg-accent-subtle" : ""}`} onClick={(e) => (ask({ kind: "leave", to: typedOf(m) }), onPick(e.currentTarget.closest("section")!))}>
@@ -404,7 +443,7 @@ function SavedMessages({ given, onChange, messages: { typed, ask }, onPick }: { 
     <section aria-label={t(($) => $.websocket.saved)} className="flex min-w-0 grow basis-panel-xs flex-col gap-stack-xs">
       <div className="flex flex-wrap items-center gap-inline-sm">
         <h3 className="flex-1 text-caption-1-strong whitespace-nowrap text-fg-muted">{t(($) => $.websocket.saved)}</h3>
-        <Button ref={add} size="small" appearance="subtle" disabled={typed.file == null && typed.text.trim() === ""} onClick={() => ask({ kind: "save" })}>
+        <Button ref={add} size="small" appearance="subtle" disabled={isBlank(typed)} onClick={() => ask({ kind: "save" })}>
           <Icon icon={Save} /> {t(($) => $.websocket.save)}
         </Button>
       </div>

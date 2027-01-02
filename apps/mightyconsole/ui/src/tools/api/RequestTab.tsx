@@ -254,6 +254,9 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   const jq = useValueQuery({ client, profile, updateProfile });
   useEffect(() => () => sending.current?.abort(), []);
   const [listing, setListing] = useState(false);
+  // Files on their way to the body or the message: its part stays, out of sight, until they are there.
+  const [uploads, setUploads] = useState(0);
+  const countUpload = (more: 1 | -1) => setUploads((n) => n + more);
   const live = shown.kind === "done" ? shown.live : undefined;
   const liveState = useLiveState(live?.feed);
   const connected = liveState !== null && liveState !== "over";
@@ -928,7 +931,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
             </Alert>
           ) : null}
           </div>
-          <Resizable orientation={beside ? "horizontal" : "vertical"} className="min-h-0 flex-1 border-t border-border-subtle" aria-label={t(($) => $.send.split)} sizes={split ?? ((gql.on || ws) && !beside ? [60, 40] : [50, 50])} onSizesChange={setSplit}>
+          <Resizable orientation={beside ? "horizontal" : "vertical"} className="min-h-0 flex-1 border-t border-border-subtle" aria-label={t(($) => $.send.split)} sizes={split ?? (gql.on && !beside ? [60, 40] : [50, 50])} onSizesChange={setSplit}>
           <ResizablePanel minSize={30} className="flex min-h-0 min-w-0 flex-col overflow-auto px-inset-lg pt-stack-sm">
           <Tabs value={view} onValueChange={(v) => setPart(String(v))}>
             <TabsList aria-label={t(($) => $.request.parts)}>
@@ -974,8 +977,8 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
             </TabsContent>
             ) : null}
             {ws ? (
-            <TabsContent value="message" className="pt-stack-sm">
-              <WebsocketPanel client={client} connId={connId} given={websocketOf(draft)} onChange={(websocket) => setDraft({ ...draft, websocket })} messages={messages} to={shown.kind === "done" ? envs.find((e) => e.id === shown.out.environment) : undefined} refused={writeGate} refusal={refusal} variables={variables} vaults={vaults} onSubmit={go} />
+            <TabsContent value="message" keepMounted={uploads > 0} className="pt-stack-sm data-hidden:hidden">
+              <WebsocketPanel client={client} connId={connId} given={websocketOf(draft)} onChange={(websocket) => setDraft({ ...draft, websocket })} messages={messages} to={shown.kind === "done" ? envs.find((e) => e.id === shown.out.environment) : undefined} refused={writeGate} refusal={refusal} variables={variables} vaults={vaults} onSubmit={go} onBusy={countUpload} />
             </TabsContent>
             ) : null}
             <TabsContent value="params" className="flex flex-col gap-stack-sm pt-stack-md">
@@ -1048,8 +1051,8 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
             <TabsContent value="auth" className="pt-stack-md">
               <AuthPanel client={client} connId={connId} profile={profile} env={active} auth={draft.auth} inherited={inherited?.auth} operation={operation?.operation} onChange={(auth) => setDraft({ ...draft, auth })} onSecrets={setMineSecrets} />
             </TabsContent>
-            <TabsContent value="body" className="pt-stack-md">
-              <BodyPanel client={client} connId={connId} detail={operation} variables={variables} vaults={vaults} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} soapAction={draft.headers.find((h) => !h.off && h.name.toLowerCase() === "soapaction")?.value.replace(/^"(.*)"$/, "$1")} onChange={(body) => setDraft({ ...draft, ...(body?.graphql && !draft.endpoint ? { method: "POST" } : {}), body })} />
+            <TabsContent value="body" keepMounted={!ws && uploads > 0} className="pt-stack-md data-hidden:hidden">
+              <BodyPanel onBusy={countUpload} client={client} connId={connId} detail={operation} variables={variables} vaults={vaults} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} soapAction={draft.headers.find((h) => !h.off && h.name.toLowerCase() === "soapaction")?.value.replace(/^"(.*)"$/, "$1")} onChange={(body) => setDraft({ ...draft, ...(body?.graphql && !draft.endpoint ? { method: "POST" } : {}), body })} />
             </TabsContent>
             </VariableSuggest>
             <TabsContent value="scripts" className="flex flex-col gap-stack-md pt-stack-md">
@@ -1084,6 +1087,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
             <section aria-label={t(($) => $.response.region)} className="flex min-h-0 flex-1 flex-col">
               <ResponsePane beside={beside} onBeside={setBeside} shown={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", ...redirectOf(path), body: null })} onClear={() => setShown({ kind: "none" })}
                 socket={ws}
+                mayOpen={writeGate === null}
                 refusal={(e) => refusal(e, () => void send())}
                 scriptOwner={(script) => (script.on === "api" ? profile.name : script.on === "folder" ? (state.items.find((i) => i.id === script.folder)?.name ?? "") : null)}
                 onScript={({ script, line }) => {

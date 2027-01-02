@@ -3,7 +3,7 @@
 // file), or a binary file; GraphQL has a page of its own (GraphqlPanel). A file is uploaded to the server in parts and kept there while
 // it is used; it is never saved with the request: Save keeps the part's name, and the file is
 // chosen again next time.
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { MightyClient } from "@/app/client";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -18,6 +18,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectItem } from "@/components/ui/select";
 import type { ApiBody, ApiEndpointDetail, ApiFileRef, ApiGraphql, ApiFormField, ApiMark } from "@/gen/api";
+import { useFormat } from "@/i18n/format";
 import { Add, Checkmark, ChevronDown, Delete, Document, Flash, Warning } from "@/lib/icons";
 import { Rows } from "./Rows";
 import { SchemaForm, fieldKind } from "./SchemaForm";
@@ -167,22 +168,35 @@ export function groupsOf(form: readonly ApiFormField[], apart: readonly number[]
 }
 
 /** The files of one row: each with its name and a way out, and an input that adds more. */
-export function FilePick({ client, connId, files, onFiles, label, multiple = false, most }: { client: MightyClient; connId: string; files: readonly ApiFileRef[]; onFiles: (files: ApiFileRef[]) => void; label: string; multiple?: boolean; /** The most bytes of one file, and what to say of a larger one. */ most?: { bytes: number; error: string } }) {
-  const { t, i18n } = useTranslation("api");
+export function FilePick({ client, connId, files, onFiles, label, multiple = false, most, onBusy }: { client: MightyClient; connId: string; files: readonly ApiFileRef[]; onFiles: (files: ApiFileRef[]) => void; label: string; multiple?: boolean; /** The most bytes of one file, and the line that says so. */ most?: { bytes: number; line: string }; /** Counts the files on their way: the place they go to has to stay, in sight or not. */ onBusy?: ((more: 1 | -1) => void) | undefined }) {
+  const { t } = useTranslation("api");
+  const size = useFormat().bytes;
   const [sent, setSent] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const size = (n: number) => new Intl.NumberFormat(i18n.language, { style: "unit", unit: n >= 1_048_576 ? "megabyte" : n >= 1024 ? "kilobyte" : "byte", maximumFractionDigits: 1 }).format(n >= 1_048_576 ? n / 1_048_576 : n >= 1024 ? n / 1024 : n);
   // The row as it is when an upload ends: another part may have been typed since it began.
-  const now = useRef({ files, onFiles });
-  now.current = { files, onFiles };
+  const now = useRef({ files, onFiles, onBusy });
+  now.current = { files, onFiles, onBusy };
+  // Once the row is gone, a file that still comes has nowhere to go: what it knew may be another request by now.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => void (gone.current = true);
+  }, []);
+  const busy = sent !== null;
+  useEffect(() => {
+    if (!busy) return;
+    now.current.onBusy?.(1);
+    return () => now.current.onBusy?.(-1);
+  }, [busy]);
   const take = async (chosen: File[]) => {
     if (chosen.length === 0) return;
-    if (most && chosen.some((f) => f.size > most.bytes)) return setError(most.error);
+    if (most && chosen.some((f) => f.size > most.bytes)) return setError(most.line);
     setError(null);
     try {
       for (const f of chosen) {
         setSent(0);
         const ref = await upload(client, connId, f, setSent);
+        if (gone.current) return;
         // A file named by an import, or saved, is only a name: the one chosen now takes its place.
         const kept = now.current.files.filter((x) => x.uploadId || (multiple && x.fileName !== ref.fileName));
         now.current.onFiles([...kept, ref]);
@@ -206,14 +220,14 @@ export function FilePick({ client, connId, files, onFiles, label, multiple = fal
           </IconButton>
         </span>
       ))}
-      {multiple || !files.some((f) => f.uploadId) ? <FileInput key={files.length} aria-label={label} size="small" multiple={multiple} disabled={sent !== null} onFilesChange={(chosen) => void take(chosen)} /> : null}
+      {multiple || !files.some((f) => f.uploadId) ? <FileInput key={files.length} aria-label={label} size="small" multiple={multiple} disabled={busy} onFilesChange={(chosen) => void take(chosen)} /> : null}
       {sent !== null ? <span className="text-caption-1 text-fg-muted">{t(($) => $.body.uploading, { sent: size(sent) })}</span> : null}
-      {error ? <span role="alert" className="text-caption-1 text-danger-fg">{error}</span> : null}
+      {error ? <span role="alert" className="text-caption-1 text-danger-fg">{error}</span> : most ? <span className="text-caption-1 text-fg-muted">{most.line}</span> : null}
     </span>
   );
 }
 
-export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [], detail = null, variables = [], vaults, onProblems, soapAction }: { client: MightyClient; connId: string; body: ApiBody | null | undefined; onChange: (body: ApiBody | null) => void; specTypes: readonly string[]; marks?: readonly ApiMark[]; detail?: Pick<ApiEndpointDetail, "operation" | "refs"> | null; variables?: readonly Given[]; /** The vaults of the server, by name. */ vaults?: readonly string[] | undefined; onProblems?: (problems: number) => void; /** The request's SOAPAction header, shown beside an XML body. */ soapAction?: string | undefined }) {
+export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [], detail = null, variables = [], vaults, onProblems, soapAction, onBusy }: { client: MightyClient; connId: string; body: ApiBody | null | undefined; onChange: (body: ApiBody | null) => void; specTypes: readonly string[]; marks?: readonly ApiMark[]; detail?: Pick<ApiEndpointDetail, "operation" | "refs"> | null; variables?: readonly Given[]; /** The vaults of the server, by name. */ vaults?: readonly string[] | undefined; onProblems?: (problems: number) => void; /** The request's SOAPAction header, shown beside an XML body. */ soapAction?: string | undefined; /** Counts the files on their way. */ onBusy?: (more: 1 | -1) => void }) {
   const { t } = useTranslation("api");
   const kind = kindOf(body);
   const [view, setView] = useState<"text" | "form">("text");
@@ -380,7 +394,7 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
                   </td>
                   <td className="py-stack-xs pe-inline-md">
                     {p.file !== undefined ? (
-                      <FilePick multiple client={client} connId={connId} files={files} onFiles={(next) => setFiles(g, next)} label={t(($) => $.body.chooseFor, { name: p.name || String(i + 1) })} />
+                      <FilePick multiple onBusy={onBusy} client={client} connId={connId} files={files} onFiles={(next) => setFiles(g, next)} label={t(($) => $.body.chooseFor, { name: p.name || String(i + 1) })} />
                     ) : (
                       <Input size="small" aria-label={t(($) => $.body.partValue, { n: i + 1 })} className={p.off ? "text-fg-muted" : ""} value={p.value} onValueChange={(value) => setGroup(g, (x) => ({ ...x, value }))} />
                     )}
@@ -400,7 +414,7 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
           </Button>
         </>
       ) : null}
-      {body && kind === "binary" ? <FilePick client={client} connId={connId} files={body.file ? [body.file] : []} onFiles={([file]) => onChange({ ...body, file: file ?? null })} label={t(($) => $.body.chooseFile)} /> : null}
+      {body && kind === "binary" ? <FilePick onBusy={onBusy} client={client} connId={connId} files={body.file ? [body.file] : []} onFiles={([file]) => onChange({ ...body, file: file ?? null })} label={t(($) => $.body.chooseFile)} /> : null}
       {kind === "multipart" || kind === "binary" ? (
         <Alert intent="info">
           <AlertTitle>{t(($) => $.body.filesTitle)}</AlertTitle>

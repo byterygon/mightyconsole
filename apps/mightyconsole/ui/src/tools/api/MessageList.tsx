@@ -31,6 +31,7 @@ import { closeOf, closeWords, closedWell } from "./websocket";
 const MOST_ATTEMPTS = 10;
 /** A row draws one line of at most this much; the rest shows when it is open. */
 const START = 500;
+const SEARCH_AFTER_MS = 250;
 /** Rows drawn above and below those in view. */
 const AROUND = 8;
 
@@ -49,7 +50,20 @@ interface Filter {
 const NO_FILTER: Filter = { text: "", kinds: [], direction: "all" };
 
 /** The bytes a binary message starts with, as hex; all of them without `most`. */
-const hexOf = (m: LiveMessage, most = Number.POSITIVE_INFINITY) => textAs("hex", bytesOf(m.text.slice(0, Math.min(m.text.length, 4 * Math.ceil(most / 3)))));
+function hexOf(m: LiveMessage, most = Number.POSITIVE_INFINITY): string {
+  try {
+    return textAs("hex", bytesOf(m.text.slice(0, Math.min(m.text.length, 4 * Math.ceil(most / 3)))));
+  } catch {
+    // One message that is no Base64 after all must not take the page with it.
+    return m.text.slice(0, most);
+  }
+}
+/** Whether `hex` has the digits from the start of one of its bytes. */
+function hasBytes(hex: string, digits: string): boolean {
+  let at = hex.indexOf(digits);
+  while (at % 2 === 1) at = hex.indexOf(digits, at + 1);
+  return at >= 0;
+}
 /** What its row shows of a message, and the search looks in. */
 const shownText = (m: LiveMessage, most?: number) => (m.file !== undefined ? m.file : m.binary ? hexOf(m, most) : m.text.slice(0, most));
 
@@ -58,11 +72,12 @@ function useFiltered(rows: readonly LiveRow[], { text, kinds, direction }: Filte
   const needle = text.trim().toLowerCase();
   // Bytes are found with and without the spaces between them.
   const bare = needle.replace(/\s+/g, "");
+  const hexLike = /^[0-9a-f]+$/.test(bare);
   const known = useRef({ needle, has: new WeakMap<LiveRow, boolean>() });
   if (known.current.needle !== needle) known.current = { needle, has: new WeakMap() };
   const has = (m: LiveMessage) => {
     let yes = known.current.has.get(m);
-    if (yes === undefined) known.current.has.set(m, (yes = (m.binary ? hexOf(m).replaceAll(" ", "").includes(bare) : shownText(m).toLowerCase().includes(needle)) || m.id?.toLowerCase().includes(needle) === true));
+    if (yes === undefined) known.current.has.set(m, (yes = (m.binary ? hexLike && hasBytes(hexOf(m).replace(/\s+/g, ""), bare) : shownText(m).toLowerCase().includes(needle)) || m.id?.toLowerCase().includes(needle) === true));
     return yes;
   };
   return rows.filter((r) => r.dir === "note" || ((direction === "all" || r.dir === direction) && (kinds.length === 0 || kinds.includes(r.kind ?? "")) && (needle === "" || has(r))));
@@ -122,6 +137,12 @@ export function MessageList({ feed, client, connId, query, from, sends = false, 
   const fmt = useFormat();
   const view = useLiveView(feed, active);
   const [filter, setFilter] = useState(NO_FILTER);
+  // Looking through megabytes of bytes takes a while: it waits for a pause in typing.
+  const [sought, setSought] = useState("");
+  useEffect(() => {
+    const wait = setTimeout(() => setSought(filter.text), filter.text === "" ? 0 : SEARCH_AFTER_MS);
+    return () => clearTimeout(wait);
+  }, [filter.text]);
   // The list as it was when following stopped, by the button or by reading in it.
   const [held, setHeld] = useState<{ rows: readonly LiveRow[]; count: number; left: number; asked: boolean } | null>(null);
   const [opened, setOpened] = useState<number | null>(null);
@@ -129,8 +150,8 @@ export function MessageList({ feed, client, connId, query, from, sends = false, 
   const [size, setSize] = useState({ top: 0, height: 0, row: 28, detail: 320 });
 
   const { rows: all, left } = held ?? view;
-  const rows = useFiltered(all, filter);
-  const filtered = filter.text.trim() !== "" || filter.kinds.length > 0 || filter.direction !== "all";
+  const rows = useFiltered(all, { ...filter, text: sought });
+  const filtered = sought.trim() !== "" || filter.kinds.length > 0 || filter.direction !== "all";
   const messages = rows.reduce((n, r) => (r.dir === "note" ? n : n + 1), 0);
   const inList = filtered ? all.reduce((n, r) => (r.dir === "note" ? n : n + 1), 0) : messages;
   const fresh = held ? view.count - held.count : 0;
@@ -147,8 +168,8 @@ export function MessageList({ feed, client, connId, query, from, sends = false, 
     if (!el) return;
     const row = tokenPx(el, "--by-size-control-sm", 24) + 4;
     const most = tokenPx(el, "--by-size-panel-sm", 320);
-    // In a low pane an open row takes what there is, down to half of what it likes.
-    const next = { top: el.scrollTop, height: el.clientHeight, row, detail: el.clientHeight ? Math.min(most, Math.max(most / 2, el.clientHeight - row)) : most };
+    // In a low pane an open row takes what there is, down to a third of what it likes.
+    const next = { top: el.scrollTop, height: el.clientHeight, row, detail: el.clientHeight ? Math.min(most, Math.max(most / 3, el.clientHeight - row)) : most };
     setSize((was) => (was.top === next.top && was.height === next.height && was.row === next.row && was.detail === next.detail ? was : next));
   }
   useLayoutEffect(measure, []);
@@ -222,7 +243,7 @@ export function MessageList({ feed, client, connId, query, from, sends = false, 
     const shown = rows.filter((r): r is LiveMessage => r.dir !== "note");
     // Lines of JSON stay as they came; an event also has its time, type and id.
     const plain = !sends && shown.every((m) => m.kind === undefined && m.id === undefined);
-    const lines = shown.map((m) => (plain ? m.text : JSON.stringify({ at: new Date(m.at).toISOString(), ...(sends ? { direction: m.dir === "in" ? "received" : "sent" } : {}), type: m.kind, id: m.id, ...(m.file === undefined ? {} : { file: m.file }), ...(m.binary ? { format: "base64" } : {}), text: m.text })));
+    const lines = shown.map((m) => (plain ? m.text : JSON.stringify({ at: new Date(m.at).toISOString(), ...(sends ? { direction: m.dir === "in" ? "received" : "sent" } : {}), type: m.kind, id: m.id, ...(m.file === undefined ? {} : { file: m.file }), ...(m.binary ? { format: "base64" } : {}), ...(m.asWritten ? { asWritten: true, format: m.asWritten } : {}), text: m.text })));
     download([lines.map((l) => `${l}\n`).join("")], fileNameOf(from.url, []).replace(/\.[^.]*$/, ".jsonl"), "application/x-ndjson");
   };
 
@@ -401,7 +422,7 @@ function Note({ row, height }: { row: LiveNote; height: number }) {
     <div style={{ height }} className={ROW} data-testid="live-note">
       <Icon icon={what.kind === "opened" ? PlugConnected : what.kind === "reconnecting" ? ArrowClockwise : bad ? ErrorCircle : DismissCircle} size="sm" tone={bad ? "danger" : "inherit"} />
       <span className="shrink-0 font-mono text-caption-1 text-fg-muted">{clock(row.at)}</span>
-      <span className={`min-w-0 flex-1 truncate text-body-1 ${bad ? "text-danger-fg" : "text-fg-muted"}`} title={text}>
+      <span className={`min-w-0 flex-1 truncate text-body-1 ${bad ? "text-danger-fg" : "text-fg-muted"}`} title={what.kind === "closed" && what.closed.ended === "lost" && what.closed.why && !text.includes(what.closed.why) ? `${text} · ${what.closed.why}` : text}>
         {text}
       </span>
     </div>
@@ -414,5 +435,5 @@ function Opened({ row, from, ...rest }: { row: LiveMessage; from: { url: string;
   const [out] = useState(() => messageSource(row, from));
   const id = row.id ? t(($) => $.live.eventId, { id: row.id }) : row.asWritten ? t(($) => $.websocket.asWritten) : null;
   if (row.file !== undefined) return <p className="text-body-1 wrap-anywhere">{t(($) => $.websocket.fileSent, { name: row.file })}</p>;
-  return <BodyView out={out} about={id ? <span title={id}>{id}</span> : null} {...rest} />;
+  return <BodyView fits out={out} about={id ? <span title={id}>{id}</span> : null} {...rest} />;
 }

@@ -83,6 +83,9 @@ function following(offer: Partial<ApiLiveOffer> = {}, more: Partial<Parameters<t
   return { it, s, calls, client };
 }
 
+/** The search waits for a pause in typing. */
+const typed = () => act(async () => void (await new Promise((r) => setTimeout(r, 300))));
+
 describe("the stream of a connection", () => {
   test("is taken at once with the procedure the send names, for as long as a connection may last", () => {
     const read = following();
@@ -316,9 +319,11 @@ describe("the list", () => {
     feed.publish({ state: "open" });
     list(feed, { sends: true });
     await type(document.querySelector<HTMLInputElement>("input[aria-label='Search messages']")!, "MESSAGE 2");
+    await typed();
     expect(texts()).toEqual(["message 2"]);
     expect(document.querySelector("[data-testid=list-line]")!.textContent).toBe("Showing 1 of 3.");
     await type(document.querySelector<HTMLInputElement>("input[aria-label='Search messages']")!, "nothing");
+    await typed();
     expect(document.body.textContent).toContain("No message matches");
     await click(named("Clear filters"));
     await click(named("Sent"));
@@ -413,6 +418,7 @@ describe("the list", () => {
     events.publish({ state: "open" });
     list(events);
     await type(document.querySelector<HTMLInputElement>("input[aria-label='Search messages']")!, "message 1");
+    await typed();
     await click(button("Save to a file"));
     expect(saved).toEqual([{ name: "events.jsonl", text: `${JSON.stringify({ at: new Date(AT + 1).toISOString(), type: "a", id: "1", text: "message 1" })}\n` }]);
     cleanup();
@@ -941,6 +947,7 @@ describe("a request whose answer goes on", () => {
     p.s.push(OPENED, event(1), event(2));
     await rest();
     await type(document.querySelector<HTMLInputElement>("input[aria-label='Search messages']")!, '"n":2');
+    await typed();
     await part("Timeline");
     await part("Messages");
     expect(texts()).toEqual(['{"n":2}']);
@@ -972,6 +979,17 @@ describe("a request whose answer goes on", () => {
     await settle(4);
     expect(document.querySelector("table[aria-label='My sends']")!.textContent).toContain("2 min");
     expect(document.querySelector("table[aria-label='My sends']")!.textContent).toContain("The connection to the API was cut: reset · 10 messages");
+  });
+
+  test("history says of a lost WebSocket what its list said", async () => {
+    const entry = { id: "h1", at: AT, method: "GET", url: "https://pay.example/v1/events", environment: "staging", endpoint: "GET /events", status: 101, reason: "Switching Protocols", totalMs: 12, bytesIn: 0, hasResponse: false, live: closed("lost", { why: "WebSocket protocol error", messagesIn: 10 }) };
+    const p = page({ history: [entry] });
+    await shown(p);
+    await part("History");
+    await settle(4);
+    const row = document.querySelector("table[aria-label='My sends']")!.textContent!;
+    expect(row).toContain("The connection was lost without a close (1006) · 10 messages");
+    expect(row).not.toContain("WebSocket protocol error");
   });
 
   test("Reconnect is a setting, off at first, and says when it cannot be", async () => {
