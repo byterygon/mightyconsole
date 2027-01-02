@@ -324,6 +324,10 @@ mod tests {
                 v
             }
         );
+        // One after the other: a shorter one is not looked for in what a longer one hid.
+        let hide = ["abc".to_owned(), "cd".to_owned(), "x".to_owned()];
+        let masked = crate::core::mask_bytes(b"abcd cd abc", &hide);
+        assert_eq!(masked, "•••d ••• •••".as_bytes());
     }
 
     #[test]

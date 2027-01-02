@@ -79,19 +79,17 @@ pub fn mask(text: &str, secrets: &[String]) -> String {
 pub fn mask_bytes(body: &[u8], hide: &[String]) -> Vec<u8> {
     let mut out = body.to_vec();
     for secret in hide.iter().filter(|s| !s.is_empty()) {
-        let s = secret.as_bytes();
-        let mut next = Vec::with_capacity(out.len());
-        let mut at = 0;
-        while at < out.len() {
-            if out[at..].starts_with(s) {
-                next.extend_from_slice(MASK.as_bytes());
-                at += s.len();
-            } else {
-                next.push(out[at]);
-                at += 1;
-            }
+        let mut next = Vec::new();
+        let mut from = 0;
+        for at in memchr::memmem::find_iter(&out, secret.as_bytes()) {
+            next.extend_from_slice(&out[from..at]);
+            next.extend_from_slice(MASK.as_bytes());
+            from = at + secret.len();
         }
-        out = next;
+        if from > 0 {
+            next.extend_from_slice(&out[from..]);
+            out = next;
+        }
     }
     out
 }
