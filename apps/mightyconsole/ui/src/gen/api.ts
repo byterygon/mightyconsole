@@ -10,7 +10,7 @@ export const API_VERSION = "0.1.0";
 /** Frame protocol major. */
 export const PROTOCOL = 1;
 /** Sent in Hello; the server refuses any other value with `VersionMismatch`. */
-export const SCHEMA_HASH = "sha256:96ec1d53140f321bdc52e8a7f9d01d5ea764c77b3c0de888121a9d5058c306b8";
+export const SCHEMA_HASH = "sha256:0d1dcd2c90388f679b572aa9a582f5df98c5d4c4671922f48877681712920c8e";
 
 // ---- Types
 
@@ -513,7 +513,7 @@ export type ApiExportDropped = { id: string,
  */
 name: string, what: ApiExportDroppedWhat, };
 
-export type ApiExportDroppedWhat = "grpc" | "initPayload";
+export type ApiExportDroppedWhat = "grpc" | "websocket" | "initPayload";
 
 export type ApiExportFile = { name: string, total: number, 
 /**
@@ -632,7 +632,7 @@ export type ApiFinding = {
 /**
  * `params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,
  * `body.graphql.query`, `body.graphql.variables`, `path`, `after.0`,
- * `scripts.before`, `scripts.after`, `notes`.
+ * `websocket.messages.0`, `scripts.before`, `scripts.after`, `notes`.
  */
 place: string, why: ApiFindingWhy, };
 
@@ -1014,6 +1014,10 @@ fromSample?: boolean,
  */
 wsdl?: ApiWsdlOrigin, 
 /**
+ * Of a WebSocket request.
+ */
+websocket?: ApiWebsocket, 
+/**
  * Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
  */
 position?: number, 
@@ -1073,9 +1077,13 @@ fromSample?: boolean | null,
  */
 wsdl?: ApiWsdlOrigin | null, 
 /**
- * Left out: as it is stored. Unless it is `grpc`, the body decides.
+ * Left out: as it is stored. Unless it is `grpc` or `websocket`, the body decides.
  */
-protocol?: ApiRequestProtocol | null, };
+protocol?: ApiRequestProtocol | null, 
+/**
+ * Of a WebSocket request. Left out: as it is stored.
+ */
+websocket?: ApiWebsocket | null, };
 
 export type ApiItemKind = "request" | "folder";
 
@@ -1105,9 +1113,22 @@ export type ApiLiveInput = { connId: string, liveId: string, };
 
 export type ApiLiveMessageInput = { connId: string, liveId: string, 
 /**
- * At most 1 MiB.
+ * At most 1 MiB, or bytes of at most 1 MiB in the `format` of a WebSocket message.
  */
-text: string, };
+text: string, 
+/**
+ * Of a WebSocket message: how `text` is written; text when left out.
+ */
+format?: ApiMessageFormat | null, 
+/**
+ * Of a WebSocket message: the bytes of this file (`api.uploads`), in place of `text`.
+ */
+uploadId?: string | null, 
+/**
+ * Of a WebSocket message: the answers to its `{{?questions}}`; one without them is refused,
+ * field `answers`, and says which it asks.
+ */
+answers?: { [key in string]: ApiAnswer } | null, };
 
 /**
  * The answer of a send goes on as an open connection.
@@ -1130,6 +1151,10 @@ takesMessages: boolean,
  */
 reconnects: boolean, 
 /**
+ * The one the API picked of those a WebSocket request offers.
+ */
+subprotocol?: string, 
+/**
  * Rules or scripts after the response were set, and do not run on an open connection.
  */
 notRun: boolean, 
@@ -1145,7 +1170,7 @@ full?: LiveFull, };
 /**
  * The formats of an answer that goes on.
  */
-export type ApiLiveProtocol = "sse" | "ndjson" | "graphqlTransportWs" | "grpc";
+export type ApiLiveProtocol = "sse" | "ndjson" | "graphqlTransportWs" | "websocket" | "grpc";
 
 export type ApiLogLevel = "debug" | "log" | "info" | "warn" | "error";
 
@@ -1202,6 +1227,11 @@ key?: string,
 was?: string, };
 
 export type ApiMatchState = "attached" | "moved" | "notInSpec";
+
+/**
+ * How a message is written.
+ */
+export type ApiMessageFormat = "text" | "hex" | "base64";
 
 /**
  * One of my certificates; its key is never answered.
@@ -1613,7 +1643,7 @@ ids: Array<string>, };
  * What a request speaks (DOC-41 §10.2, there `kind`). Left out: `http`. Its `method` and `path`
  * stay what goes over the wire. A save tells `graphql` from the body.
  */
-export type ApiRequestProtocol = "http" | "grpc" | "graphql";
+export type ApiRequestProtocol = "http" | "grpc" | "graphql" | "websocket";
 
 export type ApiRequestSaveInput = { connId: string, request: ApiItemDraft, 
 /**
@@ -2046,6 +2076,10 @@ fromSample?: boolean,
  */
 wsdl?: ApiWsdlOrigin, 
 /**
+ * Of a WebSocket request.
+ */
+websocket?: ApiWebsocket, 
+/**
  * Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
  */
 position?: number, 
@@ -2432,7 +2466,7 @@ export type ApiSearchPlace = {
 /**
  * As a finding's place (`params.0`, `headers.1`, `variables.<name>`, `body.text`,
  * `body.form.2`, `body.graphql.query`, `body.graphql.variables`, `path`,
- * `scripts.before`, `scripts.after`, `notes`), and `name`, `tags.0`.
+ * `websocket.messages.0`, `scripts.before`, `scripts.after`, `notes`), and `name`, `tags.0`.
  */
 place: string, 
 /**
@@ -2510,7 +2544,11 @@ live?: ApiLiveOffer,
  * How a gRPC call ended; none for one that streams, which says it on its connection
  * (DOC-41 §8.2). `body` is then the message as JSON.
  */
-grpc?: ApiGrpcAnswer, timeline: ApiTimeline, };
+grpc?: ApiGrpcAnswer, 
+/**
+ * Scripts or rules were set, and do not run for a WebSocket request.
+ */
+notRun?: boolean, timeline: ApiTimeline, };
 
 export type ApiSendPreview = { 
 /**
@@ -2773,6 +2811,28 @@ versions: Array<ApiVersion>,
  * The last sync attempt.
  */
 lastAttempt?: ApiAttempt, };
+
+/**
+ * What a WebSocket request holds beside its path, query and headers (DOC-41 §7).
+ */
+export type ApiWebsocket = { 
+/**
+ * Offered in this order; at most 16.
+ */
+subprotocols: Array<string>, 
+/**
+ * Saved messages, at most 200, together at most 1 MiB as they are written.
+ */
+messages: Array<ApiWebsocketMessage>, };
+
+/**
+ * A saved message. It may hold `{{name}}`, filled in when it is sent.
+ */
+export type ApiWebsocketMessage = { name: string, group?: string | null, format: ApiMessageFormat, text: string, 
+/**
+ * The message is this file, in place of `text`.
+ */
+file?: ApiFileRef | null, };
 
 export type ApiWsdlBinding = { name: string, 
 /**

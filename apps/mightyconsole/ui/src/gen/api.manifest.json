@@ -1806,6 +1806,11 @@
           "type": "string"
         },
         {
+          "const": "websocket",
+          "description": "All of it: it holds no WebSocket request either.",
+          "type": "string"
+        },
+        {
           "const": "initPayload",
           "description": "What the `connection_init` of a GraphQL subscription carries; the rest is in the file.",
           "type": "string"
@@ -2801,7 +2806,7 @@
       "description": "A place in a request whose value looks like a secret.",
       "properties": {
         "place": {
-          "description": "`params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,\n`body.graphql.query`, `body.graphql.variables`, `path`, `after.0`,\n`scripts.before`, `scripts.after`, `notes`.",
+          "description": "`params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,\n`body.graphql.query`, `body.graphql.variables`, `path`, `after.0`,\n`websocket.messages.0`, `scripts.before`, `scripts.after`, `notes`.",
           "type": "string"
         },
         "why": {
@@ -4037,6 +4042,17 @@
           "default": {},
           "type": "object"
         },
+        "websocket": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiWebsocket"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Of a WebSocket request."
+        },
         "wsdl": {
           "anyOf": [
             {
@@ -4172,7 +4188,7 @@
               "type": "null"
             }
           ],
-          "description": "Left out: as it is stored. Unless it is `grpc`, the body decides."
+          "description": "Left out: as it is stored. Unless it is `grpc` or `websocket`, the body decides."
         },
         "scripts": {
           "anyOf": [
@@ -4218,6 +4234,17 @@
           "additionalProperties": true,
           "description": "The request's own variables, or a folder's, inherited by what it holds. Not secret: stored in plain text.",
           "type": "object"
+        },
+        "websocket": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiWebsocket"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Of a WebSocket request. Left out: as it is stored."
         },
         "wsdl": {
           "anyOf": [
@@ -4349,7 +4376,7 @@
               "type": "null"
             }
           ],
-          "description": "Left out: as it is stored. Unless it is `grpc`, the body decides."
+          "description": "Left out: as it is stored. Unless it is `grpc` or `websocket`, the body decides."
         },
         "scripts": {
           "anyOf": [
@@ -4395,6 +4422,17 @@
           "additionalProperties": true,
           "description": "The request's own variables, or a folder's, inherited by what it holds. Not secret: stored in plain text.",
           "type": "object"
+        },
+        "websocket": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiWebsocket"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Of a WebSocket request. Left out: as it is stored."
         },
         "wsdl": {
           "anyOf": [
@@ -4538,15 +4576,45 @@
     },
     "ApiLiveMessageInput": {
       "properties": {
+        "answers": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ApiAnswer"
+          },
+          "description": "Of a WebSocket message: the answers to its `{{?questions}}`; one without them is refused,\nfield `answers`, and says which it asks.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "connId": {
           "type": "string"
+        },
+        "format": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiMessageFormat"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Of a WebSocket message: how `text` is written; text when left out."
         },
         "liveId": {
           "type": "string"
         },
         "text": {
-          "description": "At most 1 MiB.",
+          "description": "At most 1 MiB, or bytes of at most 1 MiB in the `format` of a WebSocket message.",
           "type": "string"
+        },
+        "uploadId": {
+          "default": null,
+          "description": "Of a WebSocket message: the bytes of this file (`api.uploads`), in place of `text`.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
@@ -4595,6 +4663,13 @@
             "null"
           ]
         },
+        "subprotocol": {
+          "description": "The one the API picked of those a WebSocket request offers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "takesMessages": {
           "description": "It takes messages with `api.live.message`, until `api.live.endSending`.",
           "type": "boolean"
@@ -4629,6 +4704,11 @@
         {
           "const": "graphqlTransportWs",
           "description": "A GraphQL subscription over a WebSocket.",
+          "type": "string"
+        },
+        {
+          "const": "websocket",
+          "description": "A WebSocket request (§7): text and bytes, both ways.",
           "type": "string"
         },
         {
@@ -4778,6 +4858,23 @@
         {
           "const": "notInSpec",
           "description": "Kept as typed and sendable as a request outside the spec.",
+          "type": "string"
+        }
+      ]
+    },
+    "ApiMessageFormat": {
+      "description": "How a message is written.",
+      "oneOf": [
+        {
+          "enum": [
+            "text",
+            "base64"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "hex",
+          "description": "Bytes as hex, spaces and line ends between them or not.",
           "type": "string"
         }
       ]
@@ -5882,6 +5979,11 @@
         {
           "const": "grpc",
           "description": "`POST /package.Service/Method` at the environment's gRPC address. The body's text is the\nmessage as JSON, the headers are the metadata.",
+          "type": "string"
+        },
+        {
+          "const": "websocket",
+          "description": "A `GET` below the base URL that asks for a WebSocket; `websocket` has the rest.",
           "type": "string"
         }
       ]
@@ -7410,6 +7512,17 @@
           "default": {},
           "type": "object"
         },
+        "websocket": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiWebsocket"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Of a WebSocket request."
+        },
         "wsdl": {
           "anyOf": [
             {
@@ -8596,7 +8709,7 @@
           "type": "string"
         },
         "place": {
-          "description": "As a finding's place (`params.0`, `headers.1`, `variables.<name>`, `body.text`,\n`body.form.2`, `body.graphql.query`, `body.graphql.variables`, `path`,\n`scripts.before`, `scripts.after`, `notes`), and `name`, `tags.0`.",
+          "description": "As a finding's place (`params.0`, `headers.1`, `variables.<name>`, `body.text`,\n`body.form.2`, `body.graphql.query`, `body.graphql.variables`, `path`,\n`websocket.messages.0`, `scripts.before`, `scripts.after`, `notes`), and `name`, `tags.0`.",
           "type": "string"
         }
       },
@@ -8726,6 +8839,10 @@
             }
           ],
           "description": "The answer goes on: the page takes it with `api.live.*`, and `body` is empty (DOC-41 §4)."
+        },
+        "notRun": {
+          "description": "Scripts or rules were set, and do not run for a WebSocket request.",
+          "type": "boolean"
         },
         "reason": {
           "type": "string"
@@ -9748,6 +9865,67 @@
       },
       "required": [
         "versions"
+      ],
+      "type": "object"
+    },
+    "ApiWebsocket": {
+      "description": "What a WebSocket request holds beside its path, query and headers (DOC-41 §7).",
+      "properties": {
+        "messages": {
+          "description": "Saved messages, at most 200, together at most 1 MiB as they are written.",
+          "items": {
+            "$ref": "#/$defs/ApiWebsocketMessage"
+          },
+          "type": "array"
+        },
+        "subprotocols": {
+          "description": "Offered in this order; at most 16.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "subprotocols",
+        "messages"
+      ],
+      "type": "object"
+    },
+    "ApiWebsocketMessage": {
+      "description": "A saved message. It may hold `{{name}}`, filled in when it is sent.",
+      "properties": {
+        "file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ApiFileRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The message is this file, in place of `text`."
+        },
+        "format": {
+          "$ref": "#/$defs/ApiMessageFormat"
+        },
+        "group": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "format",
+        "text"
       ],
       "type": "object"
     },
@@ -40686,7 +40864,8 @@
       },
       "perm": "api.write",
       "redact": [
-        "text"
+        "text",
+        "answers"
       ],
       "risk": "Write",
       "timeout_default_ms": 30000,
@@ -41805,6 +41984,7 @@
         "request.body.graphql.query",
         "request.body.graphql.variables",
         "request.body.graphql.initPayload",
+        "request.websocket.messages.text",
         "request.scripts.before",
         "request.scripts.after"
       ],
@@ -41839,6 +42019,7 @@
         "request.body.graphql.query",
         "request.body.graphql.variables",
         "request.body.graphql.initPayload",
+        "request.websocket.messages.text",
         "request.scripts.before",
         "request.scripts.after"
       ],
@@ -41872,6 +42053,7 @@
         "request.body.graphql.query",
         "request.body.graphql.variables",
         "request.body.graphql.initPayload",
+        "request.websocket.messages.text",
         "request.scripts.before",
         "request.scripts.after"
       ],
@@ -50628,5 +50810,5 @@
     }
   ],
   "protocol": 1,
-  "schema_hash": "sha256:96ec1d53140f321bdc52e8a7f9d01d5ea764c77b3c0de888121a9d5058c306b8"
+  "schema_hash": "sha256:0d1dcd2c90388f679b572aa9a582f5df98c5d4c4671922f48877681712920c8e"
 }

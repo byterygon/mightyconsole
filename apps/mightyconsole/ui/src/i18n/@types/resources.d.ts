@@ -735,7 +735,8 @@ export default interface Resources {
       "button": "Export…",
       "dropped": {
         "grpc": "Postman files hold no gRPC requests:",
-        "initPayload": "Without their init payload, which Postman files do not hold:"
+        "initPayload": "Without their init payload, which Postman files do not hold:",
+        "websocket": "Postman files hold no WebSocket requests:"
       },
       "droppedTitle": "Not in the Postman file",
       "findingsLine": "Keep each on purpose, or move it to a secret variable and export again.",
