@@ -438,7 +438,7 @@ async fn not_synced(tab: &mut Tab, n: u32, conn: &Value) -> String {
     e["message"].as_str().unwrap().to_owned()
 }
 
-async fn upload(tab: &mut Tab, n: u32, conn: &Value, bytes: &[u8]) -> Value {
+pub async fn upload(tab: &mut Tab, n: u32, conn: &Value, bytes: &[u8]) -> Value {
     let start = json!({ "connId": conn, "fileName": "f", "size": bytes.len() });
     tab.call(n, "api.uploads.start", start).await;
     let id = tab.result(n).await["uploadId"].clone();

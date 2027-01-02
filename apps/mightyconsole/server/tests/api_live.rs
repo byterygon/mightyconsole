@@ -1344,7 +1344,7 @@ impl Bench {
     }
 
     /// Changes the role of `user` and leaves the sign-in, which the procedure for it ends.
-    fn becomes(&self, user: &str, role: &str) {
+    pub fn becomes(&self, user: &str, role: &str) {
         self.t.server.policy().update(|p| {
             let roles = p.direct.get_mut(&format!("human:oidc:{user}")).unwrap();
             role.clone_into(&mut roles[0].role);
@@ -1409,6 +1409,7 @@ impl Bench {
                 Box::pin(steps)
             }),
             outgoing: takes.then_some(tx),
+            ends_sending: true,
             encode: None,
             notes: vec![("environment", "dev".to_owned())],
             closed: Box::new(|_: LiveClosed| {}),
