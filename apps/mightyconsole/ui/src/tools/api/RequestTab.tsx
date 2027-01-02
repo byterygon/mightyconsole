@@ -839,7 +839,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
           ) : ws ? (
             // One button in every state, so that the focus stays on it.
             <Button appearance={connected ? "secondary" : "primary"} disabled={!connected && sendOff && shown.kind !== "sending"} loading={shown.kind === "sending"} title={connected ? undefined : active ? t(($) => $.websocket.connectKeys, { name: active.name, keys: bindingOf("primary") }) : t(($) => $.request.noEnvironment)} onClick={() => (connected ? live?.disconnect() : void send())}>
-              <Icon icon={connected ? PlugDisconnected : PlugConnected} /> {connected ? t(($) => $.live.disconnect) : live ? t(($) => $.websocket.reconnect) : t(($) => $.websocket.connect)}
+              <Icon icon={connected ? PlugDisconnected : PlugConnected} /> {connected ? t(($) => $.live.disconnect) : live && shown.kind === "done" && shown.out.environment === activeId ? t(($) => $.websocket.reconnect) : t(($) => $.websocket.connect)}
             </Button>
           ) : connected ? (
             <Button appearance="secondary" onClick={() => live?.disconnect()}>

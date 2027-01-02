@@ -108,6 +108,13 @@ describe("the stream of a connection", () => {
     expect(it.feed.get()).toMatchObject({ state: "open", count: 1, rows: [{ dir: "note", what: { kind: "opened", url: "wss://live.example/graphql" } }, { dir: "in" }] });
   });
 
+  test("what the API said after it opened is kept together, and a line of a later server says nothing", async () => {
+    const { it, s } = following({ protocol: "grpc", write: true });
+    s.push(OPENED, { event: "answered", answer: { status: 200, headers: [{ name: "x-a", value: "1" }] } }, { event: "something", new: true }, { event: "answered", answer: { grpc: { code: 5 } } });
+    await rest();
+    expect(it.feed.get()).toMatchObject({ state: "open", count: 0, answer: { status: 200, headers: [{ name: "x-a", value: "1" }], grpc: { code: 5 } } });
+  });
+
   test("a burst is shown a few times, not once a message", async () => {
     const { it, s } = following();
     let shown = 0;
