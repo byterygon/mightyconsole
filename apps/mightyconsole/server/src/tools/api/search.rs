@@ -39,7 +39,7 @@ pub struct ApiSearchInput {
 pub struct ApiSearchPlace {
     /// As a finding's place (`params.0`, `headers.1`, `variables.<name>`, `body.text`,
     /// `body.form.2`, `body.graphql.query`, `body.graphql.variables`, `path`,
-    /// `scripts.before`, `scripts.after`, `notes`), and `name`, `tags.0`.
+    /// `websocket.messages.0`, `scripts.before`, `scripts.after`, `notes`), and `name`, `tags.0`.
     pub place: String,
     /// The text around the word, on one line; what looks like a secret is •••.
     pub excerpt: String,
@@ -150,6 +150,16 @@ fn places(item: &ApiItem, query: &str) -> Vec<ApiSearchPlace> {
                 look(format!("body.graphql.{place}"), &detect::masked(text));
             }
         }
+    }
+    for (n, m) in item
+        .websocket
+        .iter()
+        .flat_map(|w| w.messages.iter().enumerate())
+    {
+        let place = format!("websocket.messages.{n}");
+        let value = m.file.as_ref().map_or(&m.text, |file| &file.file_name);
+        let text = detect::masked(&pair(&place, &m.name, value));
+        look(place, &text);
     }
     if let Some(scripts) = &item.scripts {
         look("scripts.before".into(), &detect::masked(&scripts.before));

@@ -3,7 +3,7 @@
 //! send through that jump host to the stand-in's echo (TSK-266).
 //! Its event stream that drops goes on after the last event (TSK-422). Its SOAP service gives its
 //! WSDL, an answer and a fault (TSK-426). Its gRPC port gives its schema and answers each type of
-//! call (TSK-428).
+//! call (TSK-428). Its WebSockets echo, close, refuse and flood (TSK-427).
 //! Needs `lab up routes`; run with
 //! `cargo test -p mightyconsole-server --features lab-tests --test integration api_lab`. The lab's
 //! files come from `lab/.generated` (or `MIGHTYCONSOLE_LAB_GENERATED`).
@@ -479,4 +479,87 @@ async fn its_grpc_services_give_a_schema_and_answer_each_type_of_call() {
     tab.call(60, "api.send.write", balance).await;
     let out = tab.result(60).await;
     assert_eq!(body(&out)["amount"]["units"], "1000", "{out}");
+}
+
+#[tokio::test]
+async fn its_websockets_echo_close_refuse_and_flood() {
+    let t = start().await;
+    let mut tab = admin_tab(&t).await;
+    tab.call(
+        1,
+        "profiles.create",
+        json!({ "tool": "api", "name": "Sockets", "owner": { "kind": "personal" },
+                "fields": { "onServerHost": true, "environments": [{ "id": "lab", "name": "lab",
+                    "baseUrl": format!("http://{HERE}:8092/ws") }] } }),
+    )
+    .await;
+    let id = tab.result(1).await["id"].clone();
+    tab.call(2, "api.connect", json!({ "profileId": id })).await;
+    let conn = tab.result(2).await["connId"].clone();
+    let send = |path: &str| {
+        json!({ "connId": conn, "environment": "lab",
+                "request": { "kind": "request", "name": "socket", "protocol": "websocket",
+                             "method": "GET", "path": path, "params": [], "headers": [],
+                             "auth": { "kind": "none" }, "variables": {},
+                             "websocket": { "subprotocols": ["chat.v1"], "messages": [] } } })
+    };
+    let at = |live: &Value| json!({ "connId": conn, "liveId": live["liveId"] });
+    let says = |live: &Value, format: &str, text: &str| json!({ "connId": conn, "liveId": live["liveId"], "format": format, "text": text });
+
+    tab.call(3, "api.send.write", send("/refused")).await;
+    let refused = tab.result(3).await;
+    assert_eq!(refused["status"], 403, "{refused}");
+    assert!(refused["live"].is_null(), "{refused}");
+
+    tab.call(4, "api.send.write", send("/echo")).await;
+    let live = tab.result(4).await["live"].clone();
+    assert_eq!(live["subprotocol"], "chat.v1", "{live}");
+    let mut lines = Lines::open(&mut tab, 5, "api.live.openWrite", at(&live)).await;
+    for (n, format, text, back) in [(6, "text", "hello", "hello"), (7, "hex", "00 ff", "AP8=")] {
+        tab.call(n, "api.live.message", says(&live, format, text))
+            .await;
+        tab.result(n).await;
+        let line = loop {
+            let line = lines.next(&mut tab).await;
+            if line["event"] == "message" {
+                break line;
+            }
+        };
+        assert_eq!(line["text"], back, "{line}");
+        assert_eq!(line["binary"] == true, format == "hex", "{line}");
+    }
+    tab.call(8, "api.live.close", at(&live)).await;
+    tab.result(8).await;
+
+    tab.call(10, "api.send.write", send("/close/4401")).await;
+    let live = tab.result(10).await["live"].clone();
+    let mut lines = Lines::open(&mut tab, 11, "api.live.openWrite", at(&live)).await;
+    tab.call(12, "api.live.message", says(&live, "text", "bye"))
+        .await;
+    tab.result(12).await;
+    let line = loop {
+        let line = lines.next(&mut tab).await;
+        if line["event"] == "answered" {
+            break line;
+        }
+    };
+    let said = json!({ "closeCode": 4401, "closeReason": "as asked" });
+    assert_eq!(line["answer"], said, "{line}");
+    let end = lines.end(&mut tab).await;
+    assert_eq!(end["why"], "4401 as asked", "{end}");
+
+    // A flood is read as the page reads it, and a close ends it.
+    tab.call(20, "api.send.write", send("/flood")).await;
+    let live = tab.result(20).await["live"].clone();
+    let mut lines = Lines::open(&mut tab, 21, "api.live.openWrite", at(&live)).await;
+    let mut seen = 0;
+    while seen < 2000 {
+        let line = lines.next(&mut tab).await;
+        if line["event"] == "message" {
+            seen += 1;
+            assert_eq!(line["text"], format!("flood {seen}"), "{line}");
+        }
+    }
+    tab.call(22, "api.live.close", at(&live)).await;
+    tab.result(22).await;
 }

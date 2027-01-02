@@ -301,6 +301,7 @@ pub fn copy_draft(sample: &ApiSample) -> ApiItemDraft {
         tags: None,
         from_sample: Some(true),
         wsdl: r.wsdl.clone(),
+        websocket: r.websocket.clone(),
         protocol: Some(r.protocol).filter(|p| !p.is_http()),
     }
 }
@@ -596,6 +597,7 @@ mod tests {
             tags: vec!["mine".into()],
             from_sample: None,
             wsdl: None,
+            websocket: None,
             position: Some(3),
             basis: None,
             etag: "e".into(),

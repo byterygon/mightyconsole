@@ -294,6 +294,11 @@ fn visit(item: &mut ApiItem, look: &mut dyn FnMut(&str, Option<&mut String>, &mu
             }
         }
     }
+    let messages = item.websocket.iter_mut().flat_map(|w| &mut w.messages);
+    for (n, m) in messages.enumerate() {
+        let place = format!("websocket.messages.{n}");
+        look(&place, Some(&mut m.name), &mut m.text);
+    }
     if let Some(scripts) = &mut item.scripts {
         look("scripts.before", None, &mut scripts.before);
         look("scripts.after", None, &mut scripts.after);

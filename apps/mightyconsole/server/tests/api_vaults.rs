@@ -627,3 +627,71 @@ async fn a_stream_with_a_confirmed_reference_opens_again() {
     api.say(SSE).await;
     assert_eq!(lines.next(&mut tab).await["event"], "opened");
 }
+
+#[tokio::test]
+async fn a_websocket_reads_what_its_saved_messages_name_when_it_opens_and_no_more() {
+    use crate::api_live::{Lines, Site, at};
+    use crate::api_websocket::{accept, heard};
+    use futures_util::SinkExt as _;
+    use tokio_tungstenite::tungstenite::Message as Frame;
+
+    let (settings, seen) = vault().await;
+    let options = mightyconsole_server::StartOptions::default();
+    let t = start_configured(None, options, |c| c.vaults = vec![settings]).await;
+    let mut site = Site::start(None).await;
+    let admin = t.server.store().account_by_username("admin").unwrap();
+    let admin = admin.unwrap().principal_id();
+    let mut tab = t.tab(&t.browser_as(&admin, &[]).await).await;
+    let fields = json!({ "onServerHost": true, "environments": [{ "id": "dev", "name": "dev",
+        "baseUrl": format!("http://127.0.0.1:{}", site.port),
+        "variables": { "shared": format!("{{{{{PASSWORD}}}}}") } }] });
+    let api =
+        json!({ "tool": "api", "name": "x", "owner": { "kind": "shared" }, "fields": fields });
+    tab.call(1, "profiles.create", api).await;
+    let id = tab.result(1).await["id"].clone();
+    tab.call(2, "api.connect", json!({ "profileId": id })).await;
+    let conn = tab.result(2).await["connId"].clone();
+    let login = json!({ "vault": "corp", "token": "tok-ann" });
+    tab.call(3, "vaults.login.set", login).await;
+    tab.result(3).await;
+    let before = seen.lock().unwrap().len();
+
+    let mut input = sending(&conn, &request("x", json!({ "kind": "none" })));
+    input["request"]["protocol"] = json!("websocket");
+    input["request"]["websocket"] = json!({ "subprotocols": [], "messages": [
+        { "name": "Signs in", "format": "text", "text": "{{shared}}" }] });
+    // Asked at the opening, for the base URL: nothing is read or sent before the answer.
+    tab.call(4, "api.send.write", input.clone()).await;
+    let e = tab.error(4, Code::InvalidArgument).await;
+    assert_eq!(e.details.as_ref().unwrap()["field"], "acceptedReferences");
+    assert_eq!(e.details.as_ref().unwrap()["names"], json!([PASSWORD]));
+    assert_eq!(seen.lock().unwrap().len(), before);
+    site.quiet().await;
+
+    input["acceptedReferences"] = json!([PASSWORD]);
+    tab.call(5, "api.send.write", input).await;
+    let mut ws = accept(site.next().await, "").await;
+    let live = tab.result(5).await["live"]["liveId"].clone();
+    assert_eq!(seen.lock().unwrap().len(), before + 1);
+    let mut lines = Lines::open(&mut tab, 6, "api.live.openWrite", at(&conn, &live)).await;
+
+    // One that no saved message names is refused: nothing is read for it, nothing leaves.
+    let says = |text: &str| json!({ "connId": conn, "liveId": live, "text": text });
+    let other = says("{{vault:corp/secret/data/team#tricky}}");
+    tab.call(7, "api.live.message", other).await;
+    let e = tab.error(7, Code::InvalidArgument).await;
+    assert_eq!(e.details.as_ref().unwrap()["field"], "vaults");
+    assert_eq!(seen.lock().unwrap().len(), before + 1);
+
+    tab.call(8, "api.live.message", says("{{shared}}")).await;
+    tab.result(8).await;
+    assert_eq!(heard(&mut ws).await, Frame::text("pw+tok-ann"));
+    ws.send(Frame::text("you said pw+tok-ann")).await.unwrap();
+    loop {
+        let line = lines.next(&mut tab).await;
+        assert!(!line.to_string().contains("pw+tok"), "{line}");
+        if line["event"] == "message" {
+            break;
+        }
+    }
+}

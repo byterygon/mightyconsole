@@ -15,7 +15,7 @@ use tokio_util::task::AbortOnDropHandle;
 
 use super::*;
 use crate::core::MASK;
-use crate::core::live::{End, LiveEnd, MAX_SENT, Message, Out, Step};
+use crate::core::live::{End, LiveEnd, MAX_SENT, Message, Out, Step, Written};
 use crate::core::route::Via;
 use crate::tools::api::grpc::json::{self, Shown as Json};
 use crate::tools::api::grpc::{
@@ -533,18 +533,23 @@ impl Open {
     /// went into it. The variables are those of its opening.
     pub fn encoder(
         &self,
-    ) -> impl Fn(&str) -> Result<(Vec<u8>, Vec<String>), ToolError> + Send + Sync + 'static {
+    ) -> impl Fn(Written) -> Result<(Out, Vec<String>), ToolError> + Send + Sync + 'static {
         let (of, vars) = (self.method.input(), self.vars.probe());
-        move |text| {
+        move |written| {
+            if written.with.is_some() {
+                let why = "a gRPC message is JSON, with the answers of its opening";
+                return Err(ToolError::invalid(TOOL, "text", why));
+            }
             let mut vars = vars.probe();
-            let text = vars.resolve(text);
+            let text = vars.resolve(&written.text);
             vars.all_found().map_err(refused)?;
             if text.len() > MAX_SENT {
                 let why = format!("a message has at most {} MiB", MAX_SENT >> 20);
                 return Err(ToolError::invalid(TOOL, "text", why));
             }
             let secrets = with_encoded(std::mem::take(&mut vars.secrets_used));
-            Ok((encoded(&of, &text, &secrets, "text")?, secrets))
+            let bytes = encoded(&of, &text, &secrets, "text")?;
+            Ok((Out::Encoded(bytes), secrets))
         }
     }
 
@@ -633,6 +638,7 @@ impl Reader {
             kind: json.unknown.then(|| "unknown".to_owned()),
             id: None,
             text: json.json,
+            binary: None,
         }))
     }
 

@@ -307,6 +307,7 @@ fn blank(op: &Operation<'_>) -> ApiItemDraft {
         tags: None,
         from_sample: None,
         wsdl: None,
+        websocket: None,
         protocol: None,
     }
 }

@@ -99,6 +99,8 @@ pub struct ApiExportDropped {
 pub enum ApiExportDroppedWhat {
     /// All of it: a Postman collection holds no gRPC.
     Grpc,
+    /// All of it: it holds no WebSocket request either.
+    Websocket,
     /// What the `connection_init` of a GraphQL subscription carries; the rest is in the file.
     InitPayload,
 }

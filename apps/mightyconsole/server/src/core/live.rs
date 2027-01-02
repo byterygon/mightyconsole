@@ -12,11 +12,14 @@
 //! - The page's call is audited when it starts and when it ends, with counts only. Each message
 //!   sent has an entry of its own, written before it leaves.
 
+use std::any::Any;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use ambidex::{BinarySink, Code, Ctx, RpcError};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use futures_util::stream::BoxStream;
 use futures_util::{FutureExt as _, StreamExt as _};
 use schemars::JsonSchema;
@@ -28,13 +31,16 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use ts_rs::TS;
 
-use super::{BusyGuard, Hub, ToolError, ToolErrorKind, ToolResult, mask, random_id};
+use super::{BusyGuard, Hub, ToolError, ToolErrorKind, ToolResult, mask, mask_bytes, random_id};
 use crate::audit::{Event, Note};
 
 /// One message to the target at most.
 pub const MAX_SENT: usize = 1024 * 1024;
 /// One message from the target at most; the protocol ends the connection at a larger one.
 pub const MAX_RECEIVED: usize = 4 * 1024 * 1024;
+/// What waits at most in a WebSocket's buffer for a target that does not read: a message of ours,
+/// and the answers to its pings, which would otherwise grow without end.
+pub const MAX_UNSENT: usize = 4 * 1024 * 1024;
 /// Messages that are here already go to the page together, up to about this much.
 const TOGETHER: usize = 64 * 1024;
 /// One chunk to the page at most.
@@ -134,6 +140,8 @@ pub struct Message {
     pub kind: Option<String>,
     pub id: Option<String>,
     pub text: String,
+    /// Bytes in place of `text`: the page gets them as Base64.
+    pub binary: Option<Vec<u8>>,
 }
 
 /// What a protocol gives while it is open.
@@ -167,7 +175,7 @@ pub type End = (LiveEnd, Option<String>);
 #[derive(Debug, PartialEq, Eq)]
 pub enum Out {
     Message(String),
-    /// What [`Offer::encode`] made of a message.
+    /// Bytes that [`Offer::encode`] made of a message.
     Encoded(Vec<u8>),
     End,
 }
@@ -195,6 +203,9 @@ enum Line {
         #[serde(skip_serializing_if = "Option::is_none")]
         id: Option<String>,
         text: String,
+        /// `text` is Base64.
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        binary: bool,
         bytes: u64,
     },
     Reconnecting {
@@ -235,9 +246,16 @@ impl Guard {
 /// Reads the connection for the call that took it.
 type Incoming = Box<dyn FnOnce(Ctx) -> BoxStream<'static, Step> + Send>;
 type OnClosed = Box<dyn FnOnce(LiveClosed) + Send>;
-/// Makes a message of the page into its bytes: those, and the secrets that went into them, which
+/// Makes a message of the page into what leaves: that, and the secrets that went into it, which
 /// are masked from then on.
-pub type Encode = dyn Fn(&str) -> Result<(Vec<u8>, Vec<String>), ToolError> + Send + Sync;
+pub type Encode = dyn Fn(Written) -> Result<(Out, Vec<String>), ToolError> + Send + Sync;
+
+/// A message as the page writes it.
+pub struct Written {
+    pub text: String,
+    /// What its tool says about it, for the tool's own [`Encode`].
+    pub with: Option<Box<dyn Any + Send>>,
+}
 
 /// An open connection as its protocol hands it over.
 pub struct Offer {
@@ -248,6 +266,8 @@ pub struct Offer {
     pub incoming: Incoming,
     /// Where messages go; none when the protocol takes none.
     pub outgoing: Option<mpsc::Sender<Out>>,
+    /// The target can be told that no more messages come, and still send its own.
+    pub ends_sending: bool,
     /// Runs for each message off the async threads, before it is recorded; none when they leave as
     /// they are.
     pub encode: Option<Arc<Encode>>,
@@ -280,6 +300,7 @@ struct Shared {
     token: CancellationToken,
     why: OnceLock<End>,
     takes_messages: bool,
+    ends_sending: bool,
     /// Held while a message is recorded and handed over, so that they leave in order.
     out: tokio::sync::Mutex<Option<mpsc::Sender<Out>>>,
     tally: Mutex<Tally>,
@@ -532,6 +553,7 @@ pub fn park<T: Send + Sync + 'static>(
         token: handle.token.child_token(),
         why: OnceLock::new(),
         takes_messages: offer.outgoing.is_some(),
+        ends_sending: offer.ends_sending,
         out: tokio::sync::Mutex::new(offer.outgoing),
         tally: Mutex::new(Tally {
             messages_in: 0,
@@ -732,7 +754,7 @@ async fn pump(
                 }
                 Some(Step::Message(m)) => {
                     quiet_since = Instant::now();
-                    let bytes = m.text.len() as u64;
+                    let bytes = m.binary.as_ref().map_or(m.text.len(), Vec::len) as u64;
                     let number = {
                         let mut tally = shared.tally();
                         tally.messages_in += 1;
@@ -744,7 +766,12 @@ async fn pump(
                         at: security_types::unix_now_ms(),
                         kind: m.kind.map(|k| mask(&k, &secrets)),
                         id: m.id.map(|i| mask(&i, &secrets)),
-                        text: mask(&m.text, &secrets),
+                        binary: m.binary.is_some(),
+                        // Base64 would hide a secret: it is masked in the bytes.
+                        text: match m.binary {
+                            Some(b) => BASE64.encode(mask_bytes(&b, &secrets)),
+                            None => mask(&m.text, &secrets),
+                        },
                         bytes,
                     }
                 }
@@ -783,35 +810,40 @@ fn mask_all(value: &mut Value, secrets: &[String]) {
     }
 }
 
-/// Sends `text` on the caller's connection `live_id`, recorded before it leaves.
+/// Sends `written` on the caller's connection `live_id`, recorded before it leaves.
 pub async fn message(
     hub: &Hub,
     ctx: &Ctx,
     conn_id: &str,
     live_id: &str,
-    text: String,
+    written: Written,
 ) -> ToolResult<LiveSent> {
     let shared = hub.live().mine(ctx, conn_id, live_id)?;
-    if text.len() > MAX_SENT {
+    // Bytes are longer as they are written (`FF `): what they become is measured by `encode`.
+    let most = match written.with {
+        Some(_) => MAX_SENT * 3,
+        None => MAX_SENT,
+    };
+    if written.text.len() > most {
         let why = format!("a message has at most {} MiB", MAX_SENT >> 20);
         return Err(ToolError::invalid(shared.guard.tool, "text", why).into());
     }
     let out = shared.out.lock().await;
     let to = sending(hub, ctx, &shared, out.as_ref()).await?;
-    let text = match &shared.encode {
-        None => Out::Message(text),
+    let leaves = match &shared.encode {
+        None => Out::Message(written.text),
         Some(encode) => {
             let encode = Arc::clone(encode);
             let tool = shared.guard.tool;
-            let made = tokio::task::spawn_blocking(move || encode(&text)).await;
+            let made = tokio::task::spawn_blocking(move || encode(written)).await;
             let made =
                 made.map_err(|e| ToolError::new(ToolErrorKind::Remote, tool, e.to_string()))?;
-            let (bytes, secrets) = made?;
+            let (out, secrets) = made?;
             shared.hide(secrets);
-            Out::Encoded(bytes)
+            out
         }
     };
-    let bytes = match &text {
+    let bytes = match &leaves {
         Out::Message(text) => text.len(),
         Out::Encoded(bytes) => bytes.len(),
         Out::End => 0,
@@ -823,7 +855,7 @@ pub async fn message(
         let why = "the audit log could not be written: the message was not sent";
         return Err(RpcError::new(Code::Unavailable, why));
     }
-    to.send(text);
+    to.send(leaves);
     let mut tally = shared.tally();
     tally.messages_out = number;
     tally.bytes_out += bytes;
@@ -834,6 +866,10 @@ pub async fn message(
 /// Tells the target that no more messages come; it may still send its own.
 pub async fn end_sending(hub: &Hub, ctx: &Ctx, conn_id: &str, live_id: &str) -> ToolResult<()> {
     let shared = hub.live().mine(ctx, conn_id, live_id)?;
+    if shared.takes_messages && !shared.ends_sending {
+        let why = "this protocol has no end of sending: close the connection instead";
+        return Err(ToolError::invalid(shared.guard.tool, "liveId", why).into());
+    }
     let mut out = shared.out.lock().await;
     sending(hub, ctx, &shared, out.as_ref())
         .await?

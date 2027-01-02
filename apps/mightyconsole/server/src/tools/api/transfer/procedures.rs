@@ -268,6 +268,7 @@ fn samples_folder() -> ApiItem {
         tags: Vec::new(),
         from_sample: None,
         wsdl: None,
+        websocket: None,
         position: None,
         basis: None,
         etag: String::new(),
@@ -303,12 +304,16 @@ fn write_export(
     let mut dropped = Vec::new();
     if format == ApiExportFormat::Postman {
         items.retain(|_, item| {
-            let kept = item.protocol != ApiRequestProtocol::Grpc;
+            let left_out = match item.protocol {
+                ApiRequestProtocol::Grpc => Some(ApiExportDroppedWhat::Grpc),
+                ApiRequestProtocol::Websocket => Some(ApiExportDroppedWhat::Websocket),
+                ApiRequestProtocol::Http | ApiRequestProtocol::Graphql => None,
+            };
             let graphql = item.body.as_mut().and_then(|b| b.graphql.as_mut());
             // Taken out: nothing asks about a secret in what is not written.
             let payload = graphql.and_then(|g| g.init_payload.take());
             let what = match payload.is_some_and(|p| !p.trim().is_empty()) {
-                _ if !kept => Some(ApiExportDroppedWhat::Grpc),
+                _ if left_out.is_some() => left_out,
                 true => Some(ApiExportDroppedWhat::InitPayload),
                 false => None,
             };
@@ -317,7 +322,7 @@ fn write_export(
                 name: item.name.clone(),
                 what,
             }));
-            kept
+            left_out.is_none()
         });
         dropped.sort_by(|a, b| a.name.cmp(&b.name));
     }

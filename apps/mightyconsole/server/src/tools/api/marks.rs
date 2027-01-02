@@ -566,6 +566,7 @@ pub(super) mod tests {
             tags: Vec::new(),
             from_sample: None,
             wsdl: None,
+            websocket: None,
             position: None,
             basis: None,
             etag: String::new(),

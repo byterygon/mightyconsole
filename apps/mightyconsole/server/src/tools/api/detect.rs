@@ -55,7 +55,7 @@ pub enum ApiFindingWhy {
 pub struct ApiFinding {
     /// `params.0`, `headers.1`, `variables.<name>`, `body.text`, `body.form.2`,
     /// `body.graphql.query`, `body.graphql.variables`, `path`, `after.0`,
-    /// `scripts.before`, `scripts.after`, `notes`.
+    /// `websocket.messages.0`, `scripts.before`, `scripts.after`, `notes`.
     pub place: String,
     pub why: ApiFindingWhy,
 }
@@ -113,6 +113,18 @@ pub fn scan(item: &ApiItem) -> Vec<ApiFinding> {
         if let ApiAfterRule::Assert { value, .. } = rule {
             add(format!("after.{n}"), why(value));
         }
+    }
+    for (n, m) in item
+        .websocket
+        .iter()
+        .flat_map(|w| w.messages.iter().enumerate())
+    {
+        // Base64 always looks random, and hides what looks like a secret in it.
+        let why = match m.format.bytes(&m.text) {
+            Some(bytes) => why(&String::from_utf8_lossy(&bytes)),
+            None => why(&m.text),
+        };
+        add(format!("websocket.messages.{n}"), why);
     }
     if let Some(scripts) = &item.scripts {
         add("scripts.before".into(), why(&scripts.before));

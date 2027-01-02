@@ -3755,6 +3755,7 @@ dependencies = [
  "lapin",
  "lz4",
  "md-5",
+ "memchr",
  "message-codecs",
  "miette",
  "net-route",

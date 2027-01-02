@@ -75,6 +75,25 @@ pub fn mask(text: &str, secrets: &[String]) -> String {
         .fold(text.to_owned(), |t, s| t.replace(s.as_str(), MASK))
 }
 
+/// `body` with every one of `hide` replaced by `•••`, the longest first.
+pub fn mask_bytes(body: &[u8], hide: &[String]) -> Vec<u8> {
+    let mut out = body.to_vec();
+    for secret in hide.iter().filter(|s| !s.is_empty()) {
+        let mut next = Vec::new();
+        let mut from = 0;
+        for at in memchr::memmem::find_iter(&out, secret.as_bytes()) {
+            next.extend_from_slice(&out[from..at]);
+            next.extend_from_slice(MASK.as_bytes());
+            from = at + secret.len();
+        }
+        if from > 0 {
+            next.extend_from_slice(&out[from..]);
+            out = next;
+        }
+    }
+    out
+}
+
 /// A 128-bit random id, base32 (RFC 4648, lowercase, no padding): 26 characters.
 pub fn random_id() -> String {
     let mut bytes = [0u8; 16];

@@ -111,27 +111,6 @@ pub fn kept_headers(headers: &[ApiHeaderValue]) -> Vec<ApiHeaderValue> {
         .collect()
 }
 
-/// `body` with every one of `hide` replaced by `•••`, the longest first.
-pub fn mask_bytes(body: &[u8], hide: &[String]) -> Vec<u8> {
-    let mut out = body.to_vec();
-    for secret in hide.iter().filter(|s| !s.is_empty()) {
-        let s = secret.as_bytes();
-        let mut next = Vec::with_capacity(out.len());
-        let mut at = 0;
-        while at < out.len() {
-            if out[at..].starts_with(s) {
-                next.extend_from_slice(MASK.as_bytes());
-                at += s.len();
-            } else {
-                next.push(out[at]);
-                at += 1;
-            }
-        }
-        out = next;
-    }
-    out
-}
-
 /// A kept response, as `api_history_responses` holds it.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -333,11 +312,11 @@ mod tests {
     fn a_kept_body_has_the_sends_secrets_masked() {
         let hide = ["Bearer tok-1".to_owned(), "tok-1".to_owned()];
         assert_eq!(
-            mask_bytes(b"{\"auth\":\"Bearer tok-1\",\"t\":\"tok-1\"}", &hide),
+            crate::core::mask_bytes(b"{\"auth\":\"Bearer tok-1\",\"t\":\"tok-1\"}", &hide),
             "{\"auth\":\"•••\",\"t\":\"•••\"}".as_bytes()
         );
         assert_eq!(
-            mask_bytes(&[0xff, b't', b'o', b'k', b'-', b'1', 0], &hide),
+            crate::core::mask_bytes(&[0xff, b't', b'o', b'k', b'-', b'1', 0], &hide),
             {
                 let mut v = vec![0xff];
                 v.extend_from_slice("•••".as_bytes());
@@ -345,6 +324,10 @@ mod tests {
                 v
             }
         );
+        // One after the other: a shorter one is not looked for in what a longer one hid.
+        let hide = ["abc".to_owned(), "cd".to_owned(), "x".to_owned()];
+        let masked = crate::core::mask_bytes(b"abcd cd abc", &hide);
+        assert_eq!(masked, "•••d ••• •••".as_bytes());
     }
 
     #[test]

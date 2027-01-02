@@ -57,6 +57,7 @@ pub mod transfer;
 pub mod uploads;
 pub mod variables;
 pub mod variables_api;
+pub mod websocket;
 pub mod wsdl;
 
 use std::fmt;

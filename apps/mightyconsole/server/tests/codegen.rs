@@ -3100,7 +3100,7 @@ fn the_procedures_of_the_spec() {
     // My credentials for an API (DOC-30 §3.11).
     assert_eq!(redact("api.mine.secrets.set"), ["value"]);
     // A message sent into an open connection (DOC-41 §3).
-    assert_eq!(redact("api.live.message"), ["text"]);
+    assert_eq!(redact("api.live.message"), ["text", "answers"]);
     assert_eq!(redact("vaults.login.set"), ["token", "roleId", "secretId"]);
     assert_eq!(
         redact("api.mine.certificate.set"),
@@ -3125,6 +3125,7 @@ fn the_procedures_of_the_spec() {
                 "request.body.graphql.query",
                 "request.body.graphql.variables",
                 "request.body.graphql.initPayload",
+                "request.websocket.messages.text",
                 "request.scripts.before",
                 "request.scripts.after",
             ]

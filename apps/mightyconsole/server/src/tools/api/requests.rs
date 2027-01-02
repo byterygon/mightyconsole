@@ -58,15 +58,17 @@ pub enum ApiRequestProtocol {
     /// message as JSON, the headers are the metadata.
     Grpc,
     Graphql,
+    /// A `GET` below the base URL that asks for a WebSocket; `websocket` has the rest.
+    Websocket,
 }
 
 impl ApiRequestProtocol {
     /// `said`: by the draft, or by the stored request when the draft does not say.
     pub fn of(said: Option<ApiRequestProtocol>, body: Option<&ApiBody>) -> ApiRequestProtocol {
-        match body.is_some_and(|b| b.graphql.is_some()) {
-            _ if said == Some(ApiRequestProtocol::Grpc) => ApiRequestProtocol::Grpc,
-            true => ApiRequestProtocol::Graphql,
-            false => ApiRequestProtocol::Http,
+        match (said, body.is_some_and(|b| b.graphql.is_some())) {
+            (Some(own @ (ApiRequestProtocol::Grpc | ApiRequestProtocol::Websocket)), _) => own,
+            (_, true) => ApiRequestProtocol::Graphql,
+            (_, false) => ApiRequestProtocol::Http,
         }
     }
 
@@ -354,10 +356,14 @@ pub struct ApiItemDraft {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub wsdl: Option<super::wsdl::ApiWsdlOrigin>,
-    /// Left out: as it is stored. Unless it is `grpc`, the body decides.
+    /// Left out: as it is stored. Unless it is `grpc` or `websocket`, the body decides.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional = nullable)]
     pub protocol: Option<ApiRequestProtocol>,
+    /// Of a WebSocket request. Left out: as it is stored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional = nullable)]
+    pub websocket: Option<super::websocket::ApiWebsocket>,
 }
 
 /// A request or folder as kept.
@@ -419,6 +425,10 @@ pub struct ApiItem {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub wsdl: Option<super::wsdl::ApiWsdlOrigin>,
+    /// Of a WebSocket request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub websocket: Option<super::websocket::ApiWebsocket>,
     /// Its place in its folder once ordered by hand ([`in_order`]); the server's, not a save's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -738,7 +748,8 @@ pub(super) fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
                 || draft.body.is_some()
                 || draft.timeout_ms.is_some()
                 || draft.settings.is_some()
-                || draft.protocol.is_some_and(|p| !p.is_http());
+                || draft.protocol.is_some_and(|p| !p.is_http())
+                || draft.websocket.is_some();
             if request_only {
                 return Err(invalid(
                     "request.kind",
@@ -783,6 +794,14 @@ pub(super) fn check_draft(draft: &ApiItemDraft) -> Result<(), MineError> {
             check_settings(draft.settings.as_ref())?;
             if draft.protocol == Some(ApiRequestProtocol::Grpc) {
                 check_grpc(draft)?;
+            }
+            match super::websocket::is_websocket(draft) {
+                true => super::websocket::check(draft)?,
+                false if draft.websocket.is_some() => {
+                    let why = "only a WebSocket request has subprotocols and messages";
+                    return Err(invalid("request.websocket", why));
+                }
+                false => {}
             }
         }
     }
@@ -881,6 +900,7 @@ pub(super) fn draft_of(item: &ApiItem) -> ApiItemDraft {
         tags: (!item.tags.is_empty()).then(|| item.tags.clone()),
         from_sample: item.from_sample,
         wsdl: item.wsdl.clone(),
+        websocket: item.websocket.clone(),
         protocol: Some(item.protocol).filter(|p| !p.is_http()),
     }
 }
@@ -900,6 +920,10 @@ pub fn save(
     let mut draft = draft;
     let stored = draft.id.as_ref().and_then(|id| all.get(id));
     draft.protocol = draft.protocol.or(stored.map(|s| s.protocol));
+    if super::websocket::is_websocket(&draft) {
+        let kept = || stored.and_then(|s| s.websocket.clone());
+        draft.websocket = draft.websocket.or_else(kept);
+    }
     check_draft(&draft)?;
     let before = match &draft.id {
         Some(id) => {
@@ -955,6 +979,9 @@ pub fn save(
         wsdl: draft
             .wsdl
             .or_else(|| before.as_ref().and_then(|b| b.wsdl.clone())),
+        websocket: draft
+            .websocket
+            .map(super::websocket::ApiWebsocket::without_uploads),
         position,
         basis: before.as_ref().and_then(|b| b.basis.clone()),
         etag: random_id(),
@@ -1017,6 +1044,10 @@ pub fn attach(
     }
     if item.protocol == ApiRequestProtocol::Grpc {
         let why = "a gRPC request has no endpoint of the spec";
+        return Err(invalid("id", why));
+    }
+    if item.protocol == ApiRequestProtocol::Websocket {
+        let why = "a WebSocket request has no endpoint of the spec";
         return Err(invalid("id", why));
     }
     let names = marks::params(spec, &op);
@@ -1093,9 +1124,9 @@ impl Known {
     pub fn fit(&self, item: &ApiItem) -> ApiFit {
         match item.protocol {
             ApiRequestProtocol::Grpc => super::schema::fit::fit(self.grpc.as_ref(), item),
-            ApiRequestProtocol::Http | ApiRequestProtocol::Graphql => {
-                marks::fit(self.spec.as_deref(), item)
-            }
+            ApiRequestProtocol::Http
+            | ApiRequestProtocol::Graphql
+            | ApiRequestProtocol::Websocket => marks::fit(self.spec.as_deref(), item),
         }
     }
 }
@@ -1279,6 +1310,7 @@ pub(super) mod tests {
             tags: None,
             from_sample: None,
             wsdl: None,
+            websocket: None,
             protocol: None,
         }
     }

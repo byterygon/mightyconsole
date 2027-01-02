@@ -18,7 +18,7 @@ use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Role, WebSocketConfig
 use tokio_tungstenite::tungstenite::{Error, Message as Frame};
 
 use super::super::http::Stream;
-use crate::core::live::{self, End, LiveEnd, MAX_RECEIVED, MAX_SENT};
+use crate::core::live::{self, End, LiveEnd, MAX_RECEIVED, MAX_SENT, MAX_UNSENT};
 
 pub const PROTOCOL: &str = "graphql-transport-ws";
 /// The one subscription of a connection.
@@ -91,6 +91,7 @@ impl Socket {
     /// Says hello on `io`, waits for the API to accept it and subscribes.
     pub async fn open(io: Box<dyn Stream>, ask: &Subscribe) -> Result<Socket, String> {
         let config = WebSocketConfig::default()
+            .max_write_buffer_size(MAX_UNSENT)
             .max_message_size(Some(MAX_RECEIVED))
             .max_frame_size(Some(MAX_RECEIVED));
         let mut socket = Socket {
@@ -148,6 +149,7 @@ impl Socket {
                         kind: Some(got.kind.to_owned()),
                         id: None,
                         text: got.payload.map_or("null", RawValue::get).to_owned(),
+                        binary: None,
                     });
                 }
                 "complete" if ours => self.end = Some((LiveEnd::Ended, None)),
