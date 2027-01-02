@@ -321,6 +321,8 @@ export function ExportDialog({ onClose, client, connId, name, active }: { onClos
         return t(($) => $.exportDialog.dropped.grpc);
       case "initPayload":
         return t(($) => $.exportDialog.dropped.initPayload);
+      case "websocket":
+        return t(($) => $.exportDialog.dropped.websocket);
     }
   };
   const run = async (keep: string[]) => {
