@@ -363,9 +363,9 @@ async fn connecting_takes_the_permission_to_write_and_a_protected_environment_as
 async fn what_a_websocket_request_cannot_have_is_refused_before_anything_is_sent() {
     let mut b = Bench::start(limits()).await;
     let (mut op, conn) = b.person(2, "op", "operator").await;
-    let ntlm = json!({ "type": "ntlm", "name": "corp", "username": "mia" });
+    let ntlm = json!({ "type": "ntlm", "name": "corp" });
     let mine = json!({ "connId": conn, "scheme": ntlm });
-    op.call(5, "api.mine.schemes.save", mine).await;
+    op.call(5, "api.schemes.mine.save", mine).await;
     let saved = op.frame(5).await;
     assert_ne!(
         saved.kind,
@@ -373,10 +373,12 @@ async fn what_a_websocket_request_cannot_have_is_refused_before_anything_is_sent
         "{}",
         String::from_utf8_lossy(&saved.payload)
     );
-    let secret =
-        json!({ "connId": conn, "field": "mySchemes.corp.password", "value": "pw-ntlm-1" });
-    op.call(6, "api.mine.secrets.set", secret).await;
-    op.result(6).await;
+    for (n, part) in [(6, "username"), (7, "password")] {
+        let field = format!("environments.dev.mySchemes.corp.{part}");
+        let secret = json!({ "connId": conn, "field": field, "value": "pw-ntlm-1" });
+        op.call(n, "api.mine.secrets.set", secret).await;
+        op.result(n).await;
+    }
     let header = |name: &str| json!({ "headers": [{ "name": name, "value": "x" }] });
     for (n, more, at) in [
         (10, json!({ "method": "POST" }), "request.method"),
@@ -775,7 +777,7 @@ async fn saved_messages_are_searched_replaced_checked_for_secrets_and_exported()
     let mut publish =
         json!({ "connId": conn, "requestId": saved["id"], "name": "s", "description": "" });
     op.call(20, "api.samples.publish", publish.clone()).await;
-    op.error(20, Code::Conflict).await;
+    op.error(20, Code::FailedPrecondition).await;
     publish["kept"] = json!(["websocket.messages.1"]);
     op.call(21, "api.samples.publish", publish).await;
     let sample = op.result(21).await["sample"].clone();

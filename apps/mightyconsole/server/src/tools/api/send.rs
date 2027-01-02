@@ -2468,7 +2468,7 @@ pub(super) async fn send_noted(
     let answers = input.answers.unwrap_or_default();
     variables::check_answers(&answers).map_err(refused)?;
     mine.answers = Arc::new(answers);
-    if placed.is_empty() && run.is_none() && !late {
+    if placed.is_empty() && run.is_none() && !late && !is_websocket {
         build::check_method(&method, write).map_err(refused)?;
     }
     if reopen.is_some() && (env.protected || !placed.is_empty()) {
