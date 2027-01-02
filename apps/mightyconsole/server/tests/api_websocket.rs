@@ -21,7 +21,7 @@ use crate::api_graphql::recorded;
 use crate::api_live::*;
 use crate::support::*;
 
-type Ws = WebSocketStream<Box<dyn Io>>;
+pub type Ws = WebSocketStream<Box<dyn Io>>;
 
 /// A WebSocket request to `/live`, with `more` in it.
 fn request(conn: &Value, more: Value) -> Value {
@@ -43,7 +43,7 @@ fn request(conn: &Value, more: Value) -> Value {
 }
 
 /// Agrees to the WebSocket that `asked` asks for, with `more` lines in the answer.
-async fn accept(mut asked: Asked, more: &str) -> Ws {
+pub async fn accept(mut asked: Asked, more: &str) -> Ws {
     assert_eq!(asked.header("upgrade"), Some("websocket"));
     let key = derive_accept_key(asked.header("sec-websocket-key").unwrap().as_bytes());
     asked
@@ -67,7 +67,7 @@ async fn open(b: &mut Bench, tab: &mut Tab, n: u32, input: Value) -> (Value, Lin
 }
 
 /// The next message that is no ping.
-async fn heard(ws: &mut Ws) -> Frame {
+pub async fn heard(ws: &mut Ws) -> Frame {
     let next = async {
         loop {
             match ws.next().await.expect("a frame").unwrap() {
@@ -338,7 +338,7 @@ async fn connecting_takes_the_permission_to_write_and_a_protected_environment_as
     assert_eq!(field(&mut op, 10).await.0, "protectedConfirmed");
     b.site.quiet().await;
     let prod = json!({ "environment": "prod", "protectedConfirmed": true });
-    let (out, _, mut ws) = open(&mut b, &mut op, 20, request(&conn, prod)).await;
+    let (out, mut lines, mut ws) = open(&mut b, &mut op, 20, request(&conn, prod)).await;
     let live = &out["live"]["liveId"];
     for n in [30, 31] {
         op.call(
@@ -352,7 +352,14 @@ async fn connecting_takes_the_permission_to_write_and_a_protected_environment_as
     }
     // It vanishes: nothing opens it again.
     drop(ws);
-    let end = op.stream_end(21).await;
+    loop {
+        let line = lines.next(&mut op).await;
+        if line["event"] == "answered" {
+            assert_eq!(line["answer"]["closeCode"], 1006, "{line}");
+            break;
+        }
+    }
+    let end = lines.end(&mut op).await;
     assert_eq!(end["ended"], "lost", "{end}");
     let entry = b.ended("api.live.openWrite", "lost").await;
     assert_eq!(entry["close_code"], "1006");
@@ -526,7 +533,11 @@ async fn every_way_to_close_says_goodbye() {
 
 #[tokio::test]
 async fn a_connection_is_of_one_tab_and_of_the_right_to_write_now() {
-    let mut b = Bench::start(limits()).await;
+    let mut b = Bench::start(Limits {
+        check_every: Duration::from_millis(200),
+        ..limits()
+    })
+    .await;
     let (mut op, conn) = b.person(2, "op", "operator").await;
     let (mut bob, bobs) = b.person(3, "bob", "operator").await;
     let (out, lines, mut ws) = open(&mut b, &mut op, 10, request(&conn, json!({}))).await;
@@ -550,6 +561,7 @@ async fn a_connection_is_of_one_tab_and_of_the_right_to_write_now() {
     )
     .await;
     op.error(20, Code::PermissionDenied).await;
+    // The next check closes it: nothing else came before the goodbye.
     assert_eq!(goodbye(&mut ws).await, 1000);
     drop(lines);
 }
