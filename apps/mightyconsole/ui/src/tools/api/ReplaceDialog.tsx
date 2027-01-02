@@ -20,6 +20,7 @@ import { cn } from "@/lib/cn";
 import { Folder } from "@/lib/icons";
 import { folderPaths } from "./FolderField";
 import { reloadItems, useApiState } from "./state";
+import { badgeOf } from "./method";
 import { Method, placeName } from "./tree";
 
 /** A folder's id never is "all": the server makes them. */
@@ -199,7 +200,7 @@ export function ReplaceDialog({ client, connId, folder, onClose }: { client: Mig
                 shown.map((item) => (
                   <section key={item.id} aria-label={item.name} className="flex flex-col gap-stack-xs">
                     <h3 className="flex items-center gap-inline-sm text-body-1-strong">
-                      {item.method ? <Method method={item.method} /> : <Icon icon={Folder} />}
+                      {badgeOf(item) ? <Method method={badgeOf(item)!} /> : <Icon icon={Folder} />}
                       <span className="min-w-0 wrap-anywhere">{item.name}</span>
                     </h3>
                     {item.changes.map((c) => {

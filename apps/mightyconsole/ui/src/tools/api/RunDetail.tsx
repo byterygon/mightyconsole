@@ -169,7 +169,7 @@ function KeptBody({ client, connId, base64, headers, bytes, url, environment, qu
   const [out] = useState(() => ({ headers, body: { base64, bytes, cut: false }, url, environment }));
   return (
     <div className="flex h-panel-xs shrink-0 flex-col gap-stack-sm">
-      <BodyView out={out} client={client} connId={connId} query={query} />
+      <BodyView fits out={out} client={client} connId={connId} query={query} />
     </div>
   );
 }

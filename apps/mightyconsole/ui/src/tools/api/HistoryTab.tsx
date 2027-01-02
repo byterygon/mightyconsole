@@ -135,8 +135,8 @@ export function HistoryTab({ profile, connId, client, note, openTab, tab, active
                   <TableCell className={TONE_TEXT[toneOf(e.status)]}>
                     {e.status} {e.reason}
                     {e.live ? (
-                      <span className="block max-w-panel-sm truncate text-caption-1 text-fg-muted" title={went(e.live)}>
-                        {went(e.live)}
+                      <span className="block max-w-panel-sm truncate text-caption-1 text-fg-muted" title={went(e.live, e.status)}>
+                        {went(e.live, e.status)}
                       </span>
                     ) : null}
                   </TableCell>

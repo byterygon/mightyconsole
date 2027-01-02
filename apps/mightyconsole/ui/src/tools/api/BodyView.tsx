@@ -12,6 +12,7 @@ import { Icon } from "@/components/ui/icon";
 import { Select, SelectItem } from "@/components/ui/select";
 import { ToggleButton } from "@/components/ui/toggle-button";
 import type { ApiHeaderValue, ApiResponseBody } from "@/gen/api";
+import { cn } from "@/lib/cn";
 import { ArrowDownload, Copy, Eye } from "@/lib/icons";
 import { ValueExplorer } from "@/messaging/ValueExplorer";
 import type { ValueQuery } from "@/messaging/query";
@@ -35,7 +36,7 @@ export interface BodySource {
   environment: string;
 }
 
-export function BodyView({ out, client, connId, query, about, onError }: { out: BodySource; client: MightyClient; connId: string; query: ValueQuery; /** More about it, on the row of the format. */ about?: ReactNode; /** The answer is GraphQL's: its errors come first, each with a way to its field. */ onError?: ((at: AnswerError) => void) | undefined }) {
+export function BodyView({ out, client, connId, query, about, fits = false, onError }: { out: BodySource; client: MightyClient; connId: string; query: ValueQuery; /** More about it, on the row of the format. */ about?: ReactNode; /** Its place has a height of its own: the value takes what is left, however low. */ fits?: boolean; /** The answer is GraphQL's: its errors come first, each with a way to its field. */ onError?: ((at: AnswerError) => void) | undefined }) {
   const { t } = useTranslation("api");
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -161,11 +162,11 @@ export function BodyView({ out, client, connId, query, about, onError }: { out: 
           </>
         )
       ) : format === "json" && isJson(bytes) ? (
-        <ValueExplorer text={textAs("json", bytes)} label={label} query={query} modeKey="api.response.body" className="min-h-0 flex-1" valueActions={(active) => <UseValue active={active} client={client} connId={connId} env={out.environment} />} />
+        <ValueExplorer text={textAs("json", bytes)} label={label} query={query} modeKey="api.response.body" className={cn(fits ? "min-h-0" : "min-h-panel-xs", "flex-1")} valueActions={(active) => <UseValue active={active} client={client} connId={connId} env={out.environment} />} />
       ) : format === "hex" ? (
-        <HexView bytes={bytes} aria-label={label} className="min-h-panel-sm flex-1" />
+        <HexView bytes={bytes} aria-label={label} className={cn(fits ? "min-h-0" : "min-h-panel-sm", "flex-1")} />
       ) : (
-        <CodeEditor aria-label={label} value={textAs(format, bytes)} language={languageOf(format)} readOnly className="min-h-panel-sm flex-1" />
+        <CodeEditor aria-label={label} value={textAs(format, bytes)} language={languageOf(format)} readOnly className={cn(fits ? "min-h-0" : "min-h-panel-sm", "flex-1")} />
       )}
     </>
   );

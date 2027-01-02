@@ -19,7 +19,7 @@ import { Document, List } from "@/lib/icons";
 import type { ValueQuery } from "@/messaging/query";
 import type { TabProps } from "../types";
 import { BodyView } from "./BodyView";
-import { type Followed, type LiveFeed, useLiveState, useLiveView, useOpenConnections, wholeSource } from "./live";
+import { type Followed, type LiveFeed, lostAnswer, useLiveState, useLiveView, useOpenConnections, wholeSource } from "./live";
 import { MessageList, endKind, useEndWords } from "./MessageList";
 
 /** Tells the shell about the connection while the tab has one: the tab's dot, the question before it closes, Stop. */
@@ -28,8 +28,8 @@ export function Following({ live, useTabActions, onLive }: { live: Followed } & 
   const words = useEndWords();
   useTabActions({ stop: live.disconnect });
   useEffect(() => {
-    const { closed, failed } = live.feed.get();
-    onLive(over ? { status: "ended", reason: closed ? words(closed) : (failed?.title ?? "") } : { status: "live" });
+    const { closed, failed, answer } = live.feed.get();
+    onLive(over ? { status: "ended", reason: closed ? words(closed, answer) : (failed?.title ?? "") } : { status: "live" });
     return () => onLive(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the shell gives a new function each time
   }, [over]);
@@ -50,7 +50,8 @@ export function LiveFacts({ feed, active, failed }: { feed: LiveFeed; active: bo
   const fmt = useFormat();
   const view = useLiveView(feed, active);
   const now = useActiveClock(active, view.state !== "over");
-  const kind = view.failed ? "error" : view.closed ? endKind(view.closed) : null;
+  const words = useEndWords();
+  const kind = view.failed ? "error" : view.closed ? endKind(view.closed, view.answer) : null;
   const word = {
     connecting: t(($) => $.live.state.connecting),
     open: t(($) => $.live.state.open),
@@ -60,8 +61,11 @@ export function LiveFacts({ feed, active, failed }: { feed: LiveFeed; active: bo
   const tone = view.state === "open" ? (failed ? "text-fg-muted" : "text-success-fg") : view.state === "reconnecting" ? "text-warning-fg" : kind === "error" || kind === "cut" ? "text-danger-fg" : "text-fg-muted";
   return (
     <>
-      <span role="status" className={`text-body-1-strong ${tone}`} data-testid="live-state">
-        {word}
+      <span role="status">
+        <span className={`text-body-1-strong ${tone}`} data-testid="live-state">
+          {word}
+        </span>
+        {view.closed ? <span className="sr-only">. {words(view.closed, view.answer)}</span> : null}
       </span>
       <span className="text-body-1 text-fg-muted">{lasted(fmt, Math.max(0, (view.until ?? now) - view.since))}</span>
       <span className="text-body-1 text-fg-muted">{t(($) => $.live.count, { count: view.count, n: fmt.count(view.count) })}</span>
@@ -109,7 +113,7 @@ export function LivePane({ out, live, toFile, active, client, connId, query, onO
       {offer.notRun ? (
         <Alert intent="info" className="shrink-0" data-testid="not-run">
           <AlertTitle>{t(($) => $.live.scriptsTitle)}</AlertTitle>
-          <AlertDescription>{t(($) => $.live.scriptsLine)}</AlertDescription>
+          <AlertDescription>{offer.protocol === "websocket" ? t(($) => $.websocket.notRun) : t(($) => $.live.scriptsLine)}</AlertDescription>
         </Alert>
       ) : null}
       {toFile && !over ? <p className="shrink-0 text-caption-1 text-fg-muted">{t(($) => $.live.toFile)}</p> : null}
@@ -127,6 +131,7 @@ export function LivePane({ out, live, toFile, active, client, connId, query, onO
           connId={connId}
           query={query}
           from={out}
+          sends={offer.takesMessages}
           active={active}
           actions={
             text === null ? null : (
@@ -146,7 +151,11 @@ export function useWent() {
   const { t } = useTranslation("api");
   const fmt = useFormat();
   const words = useEndWords();
-  return (live: LiveClosed) => `${words(live)} · ${t(($) => $.live.count, { count: live.messagesIn, n: fmt.count(live.messagesIn) })}`;
+  /** `status` tells a WebSocket by its 101. */
+  return (live: LiveClosed, status: number) => {
+    const count = live.messagesIn + live.messagesOut;
+    return `${words(live, lostAnswer(live, status === 101))} · ${t(($) => $.live.count, { count, n: fmt.count(count) })}`;
+  };
 }
 
 /** The connections open in this window, each with a way to end it; `elsewhere` is how many more there were when a send was refused for their number. */

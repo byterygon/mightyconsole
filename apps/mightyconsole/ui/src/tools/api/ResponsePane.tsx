@@ -15,7 +15,7 @@ import { IconButton } from "@/components/ui/icon-button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { ApiHistoryDetail, ApiScriptFailure, ApiScriptRef, ApiSendOutput } from "@/gen/api";
-import { ArrowRight, Delete, MoreHorizontal, PanelBottom, Send, SplitVertical } from "@/lib/icons";
+import { ArrowRight, Delete, MoreHorizontal, PanelBottom, PlugDisconnected, Send, SplitVertical } from "@/lib/icons";
 import type { MightyClient } from "@/app/client";
 import type { ValueQuery } from "@/messaging/query";
 import type { DescribedError } from "../types";
@@ -79,7 +79,7 @@ function ScriptStopped({ failure, notSent, owner, onScript, onWithoutScripts }: 
   );
 }
 
-export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, refusal, onClear, scriptOwner, onScript, onWithoutScripts, onAddTest, tab, active, onOpenConnections, onError, history }: {
+export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, refusal, onClear, scriptOwner, onScript, onWithoutScripts, onAddTest, tab, active, onOpenConnections, onError, socket = false, mayOpen = true, history }: {
   /** Beside the request; else below it. */
   beside: boolean;
   onBeside(beside: boolean): void;
@@ -108,6 +108,10 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
   onOpenConnections(): void;
   /** Of a GraphQL request: shows what an error of the answer is about in the query. */
   onError?: ((at: AnswerError) => void) | undefined;
+  /** The request opens a WebSocket: it connects, and an answer in one piece is a refusal. */
+  socket?: boolean;
+  /** This person may open it. */
+  mayOpen?: boolean;
   /** Sends the request with its scripts off; undefined while a folder or the API has some too. */
   onWithoutScripts?: (() => void) | undefined;
   /** The request's sends, on the History part. */
@@ -135,7 +139,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
     return (
       <div className="flex flex-col gap-stack-md p-inset-lg" role="status">
         <div className="flex items-center gap-inline-md">
-          <span className="text-body-1-strong">{t(($) => $.response.sending)}</span>
+          <span className="text-body-1-strong">{socket ? t(($) => $.websocket.connecting) : t(($) => $.response.sending)}</span>
           <Elapsed since={shown.since} />
           <span className="flex-1" />
           <span className="text-body-1 text-fg-muted">{envNameOf(shown.env)}</span>
@@ -174,10 +178,10 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
           {shown.kind === "none" ? (
             <EmptyState className="flex-1">
               <EmptyStateIcon>
-                <Icon icon={Send} />
+                <Icon icon={socket ? PlugDisconnected : Send} />
               </EmptyStateIcon>
-              <EmptyStateTitle>{t(($) => $.response.noneTitle)}</EmptyStateTitle>
-              <EmptyStateDescription>{t(($) => $.response.noneLine, { keys: bindingOf("primary") })}</EmptyStateDescription>
+              <EmptyStateTitle>{socket ? t(($) => $.websocket.idle) : t(($) => $.response.noneTitle)}</EmptyStateTitle>
+              <EmptyStateDescription>{socket && !mayOpen ? null : socket ? t(($) => $.websocket.idleLine, { keys: bindingOf("primary") }) : t(($) => $.response.noneLine, { keys: bindingOf("primary") })}</EmptyStateDescription>
             </EmptyState>
           ) : shown.kind === "done" ? (
             <div className="flex flex-col gap-stack-md p-inset-lg" data-testid="not-sent">
@@ -234,7 +238,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
               {t(($) => $.response.cookies)}
             </TabsTrigger>
             ) : null}
-            {(out && !offer) || tests.length > 0 ? (
+            {(out && !offer && !socket) || tests.length > 0 ? (
             <TabsTrigger value="tests">
               {t(($) => $.tests.title)}
               {tests.length > 0 ? (
@@ -283,7 +287,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
             </span>
           </span>
         </div>
-        <TabsContent value="body" keepMounted={live !== undefined} className={`flex min-h-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-lg data-hidden:hidden ${offer ? "py-stack-sm" : ""}`}>
+        <TabsContent value="body" keepMounted={live !== undefined} className={`flex min-h-0 flex-1 flex-col gap-stack-sm overflow-auto p-inset-lg data-hidden:hidden ${offer || socket || onError ? "py-stack-sm" : ""}`}>
           {kept && shown.kind === "kept" ? (
             <p className="text-caption-1 text-fg-muted" data-testid="kept-response">
               {t(($) => $.response.keptLine, { when: new Date(shown.detail.entry.at).toLocaleString(i18n.language, { dateStyle: "short", timeStyle: "medium" }) })}
@@ -291,15 +295,27 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
           ) : null}
           {stopped}
           {notKept}
+          {out && socket && !offer ? (
+            <Alert intent="danger" data-testid="handshake-refused">
+              <AlertTitle>{t(($) => $.live.refusedTitle)}</AlertTitle>
+              <AlertDescription className="wrap-anywhere">{t(($) => $.websocket.refusedLine, { host: URL.canParse(out.url) ? new URL(out.url).host : out.url, status: `${status} ${reason}`.trim() })}</AlertDescription>
+            </Alert>
+          ) : null}
+          {out?.notRun ? (
+            <Alert intent="info" data-testid="not-run">
+              <AlertTitle>{t(($) => $.live.scriptsTitle)}</AlertTitle>
+              <AlertDescription>{t(($) => $.websocket.notRun)}</AlertDescription>
+            </Alert>
+          ) : null}
           {out?.redirect ? (
             <Alert intent="info" data-testid="redirect">
               <AlertTitle>{t(($) => $.response.redirectTitle)}</AlertTitle>
               <AlertDescription>
                 <span className="font-mono">{out.redirect.location}</span>
-                <br />
-                {out.redirect.follow ? t(($) => $.response.redirectLine) : t(($) => $.response.redirectOther)}
+                {socket ? null : <br />}
+                {socket ? null : out.redirect.follow ? t(($) => $.response.redirectLine) : t(($) => $.response.redirectOther)}
               </AlertDescription>
-              {out.redirect.follow ? (
+              {out.redirect.follow && !socket ? (
                 <div className="pt-stack-sm">
                   <Button size="small" appearance="secondary" onClick={() => onFollow(out.redirect!.follow!)}>
                     <Icon icon={ArrowRight} /> {t(($) => $.response.follow)}
@@ -319,8 +335,9 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
           ) : out || kept?.source ? (
             <BodyView out={out ?? kept!.source!} client={client} connId={connId} query={query} onError={onError} />
           ) : (
-            <p className="text-body-1 text-fg-muted">{shown.kind === "kept" && shown.detail.entry.live ? `${went(shown.detail.entry.live)}. ${t(($) => $.live.notKept)}` : shown.kind === "kept" && shown.detail.entry.hasResponse ? t(($) => $.response.bodyTooLarge) : t(($) => $.response.notKept)}</p>
+            <p className="text-body-1 text-fg-muted">{shown.kind === "kept" && shown.detail.entry.live ? `${went(shown.detail.entry.live, shown.detail.entry.status)}. ${t(($) => $.live.notKept)}` : shown.kind === "kept" && shown.detail.entry.hasResponse ? t(($) => $.response.bodyTooLarge) : t(($) => $.response.notKept)}</p>
           )}
+          {shown.kind === "kept" && shown.detail.entry.status === 101 && shown.detail.entry.live?.ended === "lost" && shown.detail.entry.live.why ? <p className="text-caption-1 wrap-anywhere text-fg-muted">{shown.detail.entry.live.why}</p> : null}
         </TabsContent>
         <TabsContent value="headers" className="overflow-auto p-inset-lg">
           <Table aria-label={t(($) => $.response.headers)}>
