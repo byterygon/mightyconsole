@@ -38,6 +38,9 @@ use crate::audit::{Event, Note};
 pub const MAX_SENT: usize = 1024 * 1024;
 /// One message from the target at most; the protocol ends the connection at a larger one.
 pub const MAX_RECEIVED: usize = 4 * 1024 * 1024;
+/// What waits at most in a WebSocket's buffer for a target that does not read: a message of ours,
+/// and the answers to its pings, which would otherwise grow without end.
+pub const MAX_UNSENT: usize = 4 * 1024 * 1024;
 /// Messages that are here already go to the page together, up to about this much.
 const TOGETHER: usize = 64 * 1024;
 /// One chunk to the page at most.

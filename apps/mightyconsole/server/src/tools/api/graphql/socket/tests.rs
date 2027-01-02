@@ -194,3 +194,30 @@ fn only_the_new_protocol_is_agreed_to() {
     assert!(answer("x", Some(PROTOCOL)).is_err());
     assert_eq!(asked["sec-websocket-protocol"], PROTOCOL);
 }
+
+#[tokio::test]
+async fn an_api_that_pings_and_reads_nothing_fills_no_memory() {
+    let (socket, mut far) = opened(frame(1, r#"{"type":"connection_ack"}"#), 4096).await;
+    let mut socket = socket.unwrap();
+    let pings = frame(9, &"p".repeat(125)).repeat(3 * MAX_UNSENT / 127);
+    tokio::select! {
+        end = socket.next() => panic!("{end:?}"),
+        sent = far.write_all(&pings) => sent.unwrap(),
+    }
+    // What had waited for it comes now, and no more than that.
+    let bye = frame(8, "");
+    let (mut read, mut write) = tokio::io::split(far);
+    write.write_all(&bye).await.unwrap();
+    let back = tokio::spawn(async move {
+        let mut back = Vec::new();
+        read.read_to_end(&mut back).await.unwrap();
+        back.len()
+    });
+    let _ = socket.stream.flush().await;
+    while socket.next().await.is_ok() {}
+    let _ = socket.stream.flush().await;
+    drop(socket);
+    let back = back.await.unwrap();
+    // A MiB is on its way in each direction; without a limit it is all three times as much.
+    assert!(back < 2 * MAX_UNSENT, "{back}");
+}
