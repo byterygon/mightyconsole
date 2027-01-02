@@ -20,6 +20,7 @@ import type { MightyClient } from "@/app/client";
 import type { ValueQuery } from "@/messaging/query";
 import type { DescribedError } from "../types";
 import { BodyView } from "./BodyView";
+import type { AnswerError } from "./graphql-operation";
 import { ConsolePanel } from "./ConsolePanel";
 import { CookieJar, CookieName } from "./CookieJar";
 import type { Followed } from "./live";
@@ -29,7 +30,7 @@ import { toneOf } from "./send";
 import { type SentRules, TestsPanel, scriptRows, testsOf } from "./TestsPanel";
 
 /** What the pane shows; `env` is the environment it went to, which stays when the active one changes. */
-export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string } | { kind: "done"; out: ApiSendOutput; rules: SentRules; /** The connection its answer goes on as. */ live?: Followed; toFile?: boolean; /** Refused for my number of connections: how many of them this window did not have. */ elsewhere?: number } | { kind: "kept"; detail: ApiHistoryDetail };
+export type Shown = { kind: "none" } | { kind: "sending"; since: number; env: string } | { kind: "error"; error: DescribedError; env: string; /** A subscription whose WebSocket did not open. */ unopened?: boolean } | { kind: "done"; out: ApiSendOutput; rules: SentRules; /** The connection its answer goes on as. */ live?: Followed; toFile?: boolean; /** Refused for my number of connections: how many of them this window did not have. */ elsewhere?: number } | { kind: "kept"; detail: ApiHistoryDetail };
 
 /** What a send in history kept, as the pane shows a response; `body` is null when none was kept. */
 const keptOut = ({ entry, responseHeaders, bodyBase64 }: ApiHistoryDetail) => ({
@@ -78,7 +79,7 @@ function ScriptStopped({ failure, notSent, owner, onScript, onWithoutScripts }: 
   );
 }
 
-export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, refusal, onClear, scriptOwner, onScript, onWithoutScripts, onAddTest, tab, active, onOpenConnections, history }: {
+export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connId, query, onCancel, onFollow, refusal, onClear, scriptOwner, onScript, onWithoutScripts, onAddTest, tab, active, onOpenConnections, onError, history }: {
   /** Beside the request; else below it. */
   beside: boolean;
   onBeside(beside: boolean): void;
@@ -105,6 +106,8 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
   /** The tab is shown. */
   active: boolean;
   onOpenConnections(): void;
+  /** Of a GraphQL request: shows what an error of the answer is about in the query. */
+  onError?: ((at: AnswerError) => void) | undefined;
   /** Sends the request with its scripts off; undefined while a folder or the API has some too. */
   onWithoutScripts?: (() => void) | undefined;
   /** The request's sends, on the History part. */
@@ -163,7 +166,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
             <TabsTrigger value="console">{t(($) => $.console.title)}</TabsTrigger>
             <TabsTrigger value="history">{t(($) => $.history.tab)}</TabsTrigger>
           </TabsList>
-          {shown.kind === "error" ? <span className="shrink-0 text-body-1-strong text-danger-fg">{t(($) => $.response.notSent)}</span> : null}
+          {shown.kind === "error" ? <span className="shrink-0 text-body-1-strong text-danger-fg">{shown.unopened ? t(($) => $.live.refusedTitle) : t(($) => $.response.notSent)}</span> : null}
           {shown.kind === "none" ? null : <span className="text-body-1 text-fg-muted">{envNameOf(shown.kind === "done" ? shown.out.environment : shown.env)}</span>}
           {toggle}
         </div>
@@ -314,7 +317,7 @@ export function ResponsePane({ beside, onBeside, shown, envNameOf, client, connI
           {out && offer ? (
             <LivePane key={offer.liveId} out={out} live={live} toFile={shown.kind === "done" && shown.toFile === true} active={active && part === "body"} client={client} connId={connId} query={query} onOpenConnections={onOpenConnections} />
           ) : out || kept?.source ? (
-            <BodyView out={out ?? kept!.source!} client={client} connId={connId} query={query} />
+            <BodyView out={out ?? kept!.source!} client={client} connId={connId} query={query} onError={onError} />
           ) : (
             <p className="text-body-1 text-fg-muted">{shown.kind === "kept" && shown.detail.entry.live ? `${went(shown.detail.entry.live)}. ${t(($) => $.live.notKept)}` : shown.kind === "kept" && shown.detail.entry.hasResponse ? t(($) => $.response.bodyTooLarge) : t(($) => $.response.notKept)}</p>
           )}

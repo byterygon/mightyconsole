@@ -45,9 +45,12 @@ export default defineConfig({
     alias: [
       { find: /^monaco-editor\/.*$/, replacement: fileURLToPath(new URL("../../../packages/ui/test/fakes/monaco.ts", import.meta.url)) },
       { find: /^@xterm\/.*$/, replacement: fileURLToPath(new URL("../../../packages/ui/test/fakes/xterm.ts", import.meta.url)) },
+      // As the build takes it: its CommonJS files would load a second graphql, which refuses the app's schema.
+      { find: /^graphql-language-service$/, replacement: fileURLToPath(new URL("./node_modules/graphql-language-service/esm/index.js", import.meta.url)) },
     ],
     environment: "jsdom",
     include: ["test/**/*.test.{ts,tsx}", "src/**/*.test.{ts,tsx}"],
     testTimeout: 30_000,
+    server: { deps: { inline: [/graphql/] } },
   },
 });

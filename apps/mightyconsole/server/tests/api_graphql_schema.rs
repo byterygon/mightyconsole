@@ -253,7 +253,7 @@ async fn an_api_that_does_not_say_keeps_the_copy_and_its_words_show_no_credentia
     }
     let text = why(&mut eve, 11).await;
     assert!(
-        text.contains("upload the schema") && text.contains("no ••• here"),
+        text.contains("/graphql does not describe its schema: no ••• here."),
         "{text}"
     );
     assert!(!text.contains("only"), "{text}");

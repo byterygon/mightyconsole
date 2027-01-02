@@ -17,7 +17,7 @@ import type { LiveClosed } from "@/gen/api";
 import { useFormat } from "@/i18n/format";
 import { cn } from "@/lib/cn";
 import { focusRing } from "@/lib/control";
-import { ArrowClockwise, ArrowDownload, ArrowUpload, ChevronDown, Clock, Delete, DismissCircle, ErrorCircle, Pause, Play, Save, Search } from "@/lib/icons";
+import { ArrowClockwise, ArrowDownload, ArrowUpload, ChevronDown, Clock, Delete, DismissCircle, ErrorCircle, Pause, Play, Save, Search, PlugConnected } from "@/lib/icons";
 import { tokenPx } from "@/lib/theme-scope";
 import type { ValueQuery } from "@/messaging/query";
 import { download } from "../db/download";
@@ -374,12 +374,14 @@ function Note({ row, height }: { row: LiveNote; height: number }) {
         ? what.error.title
         : what.kind === "broke"
           ? t(($) => $.live.broke, { why: what.why })
+          : what.kind === "opened"
+            ? t(($) => $.live.connectedTo, { url: what.url })
           : what.after === undefined
             ? t(($) => $.live.attempt, { attempt: what.attempt, most: MOST_ATTEMPTS })
             : t(($) => $.live.attemptAfter, { attempt: what.attempt, most: MOST_ATTEMPTS, id: what.after });
   return (
     <div style={{ height }} className={ROW} data-testid="live-note">
-      <Icon icon={what.kind === "reconnecting" ? ArrowClockwise : bad ? ErrorCircle : DismissCircle} size="sm" tone={bad ? "danger" : "inherit"} />
+      <Icon icon={what.kind === "opened" ? PlugConnected : what.kind === "reconnecting" ? ArrowClockwise : bad ? ErrorCircle : DismissCircle} size="sm" tone={bad ? "danger" : "inherit"} />
       <span className="shrink-0 font-mono text-caption-1 text-fg-muted">{clock(row.at)}</span>
       <span className={`min-w-0 flex-1 truncate text-body-1 ${bad ? "text-danger-fg" : "text-fg-muted"}`} title={text}>
         {text}

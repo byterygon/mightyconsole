@@ -13,6 +13,7 @@ import { ApiPage } from "./ApiPage";
 import { apiArrange } from "./arrange";
 import { ConnectionForm } from "./ConnectionForm";
 import { FolderTab } from "./FolderTab";
+import { GraphqlSchemaTab } from "./GraphqlSchemaTab";
 import { partTitle } from "./page-parts";
 import { profile, unencrypted } from "./profile";
 import { RequestTab } from "./RequestTab";
@@ -29,6 +30,7 @@ const k = (key: (t: typeof i18n.t) => string) => key(i18n.t);
 // A request opened from a link has its endpoint's key and no name yet.
 const requestTitle = (params: Record<string, unknown>) =>
   typeof params["name"] === "string" ? params["name"] : typeof params["endpoint"] === "string" ? params["endpoint"] : k((t) => t(($) => $.request.untitled, { ns: "api" }));
+const graphqlTitle = () => k((t) => t(($) => $.graphql.page, { ns: "api" }));
 const runTitle = (params: Record<string, unknown>) => titleOfRun(String(params["name"] ?? ""), params["contract"] === true);
 const samplesTitle = (params: Record<string, unknown>) =>
   typeof params["name"] === "string" ? k((t) => t(($) => $.sample.tabTitle, { ns: "api", name: params["name"] as string })) : k((t) => t(($) => $.sample.title, { ns: "api" }));
@@ -76,6 +78,7 @@ export const apiTool: ToolModule = {
   sidebarData: apiTreeData,
   nodeOfTab: ({ kind, params }, p) => {
     if (kind === "api.run" || PARTS.includes(kind)) return [node.spec(p.id)];
+    if (kind === "api.graphql") return [node.graphql(p.id)];
     const connId = connOf(p.id);
     if (kind === "api.samples" && connId) return samplesLineage(p, connId, params);
     return (kind === "api.request" || kind === "api.folder") && connId ? lineageOf(p, connId, params) : [];
@@ -84,6 +87,7 @@ export const apiTool: ToolModule = {
     "api.request": { title: requestTitle, renderTitle: requestTitle, Component: RequestTab, href: apiHrefs["api.request"]! },
     "api.samples": { title: samplesTitle, renderTitle: samplesTitle, Component: ApiPage, href: apiHrefs["api.samples"]! },
     "api.sample": { title: sampleTitle, renderTitle: sampleTitle, Component: SampleTab, href: apiHrefs["api.sample"]! },
+    "api.graphql": { title: graphqlTitle, renderTitle: graphqlTitle, Component: GraphqlSchemaTab, href: apiHrefs["api.graphql"]! },
     "api.folder": { title: requestTitle, renderTitle: requestTitle, Component: FolderTab },
     "api.run": { title: runTitle, renderTitle: runTitle, Component: RunTab },
     ...Object.fromEntries(PARTS.map((kind) => [kind, { title: () => partTitle(kind) ?? "", renderTitle: () => partTitle(kind) ?? "", Component: ApiPage, href: apiHrefs[kind]! }])),

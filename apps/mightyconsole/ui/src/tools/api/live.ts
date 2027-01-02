@@ -38,7 +38,7 @@ export interface LiveNote {
   n: number;
   at: number;
   dir: "note";
-  what: { kind: "reconnecting"; attempt: number; after: string | undefined } | { kind: "broke"; why: string } | { kind: "closed"; closed: LiveClosed } | { kind: "failed"; error: DescribedError };
+  what: { kind: "opened"; url: string } | { kind: "reconnecting"; attempt: number; after: string | undefined } | { kind: "broke"; why: string } | { kind: "closed"; closed: LiveClosed } | { kind: "failed"; error: DescribedError };
 }
 
 export type LiveRow = LiveMessage | LiveNote;
@@ -202,13 +202,15 @@ export const useOpenConnections = (): readonly Followed[] => useSyncExternalStor
 export const openCount = () => open.length;
 
 /** Takes the connection `offer` at once: the server gives it up after 30 seconds. */
-export function follow({ client, connId, liveId, offer, name, environment, note, toFile, onOver }: {
+export function follow({ client, connId, liveId, offer, name, environment, url, note, toFile, onOver }: {
   client: MightyClient;
   connId: string;
   liveId: string;
   offer: Pick<ApiLiveOffer, "protocol" | "write">;
   name: string;
   environment: string;
+  /** Named once it is open, for a connection that goes elsewhere than the request's own address. */
+  url?: string | undefined;
   note(e: unknown): DescribedError;
   /** Everything is wanted as a file: nothing is too much. */
   toFile: boolean;
@@ -231,7 +233,7 @@ export function follow({ client, connId, liveId, offer, name, environment, note,
     }
     if (line.event === "opened") {
       feed.publish({ state: "open" });
-      return [];
+      return url === undefined ? [] : [{ dir: "note", at: Date.now(), what: { kind: "opened", url } }];
     }
     feed.publish({ state: "reconnecting" });
     const at = Date.now();

@@ -101,6 +101,13 @@ describe("the stream of a connection", () => {
     expect(view.rows).toEqual([{ n: 1, dir: "in", at: AT + 1, kind: "ping", id: "e1", text: "giá: 10 €", bytes: 7 }]);
   });
 
+  test("a connection to an address of its own is named when it opens, and is no message", async () => {
+    const { it, s } = following({ protocol: "graphqlTransportWs" }, { url: "wss://live.example/graphql" });
+    s.push(OPENED, event(1));
+    await rest();
+    expect(it.feed.get()).toMatchObject({ state: "open", count: 1, rows: [{ dir: "note", what: { kind: "opened", url: "wss://live.example/graphql" } }, { dir: "in" }] });
+  });
+
   test("a burst is shown a few times, not once a message", async () => {
     const { it, s } = following();
     let shown = 0;

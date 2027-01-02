@@ -145,13 +145,13 @@ type Open = { kind: "answers" | "references"; names: string[]; host: string; don
 /**
  * `through(call, host)` calls, asks what a refusal needs and calls again; null when the person cancels,
  * and any other refusal is thrown. `host`: where the call sends to, for the question. `waiting` is told while a dialog is open, and with false nothing is
- * asked. `cancel` ends an open question unanswered. Put `dialog` on the screen.
+ * asked. `told`: what was said before, which is not asked again. `cancel` ends an open question unanswered. Put `dialog` on the screen.
  */
-export function useSendStops({ variables, run = false }: { variables: readonly Given[]; run?: boolean }): { through<T>(call: (said: Said) => Promise<T>, host: string, waiting?: (open: boolean) => boolean): Promise<T | null>; cancel(): void; dialog: ReactNode } {
+export function useSendStops({ variables, run = false }: { variables: readonly Given[]; run?: boolean }): { through<T>(call: (said: Said) => Promise<T>, host: string, waiting?: (open: boolean) => boolean, told?: Said): Promise<T | null>; cancel(): void; dialog: ReactNode } {
   const [open, setOpen] = useState<Open | null>(null);
   const asking = useRef(0);
-  const through = async <T,>(call: (said: Said) => Promise<T>, host: string, waiting?: (open: boolean) => boolean): Promise<T | null> => {
-    const said: Said = {};
+  const through = async <T,>(call: (said: Said) => Promise<T>, host: string, waiting?: (open: boolean) => boolean, told: Said = {}): Promise<T | null> => {
+    const said: Said = { ...told };
     for (;;) {
       try {
         return await call(said);

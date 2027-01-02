@@ -292,10 +292,23 @@ async fn a_viewer_sends_queries_to_the_graphql_address_and_nothing_else() {
         eve.call(n, "api.send.read", input).await;
         let details = refused(&mut eve, n, what).await;
         let field = details["field"].as_str().unwrap();
-        assert!(
-            field == "request.method" || field == "request.body.graphql.query",
-            "{what}: {details}"
-        );
+        // What only the request around the document makes a write has a sign of its own: a person who
+        // may write sends it again as one.
+        let around = [
+            "another parameter",
+            "a query beside the body",
+            "another method inside",
+            "another path inside",
+            "a body it is not",
+            "no content type",
+        ];
+        match around.contains(&what) {
+            true => assert_eq!(field, "request.needsWrite", "{what}"),
+            false => assert!(
+                field == "request.method" || field == "request.body.graphql.query",
+                "{what}: {details}"
+            ),
+        }
         // A GET has no other procedure: the person is told what to change.
         if what.starts_with("a GET") && field == "request.body.graphql.query" {
             let message = details["message"].as_str().unwrap();
@@ -455,6 +468,42 @@ async fn without_a_set_address_or_for_a_mutation_it_takes_the_permission_to_writ
 }
 
 #[tokio::test]
+async fn a_read_that_is_a_write_is_refused_before_its_login_and_goes_once_as_a_write() {
+    let mut b = Bench::start(limits()).await;
+    let token = format!("http://127.0.0.1:{}/token", b.site.port);
+    b.api["fields"]["extraSchemes"] = json!([{ "type": "oauth2ClientCredentials", "name": "cc",
+        "tokenUrl": token, "clientId": "app" }]);
+    set(&mut b, 900, json!({ "graphqlUrl": "/graphql" })).await;
+    let (mut op, conn) = b.person(3, "op", "operator").await;
+    let mut input = query(&conn, "{ a }");
+    input["request"]["params"] =
+        json!([{ "in": "query", "name": "tenant", "value": "1", "sendAnyway": true }]);
+    input["request"]["auth"] = json!({ "kind": "scheme", "scheme": "cc" });
+    op.call(10, "api.send.read", input.clone()).await;
+    let details = refused(&mut op, 10, "a parameter").await;
+    assert_eq!(details["field"], "request.needsWrite", "{details}");
+    // Not even the login's request went.
+    b.site.quiet().await;
+
+    input["request"]["auth"] = json!({ "kind": "none" });
+    op.call(11, "api.send.write", input).await;
+    let mut api = b.site.next().await;
+    assert!(
+        api.head.starts_with("POST /graphql?tenant=1 "),
+        "{}",
+        api.head
+    );
+    api.say(DATA).await;
+    op.result(11).await;
+    b.site.quiet().await;
+    // What was refused is no send of history's.
+    op.call(12, "api.history.list", json!({ "connId": conn }))
+        .await;
+    let went = op.result(12).await;
+    assert_eq!(went["entries"].as_array().unwrap().len(), 1, "{went}");
+}
+
+#[tokio::test]
 async fn a_saved_body_of_before_is_graphql_when_it_is_saved() {
     let mut b = bench(json!({ "graphqlUrl": "/graphql" })).await;
     let (mut eve, conn) = b.person(2, "eve", "viewer").await;
@@ -611,7 +660,9 @@ async fn an_api_that_refuses_a_subscription_says_why_without_what_it_was_sent() 
         let _ws = accept(asked, protocol).await;
         let frame = eve.frame(n).await;
         assert_eq!(frame.kind, ambidex::frame::Kind::Error);
-        assert!(String::from_utf8_lossy(&frame.payload).contains("graphql-ws is not supported"));
+        let said = String::from_utf8_lossy(&frame.payload).into_owned();
+        let text = "/graphql does not accept graphql-transport-ws. The old protocol graphql-ws is not supported.";
+        assert!(said.contains("ws://") && said.contains(text), "{said}");
     }
     eve.call(12, "api.send.read", input.clone()).await;
     let mut ws = accept(b.site.next().await, Some(PROTOCOL)).await;

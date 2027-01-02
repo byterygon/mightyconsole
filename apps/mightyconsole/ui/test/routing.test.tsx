@@ -148,6 +148,7 @@ describe("URLs (DOC-21 §3.7)", () => {
     { tool: "api", place: { kind: "api.runs", params: {} }, href: "/api/prod.eu%2F1/runs" },
     { tool: "api", place: { kind: "api.scripts", params: {} }, href: "/api/prod.eu%2F1/scripts" },
     { tool: "api", place: { kind: "api.docs", params: {} }, href: "/api/prod.eu%2F1/docs" },
+    { tool: "api", place: { kind: "api.graphql", params: {} }, href: "/api/prod.eu%2F1/graphql" },
     { tool: "api", place: { kind: "api.cleanup", params: {} }, href: "/api/prod.eu%2F1/cleanup" },
     { tool: "api", place: { kind: "api.trash", params: {} }, href: "/api/prod.eu%2F1/trash" },
   ];

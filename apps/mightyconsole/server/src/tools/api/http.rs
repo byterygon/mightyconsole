@@ -377,14 +377,11 @@ pub async fn exchange(
             })
             .collect();
         if let (Some(ask), Some(key), 101) = (wire.subscribe, &key, out.status) {
-            let said = |why: String| {
-                ToolError::new(
-                    ToolErrorKind::Remote,
-                    TOOL,
-                    format!("{}: {why}", where_(url)),
-                )
-            };
-            socket::agreed(response.headers(), key).map_err(said)?;
+            let to = where_(url).replacen("http", "ws", 1);
+            let refused = |text| ToolError::new(ToolErrorKind::Remote, TOOL, text);
+            let said = |why: String| refused(format!("{to}: {why}"));
+            socket::agreed(response.headers(), key)
+                .map_err(|why| refused(format!("{to} {why}")))?;
             let io = hyper::upgrade::on(response).await.map_err(failed)?;
             let socket = Socket::open(Box::new(TokioIo::new(io)), ask).await;
             out.total_ms = ms(started);

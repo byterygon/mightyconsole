@@ -4,6 +4,7 @@ import { useId, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { NumberInput } from "@/components/ui/number-input";
 import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ApiItemDraft } from "@/gen/api";
 import { DEFAULTS, MAX_REDIRECTS, MAX_TIMEOUT_S, withSettings, withTimeout } from "./settings";
 
@@ -23,6 +24,17 @@ export function SettingsPanel({ draft, onChange, envName, mayReconnect }: { draf
   );
   return (
     <div className="flex max-w-panel-xl flex-col gap-stack-md text-body-1">
+      {draft.body?.graphql
+        ? row(
+            "method",
+            t(($) => $.graphql.method),
+            <ToggleGroup aria-label={t(($) => $.graphql.method)} size="small" value={[draft.method === "GET" ? "GET" : "POST"]} onValueChange={(v) => v[0] && onChange({ ...draft, method: String(v[0]) })}>
+              <ToggleGroupItem value="POST">POST</ToggleGroupItem>
+              <ToggleGroupItem value="GET">GET</ToggleGroupItem>
+            </ToggleGroup>,
+            t(($) => $.graphql.methodLine),
+          )
+        : null}
       {row("timeout", t(($) => $.settings.timeout), <NumberInput size="small" className="w-field" aria-label={t(($) => $.settings.timeout)} min={1} max={MAX_TIMEOUT_S} value={(draft.timeoutMs ?? DEFAULTS.timeoutMs) / 1000} onValueChange={(s) => onChange(withTimeout(draft, (s ?? DEFAULTS.timeoutMs / 1000) * 1000))} />, t(($) => $.settings.timeoutLine, { max: MAX_TIMEOUT_S }))}
       {row("follow", t(($) => $.settings.follow), <Switch aria-labelledby={`${id}-follow`} checked={follow} onCheckedChange={(followRedirects) => onChange(withSettings(draft, { followRedirects }))} />, t(($) => $.settings.followLine))}
       {row("most", t(($) => $.settings.most), <NumberInput size="small" className="w-field" aria-label={t(($) => $.settings.most)} min={1} max={MAX_REDIRECTS} disabled={!follow} value={set.maxRedirects ?? DEFAULTS.maxRedirects} onValueChange={(n) => onChange(withSettings(draft, { maxRedirects: n ?? DEFAULTS.maxRedirects }))} />)}

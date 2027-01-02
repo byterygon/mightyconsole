@@ -108,8 +108,8 @@ pub async fn fetch(profile: &ConnectApiProfile, via: Via, url: &Url) -> Result<S
         }
     }
     let what = format!(
-        "does not describe its schema ({said}). When introspection is off there, upload the \
-         schema instead"
+        "does not describe its schema: {}.",
+        said.trim_end_matches('.')
     );
     Err(failed(ToolErrorKind::NotFound, &what))
 }

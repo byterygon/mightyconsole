@@ -9,7 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import type { ApiEndpoint, ApiItemSummary } from "@/gen/api";
 import type { MightyClient } from "@/app/client";
 import { i18n } from "@/i18n/i18n";
-import { ArrowClockwise, ArrowDown, ArrowImport, ArrowSort, ArrowUp, BoxMultiple, Clock, Code, Copy, Document, Edit, Folder, FolderOpen, Info, Search, Send, Star, Warning } from "@/lib/icons";
+import { ArrowClockwise, ArrowDown, ArrowImport, ArrowSort, ArrowUp, BookOpen, BoxMultiple, Clock, Code, Copy, Document, Edit, Folder, FolderOpen, Info, Search, Send, Star, Warning } from "@/lib/icons";
 import type { ProfileRecord } from "@/profiles/record";
 import type { ResourceAction, ResourceNode } from "../types";
 import { FOLDERS, deleteAction, moveBeside, neighbour, neverInSpec, requestsAmong, runAction } from "./arrange";
@@ -28,6 +28,7 @@ const t = i18n.t;
 /** The node ids under a profile; the tabs map back to them (`nodeOfTab`). */
 export const node = {
   spec: (p: string) => `${p}/overview`,
+  graphql: (p: string) => `${p}/graphql`,
   tag: (p: string, tag: string) => `${p}/tag/${tag}`,
   endpoint: (p: string, key: string) => `${p}/ep/${key}`,
   request: (p: string, id: string) => `${p}/rq/${id}`,
@@ -57,9 +58,9 @@ export function openRequest(item: Pick<ApiItemSummary, "id" | "name">): NonNulla
   return { kind: "api.request", params: { request: item.id, name: item.name }, title: item.name };
 }
 /** A new request outside the spec, in the folder `parent` or in none. */
-export function openNew(parent: string | null): NonNullable<ResourceNode["open"]> {
-  const title = t(($) => $.folder.newRequest, { ns: "api" });
-  return { kind: "api.request", params: { new: parent ?? "", name: title }, title };
+export function openNew(parent: string | null, graphql = false): NonNullable<ResourceNode["open"]> {
+  const title = graphql ? t(($) => $.graphql.newRequest, { ns: "api" }) : t(($) => $.folder.newRequest, { ns: "api" });
+  return { kind: "api.request", params: { new: parent ?? "", name: title, ...(graphql ? { graphql } : {}) }, title };
 }
 export function openFolder(item: Pick<ApiItemSummary, "id" | "name">): NonNullable<ResourceNode["open"]> {
   return { kind: "api.folder", params: { folder: item.id, name: item.name }, title: item.name };
@@ -96,6 +97,14 @@ function specNode(p: ProfileRecord, connId: string): ResourceNode {
   };
 }
 
+/** The schema's own row: only for an API that has GraphQL (mockup g-schema). */
+function graphqlNode(p: ProfileRecord, connId: string): ResourceNode[] {
+  const { versions } = stateOf(connId).graphql;
+  if (versions?.current === undefined && !environmentsOf(p.fields).some((e) => e.graphqlUrl)) return [];
+  const title = t(($) => $.graphql.page, { ns: "api" });
+  return [{ id: node.graphql(p.id), label: title, icon: <Icon icon={BookOpen} />, ...(versions?.current === undefined ? {} : { meta: <span className="text-caption-1 text-fg-muted">{`v${versions.current}`}</span> }), open: { kind: "api.graphql", params: {}, title } }];
+}
+
 const named = (v: string) => (v.trim() === "" ? t(($) => $.tree.nameRequired, { ns: "api" }) : null);
 
 /** A folder's or a request's context menu (mockup t-row, t-delete). */
@@ -118,7 +127,7 @@ function itemActions(p: ProfileRecord, connId: string, item: ApiItemSummary): Re
       await c.api.requests.save({ connId, request: { ...draft, name }, etag });
     });
   return [
-    ...(folder ? [...(requestsAmong(stateOf(connId).items, [item.id]) > 0 ? [runAction({ profile: p, connId }, item.name, [item.id], item.id)] : []), newRequest(item.id), newFolder(connId, item.id), findAndReplace(connId, item.id)] : []),
+    ...(folder ? [...(requestsAmong(stateOf(connId).items, [item.id]) > 0 ? [runAction({ profile: p, connId }, item.name, [item.id], item.id)] : []), newRequest(item.id), newRequest(item.id, true), newFolder(connId, item.id), findAndReplace(connId, item.id)] : []),
     {
       label: t(($) => $.tree.rename, { ns: "api" }),
       icon: Edit,
@@ -174,7 +183,7 @@ function itemActions(p: ProfileRecord, connId: string, item: ApiItemSummary): Re
               if (!c) return;
               const { request, inherited } = await c.api.requests.get({ connId, id: item.id });
               const env = environmentsOf(p.fields).find((e) => e.id === stateOf(connId).prefs?.activeEnvironment);
-              await navigator.clipboard.writeText(snippet("curl", shapeOf(request, env?.baseUrl ?? "", inherited.headers ?? [])));
+              await navigator.clipboard.writeText(snippet("curl", shapeOf(request, env?.baseUrl ?? "", inherited.headers ?? [], request.body?.graphql ? env?.graphqlUrl || undefined : undefined)));
               notify({ type: "success", title: t(($) => $.tree.curlCopied, { ns: "api", name: item.name }) });
             },
           } satisfies ResourceAction,
@@ -203,11 +212,11 @@ function favouriteAction(connId: string, id: string): ResourceAction {
 }
 
 /** A new request outside the spec, in `parent` or in no folder. */
-export function newRequest(parent: string | null): ResourceAction {
+export function newRequest(parent: string | null, graphql = false): ResourceAction {
   return {
-    label: t(($) => $.folder.newRequest, { ns: "api" }),
+    label: graphql ? t(($) => $.graphql.newRequest, { ns: "api" }) : t(($) => $.folder.newRequest, { ns: "api" }),
     icon: Send,
-    run: ({ openTab }) => openTab(openNew(parent)),
+    run: ({ openTab }) => openTab(openNew(parent, graphql)),
   };
 }
 
@@ -243,6 +252,7 @@ function findAndReplace(connId: string, folder?: string): ResourceAction {
 export function newItems(p: ProfileRecord, connId: string): ResourceAction[] {
   return [
     newRequest(null),
+    newRequest(null, true),
     newFolder(connId, null),
     {
       label: t(($) => $.wsdl.menu, { ns: "api" }),
@@ -300,11 +310,13 @@ export function placeName(place: string): string {
 const requestNode = (p: ProfileRecord, item: ApiItemSummary, connId: string, listed?: string): ResourceNode => {
   // Among the favourites and the recent ones it would be the same find twice.
   const found = listed ? {} : foundIn(connId, item);
+  const misfit = stateOf(connId).graphql.misfits?.requests.some((m) => m.request === item.id && m.places.length > 0);
   return {
     id: listed ?? node.request(p.id, item.id),
     label: item.name,
-    icon: item.endpoint || !item.method ? <Icon icon={Document} /> : <Method method={item.method} />,
+    icon: item.protocol === "graphql" ? <Method method="GQL" /> : item.endpoint || !item.method ? <Icon icon={Document} /> : <Method method={item.method} />,
     ...(item.fit.marks.length > 0 ? { meta: <Icon icon={Warning} size="sm" className="text-warning-fg" aria-label={t(($) => $.tree.marks, { ns: "api", count: item.fit.marks.length })} /> } : {}),
+    ...(misfit ? { meta: <Icon icon={Warning} size="sm" className="text-warning-fg" aria-label={t(($) => $.graphql.misfitTitle, { ns: "api" })} /> } : {}),
     ...found,
     keywords: [item.method, item.path, found.keywords].filter(Boolean).join(" "),
     open: openRequest(item),
@@ -316,16 +328,18 @@ const requestNode = (p: ProfileRecord, item: ApiItemSummary, connId: string, lis
 
 /** The whole tree under a connected API. */
 export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
-  const { index, items, samples, prefs, changes } = stateOf(connId);
+  const { index, items, samples, prefs, changes, loading, error } = stateOf(connId);
   const marks = treeMarks(changes);
-  const rows: ResourceNode[] = [specNode(p, connId)];
-  if (!index) return rows;
+  const rows: ResourceNode[] = [specNode(p, connId), ...graphqlNode(p, connId)];
+  if (!index && (loading || error)) return rows;
+  // An API without a spec has my folders and requests all the same.
+  const every = index?.endpoints ?? [];
   const requests = items.filter((i) => i.kind === "request");
   const listed = (group: "fav" | "recent", ids: readonly string[]): ResourceNode[] =>
     ids.flatMap((id): ResourceNode[] => {
       const item = requests.find((r) => r.id === id);
       if (item) return [requestNode(p, item, connId, node.listed(p.id, group, id))];
-      const e = index.endpoints.find((x) => x.key === id);
+      const e = every.find((x) => x.key === id);
       return e ? [{ id: node.listed(p.id, group, id), label: e.path, keywords: [e.method, e.summary, e.operationId].filter(Boolean).join(" "), icon: <Method method={e.method} />, open: openEndpoint(e), actions: [favouriteAction(connId, e.key)] }] : [];
     });
   const pinned = listed("fav", prefs?.favourites ?? []);
@@ -339,7 +353,7 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
     // One that was never in the spec and has no folder stands beside the folders.
     ...requests.filter((r) => (parent ? r.parent === parent : !r.parent && neverInSpec(r))).map((r) => requestNode(p, r, connId)),
   ];
-  rows.push({ id: node.folders(p.id), label: t(($) => $.tree.folders, { ns: "api" }), icon: <Icon icon={Folder} />, actions: [newRequest(null), newFolder(connId, null), findAndReplace(connId)], children: inFolder(undefined) });
+  rows.push({ id: node.folders(p.id), label: t(($) => $.tree.folders, { ns: "api" }), icon: <Icon icon={Folder} />, actions: [newRequest(null), newRequest(null, true), newFolder(connId, null), findAndReplace(connId)], children: inFolder(undefined) });
   const mine = new Map<string, ApiItemSummary[]>();
   // A moved request (the same operationId at another path) sits under the endpoint it is attached to now.
   for (const r of requests) {
@@ -347,7 +361,7 @@ export function apiTree(p: ProfileRecord, connId: string): ResourceNode[] {
     if (!r.parent && at && r.fit.match.state !== "notInSpec") mine.set(at, [...(mine.get(at) ?? []), r]);
   }
   const tags = new Map<string, ApiEndpoint[]>();
-  for (const e of index.endpoints) tags.set(tagOf(e), [...(tags.get(tagOf(e)) ?? []), e]);
+  for (const e of every) tags.set(tagOf(e), [...(tags.get(tagOf(e)) ?? []), e]);
   for (const [tag, endpoints] of tags) {
     rows.push({
       id: node.tag(p.id, tag),

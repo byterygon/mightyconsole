@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { Gated, deniedItem, useGateFor } from "@/app/access-ui";
 import { useLeaveGuard } from "@/app/leave-guard";
 import { readOwn, writeOwn } from "@/app/browser-data";
+import { describeError } from "@/app/messages";
 import { Page } from "@/app/page";
 import { bindingOf, displayBinding } from "@/app/shortcuts";
 import { DisconnectedState, ErrorState, LoadingRows } from "@/app/states";
@@ -30,11 +31,16 @@ import { useFormat } from "@/i18n/format";
 import { BoxMultiple, Code, Dismiss, Link, LockClosed, MoreHorizontal, PlugConnected, Save, Send, Shield, Star, Warning } from "@/lib/icons";
 import { useValueQuery } from "@/messaging/query";
 import { download } from "../db/download";
+import { mayEditProfile } from "../nats/monitor/HealthRulesSheet";
 import type { DescribedError, TabProps } from "../types";
 import { AttachDialog } from "./AttachDialog";
 import { AuthPanel } from "./AuthPanel";
-import { BodyPanel, bodyOfKind, kindOf } from "./BodyPanel";
+import { BodyPanel, asRaw, bodyOfKind, kindOf } from "./BodyPanel";
 import { EndpointDocs } from "./EndpointDocs";
+import { GraphqlMisfit } from "./GraphqlMisfit";
+import { GraphqlPanel, type GraphqlSpot } from "./GraphqlPanel";
+import { NEEDS_WRITE, namesEditor, useGraphqlRequest } from "./graphql-request";
+import { checkQueries } from "./graphql-schema";
 import { HeadersPanel } from "./HeadersPanel";
 import { linesOf, record } from "./console";
 import { type Followed, follow, openCount, useLiveState } from "./live";
@@ -63,7 +69,7 @@ import { fileNameOf, header, procedureOf, readBody, redirectOf } from "./send";
 import { placeOf } from "./page-parts";
 import { chooseEnvironment, reloadItems, reloadSamples, setVariables, toggleFavourite, touchRecent, useApiState, useReread } from "./state";
 import { Method, openFolder } from "./tree";
-import { NotSent, hostsOf, useSendStops } from "./SendStops";
+import { NotSent, type Said, hostsOf, useSendStops } from "./SendStops";
 import { VariableSuggest } from "./VariableSuggest";
 import { variablesOf } from "./variables";
 import { VaultPickDialog } from "./VaultDialogs";
@@ -71,6 +77,8 @@ import { VariablesPanel } from "./VariablesPanel";
 
 type Draft = ApiItemDraft & { etag?: string };
 
+/** The kinds of error of an API that did not open a connection. */
+const UNOPENED = ["Connect", "Tls", "Auth", "Forbidden", "NotFound", "Remote"];
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 /** A method as typed: one of the known ones in capitals, any other as written. */
 const methodOf = (typed: string) => {
@@ -169,7 +177,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   const state = useApiState(connId);
   // `new`: a request outside the spec, in the folder it names ("" for none).
   // `history`: a send of my history, as it was written, unsaved; `again` sends it once it is open.
-  const params = tab.params as { request?: string; endpoint?: string; new?: string; history?: string; again?: boolean };
+  const params = tab.params as { request?: string; endpoint?: string; new?: string; history?: string; again?: boolean; graphql?: boolean };
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saved, setSaved] = useState<Draft | null>(null);
   // A new request as it opened: a preview until the person changes it (§3.1).
@@ -206,11 +214,18 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   const dirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved ?? start);
   const [shown, setShown] = useState<Shown>({ kind: "none" });
   // What waits for the person's word before it goes to a protected environment.
-  const [confirming, setConfirming] = useState<Draft | null>(null);
-  const [part, setPart] = useState("params");
+  // `told`: a read the server counts as a write, and the answers given before that showed: they are not asked again.
+  const [confirming, setConfirming] = useState<{ what: Draft; told?: { env: string; said: Said } } | null>(null);
+  const [part, setPart] = useState<string | null>(null);
+  /** A change to an HTTP request that loses something, while it is asked. */
+  const [changing, setChanging] = useState<{ to: Draft; lost: boolean; from: string | null } | null>(null);
+  const [querySpot, setQuerySpot] = useState<GraphqlSpot | null>(null);
   const [spot, setSpot] = useState<ScriptSpot | null>(null);
   const sending = useRef<AbortController | null>(null);
-  const writeGate = useGateFor("api.send.write", t(($) => $.send.refusal), profile);
+  const activeId = state.prefs?.activeEnvironment;
+  const gql = useGraphqlRequest(draft, environmentsOf(profile.fields).find((e) => e.id === activeId));
+  const writeGate = useGateFor("api.send.write", gql.on ? t(($) => $.graphql.refusal) : t(($) => $.send.refusal), profile);
+  const uploadGate = useGateFor("api.schema.upload", "", profile);
   const publishGate = useGateFor("api.samples.publish", t(($) => $.publish.refusal), profile);
   const links = usePlaceLinks();
   const [publishing, setPublishing] = useState(false);
@@ -219,6 +234,8 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   const [published, setPublished] = useState<string | null>(null);
   const [notSecret, setNotSecret] = useState<string[]>([]);
   const [beside, setBeside] = useBeside();
+  /** As the person dragged it; until then a GraphQL document gets more than half. */
+  const [split, setSplit] = useState<number[] | null>(null);
   // The URL as it is being typed; the draft follows it while the path is the endpoint's.
   // `gives` is the URL it made of the draft: once a row changes that, the draft's URL shows again.
   const [typedUrl, setTypedUrl] = useState<{ text: string; gives: string; wrong: boolean } | null>(null);
@@ -237,17 +254,17 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
   // The answer of the send under way goes to a file too.
   const toFile = useRef(false);
   // What a delay or a repeat was started for: another environment, or a write that must ask, ends it.
-  const activeId = state.prefs?.activeEnvironment;
   /** A script may write whatever the method is: with one that runs, a person who may write sends as a write. */
   const procedureFor = (what: Draft): "read" | "write" => {
     const around = running(what, state.items, profile.fields);
-    return procedureOf(what.method ?? "GET") === "write" || ((around.own || around.above) && writeGate === null) ? "write" : "read";
+    const needs = gql.needsOf(what);
+    return (needs === undefined ? procedureOf(what.method ?? "GET") === "write" : needs !== null) || ((around.own || around.above) && writeGate === null) ? "write" : "read";
   };
   const asksFirst = draft !== null && procedureFor(draft) === "write" && environmentsOf(profile.fields).find((e) => e.id === activeId)?.protected === true;
   useEffect(() => setPlan(null), [activeId, asksFirst, setPlan]);
   const sentAgain = useRef(false);
   useEffect(() => {
-    if (params.again && draft && state.prefs && !sentAgain.current) {
+    if (params.again && draft && state.prefs && !gql.waits && !sentAgain.current) {
       sentAgain.current = true;
       void sendNow.current();
     }
@@ -316,7 +333,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       const types = detail ? bodyTypesOf(detail) : [];
       setBodyTypes(types);
       setInherited(given);
-      const outside = params.new !== undefined ? { ...blank("", "GET", "/", t(($) => $.folder.newRequest)), endpoint: null, ...(params.new ? { parent: params.new } : {}) } : null;
+      const outside = params.new !== undefined ? { ...(params.graphql ? { ...blank("", "POST", "/graphql", t(($) => $.graphql.newRequest)), body: bodyOfKind("graphql", []), protocol: "graphql" as const } : blank("", "GET", "/", t(($) => $.folder.newRequest))), endpoint: null, ...(params.new ? { parent: params.new } : {}) } : null;
       // A send from history is a new request: its id is dropped, so Save never overwrites the one it came from.
       const fromHistory = sent ? (({ id: _id, ...rest }) => ({ ...rest, name: rest.name || t(($) => $.request.untitled) }))(sent) : null;
       const d = item ? fromItem(item) : fromHistory ? fromHistory : detail ? { ...blank(detail.key, detail.method, detail.path, summaryOf(detail) || `${detail.method} ${detail.path}`), body: types[0] ? bodyOfKind(kindOf({ mediaType: types[0], text: "", form: [] }), types) : null } : outside;
@@ -397,6 +414,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       setSaved(next);
       showing(out.updatedAt);
       const again = reloadItems(client, connId).catch(() => undefined);
+      if (next.body?.graphql) void checkQueries(client, connId);
       if (!params.request) {
         // The tree has the row before the tab becomes the request's, so it can show it.
         await again;
@@ -440,7 +458,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       .then((parsed) => setDraft({ ...parsed, id: draft.id ?? null, name: draft.name, ...(draft.parent ? { parent: draft.parent } : {}), ...(draft.etag ? { etag: draft.etag } : {}) } as Draft))
       .catch((e: unknown) => note(e));
   };
-  const write = procedureOf(method) === "write";
+  const write = gql.on ? gql.needs !== null : procedureOf(method) === "write";
   // What the last send refused, at its variable's row.
   const around = running(draft, state.items, profile.fields);
   const refused = shown.kind === "error" ? shown.error : null;
@@ -458,17 +476,41 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       (e: unknown) => setShown({ kind: "error", error: note(e), env: active.id }),
     );
   };
-  const sendOff = !active || connected || shown.kind === "sending" || (write && writeGate !== null);
+  /** The request as one of HTTP: a POST of its JSON to where its GraphQL went. */
+  const toHttp = () => {
+    const given = draft.body!.graphql!;
+    const base = (active?.baseUrl ?? "").replace(/\/+$/, "");
+    const under = gql.address === undefined ? path : gql.address.startsWith(`${base}/`) ? gql.address.slice(base.length) : null;
+    const moved = method !== "POST" || (under !== null && under !== path);
+    const to: Draft = { ...draft, method: "POST", body: asRaw(given), path: under ?? path, ...(moved ? { endpoint: null } : {}) };
+    const next = { to, lost: (given.initPayload ?? "").trim() !== "", from: under === null ? gql.address! : null };
+    if (next.lost || next.from !== null) setChanging(next);
+    else change(to);
+  };
+  const change = (to: Draft) => {
+    setChanging(null);
+    setPart("body");
+    if (!to.endpoint) setSpecPath(null);
+    setDraft(to);
+  };
+  const sendOff = !active || connected || gql.waits || shown.kind === "sending" || (write && writeGate !== null);
   /** Sends `what` (the draft, or a redirect's GET) to the active environment; a write to a protected one asks first (§3.17.2). */
   const send = async (what: Draft = draft, confirmed = false): Promise<boolean> => {
-    if (!active || connected || shown.kind === "sending") return false;
+    if (!active || connected || gql.waits || shown.kind === "sending") return false;
     setTried(true);
-    const procedure = procedureFor(what);
+    const procedure = confirmed ? "write" : procedureFor(what);
+    // The server may still count a read as a write (`?tenant=1` of its own): it says so before anything
+    // leaves, and then it goes as one, once.
+    const isWrite = (e: unknown) => as === "read" && writeGate === null && describeError(e).field === NEEDS_WRITE;
+    let as = procedure;
+    let asks = false;
+    let given: Said = {};
     if (procedure === "write" && active.protected && !confirmed) {
-      setConfirming(what);
+      setConfirming({ what });
       return false;
     }
     setConfirming(null);
+    const said: Said = confirmed && confirming?.told?.env === active.id ? confirming.told.said : {};
     const controller = new AbortController();
     sending.current = controller;
     // Not after a step to another request: the page is that one's.
@@ -488,10 +530,18 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       const hosts = fmt.list(hostsOf(active, protocol, scripts.own || scripts.above), "disjunction");
       const input = { connId, environment: env, request, timeoutMs: null, protectedConfirmed: confirmed ? true : null };
       // The server's own limit is 300 s; the call waits a little longer for its answer.
-      const out = await stops.through((said) => client.api.send[procedure]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 }), hosts, (asking) => {
+      const out = await stops.through((said) => {
+        given = said;
+        const call = () => client.api.send[as]({ ...input, ...said }, { signal: controller.signal, timeoutMs: 310_000 });
+        return call().catch((e: unknown) => {
+          if (!isWrite(e) || active.protected) throw e;
+          as = "write";
+          return call();
+        });
+      }, hosts, (asking) => {
         if (current()) asking ? setShown(before) : go();
         return current();
-      });
+      }, said);
       if (out === null) return false;
       if (!current() || controller.signal.aborted) {
         // Nobody will read what it opened. History has it a moment after it closed.
@@ -509,7 +559,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
         const all = saved ? it.whole() : null;
         if (all !== null) download([all], fileNameOf(out.url, out.headers), header(out.headers, "content-type") || "text/plain");
       };
-      const followed = wanted ? follow({ client, connId, liveId: offer.liveId!, offer, name: what.name, environment: active.name, note, toFile: saved, onOver }) : undefined;
+      const followed = wanted ? follow({ client, connId, liveId: offer.liveId!, offer, name: what.name, environment: active.name, url: offer.protocol === "graphqlTransportWs" ? out.url.replace(/^http/i, "ws") : undefined, note, toFile: saved, onOver }) : undefined;
       setShown({ kind: "done", out, rules, ...(followed ? { live: followed, toFile: saved } : {}), ...(offer?.full?.mine ? { elsewhere: Math.max(0, offer.full.most - openCount()) } : {}) });
       record(connId, sentFrom, linesOf(out, what.method ?? "GET"));
       // A connection is open until it ends: a repeat stops at it, and nothing is saved yet.
@@ -518,13 +568,22 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       // A script that stops the send ends a repeat too.
       return out.scripts?.notSent !== "scriptFailed";
     } catch (e) {
-      const error = controller.signal.aborted ? null : note(e);
-      if (current()) setShown(error ? { kind: "error", error, env } : { kind: "none" });
+      if (isWrite(e) && active.protected && current() && !controller.signal.aborted) {
+        asks = true;
+        setShown(before);
+        // Not the consent to a vault value: the server keeps that itself, for the address it was given for.
+        setConfirming({ what, told: { env, said: given.answers ? { answers: given.answers } : {} } });
+        return false;
+      }
+      const error = controller.signal.aborted ? null : namesEditor(note(e));
+      // An error with a field is about what was written, not about the connection.
+      const unopened = gql.socket && error?.field === undefined && UNOPENED.includes(error?.kind ?? "");
+      if (current()) setShown(error ? { kind: "error", env, ...(unopened ? { error: { ...error, title: t(($) => $.live.refusedTitle), description: error.title }, unopened } : { error }) } : { kind: "none" });
       else reread();
       if (error) record(connId, sentFrom, [{ kind: "error", text: `${what.method ?? "GET"} ${what.path ?? ""} · ${error.title}` }]);
     } finally {
       if (current()) {
-        toFile.current = false;
+        if (!asks) toFile.current = false;
         sending.current = null;
       }
     }
@@ -623,6 +682,14 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
     );
   };
   const url = urlOf(path, draft, known);
+  // A GraphQL request has its document in the place of its params and its body.
+  const shows = part ?? (gql.on ? "query" : "params");
+  const hasParams = !gql.on || draft.params.length > 0;
+  const view = gql.on ? (shows === "body" || (shows === "params" && !hasParams) ? "query" : shows) : shows === "query" ? "body" : shows;
+  const setGraphql = (graphql: NonNullable<NonNullable<Draft["body"]>["graphql"]>) => setDraft({ ...draft, body: { ...draft.body!, graphql } });
+  // The places of a misfit are those of the saved query.
+  const asking = confirming?.what.body?.graphql != null;
+  const asSaved = draft.id != null && draft.body?.graphql?.query === saved?.body?.graphql?.query;
   const typing = typedUrl?.gives === url ? typedUrl : null;
   const wrongPath = typing?.wrong === true;
   const countOf = (n: number) => (n > 0 ? <span className="ps-inline-xs text-caption-1 text-fg-muted">{n}</span> : null);
@@ -666,6 +733,11 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
                   <Icon icon={Link} /> {t(($) => $.marks.attach)}
                 </DropdownMenuItem>
               ) : null}
+              {draft.body?.graphql ? (
+                <DropdownMenuItem onClick={toHttp}>
+                  <Icon icon={Code} /> {t(($) => $.graphql.toHttp)}
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => setListing(true)}>
                 <Icon icon={PlugConnected} /> {t(($) => $.live.showOpen)}
@@ -685,8 +757,8 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
           <div className="flex flex-col gap-stack-md px-inset-lg">
           <div className="flex min-w-0 items-center gap-inline-sm">
           <div className="flex min-w-0 flex-1 items-center gap-inline-sm rounded-md border border-border-subtle p-inline-sm font-mono text-body-1" aria-label={t(($) => $.request.url)} role="group">
-            {draft.endpoint ? (
-              <Method method={method} />
+            {gql.on || draft.endpoint ? (
+              <Method method={gql.on ? "GQL" : method} />
             ) : (
               <Combobox<string>
                 size="small"
@@ -707,6 +779,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
               </Combobox>
             )}
             <EnvironmentPicker envs={envs} active={active} onChoose={(id) => void chooseEnvironment(client, connId, id).catch((e: unknown) => note(e))} />
+            {gql.address ? <Input size="small" readOnly aria-label={t(($) => $.graphql.address)} className="min-w-0 flex-1 font-mono" title={gql.address} value={gql.address} /> : (
             <VariableSuggest variables={variables} onVault={vaults.length > 0 ? (give) => setPicking({ give }) : undefined}>
             <Input
               size="small"
@@ -727,6 +800,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
               onPaste={(e) => pasteCurl(e.clipboardData.getData("text"), () => e.preventDefault())}
             />
             </VariableSuggest>
+            )}
           </div>
           {write && writeGate ? (
             <Gated refusal={writeGate}>
@@ -821,19 +895,24 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
             </Alert>
           ) : null}
           </div>
-          <Resizable orientation={beside ? "horizontal" : "vertical"} className="min-h-0 flex-1 border-t border-border-subtle" aria-label={t(($) => $.send.split)}>
-          <ResizablePanel defaultSize={50} minSize={30} className="flex min-h-0 min-w-0 flex-col overflow-auto px-inset-lg pt-stack-sm">
-          <Tabs value={part} onValueChange={(v) => setPart(String(v))}>
+          <Resizable orientation={beside ? "horizontal" : "vertical"} className="min-h-0 flex-1 border-t border-border-subtle" aria-label={t(($) => $.send.split)} sizes={split ?? (gql.on && !beside ? [60, 40] : [50, 50])} onSizesChange={setSplit}>
+          <ResizablePanel minSize={30} className="flex min-h-0 min-w-0 flex-col overflow-auto px-inset-lg pt-stack-sm">
+          <Tabs value={view} onValueChange={(v) => setPart(String(v))}>
             <TabsList aria-label={t(($) => $.request.parts)}>
+              {gql.on ? <TabsTrigger value="query">{t(($) => $.graphql.query)}</TabsTrigger> : null}
+              {hasParams ? (
               <TabsTrigger value="params">
                 {t(($) => $.request.params)}
                 {countOf(draft.params.filter((p) => p.name !== "" && isSent(p, known)).length)}
                 {missing > 0 ? <Icon icon={Warning} size="sm" tone="danger" label={t(($) => $.checks.missing, { count: missing })} /> : paramMarks > 0 ? <Icon icon={Warning} size="sm" tone="warning" label={t(($) => $.tree.marks, { count: paramMarks })} /> : null}
               </TabsTrigger>
+              ) : null}
+              {gql.on ? null : (
               <TabsTrigger value="body">
                 {t(($) => $.request.body)}
                 {bodyWrong > 0 || bodyMarks > 0 ? <Icon icon={Warning} size="sm" tone="warning" label={bodyWrong > 0 ? t(($) => $.checks.body, { count: bodyWrong }) : t(($) => $.tree.marks, { count: bodyMarks })} /> : null}
               </TabsTrigger>
+              )}
               <TabsTrigger value="auth">{t(($) => $.request.auth)}</TabsTrigger>
               <TabsTrigger value="headers">{t(($) => $.request.headers)}{countOf(draft.headers.filter((h) => !h.off && h.name !== "").length)}</TabsTrigger>
               <TabsTrigger value="variables">{t(($) => $.request.variables)}</TabsTrigger>
@@ -852,6 +931,12 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
               </TabsTrigger>
             </TabsList>
             <VariableSuggest variables={variables} onVault={vaults.length > 0 ? (give) => setPicking({ give }) : undefined}>
+            {gql.on && draft.body?.graphql ? (
+            <TabsContent value="query" className="flex flex-col gap-stack-sm pt-stack-sm">
+              {asSaved ? <GraphqlMisfit client={client} connId={connId} request={draft.id!} onSpot={setQuerySpot} onChange={(version) => openTab({ kind: "api.graphql", params: version === undefined ? {} : { version }, title: t(($) => $.graphql.page) })} /> : null}
+              <GraphqlPanel client={client} connId={connId} given={draft.body.graphql} onChange={setGraphql} asked={envs.some((e) => e.graphqlUrl)} mayUpload={mayEditProfile(profile) && updateProfile !== undefined && uploadGate === null} refused={writeGate && !gql.waits ? gql.needs : null} socket={gql.socket} variables={variables} vaults={vaults} spot={querySpot} onSpot={() => setQuerySpot(null)} />
+            </TabsContent>
+            ) : null}
             <TabsContent value="params" className="flex flex-col gap-stack-sm pt-stack-md">
               {known ? (
                 <>
@@ -923,7 +1008,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
               <AuthPanel client={client} connId={connId} profile={profile} env={active} auth={draft.auth} inherited={inherited?.auth} operation={operation?.operation} onChange={(auth) => setDraft({ ...draft, auth })} onSecrets={setMineSecrets} />
             </TabsContent>
             <TabsContent value="body" className="pt-stack-md">
-              <BodyPanel client={client} connId={connId} detail={operation} variables={variables} vaults={vaults} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} soapAction={draft.headers.find((h) => !h.off && h.name.toLowerCase() === "soapaction")?.value.replace(/^"(.*)"$/, "$1")} onChange={(body) => setDraft({ ...draft, body })} />
+              <BodyPanel client={client} connId={connId} detail={operation} variables={variables} vaults={vaults} onProblems={setBodyProblems} marks={(fit?.marks ?? []).filter((m) => /^(body|form):/.test(m.field))} body={draft.body} specTypes={bodyTypes} soapAction={draft.headers.find((h) => !h.off && h.name.toLowerCase() === "soapaction")?.value.replace(/^"(.*)"$/, "$1")} onChange={(body) => setDraft({ ...draft, ...(body?.graphql && !draft.endpoint ? { method: "POST" } : {}), body })} />
             </TabsContent>
             </VariableSuggest>
             <TabsContent value="scripts" className="pt-stack-md">
@@ -949,7 +1034,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
           </Tabs>
           </ResizablePanel>
           <ResizableHandle />
-          <ResizablePanel defaultSize={50} minSize={25} className="flex min-h-0 min-w-0 flex-col" id="api-response">
+          <ResizablePanel minSize={25} className="flex min-h-0 min-w-0 flex-col" id="api-response">
             <section aria-label={t(($) => $.response.region)} className="flex min-h-0 flex-1 flex-col">
               <ResponsePane beside={beside} onBeside={setBeside} shown={shown} envNameOf={(id) => envs.find((e) => e.id === id)?.name ?? id} client={client} connId={connId} query={jq} onCancel={() => sending.current?.abort()} onFollow={(path) => void send({ ...draft, endpoint: null, method: "GET", ...redirectOf(path), body: null })} onClear={() => setShown({ kind: "none" })}
                 refusal={(e) => <NotSent error={e} client={client} variables={variables} onShow={() => setPart("variables")} onMakeMine={makeMine} onAgain={() => void send()} />}
@@ -966,6 +1051,10 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
                   setPart("scripts");
                   setSpot({ event });
                 }}
+                onError={gql.on ? (at) => {
+                  setPart("query");
+                  setQuerySpot(at);
+                } : undefined}
                 tab={tab.id}
                 active={tabShown}
                 onOpenConnections={() => setListing(true)}
@@ -979,7 +1068,7 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       {stops.dialog}
       {listing ? <OpenConnections elsewhere={shown.kind === "done" ? shown.elsewhere : undefined} onClose={() => setListing(false)} /> : null}
       {picking ? <VaultPickDialog client={client} connId={connId} onClose={() => setPicking(null)} onPick={picking.give} /> : null}
-      <SnippetsDialog open={coding} onOpenChange={setCoding} shape={shapeOf(draft, active?.baseUrl ?? "", inherited?.headers ?? [])} />
+      <SnippetsDialog open={coding} onOpenChange={setCoding} shape={shapeOf(draft, active?.baseUrl ?? "", inherited?.headers ?? [], gql.address)} />
       <SaveAsDialog
         open={savingAs}
         onOpenChange={setSavingAs}
@@ -1029,14 +1118,32 @@ export function RequestTab({ profile, connId, client, tab, active: tabShown, not
       }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t(($) => $.send.protectedTitle, { method, path: draft.endpoint ? path : path || "/", name: active?.name ?? "" })}</AlertDialogTitle>
-            <AlertDialogDescription>{t(($) => $.send.protectedLine, { name: active?.name ?? "" })}</AlertDialogDescription>
+            <AlertDialogTitle>
+              {!asking ? t(($) => $.send.protectedTitle, { method, path: draft.endpoint ? path : path || "/", name: active?.name ?? "" }) : gql.operation?.name ? t(($) => $.graphql.protectedTitle, { kind: gql.operation.kind, operation: gql.operation.name, name: active?.name ?? "" }) : t(($) => $.graphql.protectedUnknown, { name: active?.name ?? "" })}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="wrap-anywhere">{asking ? (gql.address ?? shapeOf(draft, active?.baseUrl ?? "").url) : t(($) => $.send.protectedLine, { name: active?.name ?? "" })}</AlertDialogDescription>
+          </AlertDialogHeader>
+          {confirming?.told ? <p className="text-body-1">{t(($) => $.graphql.countsAsWrite)}</p> : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t(($) => $.auth.cancel)}</AlertDialogCancel>
+            <AlertDialogAction appearance="danger" onClick={() => void send(confirming?.what ?? draft, true)}>
+              <Icon icon={Send} /> {asking && gql.operation ? t(($) => $.graphql.sendDo, { kind: gql.operation.kind }) : t(($) => $.send.toProtected, { name: active?.name ?? "" })}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={changing !== null} onOpenChange={(open) => !open && setChanging(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t(($) => $.graphql.toHttpTitle)}</AlertDialogTitle>
+            <AlertDialogDescription className="wrap-anywhere">
+              {changing?.lost ? <span className="block">{t(($) => $.graphql.toHttpPayload)}</span> : null}
+              {changing?.from ? <span className="block">{t(($) => $.graphql.toHttpAddress, { url: shapeOf(changing.to, active?.baseUrl ?? "").url, address: changing.from })}</span> : null}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t(($) => $.auth.cancel)}</AlertDialogCancel>
-            <AlertDialogAction appearance="danger" onClick={() => void send(confirming ?? draft, true)}>
-              <Icon icon={Send} /> {t(($) => $.send.toProtected, { name: active?.name ?? "" })}
-            </AlertDialogAction>
+            <AlertDialogAction onClick={() => change(changing!.to)}>{t(($) => $.graphql.toHttpDo)}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

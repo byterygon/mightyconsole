@@ -74,6 +74,8 @@ function Harness({ initial, tested, client, profileId, onChange = () => undefine
 
 describe("profile", () => {
   test("an API needs an environment with an http(s) base URL, without ? or #; an empty link is plain HTTP", () => {
+    // The server refuses an empty link: an API whose link is never touched has no spec.
+    expect(profile.defaults().fields["spec"]).toBeNull();
     expect(Object.keys(profile.validate(record({ spec: null, environments: [] })))).toEqual(["environments"]);
     expect(profile.validate(record({ spec: null, environments: [STAGING] }))).toEqual({});
     // Test comes before the environments: it proposes them from the spec's servers.
@@ -89,6 +91,20 @@ describe("profile", () => {
     expect(envColor({ name: "prod-eu" })).toBe("red");
     expect(envColor({ name: "prod-eu", color: "amber" })).toBe("amber");
     expect(envColor({ name: "dev" })).toBe("green");
+  });
+
+  test("the GraphQL and gRPC addresses of an environment, and the schema's credential", () => {
+    const wrong = (patch: Record<string, unknown>, fields: Record<string, unknown> = {}) => Object.keys(profile.validate(record({ spec: null, environments: [{ ...STAGING, ...patch }], ...fields })));
+    expect(wrong({ graphqlUrl: "https://a.example/graphql", subscriptionUrl: "wss://live.a.example/graphql", grpcUrl: "http://a.example:9090" })).toEqual([]);
+    expect(wrong({ graphqlUrl: "", subscriptionUrl: " ", grpcUrl: "" })).toEqual([]);
+    for (const url of ["wss://a.example/graphql", "a.example", "https://a.example/graphql?x=1", "https://a.example/#x"]) expect(wrong({ graphqlUrl: url }), url).toEqual(["environments.0.graphqlUrl"]);
+    for (const url of ["ftp://a.example", "wss://a.example/?token=1"]) expect(wrong({ subscriptionUrl: url }), url).toEqual(["environments.0.subscriptionUrl"]);
+    for (const url of ["wss://a.example", "https://a.example/shop", "https://a.example/?x"]) expect(wrong({ grpcUrl: url }), url).toEqual(["environments.0.grpcUrl"]);
+    for (const name of ["graphqlUrl", "subscriptionUrl", "grpcUrl"]) for (const login of ["user:pw@", "user@", ":pw@"]) expect(wrong({ [name]: `https://${login}a.example` }), `${name} ${login}`).toEqual([`environments.0.${name}`]);
+    expect(wrong({ graphqlUrl: "https://a.example/users/@me" })).toEqual([]);
+    expect(wrong({}, { schema: { credential: "basic" } })).toEqual(["schema.username"]);
+    for (const headerName of ["", "bad name", "grpc-timeout", "X-Trace-Bin"]) expect(wrong({}, { schema: { credential: "header", headerName } }), headerName).toEqual(["schema.headerName"]);
+    expect(wrong({}, { schema: { credential: "header", headerName: "X-Docs-Token" } })).toEqual([]);
   });
 
   test("an http:// base URL carries the Unencrypted badge", () => {
@@ -161,6 +177,23 @@ describe("the form", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  test("the other addresses: kept in the environment, the schema's credential shows with one, a change is a target change", async () => {
+    let fields: Record<string, unknown> = {};
+    const client = { api: { people: async () => ({ people: 4 }) } };
+    render(<Harness initial={{ spec: null, environments: [{ ...STAGING, subscriptionUrl: "wss://live.a.example/graphql" }] }} client={client} profileId="01API" onChange={(f) => (fields = f)} />);
+    await settle();
+    expect(byRole("group", "The schema's credential")).toBeNull();
+    expect((byRole("textbox", "Subscriptions") as HTMLInputElement).value).toBe("wss://live.a.example/graphql");
+    await type(byRole("textbox", "Queries and mutations") as HTMLInputElement, "https://a.example/graphql");
+    expect(fields["environments"]).toEqual([{ ...STAGING, graphqlUrl: "https://a.example/graphql", subscriptionUrl: "wss://live.a.example/graphql" }]);
+    await waitFor(() => byText(/4 people keep their own data on this API/) !== null, "the count");
+    expect(byRole("group", "The schema's credential")).not.toBeNull();
+    await click([...document.querySelectorAll('[aria-label="The schema\'s credential"] button')].at(-1)!);
+    await type(byRole("textbox", "Header name") as HTMLInputElement, "X-Docs-Token");
+    expect(fields["schema"]).toEqual({ credential: "header", headerName: "X-Docs-Token" });
+    expect(await axeViolations()).toEqual([]);
+  });
+
   test("not an editor: the rule without a number", async () => {
     const client = { api: { people: async () => Promise.reject(new Error("forbidden")) } };
     render(<Harness initial={{ spec: null, environments: [STAGING] }} client={client} profileId="01API" />);
@@ -191,10 +224,12 @@ describe("Vietnamese", () => {
 
   test("pseudo: every word of the form is translated", async () => {
     await useLanguage("pseudo");
-    render(<Harness initial={{ spec: { link: "https://payments.example/docs", credential: "basic", username: "u" }, environments: [STAGING] }} tested={FOUND} />);
+    render(<Harness initial={{ spec: { link: "https://payments.example/docs", credential: "basic", username: "u" }, environments: [{ ...STAGING, graphqlUrl: "https://a.example/graphql" }] }} tested={FOUND} />);
     await settle();
     expect(byText("Found the spec behind the page")).toBeNull();
     expect(byText("The link's credential")).toBeNull();
+    expect(byText("The schema's credential")).toBeNull();
+    expect(byText("Queries and mutations")).toBeNull();
   });
 });
 

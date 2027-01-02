@@ -11,11 +11,15 @@ import type { ProfileSchema } from "../types";
 
 export type SpecCredential = "none" | "basic" | "header";
 
-export interface SpecSource {
-  link: string;
+/** How a document of the API is asked for; its value is a secret (`spec.secret`, `schema.secret`). */
+export interface DocumentCredential {
   credential: SpecCredential;
   username?: string;
   headerName?: string;
+}
+
+export interface SpecSource extends DocumentCredential {
+  link: string;
   definition?: string;
 }
 
@@ -30,7 +34,7 @@ export interface Environment {
   base?: string;
   /** The login requests: the form does not show them, and keeps them. */
   logins?: unknown;
-  /** Its other addresses (DOC-41 §1, question 3; §8.1): the form does not show them yet, and keeps them. */
+  /** Its other addresses (DOC-41 §1, question 3; §8.1). */
   graphqlUrl?: string;
   subscriptionUrl?: string;
   grpcUrl?: string;
@@ -63,15 +67,22 @@ export function specOf(fields: Record<string, unknown>): SpecSource | null {
   const spec = fields["spec"];
   if (typeof spec !== "object" || spec === null) return null;
   const s = object(spec);
-  const credential = s["credential"] === "basic" || s["credential"] === "header" ? s["credential"] : "none";
+  return { link: str(s["link"]), ...credentialOf(s), ...(typeof s["definition"] === "string" ? { definition: s["definition"] } : {}) };
+}
+
+function credentialOf(s: Record<string, unknown>): DocumentCredential {
   return {
-    link: str(s["link"]),
-    credential,
+    credential: s["credential"] === "basic" || s["credential"] === "header" ? s["credential"] : "none",
     ...(typeof s["username"] === "string" ? { username: s["username"] } : {}),
     ...(typeof s["headerName"] === "string" ? { headerName: s["headerName"] } : {}),
-    ...(typeof s["definition"] === "string" ? { definition: s["definition"] } : {}),
   };
 }
+
+/** What the API is asked for its GraphQL and gRPC schemas with (DOC-41 §1, question 4). */
+export const schemaCredentialOf = (fields: Record<string, unknown>): DocumentCredential => credentialOf(object(fields["schema"]));
+
+/** `given` as the record keeps it: only the fields of its kind. */
+export const credentialFields = ({ credential, username, headerName }: DocumentCredential): Record<string, string> => ({ credential, ...(credential === "basic" ? { username: username ?? "" } : {}), ...(credential === "header" ? { headerName: headerName ?? "" } : {}) });
 
 /** The general TLS settings with `patch`, without empty texts; the hosts with settings of their own (DOC-40 §6.1), which the form does not show, are kept. Null when nothing is left. */
 export const withTls = (tls: Record<string, unknown>, patch: Record<string, string>): Record<string, unknown> | null => {
@@ -79,7 +90,7 @@ export const withTls = (tls: Record<string, unknown>, patch: Record<string, stri
   return next.length > 0 ? Object.fromEntries(next) : null;
 };
 
-/** Addresses no form shows yet (DOC-41 §1, question 3): kept, so that a save does not take them and their secrets away. */
+/** Where GraphQL, its subscriptions and gRPC go, when it is not below the base URL. */
 const MORE_URLS = ["graphqlUrl", "subscriptionUrl", "grpcUrl"] as const;
 
 export function environmentsOf(fields: Record<string, unknown>): Environment[] {
@@ -183,14 +194,43 @@ export function storedSchemes(stored: Iterable<string>): string[] {
   return [...out];
 }
 
-const isHttpUrl = (text: string) => {
+const isUrl = (text: string, schemes: readonly string[]) => {
   try {
     const u = new URL(text.trim());
-    return (u.protocol === "http:" || u.protocol === "https:") && u.host !== "";
+    return schemes.includes(u.protocol) && u.host !== "";
   } catch {
     return false;
   }
 };
+const HTTP = ["http:", "https:"];
+const isHttpUrl = (text: string) => isUrl(text, HTTP);
+
+/** What is wrong with a document's credential, by field (the server's `check_credential`). */
+function credentialProblems(at: string, { credential, username = "", headerName = "" }: DocumentCredential): Record<string, string> {
+  if (credential === "basic" && username.trim() === "") return { [`${at}.username`]: i18n.t(($) => $.form.required, { ns: "api" }) };
+  if (credential === "header" && !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(headerName)) return { [`${at}.headerName`]: i18n.t(($) => $.form.headerName, { ns: "api" }) };
+  // The schema's travels as gRPC metadata too, where these names are the protocol's.
+  if (credential === "header" && at === "schema" && /^grpc-|-bin$/i.test(headerName)) return { [`${at}.headerName`]: i18n.t(($) => $.form.headerNameGrpc, { ns: "api" }) };
+  return {};
+}
+
+/** `https://user:pw@host`: a secret everyone who uses the API could read. */
+const hasLogin = (text: string): boolean => /^[a-z+.-]+:[/\\]*[^/\\?#]*@/i.test(text.trim());
+
+/** What is wrong with an environment's other addresses, by field; an empty one is not set. */
+function addressProblems(e: Environment): Record<string, string> {
+  const out: Record<string, string> = {};
+  const { graphqlUrl = "", subscriptionUrl = "", grpcUrl = "" } = e;
+  const query = i18n.t(($) => $.form.noQueryHere, { ns: "api" });
+  if (graphqlUrl.trim() !== "" && !isHttpUrl(graphqlUrl)) out["graphqlUrl"] = i18n.t(($) => $.form.httpAddress, { ns: "api" });
+  else if (/[?#]/.test(graphqlUrl)) out["graphqlUrl"] = query;
+  if (subscriptionUrl.trim() !== "" && !isUrl(subscriptionUrl, [...HTTP, "ws:", "wss:"])) out["subscriptionUrl"] = i18n.t(($) => $.form.socketAddress, { ns: "api" });
+  else if (/[?#]/.test(subscriptionUrl)) out["subscriptionUrl"] = query;
+  if (grpcUrl.trim() !== "" && !isHttpUrl(grpcUrl)) out["grpcUrl"] = i18n.t(($) => $.form.httpAddress, { ns: "api" });
+  else if (grpcUrl.trim() !== "" && (new URL(grpcUrl.trim()).pathname !== "/" || /[?#]/.test(grpcUrl))) out["grpcUrl"] = i18n.t(($) => $.form.grpcAddress, { ns: "api" });
+  for (const [name, url] of Object.entries({ graphqlUrl, subscriptionUrl, grpcUrl })) if (hasLogin(url)) out[name] = i18n.t(($) => $.form.noLoginHere, { ns: "api" });
+  return out;
+}
 
 /** Whether an API sends in clear text: one of its base URLs is http:// (§3.8.2, OQ 4). */
 export const unencrypted = (record: Pick<ProfileRecord, "fields">) => environmentsOf(record.fields).some((e) => e.baseUrl.trim().toLowerCase().startsWith("http://"));
@@ -212,13 +252,13 @@ function baseProblem(envs: readonly Environment[], env: Environment): string | n
 
 export const profile: ProfileSchema = {
   version: 1,
-  defaults: () => ({ fields: { spec: { link: "", credential: "none" }, environments: [], onServerHost: false }, secrets: {}, extras: {} }),
+  defaults: () => ({ fields: { spec: null, environments: [], onServerHost: false }, secrets: {}, extras: {} }),
   validate(record, purpose) {
     const errors: Record<string, string> = {};
     const spec = specOf(record.fields);
     if (spec && spec.link.trim() !== "" && !isHttpUrl(spec.link)) errors["spec.link"] = i18n.t(($) => $.form.httpAddress, { ns: "api" });
-    if (spec?.credential === "basic" && (spec.username ?? "").trim() === "") errors["spec.username"] = i18n.t(($) => $.form.required, { ns: "api" });
-    if (spec?.credential === "header" && !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(spec.headerName ?? "")) errors["spec.headerName"] = i18n.t(($) => $.form.headerName, { ns: "api" });
+    if (spec) Object.assign(errors, credentialProblems("spec", spec));
+    Object.assign(errors, credentialProblems("schema", schemaCredentialOf(record.fields)));
     const envs = environmentsOf(record.fields);
     // Test proposes the environments from the spec's servers (DOC-30 §3.9), so only Save needs one.
     if (envs.length === 0 && purpose !== "test") errors["environments"] = i18n.t(($) => $.form.oneEnvironment, { ns: "api" });
@@ -231,6 +271,7 @@ export const profile: ProfileSchema = {
       if (base) errors[`environments.${n}.base`] = base;
       if (!isHttpUrl(e.baseUrl)) errors[`environments.${n}.baseUrl`] = i18n.t(($) => $.form.httpAddress, { ns: "api" });
       else if (/[?#]/.test(e.baseUrl)) errors[`environments.${n}.baseUrl`] = i18n.t(($) => $.form.noQuery, { ns: "api" });
+      for (const [name, problem] of Object.entries(addressProblems(e))) errors[`environments.${n}.${name}`] = problem;
     });
     const schemeNames = new Set<string>();
     extraSchemesOf(record.fields).forEach((x, n) => {

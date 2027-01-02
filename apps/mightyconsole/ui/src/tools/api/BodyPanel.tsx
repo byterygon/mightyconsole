@@ -1,6 +1,6 @@
 // A request's body (DOC-30 §3.8.2, §3.16; mockup r-multipart, the body bar): none, raw text with
 // its media type (JSON, XML, text), a form (x-www-form-urlencoded), multipart parts (text or a
-// file), a binary file, or GraphQL. A file is uploaded to the server in parts and kept there while
+// file), or a binary file; GraphQL has a page of its own (GraphqlPanel). A file is uploaded to the server in parts and kept there while
 // it is used; it is never saved with the request: Save keeps the part's name, and the file is
 // chosen again next time.
 import { useMemo, useRef, useState } from "react";
@@ -17,7 +17,7 @@ import { Icon } from "@/components/ui/icon";
 import { IconButton } from "@/components/ui/icon-button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectItem } from "@/components/ui/select";
-import type { ApiBody, ApiEndpointDetail, ApiFileRef, ApiFormField, ApiMark } from "@/gen/api";
+import type { ApiBody, ApiEndpointDetail, ApiFileRef, ApiGraphql, ApiFormField, ApiMark } from "@/gen/api";
 import { Add, Checkmark, ChevronDown, Delete, Document, Flash, Warning } from "@/lib/icons";
 import { Rows } from "./Rows";
 import { SchemaForm, fieldKind } from "./SchemaForm";
@@ -62,6 +62,9 @@ export function bodyOfKind(kind: BodyKind, specTypes: readonly string[]): ApiBod
       return { ...empty("application/json"), graphql: { query: "", variables: "" } };
   }
 }
+
+/** A GraphQL body as the JSON it is sent as, to go on by hand. */
+export const asRaw = ({ query, variables, operationName }: ApiGraphql): ApiBody => ({ ...empty("application/json"), text: `{\n  "query": ${JSON.stringify(query)},\n  "variables": ${variables.trim() || "{}"}${operationName ? `,\n  "operationName": ${JSON.stringify(operationName)}` : ""}\n}` });
 
 /** `{{` and `{{$` complete to my variables and to the values made at send time; `about` says what one holds. */
 export function variableCompletion(variables: readonly Given[], about: (g: Given) => string, vaults: readonly string[] = []): CodeCompletion {
@@ -222,7 +225,6 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
   const completion = useMemo(() => variableCompletion(variables, (g) => [g.value, about.current(g)].filter(Boolean).join(" · "), vaults), [variables, vaults]);
   // One holds one editor: the text and the query are never on screen together, the query and its variables are.
   const hover = useVariableHover(variables);
-  const hoverMore = useVariableHover(variables);
   const examples = detail && body ? examplesOf(detail, body.mediaType) : [];
   const fill = (value: unknown) => body && onChange({ ...body, text: textOf(value) });
   const parsed = (() => {
@@ -398,12 +400,6 @@ export function BodyPanel({ client, connId, body, onChange, specTypes, marks = [
         </>
       ) : null}
       {body && kind === "binary" ? <FilePick client={client} connId={connId} files={body.file ? [body.file] : []} onFiles={([file]) => onChange({ ...body, file: file ?? null })} label={t(($) => $.body.chooseFile)} /> : null}
-      {body && kind === "graphql" && body.graphql ? (
-        <>
-          <CodeEditor aria-label={t(($) => $.body.query)} language="graphql" value={body.graphql.query} onValueChange={(query) => onChange({ ...body, graphql: { ...body.graphql!, query } })} className="min-h-panel-xs" completion={completion} onEditorReady={hover} />
-          <CodeEditor aria-label={t(($) => $.body.variables)} language="json" value={body.graphql.variables} onValueChange={(variables) => onChange({ ...body, graphql: { ...body.graphql!, variables } })} completion={completion} onEditorReady={hoverMore} />
-        </>
-      ) : null}
       {kind === "multipart" || kind === "binary" ? (
         <Alert intent="info">
           <AlertTitle>{t(($) => $.body.filesTitle)}</AlertTitle>
