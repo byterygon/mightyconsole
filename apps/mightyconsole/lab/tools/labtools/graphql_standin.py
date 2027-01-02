@@ -3,7 +3,8 @@
 8090  POST and GET /v1/graphql, whose schema changes with POST /_lab/version (1, 2 or 3) as the spec
       does; /v1/graphql/closed is the same with introspection off. A POST that accepts only
       text/event-stream follows a subscription as events (`next`, `complete`).
-8092  the subscriptions over a WebSocket, subprotocol graphql-transport-ws, on any path. An API of the
+8092  the subscriptions over a WebSocket, subprotocol graphql-transport-ws, on any path but /ws/...,
+      which is websocket_standin.py's. An API of the
       old protocol is /old: it agrees to no subprotocol.
 
 `viewer.token` says which bearer token arrived, or over the WebSocket the `token` of connection_init;
@@ -17,6 +18,8 @@ from urllib.parse import parse_qs
 from graphql import ExecutionResult, GraphQLError, NoSchemaIntrospectionCustomRule, build_schema, get_operation_ast, graphql_sync, parse, specified_rules, subscribe, validate
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.server import serve
+
+from . import websocket_standin
 
 PROTOCOL = "graphql-transport-ws"
 
@@ -187,10 +190,16 @@ def start(version):
 
     def connection(ws):
         try:
+            if ws.request.path.startswith(websocket_standin.PREFIX):
+                return websocket_standin.talk(ws)
             follow(ws, version())
         except (ConnectionClosed, TimeoutError, ValueError, KeyError):
             pass  # The client went, or is not one of the protocol.
 
-    choose = lambda conn, offered: PROTOCOL if PROTOCOL in offered and conn.request.path != "/old" else None  # noqa: E731
-    with serve(connection, "0.0.0.0", 8092, subprotocols=[PROTOCOL], select_subprotocol=choose) as server:
+    def choose(conn, offered):
+        if conn.request.path.startswith(websocket_standin.PREFIX):
+            return offered[0] if offered else None
+        return PROTOCOL if PROTOCOL in offered and conn.request.path != "/old" else None
+
+    with serve(connection, "0.0.0.0", 8092, subprotocols=[PROTOCOL], select_subprotocol=choose, process_request=websocket_standin.refuse) as server:
         server.serve_forever()
