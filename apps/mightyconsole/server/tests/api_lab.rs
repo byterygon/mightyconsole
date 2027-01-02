@@ -508,7 +508,7 @@ async fn its_websockets_echo_close_refuse_and_flood() {
 
     tab.call(3, "api.send.write", send("/refused")).await;
     let refused = tab.result(3).await;
-    assert_eq!(refused["response"]["status"], 403, "{refused}");
+    assert_eq!(refused["status"], 403, "{refused}");
     assert!(refused["live"].is_null(), "{refused}");
 
     tab.call(4, "api.send.write", send("/echo")).await;
@@ -537,6 +537,14 @@ async fn its_websockets_echo_close_refuse_and_flood() {
     tab.call(12, "api.live.message", says(&live, "text", "bye"))
         .await;
     tab.result(12).await;
+    let line = loop {
+        let line = lines.next(&mut tab).await;
+        if line["event"] == "answered" {
+            break line;
+        }
+    };
+    let said = json!({ "closeCode": 4401, "closeReason": "as asked" });
+    assert_eq!(line["answer"], said, "{line}");
     let end = lines.end(&mut tab).await;
     assert_eq!(end["why"], "4401 as asked", "{end}");
 
