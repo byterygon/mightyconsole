@@ -375,7 +375,7 @@ test("a snippet goes to the address and carries the chosen operation", () => {
 
 test("nothing is left in English in another language", async () => {
   await useLanguage("pseudo" as never);
-  const words = [...DATA, ..."Accounts staging production plain GQL https s.example graphql RefundPayment api min ago".split(" "), ...new Intl.DateTimeFormat("en-GB", { month: "short" }).format().split(" ")];
+  const words = [...DATA, ..."Accounts staging production plain GQL https s.example graphql RefundPayment api min ago".split(" ")];
   // The editor's label is translated too, so `open` does not find it.
   await open(REFUND, { me: VIEWER }).catch(() => undefined);
   await settle(8);

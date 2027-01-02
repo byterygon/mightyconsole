@@ -1,6 +1,9 @@
 // The pseudo-language check (DOC-26 §3.12): the words of a screen that are not inside a message.
 import { outsidePseudo } from "@/i18n/pseudo";
 
+/** Intl's en-GB months: which one a date shows depends on the day the tests run. */
+const MONTHS = Array.from({ length: 12 }, (_, month) => new Intl.DateTimeFormat("en-GB", { month: "short" }).format(new Date(2026, month, 15)));
+
 /**
  * Words on a screen that are not in a message: its text and accessible names with the bracketed
  * messages taken out, less the fixture data and the words the screen shows from parts not yet
@@ -24,7 +27,7 @@ export function leftovers(root: Element, allowed: readonly string[]): string[] {
     }
   }
   const words = new Set<string>();
-  for (const part of parts) for (const word of outsidePseudo(part).match(/[\p{L}][\p{L}\p{N}_.-]*/gu) ?? []) if (!allowed.includes(word)) words.add(word);
+  for (const part of parts) for (const word of outsidePseudo(part).match(/[\p{L}][\p{L}\p{N}_.-]*/gu) ?? []) if (!allowed.includes(word) && !MONTHS.includes(word)) words.add(word);
   return [...words].sort();
 }
 

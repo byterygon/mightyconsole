@@ -428,7 +428,7 @@ test("in Vietnamese, and every word is translated", async () => {
   release("c1");
   await useLanguage("pseudo");
   await open(schemaServer([SDL]), given(QUERY), { refused: "noAddress" });
-  expect(leftovers(document.body, [...DATA, "PaymentsOfAccount", ...new Intl.DateTimeFormat("en-GB", { month: "short" }).format().split(" "), "min", "ago"])).toEqual([]);
+  expect(leftovers(document.body, [...DATA, "PaymentsOfAccount", "min", "ago"])).toEqual([]);
 });
 
 describe("a subscription", () => {
